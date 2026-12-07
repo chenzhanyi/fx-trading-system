@@ -9,6 +9,8 @@ import sys
 import re
 from datetime import datetime, timezone
 
+from .batches import FIRST_ROUND_HOLD
+
 
 def operations_snapshot(root=None, *, serving_console=False):
     """serving_console=True：由控制台進程自己呼叫（正在回應 /api/operations），控制台直接記為就緒，不回打自己。"""
@@ -882,6 +884,10 @@ def localize_snapshot(snapshot, root=None):
         _batch_labels(row)
         detail = _batch_detail(row)
         level = _level(row.get("state", "unknown"), pending=row.get("state") in {"paused", "queued", "second_round_tracking"})
+        if row.get("state") == "halted" and row.get("error_summary") == FIRST_ROUND_HOLD:
+            # 第一輪停在人工核對點是刻意的停等，不是故障：等用戶裁定放行或取消
+            level = "attention"
+            detail = f"{row.get('short_name') or row.get('id')}: 第一輪停在人工核對點，等你核對派工／來源後放行"
         row.update(status_level=level, status_label=_PRESENTATION[level][0],
                    status_color=_PRESENTATION[level][1], status_detail=detail)
         if detail:

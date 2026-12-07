@@ -110,3 +110,15 @@ def test_contract_check_alert_is_attention(tmp_path, monkeypatch):
     assert _level(row) == ("attention", "attention") and "合約大小核對未過" in row["error_summary"]
     ok = {"msg": "合約大小核對已通過：真倉策略恢復按風控新增風險", "strategy": None}
     assert _level(_gw(tmp_path, monkeypatch, {"alerts": [ok, bad]}))[0] == "normal"
+
+
+@pytest.mark.parametrize("reason,expected", [
+    ("派工/來源完整性尚未核實", "attention"),   # 刻意停等人工核對，不是故障
+    ("帳本被外部寫入", "failure"),
+])
+def test_halted_batch_review_hold_is_attention_not_failure(reason, expected):
+    row = {"id": "main:005", "kind": "main", "namespace": "main", "batch_number": 5,
+           "state": "halted", "error_summary": reason, "version": "v"}
+    snap = ms.localize_snapshot({"services": [], "batches": {"batches": [row]}})
+    assert snap["batches"]["batches"][0]["status_level"] == expected
+    assert snap["overall_level"] == expected
