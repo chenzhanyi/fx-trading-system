@@ -106,7 +106,8 @@
     const root = h("div.risk-page");
     const heading = h("div.page-head", null, h("div", null, h("h2", null, "帳戶風控"),
       h("div.sub", null, "檢視已記錄的帳戶狀態與風控判定證據。")));
-    const banner = h("div.risk-banner", null, h("span.badge.idle", null, "唯讀"), h("span", null, "本頁不會觸發任何風控計算"));
+    const banner = h("div.risk-banner", null, h("span.badge.idle", null, "唯讀"), h("span", null, "本頁不會觸發任何風控計算"),
+      h("button.btn", { type: "button", style: { marginLeft: "auto" }, onclick: () => { loadCompareReports(); load(page); } }, "重新整理"));
     const reportsPanel = h("section.panel.risk-compare-reports", null,
       h("div.risk-list-head", null, h("div", null, h("h3", null, "固定快照比對報告"),
         h("p.small.muted", null, "此處列出已保存的固定快照比對報告。"))),

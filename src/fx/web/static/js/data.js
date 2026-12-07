@@ -111,7 +111,7 @@
 
   FX.views.data = function (main) {
     FX.setTitle("數據");
-    let meta = null, timer = null, dead = false;
+    let meta = null, timer = null, dead = false, pullCleanup = null;
     const invBox = h("div", null, FX.loading());
     const qBox = h("div", null, FX.loading());
     const spreadReportBox = h("div", null, FX.loading());
@@ -178,12 +178,32 @@
     // 一鍵拉取（控制台計劃 P0-3）：與菜單欄「更新行情與 COT」同一個後台操作
     function pullBox() {
       const status = h("span.small.muted", null, "");
+      let pullTimer = null;
+      const LABEL = { completed: "已完成，重新整理本頁即可看到新的「止」。", completed_with_errors: "已結束，但部分步驟有問題，請到總覽查看。",
+        interrupted: "中途中斷，可重新更新。", quiesced: "已暫停，未完成。", failed: "未成功，可重新更新。", idle: "已結束。" };
+      const stop = () => { clearTimeout(pullTimer); pullTimer = null; };
+      const poll = async () => {
+        if (dead || !btn.isConnected) return stop();
+        try {
+          const snap = await FX.get("/api/operations");
+          const st = (snap.pull || {}).state;
+          if (st === "running" || st === "queued") {
+            const steps = (snap.pull.steps || []);
+            const done = steps.filter((x) => !["queued", "running"].includes(x.state)).length;
+            status.textContent = steps.length ? `更新中（${done}/${steps.length} 步）…` : "更新中…";
+            pullTimer = setTimeout(poll, 3000); return;
+          }
+          status.textContent = LABEL[st] || "已結束。";
+        } catch (e) { status.textContent = "查詢進度失敗：" + (e.message || e); }
+        btn.disabled = false;
+      };
       const btn = h("button.btn", { type: "button", onclick: async () => {
-        btn.disabled = true; status.textContent = "已送出，背景執行中；完成後重新整理本頁即可看到新的「止」。";
+        btn.disabled = true; status.textContent = "已送出，更新中…";
         try { await FX.post("/api/operations/pull", {}); }
-        catch (e) { status.textContent = "送出失敗：" + (e.message || e); }
-        finally { setTimeout(() => { btn.disabled = false; }, 5000); }
+        catch (e) { status.textContent = "送出失敗：" + (e.message || e); btn.disabled = false; return; }
+        stop(); pullTimer = setTimeout(poll, 1500);
       } }, "更新行情與 COT");
+      pullCleanup = stop;
       return h("div", null, btn, " ", status);
     }
 
@@ -230,6 +250,6 @@
     }
     const onTz = () => loadQuality(false);
     document.addEventListener("fx-tz", onTz);
-    return { destroy() { dead = true; clearTimeout(timer); document.removeEventListener("fx-tz", onTz); } };
+    return { destroy() { dead = true; clearTimeout(timer); if (pullCleanup) pullCleanup(); document.removeEventListener("fx-tz", onTz); } };
   };
 })();

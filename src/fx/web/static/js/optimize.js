@@ -341,6 +341,8 @@
           const selectedTfs = tfChecks.filter((x) => x.input.checked).map((x) => x.tf);
           if (tfChecks.length && !selectedTfs.length) throw new Error("至少選一個執行週期。");
           if (mode !== "auto" && (total > maxCases() || total <= 1)) return;
+          const countText = mode === "auto" ? `最多 ${maxCases()} 組` : `${total} 組`;
+          if (!window.confirm(`確認提交${mode === "manual_deep" ? "深度回測" : "探索回測"}？本次將回測${countText}候選參數，提交後會佔用算力排隊執行。`)) return;
           submitting = true;
           submit.disabled = true; status.textContent = "提交中…";
           const payload = { mode, start: start.value, end: end.value, worker: worker.value === "__mac__" ? null : worker.value };

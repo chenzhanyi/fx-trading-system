@@ -32,8 +32,10 @@
     const st = stage(idea);
     return idea.blocked ? (idea.dependency?.label || "需外部數據（COT），暫不可生成")
       : st === "done" ? "已凍結在策略庫，不需要再轉換" : st === "running" ? "正在轉換中"
-      : st === "failed" ? "轉換失敗的請到策略生成頁重跑；批量轉換不會重複導入" : "";
+      : "";
   }
+  // 轉換失敗的想法可勾選來標記（例如「不做」），但不能批量轉換（請到策略生成頁重跑）
+  const failedIdea = (idea) => !lockReason(idea) && stage(idea) === "failed";
 
   function options(values, selected, name) {
     const field = h("select", { "aria-label": name }, Object.entries(values).map(([value, label]) =>
@@ -128,6 +130,11 @@
       }
     }
 
+    function convertibleKeys() {
+      const failed = new Set((data?.ideas || []).filter(failedIdea).map((idea) => idea.key));
+      return [...selected].filter((key) => !failed.has(key));
+    }
+
     async function refreshCatalog() {
       data = await FX.get("/api/inbox");
       if (alive) renderCatalog();
@@ -189,7 +196,7 @@
       const rows = matching.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
       selectionText.textContent = `已選 ${selected.size} 個 · 符合 ${matching.length} 個`;
       clearButton.disabled = markButton.disabled = !selected.size;
-      configure.disabled = !selected.size || Boolean(plan?.plan);
+      configure.disabled = !convertibleKeys().length || Boolean(plan?.plan);
       if (!rows.length) {
         FX.fill(result, FX.empty(data.scanned_at ? "沒有符合的策略想法" : "尚未掃描收件",
           data.scanned_at ? "調整搜尋條件，或掃描新加入的材料。" : "點「掃描收件」建立清單。"));
@@ -224,6 +231,7 @@
     function row(idea) {
       const name = idea.name || idea.title || idea.key;
       const check = h("input", { type: "checkbox", "aria-label": `選取 ${name}` });
+      if (failedIdea(idea)) check.setAttribute("title", "轉換失敗：可批量標記，但不能批量轉換（請到策略生成頁重跑）");
       const locked = lockReason(idea);
       check.checked = selected.has(idea.key);
       if (locked) {
@@ -353,7 +361,7 @@
       const form = h("form.inbox-settings", { onsubmit: (event) => {
         event.preventDefault();
         act(async () => {
-          const keys = [...selected];
+          const keys = convertibleKeys();
           if (!keys.length) throw new Error("請先選擇想法");
           await FX.post("/api/inbox/plan", { keys, settings: {
             parallel: parallel.valueAsNumber, hours: hours.value.trim() || null,
@@ -430,7 +438,7 @@
       const wasActive = Boolean(plan?.plan);
       plan = await FX.get("/api/inbox/plan");
       if (!alive) return;
-      configure.disabled = !selected.size || Boolean(plan.plan);
+      configure.disabled = !convertibleKeys().length || Boolean(plan.plan);
       if (++pollCount % 5 === 0) loadGen().catch(() => {});
       if (wasActive && !plan.plan) await refreshCatalog();
       const signature = JSON.stringify(plan);

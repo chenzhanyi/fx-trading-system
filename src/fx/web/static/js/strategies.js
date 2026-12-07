@@ -347,6 +347,7 @@
           const status = h("p.small.muted", { id: "strategy-freeze-help" }, "凍結會保存當前規則單、實現和版本指紋；完成後即可加入影子運行。");
           const button = h("button.btn.primary", { type: "button", "aria-describedby": "strategy-freeze-help", onclick: async () => {
             if (freezeBusy) return;
+            if (!window.confirm("確認凍結這個版本？凍結會產生固定的版本號，供篩選與影子運行使用；之後再修改規則單或策略，必須重新凍結成新版本。")) return;
             freezeBusy = true; button.disabled = true; button.textContent = "正在排入凍結…";
             const path = d.gen ? `/api/gen/${encodeURIComponent(d.code)}/freeze` : `/api/strategies/${encodeURIComponent(d.code)}/freeze`;
             let result;

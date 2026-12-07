@@ -89,6 +89,7 @@
       compareBtn.disabled = n < 2 || n > 4;
       compareBtn.textContent = n ? `對比所選（${n}）` : "對比所選";
       hint.textContent = n > 4 ? "最多對比 4 次回測。" : "勾選 2 至 4 次回測可以並排對比。";
+      document.querySelectorAll('input[data-focus-key^="select:"]').forEach((el) => { if (!el.checked) el.disabled = n >= 4; });
     }
     const segKey = (r) => (r.holdout ? "holdout" : (r.segment && r.segment.key) || "out");
     const strategyKey = (r) => r.recorded_strategy_key || r.strategy_key || r.strategy_title;
@@ -131,7 +132,7 @@
     function render(currentRows = rows) {
       const cols = [
         { key: "sel", label: "", sortable: false, fmt: (_, r) => h("label.pick", { title: "加入對比", onclick: (e) => e.stopPropagation() }, h("input", {
-          type: "checkbox", checked: selected.has(r.run_id), "aria-label": "加入對比", "data-focus-key": "select:" + r.run_id,
+          type: "checkbox", checked: selected.has(r.run_id), disabled: selected.size >= 4 && !selected.has(r.run_id), "aria-label": "加入對比", "data-focus-key": "select:" + r.run_id,
           onchange: (e) => { if (e.target.checked) selected.add(r.run_id); else selected.delete(r.run_id); updateBtn(); },
         })) },
         { key: "ran_at", label: "運行於", get: (r) => FX.toSec(r.ran_at), fmt: (v) => h("span.mono.nowrap", null, FX.fmtTime(v)) },

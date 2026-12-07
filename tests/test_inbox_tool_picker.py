@@ -214,7 +214,7 @@ console.log(JSON.stringify({ v: find(main, (x) => x.tagName === "select" && x.at
 
 
 @pytest.mark.skipif(NODE is None, reason="沒有 node")
-def test_select_all_skips_done_running_and_failed(tmp_path):
+def test_select_all_skips_done_and_running_but_allows_failed_for_marking(tmp_path):
     out = _conv(r"""
 sel.value = "all"; await sel.fire("change");
 const boxes = []; walk(main, (x) => { if (x.tagName === "input" && x.attrs.type === "checkbox") boxes.push(x); });
@@ -222,10 +222,10 @@ const head = boxes[0];
 head.checked = true; await head.fire("change");
 const text = textOf(main);
 const rowBoxes = []; walk(main, (x) => { if (x.tagName === "input" && x.attrs.type === "checkbox") rowBoxes.push(x); });
-console.log(JSON.stringify({ selected: /已選 2 個/.test(text), disabled: rowBoxes.slice(1).map((b) => [b.disabled, b.attrs.title || ""]) }));
+console.log(JSON.stringify({ selected: /已選 3 個/.test(text), disabled: rowBoxes.slice(1).map((b) => [b.disabled, b.attrs.title || ""]) }));
 """, tmp_path)
     assert out["selected"] is True
-    assert out["disabled"] == [[False, ""], [True, "轉換失敗的請到策略生成頁重跑；批量轉換不會重複導入"], [True, "正在轉換中"],
+    assert out["disabled"] == [[False, ""], [False, "轉換失敗：可批量標記，但不能批量轉換（請到策略生成頁重跑）"], [True, "正在轉換中"],
                                [True, "已凍結在策略庫，不需要再轉換"], [False, ""]]
 
 

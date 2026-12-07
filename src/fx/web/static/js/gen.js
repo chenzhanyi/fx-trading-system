@@ -554,8 +554,8 @@
       if (d.state_note) rendered.appendChild(h("p", { class: BAD.has(d.state) ? "neg" : "muted" }, d.state_note));
       const btns = [];
       if (a.start) btns.push(h("button.btn.primary", { onclick: () => post("/api/gen/start", { codes: [code] }, "已加入隊列") }, "繼續：" + a.start_label));
-      if (a.cancel) btns.push(h("button.btn", { onclick: () => post("/api/gen/cancel", { codes: [code] }, "已取消") }, "取消"));
-      if (a.freeze) btns.push(h("button.btn.primary", { "aria-describedby": "freeze-help", onclick: () => post(`/api/gen/${code}/freeze`, {}, "已加入隊列，凍結完成後狀態會更新") }, "凍結"));
+      if (a.cancel) btns.push(h("button.btn", { onclick: () => { if (window.confirm(`確認取消 ${code} 的生成任務？只取消目前排隊或執行中的步驟。`)) post("/api/gen/cancel", { codes: [code] }, "已取消"); } }, "取消"));
+      if (a.freeze) btns.push(h("button.btn.primary", { "aria-describedby": "freeze-help", onclick: () => { if (window.confirm("確認凍結這個版本？凍結會產生固定的版本號，供篩選與影子運行使用；之後再修改規則單或策略，必須重新凍結成新版本。")) post(`/api/gen/${code}/freeze`, {}, "已加入隊列，凍結完成後狀態會更新"); } }, "凍結"));
       for (const s of a.rerun || []) btns.push(h("button.btn", { onclick: () => {
         if (confirm(`重新「${STEP[s]}」？之前這一步的產出會被覆蓋。`)) post(`/api/gen/${code}/rerun`, { step: s }, "已加入隊列");
       } }, "重新" + STEP[s]));
