@@ -122,3 +122,12 @@ def test_halted_batch_review_hold_is_attention_not_failure(reason, expected):
     snap = ms.localize_snapshot({"services": [], "batches": {"batches": [row]}})
     assert snap["batches"]["batches"][0]["status_level"] == expected
     assert snap["overall_level"] == expected
+
+
+def test_old_partial_pull_is_labelled_as_outdated():
+    pull = {"state": "completed_with_errors", "finished_at_utc": _iso(5 * 86400),
+            "steps": [{"id": "fxcm_demo02", "outcome": "partial", "finished_at_utc": _iso(5 * 86400),
+                       "error_summary": "來源無報價 193 分鐘"}]}
+    snap = ms.localize_snapshot({"services": [], "pull": pull})
+    assert snap["overall_level"] == "attention"
+    assert "上次拉取已過時（120 小時前）" in (snap["manager_digest"]["detail"] or "")

@@ -875,6 +875,10 @@ def localize_snapshot(snapshot, root=None):
         # 一次舊的失敗不該一直亮紅到下次拉取：超過 24 小時只提示「已過時」，下次拉取再重新判定
         pull_level, pull_stale = "attention", True
         pull_detail = f"上次拉取已過時（{int(pull_age // 3600)} 小時前）：{pull_detail}" if pull_detail else "上次拉取已過時"
+    elif pull_level == "attention" and pull_age is not None and pull_age > 24 * 3600:
+        # 舊的「部分完成」也要標明是幾小時前的結果，免得「無報價 N 分鐘」被讀成現況
+        pull_stale = True
+        pull_detail = f"上次拉取已過時（{int(pull_age // 3600)} 小時前）：{pull_detail}" if pull_detail else "上次拉取已過時"
     if pull_state not in {None, "idle"}:
         levels.append(pull_level)
     normalized_pull_state = ("completed" if complete_cycle else "failed" if pull_level == "failure" else
