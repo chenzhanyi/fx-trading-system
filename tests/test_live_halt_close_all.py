@@ -394,3 +394,69 @@ def test_ticket_gone_at_broker_reconciles_on_next_book(tmp):
         assert SA not in rig.gw.frozen
     finally:
         rig.close()
+
+
+def _load_sm():
+    import importlib.util
+    import sys
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("sm_recovery_test", Path(__file__).resolve().parents[1] / "scripts" /
+                                                  "system_manager.py")
+    sm = importlib.util.module_from_spec(spec)
+    sys.modules["sm_recovery_test"] = sm
+    spec.loader.exec_module(sm)
+    return sm
+
+
+def test_menubar_recovery_lists_and_writes_resume_and_unfreeze(tmp, monkeypatch):
+    """選單列「解除全停／熔斷…」：列出可解除項目；resume／unfreeze 寫控制檔，網關照原路徑記帳本。"""
+    rig = rg.make_rig(tmp)
+    try:
+        monkeypatch.setattr("fx.live.routing.load", lambda *a, **k: rig.gw.cfg)
+        sm = _load_sm()
+        directory = rig.gw.cfg.directory
+        (directory / "status.json").write_text(json.dumps({
+            "updated_at": "2026-12-07T00:00:00Z",
+            "halt": {"reason": "選單列：暫停所有新風險"},
+            "risk": {"halted": None, "daily_locked": True},
+            "close_all": {"in_progress": []},
+            "strategies": {SA: {"breaker": {"consecutive": {"losses": 6}, "daily": {"pct": 1.6}}, "frozen": None},
+                           SB: {"breaker": None, "frozen": "對賬不一致"}},
+            "paper": {"strategies": {}}}, ensure_ascii=False), encoding="utf-8")
+        out = sm.gateway_control("recovery-options", [])
+        kinds = [(o["kind"], o["strategy"]) for o in out["options"]]
+        assert kinds == [("resume", None), ("resume", SA), ("unfreeze", SB)]
+        assert "人工全停" in out["options"][0]["label"] and "連虧熔斷" in out["options"][1]["label"]
+        assert any("當日虧損鎖" in n for n in out["notes"]) and any("日虧熔斷" in n for n in out["notes"])
+
+        assert sm.gateway_control("resume", ["測試恢復"])["ok"]
+        assert sm.gateway_control("resume", ["測試恢復", SA])["ok"]
+        assert sm.gateway_control("unfreeze", [SB])["ok"]
+        for bad in (("resume", [" "]), ("resume", []), ("resume", ["x", "沒有這條"]), ("unfreeze", ["沒有這條"]),
+                    ("unfreeze", []), ("recovery-options", ["x"])):
+            with pytest.raises(ValueError):
+                sm.gateway_control(*bad)
+        reqs = sorted((json.loads(p.read_text(encoding="utf-8")) for p in (directory / "control").glob("*.json")),
+                      key=lambda r: (r["action"], str(r.get("strategy"))))
+        assert [(r["action"], r.get("strategy")) for r in reqs] == [("resume", None), ("resume", SA), ("unfreeze", SB)]
+        assert all(r["by"] == "menubar" for r in reqs) and reqs[0]["reason"] == "選單列：測試恢復"
+
+        # 網關照常讀這些控制檔：先全停、凍結 SB，再處理選單列寫的恢復與解凍
+        assert rig.gw.halt("先全停", by="test")[0]
+        rig.gw.freeze(SB, "測試凍結")
+        rig.gw._read_controls()
+        assert rig.gw.manual_halt is None and SB not in rig.gw.frozen
+    finally:
+        rig.close()
+
+
+def test_recovery_options_without_status_file_reports_not_ok(tmp, monkeypatch):
+    rig = rg.make_rig(tmp)
+    try:
+        monkeypatch.setattr("fx.live.routing.load", lambda *a, **k: rig.gw.cfg)
+        sm = _load_sm()
+        (rig.gw.cfg.directory / "status.json").unlink(missing_ok=True)
+        out = sm.gateway_control("recovery-options", [])
+        assert out["ok"] is False and out["options"] == []
+    finally:
+        rig.close()

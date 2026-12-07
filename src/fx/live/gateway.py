@@ -773,7 +773,7 @@ class Gateway:
                 act = req.get("action")
                 by = req.get("by") or "control-file"
                 if act == "unfreeze" and isinstance(req.get("strategy"), str):
-                    self.unfreeze(req["strategy"], by="control-file")
+                    self.unfreeze(req["strategy"], by=by)
                 elif act == "resume":
                     if self.risk.last_equity is None and (req.get("strategy") or self.manual_halt is None):
                         first = self._control_seen.setdefault(p.name, self.now())

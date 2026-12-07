@@ -1446,23 +1446,83 @@ def main(argv=None):
     return 0 if result.get("ok", True) else 1
 
 
-GATEWAY_CONTROLS = ("halt", "close-all-request", "close-all-confirm")
+GATEWAY_CONTROLS = ("halt", "close-all-request", "close-all-confirm", "recovery-options", "resume", "unfreeze")
+
+
+def gateway_recovery_options(directory):
+    """讀網關狀態檔，列出目前可人工解除的項目（全帳戶全停、策略的連虧／最大回撤熔斷、凍結）與不能手動解除的說明。"""
+    try:
+        st = json.loads((Path(directory) / "status.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"ok": False, "message": "讀不到網關狀態，無法列出可解除的項目；請確認下單網關在運行", "options": [], "notes": []}
+    options, notes = [], []
+    halt, risk = st.get("halt"), st.get("risk") or {}
+    paper = st.get("paper") or {}
+    parts = []
+    if halt:
+        parts.append(f"人工全停（{halt.get('reason') or '原因未記'}）")
+    if risk.get("halted"):
+        parts.append(f"回撤全停（系統單回撤 {(risk.get('halted') or {}).get('drawdown_pct')}%）")
+    if parts:
+        options.append({"kind": "resume", "strategy": None,
+                        "label": "全帳戶：解除" + "、".join(parts)
+                                 + ("；未完成的全部平倉會一併中止" if (st.get("close_all") or {}).get("in_progress") else "")})
+    if risk.get("daily_locked") or paper.get("daily_locked"):
+        notes.append("當日虧損鎖不能手動解除，下一個 UTC 日自動解除")
+    rows = dict(st.get("strategies") or {})
+    for sid, row in (paper.get("strategies") or {}).items():
+        rows.setdefault(sid, row)
+    for sid, row in sorted(rows.items()):
+        breaker = row.get("breaker") or {}
+        manual = [name for key, name in (("consecutive", "連虧熔斷"), ("drawdown", "最大回撤熔斷")) if key in breaker]
+        if manual:
+            options.append({"kind": "resume", "strategy": sid, "label": f"{sid}：解除{'、'.join(manual)}"})
+        if "daily" in breaker:
+            notes.append(f"{sid} 的日虧熔斷下一個 UTC 日自動解除")
+        if row.get("frozen"):
+            options.append({"kind": "unfreeze", "strategy": sid, "label": f"{sid}：解除凍結（{row['frozen']}）"})
+    message = "有可解除的項目" if options else "目前沒有全停、熔斷或凍結需要人工解除"
+    return {"ok": True, "message": message, "options": options, "notes": notes, "status_at": st.get("updated_at")}
 
 
 def gateway_control(action, extra, *, by="menubar"):
     """選單列的下單網關控制（只寫網關控制檔，由運行中的網關記帳本並執行）：
-    halt＝全停新風險；close-all-request＝全部平倉第一步（取確認碼，60 秒有效）；close-all-confirm <碼>＝第二步。"""
+    halt＝全停新風險；close-all-request＝全部平倉第一步（取確認碼，60 秒有效）；close-all-confirm <碼>＝第二步；
+    recovery-options＝列出可解除項目；resume <原因> [策略]＝解除全帳戶全停或某策略熔斷；unfreeze <策略>＝解除凍結。"""
     from fx.live import routing
     from fx.live.cli import confirm_close_all, gateway_liveness, request_close_all, write_control
     if action not in GATEWAY_CONTROLS:
-        raise ValueError("用法：gateway halt | close-all-request | close-all-confirm <確認碼>")
-    directory = routing.load(config.settings()).directory
+        raise ValueError("用法：gateway halt | close-all-request | close-all-confirm <確認碼> | recovery-options"
+                         " | resume <原因> [策略] | unfreeze <策略>")
+    cfg = routing.load(config.settings())
+    directory = cfg.directory
     if action == "halt":
         if extra:
             raise ValueError("用法：gateway halt")
         write_control(directory, {"action": "halt", "reason": "選單列：暫停所有新風險", "by": by})
-        return {"ok": True, "message": "已送出全停請求：所有策略停止新增風險，減倉照常；恢復要 fx live gateway resume --reason …"
+        return {"ok": True, "message": "已送出全停請求：所有策略停止新增風險，減倉照常；恢復用選單列「解除全停／熔斷…」"
                 + gateway_liveness(directory)}
+    if action == "recovery-options":
+        if extra:
+            raise ValueError("用法：gateway recovery-options")
+        return gateway_recovery_options(directory)
+    if action == "resume":
+        if len(extra) not in (1, 2) or not str(extra[0]).strip():
+            raise ValueError("用法：gateway resume <原因> [策略]；原因不能空白")
+        reason = str(extra[0]).strip()
+        if len(reason) > 200:
+            raise ValueError("原因請在 200 字以內")
+        strategy = extra[1] if len(extra) == 2 else None
+        if strategy is not None and strategy not in cfg.by_strategy():
+            raise ValueError(f"登記表裡沒有策略 {strategy}")
+        write_control(directory, {"action": "resume", "reason": f"選單列：{reason}", "strategy": strategy, "by": by})
+        return {"ok": True, "message": f"已送出恢復請求（{strategy or '全帳戶'}）；網關下一輪處理，回撤全停要等收到 EA 淨值。"
+                                       "結果看選單列的下單網關狀態" + gateway_liveness(directory)}
+    if action == "unfreeze":
+        if len(extra) != 1 or extra[0] not in cfg.by_strategy():
+            raise ValueError("用法：gateway unfreeze <策略>；策略必須在登記表裡")
+        write_control(directory, {"action": "unfreeze", "strategy": extra[0], "by": by})
+        return {"ok": True, "message": f"已送出解凍請求：{extra[0]}；網關下一輪（約 1 秒）處理" + gateway_liveness(directory)}
     if action == "close-all-request":
         if extra:
             raise ValueError("用法：gateway close-all-request")

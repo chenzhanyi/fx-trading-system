@@ -447,7 +447,10 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
             for (title, action) in [("啟動", "start"), ("重啟", "restart"), ("停止", "stop")] { let item = NSMenuItem(title: title, action: #selector(serviceAction(_:)), keyEquivalent: ""); item.target = self; item.representedObject = ["action": action, "id": service.id]; item.isEnabled = mutationsAvailable; sub.addItem(item) }
             if service.id == "order-gateway" {
                 sub.addItem(.separator())
-                for (title, selector) in [("暫停所有新風險", #selector(gatewayHalt)), ("全部平倉…", #selector(gatewayCloseAll))] {
+                // 加重（全停、全平）與解除分開放，全平再單獨隔開，免得手滑點到相鄰項目
+                for (index, (title, selector)) in [("暫停所有新風險…", #selector(gatewayHalt)), ("解除全停／熔斷…", #selector(gatewayRecover)),
+                                                   ("全部平倉…", #selector(gatewayCloseAll))].enumerated() {
+                    if index == 2 { sub.addItem(.separator()) }
                     let item = NSMenuItem(title: title, action: selector, keyEquivalent: ""); item.target = self; item.isEnabled = mutationsAvailable; sub.addItem(item)
                 }
             }
@@ -848,7 +851,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
     @objc private func gatewayHalt() {
         guard mutationsAvailable else { return }
         let a = NSAlert(); a.messageText = "確認：暫停所有新風險"
-        a.informativeText = "所有策略（真倉與紙上）停止新增風險：不開新倉、不加倉、不掛新單、不放寬止損。\n減倉照常：平倉、部分平倉、撤單、收緊止損仍會送出。\n記入網關帳本，網關重啟後仍在；恢復要在終端執行 fx live gateway resume --reason …"
+        a.informativeText = "所有策略（真倉與紙上）停止新增風險：不開新倉、不加倉、不掛新單、不放寬止損。\n減倉照常：平倉、部分平倉、撤單、收緊止損仍會送出。\n記入網關帳本，網關重啟後仍在；恢復用同一選單的「解除全停／熔斷…」。"
         a.alertStyle = .warning; a.addButton(withTitle: "暫停新風險"); a.addButton(withTitle: "取消")
         guard a.runModal() == .alertFirstButtonReturn, mutationsAvailable else { return }
         gatewayCLI(["gateway", "halt"]) { [weak self] obj in
@@ -857,10 +860,47 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
             self.refresh(force: true)
         }
     }
+    @objc private func gatewayRecover() {
+        guard mutationsAvailable else { return }
+        gatewayCLI(["gateway", "recovery-options"]) { [weak self] obj in
+            guard let self, let obj else { return }
+            let options = (obj["options"]?.array ?? []).compactMap(\.object)
+            let notes = (obj["notes"]?.array ?? []).compactMap(\.text)
+            guard obj["ok"]?.text == "true", !options.isEmpty else {
+                self.alert(obj["ok"]?.text == "true" ? "沒有需要解除的項目" : "無法列出可解除的項目",
+                           ([obj["message"]?.text ?? "管理器回傳無法辨識的結果。"] + notes).joined(separator: "\n")); return
+            }
+            let a = NSAlert(); a.messageText = "解除全停／熔斷"
+            a.informativeText = "選一項並寫下原因（記入網關帳本）。解除後該範圍恢復新增風險，網關下一輪處理；回撤全停要等收到 EA 淨值。"
+                + (notes.isEmpty ? "" : "\n" + notes.joined(separator: "\n"))
+            let popup = NSPopUpButton(frame: NSRect(x: 0, y: 30, width: 440, height: 26), pullsDown: false)
+            for option in options { popup.addItem(withTitle: self.menuText(option["label"]?.text ?? "未命名項目", limit: 70)) }
+            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 440, height: 24))
+            field.placeholderString = "原因（解除全停或熔斷必填；解凍可留空）"
+            let box = NSView(frame: NSRect(x: 0, y: 0, width: 440, height: 58)); box.addSubview(popup); box.addSubview(field)
+            a.accessoryView = box; a.window.initialFirstResponder = field
+            a.alertStyle = .warning; a.addButton(withTitle: "解除"); a.addButton(withTitle: "取消")
+            guard a.runModal() == .alertFirstButtonReturn, self.mutationsAvailable else { return }
+            let picked = options[max(0, popup.indexOfSelectedItem)]
+            let reason = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let strategy = picked["strategy"]?.text
+            let args: [String]
+            if picked["kind"]?.text == "unfreeze", let strategy { args = ["gateway", "unfreeze", "--", strategy] }
+            else {
+                guard !reason.isEmpty else { self.alert("未送出", "解除全停或熔斷必須寫原因。"); return }
+                args = ["gateway", "resume", "--", reason] + (strategy.map { [$0] } ?? [])
+            }
+            self.gatewayCLI(args) { [weak self] obj in
+                guard let self, let obj else { return }
+                self.alert(obj["ok"]?.text == "true" ? "已送出解除請求" : "解除未送出", obj["message"]?.text ?? "管理器回傳無法辨識的結果。")
+                self.refresh(force: true)
+            }
+        }
+    }
     @objc private func gatewayCloseAll() {
         guard mutationsAvailable else { return }
         let first = NSAlert(); first.messageText = "全部平倉（第一步）"
-        first.informativeText = "只平掉系統下的單：帶已登記策略 magic 的持倉全平、掛單全撤；紙上策略只平紙上帳。\n人手單（magic 0）與孤兒單（不明 magic）不會動。\n同時全停新風險，之後要 resume 才恢復；總開關關時只記下將平的票據、不送出。\n按「下一步」取得確認碼（60 秒內有效），之後還要再按一次確認。"
+        first.informativeText = "只平掉系統下的單：帶已登記策略 magic 的持倉全平、掛單全撤；紙上策略只平紙上帳。\n人手單（magic 0）與孤兒單（不明 magic）不會動。\n同時全停新風險，之後要用「解除全停／熔斷…」才恢復；總開關關時只記下將平的票據、不送出。\n按「下一步」取得確認碼（60 秒內有效），之後還要再按一次確認。"
         first.alertStyle = .critical; first.addButton(withTitle: "下一步"); first.addButton(withTitle: "取消")
         guard first.runModal() == .alertFirstButtonReturn, mutationsAvailable else { return }
         gatewayCLI(["gateway", "close-all-request"]) { [weak self] obj in
@@ -869,7 +909,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
                 self.alert("全部平倉未開始", obj?["message"]?.text ?? "管理器回傳無法辨識的結果。"); return
             }
             let second = NSAlert(); second.messageText = "再次確認：全部平倉"
-            second.informativeText = "確認碼 \(code)（\(obj["expires_local"]?.text ?? "60 秒內") 前有效）。\n確認後網關逐張平掉系統票據、撤掉系統掛單；人手單與孤兒單不動。\n同時全停新風險，直到 resume。"
+            second.informativeText = "確認碼 \(code)（\(obj["expires_local"]?.text ?? "60 秒內") 前有效）。\n確認後網關逐張平掉系統票據、撤掉系統掛單；人手單與孤兒單不動。\n同時全停新風險，直到用「解除全停／熔斷…」恢復。"
             second.alertStyle = .critical; second.addButton(withTitle: "確認全部平倉"); second.addButton(withTitle: "取消")
             guard second.runModal() == .alertFirstButtonReturn, self.mutationsAvailable else { return }
             self.gatewayCLI(["gateway", "close-all-confirm", code]) { [weak self] obj in
