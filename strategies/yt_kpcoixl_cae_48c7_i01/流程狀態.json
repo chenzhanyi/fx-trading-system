@@ -7,8 +7,8 @@
  "source_file": "yt_kpcoixl_cae_48c7_i01.md",
  "created": "2026-12-06T01:00:06+00:00",
  "state": "running",
- "state_note": "AI 補完模式下仍有 1 個未決問題，自動再併入一次批量授權；舊實現（strategy.py、校驗記錄.json、抽查）是按舊規則單寫的，已封存到 .versions/superseded/06-ruling-20261207-140822，接下來重新寫實現",
- "last_step": "ruling",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -377,6 +377,80 @@
     "params_sha256": "359e8130687998deb3580c27d5e8cb4af78ede12e63bcdcc0c48a26b043ab02c",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 7,
+   "step": "ruling",
+   "label": "併入裁定",
+   "started": "2026-12-07T14:10:21+00:00",
+   "finished": "2026-12-07T14:13:25+00:00",
+   "seconds": 184.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "07-ruling-20261207-141021",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 5751,
+     "staged_sha256": "054e06bba76f881068a0e3f72561115d671eab31c5ca9af71cfd40a5335b362a",
+     "archive_sha256": "6ea696d8f9775ee52c5cb62bf936034faddceae5eab26d2dcc5cf2d2b78a6bed",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261207-140821.md",
+     "staged_size_bytes": 397,
+     "staged_sha256": "23b75008382a0c8e83a31af1bc193a5472d9b86586a3394a038b01a300584b1d",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261207-141020.md",
+     "staged_size_bytes": 393,
+     "staged_sha256": "43d7b4245b3752afb986a8b633e7d0ac63bb115ecaf29e81ab511b3d56ef5740",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 392799,
+      "cached_input_tokens": 336896,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 7377,
+      "reasoning_output_tokens": 2199
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 184.2,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 392799,
+    "cached_input_tokens": 336896,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 7377,
+    "reasoning_output_tokens": 2199
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 184.2,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "61fe5dd887bb4609ade66dba94cf5589d86b3be069c0404831053efd8fa1f1d7",
+    "code_sha256": null,
+    "params_sha256": "d169e9e9767a221a61c9499c30534e2a310ccc143485675276fd05d367546fe0",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -384,31 +458,23 @@
   "errors": [],
   "n_warnings": 14,
   "warnings": [
-   "規則單第 37 行（E1）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 37 行（E1）：正文直接寫了數字「15」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 38 行（E2）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 38 行（E2）：正文直接寫了數字「15」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 49 行（F1）：正文直接寫了數字「07」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 49 行（F1）：正文直接寫了數字「22」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 55 行（S1）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 55 行（S1）：正文直接寫了數字「46」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 61 行（X1）：正文直接寫了數字「06」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 61 行（X1）：正文直接寫了數字「18」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 62 行（X2）：正文直接寫了數字「06」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 62 行（X2）：正文直接寫了數字「49」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 62 行（X2）：正文直接寫了數字「07」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 62 行（X2）：正文直接寫了數字「04」；可調的數字應進參數表、正文用反引號引用參數名"
+   "規則單第 39 行（E1）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 39 行（E1）：正文直接寫了數字「15」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 40 行（E2）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 40 行（E2）：正文直接寫了數字「15」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 51 行（F1）：正文直接寫了數字「07」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 51 行（F1）：正文直接寫了數字「22」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 57 行（S1）：正文直接寫了數字「05」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 57 行（S1）：正文直接寫了數字「46」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 63 行（X1）：正文直接寫了數字「06」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 63 行（X1）：正文直接寫了數字「18」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 64 行（X2）：正文直接寫了數字「06」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 64 行（X2）：正文直接寫了數字「49」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 64 行（X2）：正文直接寫了數字「07」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 64 行（X2）：正文直接寫了數字「04」；可調的數字應進參數表、正文用反引號引用參數名"
   ],
-  "open_questions": [
-   "Q2"
-  ],
-  "question_levels": {
-   "必答": [
-    "Q2"
-   ],
-   "可照現狀": [],
-   "引擎缺口": []
-  },
+  "open_questions": [],
+  "question_levels": {},
   "has_code": false,
   "version": 1
  },
@@ -464,12 +530,12 @@
   "prepared_sha256": "054e06bba76f881068a0e3f72561115d671eab31c5ca9af71cfd40a5335b362a",
   "prepared_size_bytes": 5751
  },
- "updated": "2026-12-07T14:10:20+00:00",
+ "updated": "2026-12-07T14:13:25+00:00",
  "queued_step": null,
  "resume_state": "review_mismatch",
  "resume_note": "2 筆不符合規則單",
  "retry_plan_id": null,
- "running_step": "ruling",
+ "running_step": "impl",
  "data_gap": null,
  "gap_reasons": [],
  "rerun_note": null,
