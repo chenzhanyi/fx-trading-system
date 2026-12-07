@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_kpcoixl_cae_48c7_i01.md",
  "created": "2026-12-06T01:00:06+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，891 筆成交",
+ "state": "review_failed",
+ "state_note": "2 筆成交算不出來，需完成核實後才能凍結",
  "last_step": "review",
  "steps": [
   {
@@ -503,6 +503,75 @@
     "verify_record_sha256": "176ac7b13a80a77a5d19666255286dada7d667123d04ddeb291cb60c84e41460",
     "result_sha256": "8ea07ce41339a5d3922ab65b4321ac0117132b1c1f63e36ab25c041d8b9a9953"
    }
+  },
+  {
+   "n": 9,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-07T14:22:29+00:00",
+   "finished": "2026-12-07T14:38:43+00:00",
+   "seconds": 974.0,
+   "outcome": "ok",
+   "message": "2 筆成交算不出來，需完成核實後才能凍結",
+   "log": "09-review-20261207-142229",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1224184,
+      "cached_input_tokens": 1146240,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 28464,
+      "reasoning_output_tokens": 6444
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 615.0,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 813578,
+      "cached_input_tokens": 729216,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 13063,
+      "reasoning_output_tokens": 3189
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 312.7,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2037762,
+    "cached_input_tokens": 1875456,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 41527,
+    "reasoning_output_tokens": 9633
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 927.7,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "61fe5dd887bb4609ade66dba94cf5589d86b3be069c0404831053efd8fa1f1d7",
+    "code_sha256": "e2e355831da7fec614508957a4347c66bc48667a5e0615fbf66a94f8f5f30539",
+    "params_sha256": "d169e9e9767a221a61c9499c30534e2a310ccc143485675276fd05d367546fe0",
+    "verify_record_sha256": "176ac7b13a80a77a5d19666255286dada7d667123d04ddeb291cb60c84e41460",
+    "result_sha256": "c03c87069e3cbe40adafaa74ab79e7acf6ef139b38a25bf54a2031e4509132bc"
+   }
   }
  ],
  "lint": {
@@ -574,7 +643,61 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261207-142308.md",
+  "sample": "抽查-v1-20261207-142303.md",
+  "verdicts": [
+   {
+    "trade": "6",
+    "verdict": "符合",
+    "reason": "頂背離做空、首次校正、止損成交與 0.77 手均吻合。"
+   },
+   {
+    "trade": "9",
+    "verdict": "符合",
+    "reason": "低位擺點以一個最小報價單位嚴格成立，底背離做多、校正、止損與 0.77 手均吻合。"
+   },
+   {
+    "trade": "455",
+    "verdict": "算不出來",
+    "reason": "X2 全平及下一筆 #456 在 05:31 開倉均吻合，欠缺 X3 所需的 #456 實際做空方向紀錄。"
+   },
+   {
+    "trade": "476",
+    "verdict": "算不出來",
+    "reason": "X2 全平及下一筆 #477 在 04:31 開倉均吻合，欠缺 X3 所需的 #477 實際做多方向紀錄。"
+   },
+   {
+    "trade": "506",
+    "verdict": "符合",
+    "reason": "頂背離做空、基準與成交價相等時維持原價位、止盈及 0.49 手均吻合。"
+   },
+   {
+    "trade": "517",
+    "verdict": "符合",
+    "reason": "頂背離做空、依實際成交價校正、首觸止損及 0.46 手均吻合。"
+   },
+   {
+    "trade": "538",
+    "verdict": "符合",
+    "reason": "底背離做多、首次校正、首觸止損與 0.53 手均吻合。"
+   },
+   {
+    "trade": "567",
+    "verdict": "符合",
+    "reason": "底背離做多、首次校正、首觸止盈與 0.51 手均吻合。"
+   }
+  ],
+  "overall": "8 筆中 6 筆符合、2 筆算不出來。兩筆反向平倉本身吻合，X3 的後續實際成交方向缺少紀錄。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "dfac53f905033c5605b1745ddd496bc433253beed7643ab3fd9a1bb4884db3c7",
+   "returncode": 0,
+   "duration_s": 6.102,
+   "stdout_sha256": "9dc86e64c450decb18c3c670ed45feea83c87e736dbcff67c5749b498d10dd48",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -624,12 +747,12 @@
   "prepared_sha256": "054e06bba76f881068a0e3f72561115d671eab31c5ca9af71cfd40a5335b362a",
   "prepared_size_bytes": 5751
  },
- "updated": "2026-12-07T14:22:29+00:00",
+ "updated": "2026-12-07T14:38:43+00:00",
  "queued_step": null,
  "resume_state": "review_mismatch",
  "resume_note": "2 筆不符合規則單",
  "retry_plan_id": null,
- "running_step": "review",
+ "running_step": null,
  "data_gap": null,
  "gap_reasons": [],
  "rerun_note": null,
