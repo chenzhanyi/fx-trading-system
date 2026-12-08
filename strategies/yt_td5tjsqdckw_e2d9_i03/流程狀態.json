@@ -7,8 +7,8 @@
  "source_file": "yt_td5tjsqdckw_e2d9_i03.md",
  "created": "2026-12-03T15:20:23+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，13 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -437,6 +437,75 @@
     "verify_record_sha256": "d8da7fac5460f7e2cc325d467a9974db358d708834da5b1ed3131dbd03ce9d46",
     "result_sha256": "b88284e6a54f3e22ac7f667bec17cded4ad8c000d8f2e7d5c7a473caabb1afed"
    }
+  },
+  {
+   "n": 8,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-08T09:03:16+00:00",
+   "finished": "2026-12-08T09:23:51+00:00",
+   "seconds": 1235.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "08-review-20261208-090316",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 2507536,
+      "cached_input_tokens": 2421888,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 40113,
+      "reasoning_output_tokens": 9179
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 858.5,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1347883,
+      "cached_input_tokens": 1242368,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 15331,
+      "reasoning_output_tokens": 3325
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 344.2,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 3855419,
+    "cached_input_tokens": 3664256,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 55444,
+    "reasoning_output_tokens": 12504
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1202.7,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "97d467e1c75f91ee82fe5db4f2f4e04bd2363c8dde02b2dfdf180b7460ebb246",
+    "code_sha256": "208ea1deb53cd15307676d665898ebe0ea55303e61a208532a979fc7beaef8a9",
+    "params_sha256": "33cdd456a057e328201e896e54f3639fe2f541a5886bdcdeef9749a3a2bd84e7",
+    "verify_record_sha256": "d8da7fac5460f7e2cc325d467a9974db358d708834da5b1ed3131dbd03ce9d46",
+    "result_sha256": "ae7ad2f063268078de1c6e2cd1466c52b783dea5cf3d780638ce8b3d1797c202"
+   }
   }
  ],
  "lint": {
@@ -494,7 +563,60 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261208-090348.md",
+  "sample": "抽查-v1-20261208-090323.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "首次反抽中的看跌吞沒成立，市價入場、全倉止損與 0.28 手均與核算一致。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "擴區生效後首觸形成看跌吞沒，歷史測試 2 次達門檻，入場、全倉止損與 0.14 手均相符。"
+   },
+   {
+    "trade": "6",
+    "verdict": "符合",
+    "reason": "未擴區的支撐首次回踩形成錘子線，市價入場、全倉止盈與 0.33 手均相符。"
+   },
+   {
+    "trade": "7",
+    "verdict": "符合",
+    "reason": "首觸根越過推進界時依 D9 先確認看漲吞沒再終止候選，入場、全倉止損與 0.22 手均相符。"
+   },
+   {
+    "trade": "8",
+    "verdict": "符合",
+    "reason": "首次回踩中的看漲吞沒成立，買價首次觸及 1.13326 全倉止損，入場與 0.44 手均相符。"
+   },
+   {
+    "trade": "9",
+    "verdict": "符合",
+    "reason": "擴區後的首次反抽形成射擊之星，市價入場、全倉止盈與 0.31 手均相符。"
+   },
+   {
+    "trade": "10",
+    "verdict": "符合",
+    "reason": "擴區後的首次反抽形成看跌吞沒，市價入場及 0.19 手相符，最後一根可用 M1 觸發全倉止損。"
+   }
+  ],
+  "overall": "7 筆抽樣成交均符合適用規則。附件截止前的 10 筆可比入場及已知出場序列與平台核算一致。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "eb702697258fcaaa412d967b18bdac81dcf383c2326c74c220efa5ff83ab7d26",
+   "returncode": 0,
+   "duration_s": 0.405,
+   "stdout_sha256": "739def14e024000c701b92b18d73ffe95328bf945317d8587be1bffc4f1409b2",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -544,12 +666,12 @@
   "prepared_sha256": "2047e5883fe8d9393ad0b5a2443d62f89e845282b2fecb477c0b5e997a97bf59",
   "prepared_size_bytes": 14637
  },
- "updated": "2026-12-08T09:03:16+00:00",
+ "updated": "2026-12-08T09:23:52+00:00",
  "queued_step": null,
  "resume_state": "cancelled",
  "resume_note": "已取消",
  "retry_plan_id": null,
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null,
  "pending_ruling": "裁定-20261208-061848.md",
  "pending_extra": "- D13 規定終止區的收盤失效檢查持續到「買壓或賣壓確認根為止」，E5 則規定送出開倉指令才消耗候選。若雙底首次出現合格買壓時仍有持倉，之後在同一次回踩內已空倉，又出現一根合格買壓，應採哪一種做法？（A）同一組雙底只在首次買壓根發出保守型訊號，錯過即結束該型態的判定。（B）後續合格買壓可以重新觸發保守型訊號，期間持續逐根檢查終止區是否失效。雙頂同理。",
