@@ -1,0 +1,59 @@
+{
+  "code": "yt_rtpm9znv_m_aa2a_i01",
+  "history": [
+    {
+      "action": "review",
+      "at": "2026-12-04T11:17:27.304260+00:00",
+      "basis": "72cefcc6b527bf371469301599a4b0cd78ba601cf6377d5cb43d62a473213f51",
+      "category": "unproven",
+      "classification": null,
+      "code": "yt_rtpm9znv_m_aa2a_i01",
+      "code_sha256": "98196f7bed0137272b0fea483cf39685cbf1d9b6dd756cc02adf47c70e75df53",
+      "evidence": {
+        "family_id": "main_-rtpm9znv-m_i01_2408a9b8c11d",
+        "files": {
+          "strategy.py": "98196f7bed0137272b0fea483cf39685cbf1d9b6dd756cc02adf47c70e75df53",
+          "來源/01-原始說明.md": "ba7e3683c8b033a95a42013ef4009393d10ecdd1cf270b924e00556424909280",
+          "凍結.json": "e3570cbfb9f85963955c6520cd48630df6156f2e612aafb6d477ca5e6c075c6d",
+          "校驗記錄.json": "75d94f14a265e71e707c71a05e680953af186709027a3d38f8a23453e59d8779",
+          "流程狀態.json": "1b47a15088ceb5b83118842497b865ecd30b4487a97654029dfd533f39800227",
+          "規則單.md": "db897fa6010caa6fc2055d9230f4778a6e1dfe3850891e91545996025f1dbb0f"
+        },
+        "historical": {
+          "anchor_reference": null,
+          "archive_available": true,
+          "archived_record": null,
+          "current_record": null,
+          "fixed_anchor": false,
+          "holdout_uses": [],
+          "issues": [],
+          "validation_pending": false,
+          "validation_uses": []
+        },
+        "source_fingerprint": "af76fb1e22c580b906e3edfcf05b7f931ac46862c6340778d5af53578356bbb9",
+        "source_key": "-RTpm9ZNV-M:I01",
+        "source_packet_sha256": "2ae6e76bec9499dbf5d826d469b65184c138e32c15813c3dcf905e3802fb0cce",
+        "source_plan": "p20261201-235735-745919",
+        "trade_count": 44,
+        "trades_sha256": "8079a7c6a8358507f1b19e8057beefed2d0bf727a2a2adba3acf2b56acb7a564",
+        "validation_used": false,
+        "verify_end": "2020-01-01T00:00:00+00:00",
+        "verify_passed": true,
+        "verify_start": "2017-01-01T00:00:00+00:00",
+        "verify_time": "2026-12-03T06:51:17+00:00"
+      },
+      "family_id": "main_-rtpm9znv-m_i01_2408a9b8c11d",
+      "note": "請人工核對原版證據。證據核對未通過：生成過程有未通過的 sheet 步驟，無從證明沒有依結果修改",
+      "previous": null,
+      "reason": "證據核對未通過：生成過程有未通過的 sheet 步驟，無從證明沒有依結果修改",
+      "revision": "942ae081be4a7c37ffff2b2bf87af337724e63e5c6c56bdb1134088a8094ff39",
+      "sha256": "53a439cce23ba7b82e4870495a38f59e74358ec5cb1443f3171148cc1d57e2a9",
+      "sheet_sha256": "031d5d062159f5afb0bc249bd4ca6c066c3f5a0bbf148e904a32b571ce572fd4",
+      "source_fingerprint": "af76fb1e22c580b906e3edfcf05b7f931ac46862c6340778d5af53578356bbb9",
+      "source_key": "-RTpm9ZNV-M:I01",
+      "status": "review",
+      "version": 1
+    }
+  ],
+  "schema": 1
+}

@@ -7,7 +7,7 @@
  "source_file": "yt_rtpm9znv_m_aa2a_i01.md",
  "created": "2026-12-02T20:24:50+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v2（range_min_bars 2–6、reward_multiple 2–4、size_fraction 0.5–1.0、stop_buffer 0.1–0.5、structure_span 2–4），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -432,6 +432,84 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "08-freeze-20261203-094012"
+  },
+  {
+   "n": 9,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T21:53:59+00:00",
+   "finished": "2026-12-08T21:59:26+00:00",
+   "seconds": 327.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（range_min_bars 2–6、reward_multiple 2–4、size_fraction 0.5–1.0、stop_buffer 0.1–0.5、structure_span 2–4），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "09-tunable-20261208-215359",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7449,
+     "staged_sha256": "ba7e3683c8b033a95a42013ef4009393d10ecdd1cf270b924e00556424909280",
+     "archive_sha256": "2ae6e76bec9499dbf5d826d469b65184c138e32c15813c3dcf905e3802fb0cce",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261203-063603.md",
+     "staged_size_bytes": 716,
+     "staged_sha256": "080398c5d4afeab87e2559f9e75dcd2cdf1408b52fc60651b151870bdd9392f4",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 89127,
+      "cached_input_tokens": 66688,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2672,
+      "reasoning_output_tokens": 1954
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 61.8,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 401357,
+      "cached_input_tokens": 355456,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3005,
+      "reasoning_output_tokens": 1448
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 78.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 490484,
+    "cached_input_tokens": 422144,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 5677,
+    "reasoning_output_tokens": 3402
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 140.3,
+   "denials": 0
   }
  ],
  "lint": {
@@ -552,7 +630,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -588,14 +666,77 @@
   "prepared_sha256": "ba7e3683c8b033a95a42013ef4009393d10ecdd1cf270b924e00556424909280",
   "prepared_size_bytes": 7449
  },
- "updated": "2026-12-03T09:40:12+00:00",
+ "updated": "2026-12-08T21:59:26+00:00",
  "queued_step": null,
- "resume_state": "review_failed",
- "resume_note": "7 筆成交算不出來，需完成核實後才能凍結",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "retry_plan_id": null,
  "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-063603.md",
  "pending_extra": "- F3「其遠端自反向區確認後首次被同向收盤突破」：若反向區確認當根已收在遠端之外，確認後第一根也收在遠端之外，是否當即算首次突破，還是須先有一根收在遠端界線上或內側，再由後續一根收穿遠端？",
- "impl_fill_used": true
+ "impl_fill_used": true,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "031d5d062159f5afb0bc249bd4ca6c066c3f5a0bbf148e904a32b571ce572fd4",
+  "from_code_sha256": "98196f7bed0137272b0fea483cf39685cbf1d9b6dd756cc02adf47c70e75df53",
+  "ranges": {
+   "range_min_bars": "2–6",
+   "reward_multiple": "2–4",
+   "size_fraction": "0.5–1.0",
+   "stop_buffer": "0.1–0.5",
+   "structure_span": "2–4"
+  },
+  "notes": {
+   "range_min_bars": "最低門檻取 2 至 6 根，用來調整形成盤整區所需的最短基底長度。",
+   "reward_multiple": "以來源所舉的 3 倍為中心，檢驗初始價格風險 2 至 4 倍的固定止盈目標。",
+   "size_fraction": "使用基礎倉位的 50% 至 100%，涵蓋有實質差距的縮倉幅度與原預設的全額倉位。",
+   "stop_buffer": "EURUSD 的 0.1 至 0.5 點等於 0.00001 至 0.00005 價格，涵蓋區域遠端外一至五個最小報價增量。",
+   "structure_span": "中心根每側取 2 至 4 根，涵蓋 5 至 9 根的局部結構窗口，並讓確認窗口始終長於次級擺點。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": false,
+  "original_screening": {
+   "screened": false,
+   "validation_seen": false
+  },
+  "counts_toward_upgrade_limit": false,
+  "sheet_sha256": "4ed5f05e85b3654a9f27fbd5ea76bd90169fe3bd998d1ad8a89edff33f49a40f",
+  "code_sha256": "73a957e17edf1b6cabd4fcdda7fcf32de0bba7b2b33659d2d21663b65cfa5c8a",
+  "trades_sha256": "8079a7c6a8358507f1b19e8057beefed2d0bf727a2a2adba3acf2b56acb7a564",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_rtpm9znv_m_aa2a_i01",
+  "symbol": "EURUSD",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "range_min_bars": "2–6",
+   "reward_multiple": "2–4",
+   "size_fraction": "0.5–1.0",
+   "stop_buffer": "0.1–0.5",
+   "structure_span": "2–4"
+  },
+  "validation_seen": false,
+  "reason_doc": null,
+  "reason_commit": null,
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_rtpm9znv_m_aa2a_i01/20261208T215501078996Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }

@@ -15,8 +15,9 @@ DEFAULTS = {
     "swing_half": 0.5,
     "stop_buffer": 0.1,
     "reward_multiple": 3,
-    "size_fraction": 1,
+    "size_fraction": 1.0,
 }
+RANGES = {'structure_span': (2, 4), 'range_min_bars': (2, 6), 'stop_buffer': (0.1, 0.5), 'reward_multiple': (2, 4), 'size_fraction': (0.5, 1.0)}
 SIDES = (1, -1)
 POINT_PRICE = float("0.0001")  # [S1] EURUSD point value from the rule sheet.
 
@@ -729,10 +730,26 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
         self.params = DEFAULTS.copy()
+        for name, value in params.items():
+            default = DEFAULTS[name]
+            bounds = RANGES.get(name)
+            if isinstance(default, bool):
+                valid_type = isinstance(value, bool)
+            elif bounds is not None and all(isinstance(bound, int) for bound in bounds):
+                valid_type = isinstance(value, int) and not isinstance(value, bool)
+            else:
+                valid_type = isinstance(value, (int, float)) and not isinstance(value, bool)
+            if bounds is None:
+                if not valid_type or value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+            if not valid_type:
+                raise ValueError(f"{name} 的參數型別無效")
+            lower, upper = bounds
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 和 {upper}（含端點）")
+            self.params[name] = value
         self.h1 = Market(self.params["structure_span"], self.params["inducement_span"])
         self.h4 = Market(self.params["structure_span"], 0)
         self.order_zone = None
@@ -787,3 +804,4 @@ class Strategy:
         # [E4] Omitting expiry keeps the order live until fill or cancellation.
         return PlaceOrder("limit", direction, entry, stop, target,
                           size_factor=self.params["size_fraction"], indicators=snap)  # [P1]
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
