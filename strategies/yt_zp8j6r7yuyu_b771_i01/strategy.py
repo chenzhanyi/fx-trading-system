@@ -27,15 +27,16 @@ DEFAULTS = {
     "stop_atr_buffer": 0.5,
     "trail_atr_buffer": 0.3,
     "partial_fraction": 0.5,
-    "size_factor": 1,
+    "size_factor": 1.0,
     "lot_step": 0.01,
     "min_lot": 0.01,
 }
+RANGES = {'swing_span': (1, 3), 'daily_lookback': (15, 30), 'zone_lookback': (90, 150), 'micro_lookback': (36, 72), 'zone_tests': (2, 4), 'ema_period': (40, 65), 'macd_fast': (8, 16), 'macd_slow': (20, 34), 'macd_signal': (6, 12), 'rsi_period': (10, 20), 'rsi_upper': (65, 80), 'rsi_lower': (20, 35), 'atr_period': (10, 20), 'zone_atr_band': (0.3, 0.75), 'retest_atr_band': (0.05, 0.2), 'body_fraction': (0.5, 0.75), 'stop_atr_buffer': (0.25, 0.75), 'trail_atr_buffer': (0.15, 0.45), 'partial_fraction': (0.3, 0.7), 'size_factor': (0.5, 1.0)}
 
 # [X2] 一個 H1 的分鐘數；由時間單位換算，並非可調參數。
 M1_PER_H1 = int(np.timedelta64(1, "h") / np.timedelta64(1, "m"))
-# [D3] 固定 RSI 上下限之和為百分比尺度，兩者均不允許調參。
-RSI_SCALE = DEFAULTS["rsi_upper"] + DEFAULTS["rsi_lower"]
+# [D3] RSI 使用 0 至 100 的百分比尺度。
+RSI_SCALE = 100
 
 
 def ema_state():
@@ -102,11 +103,26 @@ class Strategy:
             raise ValueError(f"未知參數：{sorted(unknown)}")
         p = dict(DEFAULTS)
         for name, value in params.items():
-            # 參數表全部固定；布林值不可冒充數值，非有限值亦不接受。
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
-                raise ValueError(f"{name} 只接受固定數值 {DEFAULTS[name]}")
-            if not math.isfinite(value) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
+            if name not in RANGES:
+                default = p[name]
+                if isinstance(default, bool):
+                    valid = value is default
+                else:
+                    valid = (isinstance(value, (int, float)) and not isinstance(value, bool)
+                             and value == default)
+                if not valid:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            lower, upper = RANGES[name]
+            whole_number = isinstance(lower, int) and isinstance(upper, int)
+            numeric_type = int if whole_number else (int, float)
+            if isinstance(value, bool) or not isinstance(value, numeric_type):
+                expected = "整數" if whole_number else "數值"
+                raise ValueError(f"{name} 只接受{expected}")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 與 {upper} 之間")
+            p[name] = value
         self.params = p
         # [D1] [D2] [D3] 所有跨判定狀態均在唯一初始化鉤子顯式建立。
         self.daily = period_state(p["daily_lookback"])
@@ -714,3 +730,4 @@ class Strategy:
             return self.manage_position(ctx, previous_decision)
         # [D5] 歷史僅重建擺點及 H4 區；H1 事件只從本次最新一根開始登記。
         return self.seek_entry(ctx)
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c

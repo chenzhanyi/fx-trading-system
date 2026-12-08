@@ -7,7 +7,7 @@
  "source_file": "yt_zp8j6r7yuyu_b771_i01.md",
  "created": "2026-11-16T09:50:10+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v3（atr_period 10–20、body_fraction 0.5–0.75、daily_lookback 15–30、ema_period 40–65、macd_fast 8–16、macd_signal 6–12、macd_slow 20–34、micro_lookback 36–72、partial_fraction 0.3–0.7、retest_atr_band 0.05–0.2、rsi_lower 20–35、rsi_period 10–20、rsi_upper 65–80、size_factor 0.5–1.0、stop_atr_buffer 0.25–0.75、swing_span 1–3、trail_atr_buffer 0.15–0.45、zone_atr_band 0.3–0.75、zone_lookback 90–150、zone_tests 2–4），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -276,6 +276,84 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "06-freeze-20261116-103941"
+  },
+  {
+   "n": 7,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T18:11:11+00:00",
+   "finished": "2026-12-08T18:17:25+00:00",
+   "seconds": 374.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v3（atr_period 10–20、body_fraction 0.5–0.75、daily_lookback 15–30、ema_period 40–65、macd_fast 8–16、macd_signal 6–12、macd_slow 20–34、micro_lookback 36–72、partial_fraction 0.3–0.7、retest_atr_band 0.05–0.2、rsi_lower 20–35、rsi_period 10–20、rsi_upper 65–80、size_factor 0.5–1.0、stop_atr_buffer 0.25–0.75、swing_span 1–3、trail_atr_buffer 0.15–0.45、zone_atr_band 0.3–0.75、zone_lookback 90–150、zone_tests 2–4），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "07-tunable-20261208-181111",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 13470,
+     "staged_sha256": "9d8467f88fd26f44033f5ad283a93c18de6f5103dca09d238a64a25e6b649c0f",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261116-101203.md",
+     "staged_size_bytes": 973,
+     "staged_sha256": "a743be5559e01f2b9718641c5c6afc218fad5df6ff1bfa15bc8dd61ff98982cd",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 60429,
+      "cached_input_tokens": 29696,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2435,
+      "reasoning_output_tokens": 1164
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 58.5,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 302018,
+      "cached_input_tokens": 262016,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3069,
+      "reasoning_output_tokens": 1741
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 78.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 362447,
+    "cached_input_tokens": 291712,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 5504,
+    "reasoning_output_tokens": 2905
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 136.6,
+   "denials": 0
   }
  ],
  "lint": {
@@ -383,13 +461,125 @@
   "plan": "p20261116-063416-037343",
   "title": "日线趋势与MACD偏见叠加4小时图多次测试支阻转换区与50 EMA共振、1小时图微观趋势突破回踩（Break & Retest）及4小时摆动低点分步移动止损策略"
  },
- "updated": "2026-11-16T10:39:41+00:00",
+ "updated": "2026-12-08T18:17:25+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261116-101203.md",
  "pending_extra": "- X3 要求「按品種手數步長向下計算本次欲平的手數。若該手數低於品種最小手，將本次指令改成市價全平」。但 src/fx/backtest/strategy.py 中 ctx.symbol 只有品種名稱，ctx 與 PositionView 均未提供手數步長或最小手；Close 的協議則規定不足最小手時拒單，並非自動全平。請由平台透過允許的 ctx 接口提供這兩項規格，或在規則單參數表明定其數值；目前不能自行假定，也不能以拒單後重試取代發指令前的判斷。",
- "impl_fill_used": true
+ "impl_fill_used": true,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "A",
+  "from_version": 2,
+  "to_version": 3,
+  "from_sheet_sha256": "4533c199619ad00db194f3844182b9d947cba92eb675f3693fe392829411a943",
+  "from_code_sha256": "91992891e583f7ffed11132cbd62483f70f0fbe87d8b2cea5383b6bb9996e8aa",
+  "ranges": {
+   "atr_period": "10–20",
+   "body_fraction": "0.5–0.75",
+   "daily_lookback": "15–30",
+   "ema_period": "40–65",
+   "macd_fast": "8–16",
+   "macd_signal": "6–12",
+   "macd_slow": "20–34",
+   "micro_lookback": "36–72",
+   "partial_fraction": "0.3–0.7",
+   "retest_atr_band": "0.05–0.2",
+   "rsi_lower": "20–35",
+   "rsi_period": "10–20",
+   "rsi_upper": "65–80",
+   "size_factor": "0.5–1.0",
+   "stop_atr_buffer": "0.25–0.75",
+   "swing_span": "1–3",
+   "trail_atr_buffer": "0.15–0.45",
+   "zone_atr_band": "0.3–0.75",
+   "zone_lookback": "90–150",
+   "zone_tests": "2–4"
+  },
+  "notes": {
+   "atr_period": "圍繞 14 根調整 H4 Wilder ATR 的反應速度，保留短期波幅尺度。",
+   "body_fraction": "要求突破 K 線實體至少佔全幅的一半，容許測試更嚴格的實體門檻。",
+   "daily_lookback": "以約三至六個交易週的日線窗口判斷高低點方向。",
+   "ema_period": "圍繞作者指定的 H4 EMA 50 根調整平滑程度，維持同一波段尺度。",
+   "macd_fast": "圍繞 12 根調整日線快 EMA 的反應速度，上限低於慢週期的下限。",
+   "macd_signal": "圍繞 9 根調整 MACD 信號線的平滑程度，涵蓋約一至兩個半交易週。",
+   "macd_slow": "以 20 至 34 根保留數週日線尺度，下限高於快週期的上限。",
+   "micro_lookback": "以約一天半至三個交易日的 H1 根數辨識近期回調結構。",
+   "partial_fraction": "讓第一目標減倉與後續餘倉各佔原持倉至少三成，實際手數仍依 X3 處理。",
+   "retest_atr_band": "以突破時 H4 ATR 的 5% 至 20% 調整 H1 回測突破價的容差。",
+   "rsi_lower": "在 30 附近調整空單的超賣門檻，範圍與上界以 RSI 中線對稱。",
+   "rsi_period": "圍繞作者指定的 14 根調整日線 RSI，涵蓋約兩至四個交易週。",
+   "rsi_upper": "在 70 附近調整多單的超買門檻，整段維持在 RSI 中線上方。",
+   "size_factor": "允許以平台基礎倉位的半倉至全倉入場，維持平台基礎倉位為上限。",
+   "stop_atr_buffer": "以四分之一至四分之三倍 H4 ATR 調整初始止損，止損仍設在擺點外側。",
+   "swing_span": "允許用三至七根 K 線辨識局部擺點，保留左右等寬且右側收盤後才確認的結構。",
+   "trail_atr_buffer": "保留新 H4 擺點外的正緩衝，移動止損仍受 S4 的單向收緊條件約束。",
+   "zone_atr_band": "以不足一倍 H4 ATR 的半寬，同步調整支阻區寬度與觸區時的 EMA 距離容差。",
+   "zone_lookback": "以約三至五個交易週的 H4 根數，同步調整歷史測試、擺點回看與突破區期限。",
+   "zone_tests": "計入候選中心，要求至少兩個不同擺點，以保留多次測試的要求。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": true,
+  "original_screening": {
+   "screened": true,
+   "validation_seen": true,
+   "nine_year_window": true,
+   "record_ruleset": "two_round_v2",
+   "record_sha256": "50c1dc7618083932ac1b4a89433309bb28312bf7de375d7c3c35643904041bca"
+  },
+  "counts_toward_upgrade_limit": false,
+  "reason_doc": "strategies/yt_zp8j6r7yuyu_b771_i01/screen_v2_upgrade_yt_zp8j6r7yuyu_b771_i01_v3.json",
+  "sheet_sha256": "3c46ca7415fdccaddbcc73cced83fe267c27028cbcf70e6510994ea63d10bd3f",
+  "code_sha256": "0f1703c3a011b8cba92422d387c050a2c4407ea48d654a9c4700007bb7a5156b",
+  "trades_sha256": "d321673e5a6dce1382858a47f36d57b91caa70d54d5c985a4267b86207928d0c",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_zp8j6r7yuyu_b771_i01",
+  "symbol": "EURUSD",
+  "from_kind": "A",
+  "from_version": 2,
+  "to_version": 3,
+  "ranges": {
+   "atr_period": "10–20",
+   "body_fraction": "0.5–0.75",
+   "daily_lookback": "15–30",
+   "ema_period": "40–65",
+   "macd_fast": "8–16",
+   "macd_signal": "6–12",
+   "macd_slow": "20–34",
+   "micro_lookback": "36–72",
+   "partial_fraction": "0.3–0.7",
+   "retest_atr_band": "0.05–0.2",
+   "rsi_lower": "20–35",
+   "rsi_period": "10–20",
+   "rsi_upper": "65–80",
+   "size_factor": "0.5–1.0",
+   "stop_atr_buffer": "0.25–0.75",
+   "swing_span": "1–3",
+   "trail_atr_buffer": "0.15–0.45",
+   "zone_atr_band": "0.3–0.75",
+   "zone_lookback": "90–150",
+   "zone_tests": "2–4"
+  },
+  "validation_seen": true,
+  "reason_doc": "strategies/yt_zp8j6r7yuyu_b771_i01/screen_v2_upgrade_yt_zp8j6r7yuyu_b771_i01_v3.json",
+  "reason_commit": "00ffc454fd6aa6671f61c02d00ca8f164911f96c",
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_zp8j6r7yuyu_b771_i01/20261208T181210097035Z-v2",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }
