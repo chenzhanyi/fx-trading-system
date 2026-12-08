@@ -10,9 +10,9 @@ from fx.indicators import rma, sma
 
 
 DEFAULTS = {
-    "major_pivot_span": 5,
-    "minor_pivot_span": 2,
-    "sma_period": 50,
+    "major_pivot_span": 4,
+    "minor_pivot_span": 3,
+    "sma_period": 40,
     "rsi_period": 14,
     "rsi_midline": 50,
     "hammer_shadow_ratio": 2,
