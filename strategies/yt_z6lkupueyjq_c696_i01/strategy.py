@@ -466,7 +466,8 @@ class Strategy:
             snap["upper_spike_center"] = latest.center.index
             snap["upper_spike_confirmed"] = latest.confirmed.index
             add_prices(
-                snap, upper_spike=price(ctx, latest.price.raw - prior.price.raw),
+                snap, swing_high_older=self.high_swings[-(2 + 1)].price,
+                upper_spike=price(ctx, latest.price.raw - prior.price.raw),
                 upper_spike_cap=latest.center.tolerance,
                 upper_spike_close=latest.center.close,
                 upper_spike_confirm_close=latest.confirmed.close,
@@ -574,10 +575,13 @@ class Strategy:
         # [D2] 只在指定品種的 D1 收盤判定。
         if ctx.symbol != "EURUSD" or ctx.timeframe != "D1":
             return None
-        if ctx.position is not None or ctx.order is not None:  # [F4] [S3] [X3]
-            return None
         bars = ctx.bars("D1", self.lookback)
         if len(bars) < self.lookback:  # [F4]
+            return None
+
+        # [D2] [E5] [E6] 只在平台交付信號根的收盤時刻判定一次。
+        close_times = bars["close_time"].to_numpy()
+        if ctx.now != close_times[-1] or self.last_close_time == close_times[-1]:
             return None
 
         columns = {
@@ -589,7 +593,6 @@ class Strategy:
             (columns[f"bid_{field}"] + columns[f"ask_{field}"]) / 2
             for field in ("high", "low", "close")
         )
-        close_times = bars["close_time"].to_numpy()
         last = len(bars) - 1
         window_start = last - self.params["structure_bars"]
         ma_period, atr_period = self.params["ma_period"], self.params["atr_period"]
@@ -621,6 +624,9 @@ class Strategy:
                 and np.isfinite(atr_values[atr_period:]).all()):
             return None  # [F4]
 
+        # [F4] [S3] [X3] 持倉或掛單時仍更新結構，保護價由引擎執行。
+        can_enter = ctx.position is None and ctx.order is None
+        result = None
         for offset in range(start, last + 1):
             index = self.history[-1].index + 1 if self.history else offset
             average = price(ctx, moving[offset - ma_start])
@@ -639,20 +645,20 @@ class Strategy:
                 band_for(ctx, average, tolerance), prev_ma,
             )
             hits = ma_tests(bar)
-            if offset != last:
-                self.advance_structures(ctx, bar, hits)
-                self.last_close_time = close_times[offset]
-                continue
-            # [D2] 信號根留在歷史狀態之外，下一次判定才登記。
-            result = self.signal(
-                ctx, bar, self.history[-1], hits, high, low,
-                columns["bid_close"], columns["ask_close"],
-            )
-            if result is not None:
-                open_times = bars["open_time"].to_numpy()
-                result.indicators.update(
-                    bar_open_time=str(open_times[-1]), bar_open_time_prev=str(open_times[-2]),
-                    bar_close_time=str(close_times[-1]), bar_close_time_prev=str(close_times[-2]),
+            # [D2] [E5] [E6] 先以 t 之前的窗口判定，再登記 t 供下一次使用。
+            if offset == last and can_enter:
+                result = self.signal(
+                    ctx, bar, self.history[-1], hits, high, low,
+                    columns["bid_close"], columns["ask_close"],
                 )
-            return result
+            self.advance_structures(ctx, bar, hits)
+            self.last_close_time = close_times[offset]
+
+        if result is not None:
+            open_times = bars["open_time"].to_numpy()
+            result.indicators.update(
+                bar_open_time=str(open_times[-1]), bar_open_time_prev=str(open_times[-2]),
+                bar_close_time=str(close_times[-1]), bar_close_time_prev=str(close_times[-2]),
+            )
+        return result
 # fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
