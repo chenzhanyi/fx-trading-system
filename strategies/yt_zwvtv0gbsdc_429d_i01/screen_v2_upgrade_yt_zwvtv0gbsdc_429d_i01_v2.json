@@ -1,0 +1,50 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T22:11:08.112476+00:00",
+  "development_only": true,
+  "family_id": "main_zwvtv0gbsdc_i01_2b3f7aa0f05d",
+  "from_code_sha256": "963008105f710d945d2b5ae2e8f1b35f26b66eaec33f187a3b00ef47fa51f52a",
+  "from_frozen_at": "2026-12-04T15:33:52.511314+00:00",
+  "from_sheet_sha256": "f4679ee628975448b6d3e669fe3ada9003de8a6c4325aba1c7f0ba4a120b7928",
+  "from_strategy_code": "yt_zwvtv0gbsdc_429d_i01",
+  "from_version": 1,
+  "from_version_id": "yt_zwvtv0gbsdc_429d_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "963008105f710d945d2b5ae2e8f1b35f26b66eaec33f187a3b00ef47fa51f52a",
+    "from_kind": "A",
+    "from_sheet_sha256": "f4679ee628975448b6d3e669fe3ada9003de8a6c4325aba1c7f0ba4a120b7928",
+    "from_version": 1,
+    "notes": {
+      "reward_risk": "以來源 R06 列出的 2 倍與 3 倍為端點，沿用 X2 的參考風險距離。",
+      "size_fraction": "允許使用半額至全額的基礎倉位，上限符合引擎的比例限制。",
+      "stop_buffer": "以 1 至 5 格報價位向外放置止損，等於 0.1 至 0.5 點。",
+      "swing_radius": "每側 1 至 4 根對應 3 至 9 根的局部視窗，讓 H1 與 M5 的波段確認有不同靈敏度。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "507b9b61a147556dd7e160972226cae42d0ba7ab2210e5d817423c79133f4716",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "reward_risk": "2–3",
+      "size_fraction": "0.5–1.0",
+      "stop_buffer": "0.001–0.005",
+      "swing_radius": "1–4"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "XAUUSD",
+  "target_version_id": "yt_zwvtv0gbsdc_429d_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：reward_risk=2–3、size_fraction=0.5–1.0、stop_buffer=0.001–0.005、swing_radius=1–4；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（size_fraction 1.0，數值不變）"
+}
