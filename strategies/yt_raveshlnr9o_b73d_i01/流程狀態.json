@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_raveshlnr9o_b73d_i01.md",
  "created": "2026-12-01T14:22:48+00:00",
- "state": "sheet_failed",
- "state_note": "規則單有 2 個錯誤；舊實現（strategy.py、校驗記錄.json、抽查）是按舊規則單寫的，已封存到 .versions/superseded/09-ruling-20261208-104131，接下來重新寫實現",
- "last_step": "sheet",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -543,14 +543,78 @@
     "params_sha256": "fe85fa302ebf7f0c8656d186a1c65f3ccd69c912ec6d342d120bbef92557a465",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 10,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-08T21:31:48+00:00",
+   "finished": "2026-12-08T21:32:48+00:00",
+   "seconds": 60.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "10-sheet-20261208-213148",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 12611,
+     "staged_sha256": "11af420e48297286cae82da20b5e337a687df956ff5cde6b4e6030da0f400adf",
+     "archive_sha256": "b40fcaeed7416de1240c63add41f28d7c856e434b846efb7b0c087efb2204bd4",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261208-085329.md",
+     "staged_size_bytes": 891,
+     "staged_sha256": "8ffedd5d531eca126c5777f903ebaed295a165169f6fab092149a06c8c6ad8bb",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 279180,
+      "cached_input_tokens": 233472,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2377,
+      "reasoning_output_tokens": 995
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 60.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 279180,
+    "cached_input_tokens": 233472,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 2377,
+    "reasoning_output_tokens": 995
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 60.6,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "87747bb85744301edec85f65e9d8d1600f12e9913086ea5ae15c4dc34bf13d7b",
+    "code_sha256": null,
+    "params_sha256": "1b291d7af415b0fae2adc279e2b644f8eac557ab8fd53ee60fa65e7218d7126a",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
-  "ok": false,
-  "errors": [
-   "規則單第 70 行（atr_multiplier）：atr_multiplier 的預設值是整數，允許範圍兩端也要寫整數",
-   "規則單第 71 行（size_factor）：size_factor 的預設值是整數，允許範圍兩端也要寫整數"
-  ],
+  "ok": true,
+  "errors": [],
   "n_warnings": 0,
   "warnings": [],
   "open_questions": [],
@@ -576,7 +640,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -612,11 +676,11 @@
   "prepared_sha256": "11af420e48297286cae82da20b5e337a687df956ff5cde6b4e6030da0f400adf",
   "prepared_size_bytes": 12611
  },
- "updated": "2026-12-08T10:43:56+00:00",
+ "updated": "2026-12-08T21:32:48+00:00",
  "queued_step": null,
- "resume_state": "review_unclear",
- "resume_note": "2 筆成交算不出來，其中 2 筆因規則含糊：規則 D5：啟動時，首次有截至當前根的連續 `atr_period` 根完整資料即建立初值。；抽查建議補完：從回測首個可判定的 D1 收盤起，首次有截至當前根的連續 `atr_period` 根有限中間價高、低、收資料時，以該窗口建立 ATR 初值，窗口可含已收盤的暖機根。（成交 #2、#3）",
- "running_step": null,
+ "resume_state": "sheet_failed",
+ "resume_note": "規則單有 2 個錯誤；舊實現（strategy.py、校驗記錄.json、抽查）是按舊規則單寫的，已封存到 .versions/superseded/09-ruling-20261208-104131，接下來重新寫實現",
+ "running_step": "impl",
  "rerun_note": null,
  "mismatch_rounds": 2,
  "auto_next_at": null,
@@ -625,5 +689,7 @@
  "rule_fill_rounds": 1,
  "repair_pending_verify": false,
  "repair_pending_impl": false,
- "repair_verify_range": null
+ "repair_verify_range": null,
+ "data_gap": null,
+ "gap_reasons": []
 }
