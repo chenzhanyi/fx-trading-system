@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_fomjlclj8lc_954f_i01.md",
  "created": "2026-12-05T21:11:48+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，92 筆成交",
+ "state": "review_unclear",
+ "state_note": "2 筆成交算不出來，其中 2 筆因規則含糊：規則 D3：從首次判定可取的最早一根 H1 開始，按收盤時間依序計算。；抽查建議補完：首次判定時，從本次暖機資料中截至該時已收盤的最早一根 H1 起算 Wilder ATR，所需數據表的 200 根作為開倉所需的最低歷史根數，之後按 D3 逐根更新。（成交 #1、#2）",
  "last_step": "review",
  "steps": [
   {
@@ -281,6 +281,75 @@
     "verify_record_sha256": "ae8eed2ee003f5e29adaf315274e44fa945d54ed8b5c0f963f7b01c020c93512",
     "result_sha256": "e0b03f41df68ed906217eb6903a2b2286b54460658eb055f5d60434ba72cb05a"
    }
+  },
+  {
+   "n": 6,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-08T07:46:00+00:00",
+   "finished": "2026-12-08T08:03:09+00:00",
+   "seconds": 1029.0,
+   "outcome": "ok",
+   "message": "2 筆成交算不出來，其中 2 筆因規則含糊：規則 D3：從首次判定可取的最早一根 H1 開始，按收盤時間依序計算。；抽查建議補完：首次判定時，從本次暖機資料中截至該時已收盤的最早一根 H1 起算 Wilder ATR，所需數據表的 200 根作為開倉所需的最低歷史根數，之後按 D3 逐根更新。（成交 #1、#2）",
+   "log": "06-review-20261208-074600",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1037872,
+      "cached_input_tokens": 927872,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 30824,
+      "reasoning_output_tokens": 8851
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 651.1,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 945441,
+      "cached_input_tokens": 868480,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 15086,
+      "reasoning_output_tokens": 3632
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 327.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 1983313,
+    "cached_input_tokens": 1796352,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 45910,
+    "reasoning_output_tokens": 12483
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 978.5,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "d060b153e9879c8af6278c716e7d7dca373742806cf784aa3eaab627194002da",
+    "code_sha256": "0b1aa67f296184977c1d6f21d04e334de5567cc2814d695f4ea4d06595ab9ae5",
+    "params_sha256": "150505cedfdc478ad43e5aebdd651adde613b41c2df1490e97d264c6c100ac14",
+    "verify_record_sha256": "ae8eed2ee003f5e29adaf315274e44fa945d54ed8b5c0f963f7b01c020c93512",
+    "result_sha256": "74e27980d885dc33956489416868e574fbdb029905de1cbd0dc17dfa1d77069e"
+   }
   }
  ],
  "lint": {
@@ -337,8 +406,65 @@
    "2020-01-01"
   ]
  },
- "blocked_issues": [],
- "review": null,
+ "blocked_issues": [
+  "規則 D3：從首次判定可取的最早一根 H1 開始，按收盤時間依序計算。；抽查建議補完：首次判定時，從本次暖機資料中截至該時已收盤的最早一根 H1 起算 Wilder ATR，所需數據表的 200 根作為開倉所需的最低歷史根數，之後按 D3 逐根更新。（成交 #1、#2）"
+ ],
+ "review": {
+  "report": "抽查報告-20261208-074649.md",
+  "sample": "抽查-v1-20261208-074615.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "算不出來",
+    "reason": "D3 的兩個起算口徑分別算得原始止損 1.04581995968372 與 1.04581995969587，只有首次 200 根的口徑與未取整成交索引相符。",
+    "cause": "規則含糊",
+    "clause": "D3：從首次判定可取的最早一根 H1 開始，按收盤時間依序計算。",
+    "suggestion": "首次判定時，從本次暖機資料中截至該時已收盤的最早一根 H1 起算 Wilder ATR，所需數據表的 200 根作為開倉所需的最低歷史根數，之後按 D3 逐根更新。"
+   },
+   {
+    "trade": "2",
+    "verdict": "算不出來",
+    "reason": "D3 的兩個起算口徑分別算得原始止損 1.05557398355397 與 1.05557398355401，只有首次 200 根的口徑與未取整成交索引相符。",
+    "cause": "規則含糊",
+    "clause": "D3：從首次判定可取的最早一根 H1 開始，按收盤時間依序計算。",
+    "suggestion": "首次判定時，從本次暖機資料中截至該時已收盤的最早一根 H1 起算 Wilder ATR，所需數據表的 200 根作為開倉所需的最低歷史根數，之後按 D3 逐根更新。"
+   },
+   {
+    "trade": "24",
+    "verdict": "符合",
+    "reason": "多方回調與吞沒成立，10:00 市價進場、19:47 首次止損及 0.14 手均與核算相符。"
+   },
+   {
+    "trade": "29",
+    "verdict": "符合",
+    "reason": "空方回調與吞沒成立，18:00 市價進場、翌日 14:50 首次止盈及 0.30 手均與核算相符。"
+   },
+   {
+    "trade": "49",
+    "verdict": "符合",
+    "reason": "空方回調與吞沒成立，09:00 市價進場、12 月 18 日 08:39 首次止損及 0.10 手均與核算相符。"
+   },
+   {
+    "trade": "50",
+    "verdict": "符合",
+    "reason": "多方回調與吞沒成立，19:00 市價進場、翌日 15:20 首次止盈及 0.26 手均與核算相符。"
+   },
+   {
+    "trade": "92",
+    "verdict": "符合",
+    "reason": "多方入場及 0.36 手相符，持倉至最後一根 M1 仍未觸發止損或止盈，按引擎第 5 條於 22:00 以 1.12076 強平。"
+   }
+  ],
+  "overall": "7 筆樣本中 5 筆符合，2 筆因 D3 未明定 ATR 起算範圍而無法判定原始保護價是否合規。兩種口徑的成交方向、進出場時刻、出場原因及手數均與樣本一致。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "7ba7da8cdf40a2f9062a7c357a1f29ad439b8810addae4fea6ba131140537023",
+   "returncode": 0,
+   "duration_s": 1.568,
+   "stdout_sha256": "c500c241f41294550aff8db786945b02d84b69611d85ac65e83f2d99bd6f9af5",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -388,12 +514,12 @@
   "prepared_sha256": "3ddb7ae876b26aceed762c9f290d9efa1f9576b49fe7a084eb80b5eb977925f4",
   "prepared_size_bytes": 15139
  },
- "updated": "2026-12-08T07:46:00+00:00",
+ "updated": "2026-12-08T08:03:09+00:00",
  "queued_step": null,
  "resume_state": "cancelled",
  "resume_note": "已取消",
  "retry_plan_id": null,
- "running_step": "review",
+ "running_step": null,
  "data_gap": null,
  "gap_reasons": [],
  "rerun_note": null,
