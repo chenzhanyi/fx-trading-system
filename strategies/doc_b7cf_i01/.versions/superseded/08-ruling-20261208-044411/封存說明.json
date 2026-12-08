@@ -1,0 +1,109 @@
+{
+ "reason": "「併入裁定」產出了新規則單，這些是按舊規則單寫的實現及其校驗、抽查",
+ "step": "ruling",
+ "step_n": 8,
+ "time": "2026-12-08T04:46:34+00:00",
+ "files": [
+  "strategy.py",
+  "校驗記錄.json",
+  "抽查"
+ ],
+ "verify_before": {
+  "passed": true,
+  "n_trades": 106,
+  "zero_trades": false,
+  "text": "PROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T10:17:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T10:17:00+00:00 event=end elapsed_seconds=1.513 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-17T00:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-17T00:59:00+00:00 event=end elapsed_seconds=2.190 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-08-03T01:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-08-03T01:00:00+00:00 event=end elapsed_seconds=2.668 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T03:03:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T03:03:00+00:00 event=end elapsed_seconds=2.889 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-22T10:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-22T10:01:00+00:00 event=end elapsed_seconds=3.752 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T09:28:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T09:28:00+00:00 event=end elapsed_seconds=4.448 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-10-31T17:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-10-31T17:00:00+00:00 event=end elapsed_seconds=4.896 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-12T14:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-12T14:01:00+00:00 event=end elapsed_seconds=5.066 passed=true\n  通過：截斷測試——11 個截斷點全部一致（其中 5 個切在持倉中、3 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=30.948\n  通過：試跑成交數——106 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.001\n校驗基礎倉位為每筆風險 1.0%（平台預設）。\n結論：全部通過。共 106 筆成交（多 64、空 42），出場原因：止損。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/doc_b7cf_i01/校驗記錄.json",
+  "outcome": "completed",
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  },
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 6 個參數、6 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 106 筆成交、0 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "11 個截斷點全部一致（其中 5 個切在持倉中、3 個切在入場信號已出而尚未成交時）"
+   },
+   {
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "106 筆成交"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
+ },
+ "review_before": {
+  "report": "抽查報告-20261208-041902.md",
+  "sample": "抽查-v1-20261208-041839.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "算不出來",
+    "reason": "F3 的兩種初始化時點均通過入場條件，但 S1 初始止損分別為 1158.76232457 與樣本的 1158.76347435，並影響 S4 改單及 X1 出場價。",
+    "cause": "規則含糊",
+    "clause": "F3：首次取得該根數的完整已收盤窗口時，初始化 D2、D3，並允許使用該窗口末根作為信號。",
+    "suggestion": "從首個具判定資格的 H4 收盤時點開始檢查，首次有足夠根數時用截至該時點最近的所需根數已收盤 H4（可含暖機資料）初始化 D2、D3，允許用窗口末根作為信號，之後逐根遞推。"
+   },
+   {
+    "trade": "2",
+    "verdict": "算不出來",
+    "reason": "F3 的兩種初始化時點均通過入場條件，但 S1 初始止損分別為 1200.88780426 與樣本的 1200.88783705，並影響 S4 改單及 X1 出場價。",
+    "cause": "規則含糊",
+    "clause": "F3：首次取得該根數的完整已收盤窗口時，初始化 D2、D3，並允許使用該窗口末根作為信號。",
+    "suggestion": "從首個具判定資格的 H4 收盤時點開始檢查，首次有足夠根數時用截至該時點最近的所需根數已收盤 H4（可含暖機資料）初始化 D2、D3，允許用窗口末根作為信號，之後逐根遞推。"
+   },
+   {
+    "trade": "12",
+    "verdict": "符合",
+    "reason": "多單入場與 0.12 手相符，5 次追蹤改單及 1252.89473363 止損成交均與樣本一致。"
+   },
+   {
+    "trade": "14",
+    "verdict": "符合",
+    "reason": "空單入場與 0.08 手相符，8 次下移止損及 1255.13913601 止損成交均與樣本一致。"
+   },
+   {
+    "trade": "17",
+    "verdict": "符合",
+    "reason": "多單入場與 0.10 手相符，16 次追蹤改單及 1248.47244254 止損成交均與樣本一致。"
+   },
+   {
+    "trade": "69",
+    "verdict": "符合",
+    "reason": "空單入場與 0.15 手相符，5 根持倉 H4 收盤均維持原止損，並於 1241.14269077 止損成交。"
+   },
+   {
+    "trade": "105",
+    "verdict": "符合",
+    "reason": "多單入場與 0.12 手相符，下一根 H4 收盤前已於初始止損 1473.6345578 成交。"
+   }
+  ],
+  "overall": "7 筆樣本中 5 筆符合，2 筆因 F3 未指定首次初始化的判定時點而算不出來。兩種時點在這兩筆的入場資格及止損觸發時點一致，未取整的止損與成交價有差異。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "605f865c4945b319ea725f9fe190eaf9bba2911641cef2665ec2f0f99b4beeff",
+   "returncode": 0,
+   "duration_s": 0.528,
+   "stdout_sha256": "833dad67de8a663d83e520a9e766341c28650045bc2d02cae16573b9985d77a4",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ }
+}
