@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_ey5mwff108s_e35c_i01.md",
  "created": "2026-11-16T08:45:06+00:00",
- "state": "tunable_failed",
- "state_note": "lint 有錯誤：size_factor 的預設值是整數，允許範圍兩端也要寫整數",
- "last_step": "tunable",
+ "state": "frozen",
+ "state_note": "已轉成可調參數 v2（fast_period 11–18、size_factor 0.5–1.0、slow_period 22–32、stop_distance 170–230、target_distance 340–460、trend_period 40–65），預設值下成交與原版逐筆相同；接著自動登記調參",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -412,6 +412,77 @@
    "num_turns": null,
    "ai_seconds": 108.9,
    "denials": 0
+  },
+  {
+   "n": 9,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T18:30:57+00:00",
+   "finished": "2026-12-08T18:33:22+00:00",
+   "seconds": 145.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（fast_period 11–18、size_factor 0.5–1.0、slow_period 22–32、stop_distance 170–230、target_distance 340–460、trend_period 40–65），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "09-tunable-20261208-183057",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7041,
+     "staged_sha256": "461471c07c10e0ed348982e943857764497edb4aba59614ac8b85bbcaf478e4e",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 81389,
+      "cached_input_tokens": 55936,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1580,
+      "reasoning_output_tokens": 870
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 41.1,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 114187,
+      "cached_input_tokens": 95744,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2749,
+      "reasoning_output_tokens": 1683
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 65.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 195576,
+    "cached_input_tokens": 151680,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4329,
+    "reasoning_output_tokens": 2553
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 106.9,
+   "denials": 0
   }
  ],
  "lint": {
@@ -506,7 +577,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
- "auto_retries": 2,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -516,13 +587,76 @@
   "plan": "p20261116-063416-037343",
   "title": "15/25/50 SMA 交叉与确认K线顺势波段策略"
  },
- "updated": "2026-12-08T12:57:59+00:00",
+ "updated": "2026-12-08T18:33:22+00:00",
  "queued_step": null,
- "resume_state": "tunable_failed",
- "resume_note": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
+ "resume_state": "frozen",
+ "resume_note": "轉調參已自動重試 2 次仍未成功，原凍結版本保留：lint 有錯誤：size_factor 的預設值是整數，允許範圍兩端也要寫整數",
  "running_step": null,
  "rerun_note": null,
  "auto_next_at": null,
  "tunable_blocked": null,
- "tunable_migration": null
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "68c1bbf359f6739c0a63094c40cd4c265816e2188ce4805785e3180407921b3f",
+  "from_code_sha256": "31b0401ec89c5c425e157afb5a0a9a217db824017601439d9106f741285c8c24",
+  "ranges": {
+   "fast_period": "11–18",
+   "size_factor": "0.5–1.0",
+   "slow_period": "22–32",
+   "stop_distance": "170–230",
+   "target_distance": "340–460",
+   "trend_period": "40–65"
+  },
+  "notes": {
+   "fast_period": "以 15 根為預設，提供兩側的調整空間，且上限低於慢線下限。",
+   "size_factor": "允許每筆使用一半至全部基礎倉位，預設使用全部，符合引擎的比例上限。",
+   "slow_period": "以 25 根為預設，全區間介於快線上限與趨勢線下限之間。",
+   "stop_distance": "以 200 點為預設，上下各調整 15%，上限仍低於止盈下限。",
+   "target_distance": "以 400 點為預設，上下各調整 15%，保留與止損相同的相對調整幅度。",
+   "trend_period": "以 50 根為預設，容許調整趨勢觀察窗，且下限高於慢線上限。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": false,
+  "original_screening": {
+   "screened": false,
+   "validation_seen": false
+  },
+  "counts_toward_upgrade_limit": false,
+  "sheet_sha256": "6ed275ccf69af6cb3fb93858edf1e44ddf4cf4e978e6f736093571073f27f1f1",
+  "code_sha256": "8c09a1eb962265354922b96fd207c3aa0b65a24ddc58e2a784bc02c7ca6eecbb",
+  "trades_sha256": "0074551bc261a7321da69e3be2dbef6f5a52afc1f06d0ae61743f199753cd231",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_ey5mwff108s_e35c_i01",
+  "symbol": "EURUSD",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "fast_period": "11–18",
+   "size_factor": "0.5–1.0",
+   "slow_period": "22–32",
+   "stop_distance": "170–230",
+   "target_distance": "340–460",
+   "trend_period": "40–65"
+  },
+  "validation_seen": false,
+  "reason_doc": null,
+  "reason_commit": null,
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_ey5mwff108s_e35c_i01/20261208T183138489766Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }

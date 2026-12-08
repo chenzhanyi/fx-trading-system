@@ -12,8 +12,9 @@ DEFAULTS = {
     "trend_period": 50,
     "stop_distance": 200,
     "target_distance": 400,
-    "size_factor": 1,
+    "size_factor": 1.0,
 }
+RANGES = {'fast_period': (11, 18), 'slow_period': (22, 32), 'trend_period': (40, 65), 'stop_distance': (170, 230), 'target_distance': (340, 460), 'size_factor': (0.5, 1.0)}
 
 PRICE_PER_POINT = float("0.0001")  # [S3] EURUSD 每點的價格換算值
 
@@ -23,22 +24,38 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數：{sorted(unknown)}")
-        for name, value in params.items():
-            default = DEFAULTS[name]
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != default:
-                raise ValueError(f"{name} 固定為 {default}，收到 {value!r}")
 
-        self.fast_period = DEFAULTS["fast_period"]
-        self.slow_period = DEFAULTS["slow_period"]
-        self.trend_period = DEFAULTS["trend_period"]
+        values = {**DEFAULTS, **params}
+        for name, value in values.items():
+            default = DEFAULTS[name]
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 須為布林值，收到 {value!r}")
+            elif isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{name} 須為數值，收到 {value!r}")
+
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}，收到 {value!r}")
+                continue
+
+            lower, upper = RANGES[name]
+            if isinstance(lower, int) and isinstance(upper, int) and not isinstance(value, int):
+                raise ValueError(f"{name} 須為整數，收到 {value!r}")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 須介於 {lower} 與 {upper}，收到 {value!r}")
+
+        self.fast_period = values["fast_period"]
+        self.slow_period = values["slow_period"]
+        self.trend_period = values["trend_period"]
         self.lookback = max(  # [D6]
             self.fast_period + 2,
             self.slow_period + 2,
             self.trend_period + 1,
         )
-        self.stop_offset = DEFAULTS["stop_distance"] * PRICE_PER_POINT  # [S3]
-        self.target_offset = DEFAULTS["target_distance"] * PRICE_PER_POINT  # [X1] [X2]
-        self.size_factor = DEFAULTS["size_factor"]  # [P1]
+        self.stop_offset = values["stop_distance"] * PRICE_PER_POINT  # [S3]
+        self.target_offset = values["target_distance"] * PRICE_PER_POINT  # [X1] [X2]
+        self.size_factor = values["size_factor"]  # [P1]
 
     def on_bar(self, ctx):
         if ctx.symbol != "EURUSD" or ctx.timeframe != "D1":  # [D1] 判定週期與適用品種
@@ -118,3 +135,4 @@ class Strategy:
             indicators=indicators,
             size_factor=self.size_factor,  # [P1]
         )
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
