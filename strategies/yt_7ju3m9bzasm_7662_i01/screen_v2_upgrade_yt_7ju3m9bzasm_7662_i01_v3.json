@@ -1,0 +1,58 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T13:56:56.735147+00:00",
+  "development_only": true,
+  "family_id": "yt_7ju3m9bzasm_7662",
+  "from_code_sha256": "c95b58b5be8b90328d1872f98da263b477cdbaea8aa7bde16cae62f65b33e589",
+  "from_frozen_at": "2026-11-23T15:32:26.557733+00:00",
+  "from_sheet_sha256": "60b72e09be4d1e9cd7a0241f4a3e5baf834be1e92f798662a2f29201467a6bce",
+  "from_strategy_code": "yt_7ju3m9bzasm_7662_i01",
+  "from_version": 2,
+  "from_version_id": "yt_7ju3m9bzasm_7662_i01:v2",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "c95b58b5be8b90328d1872f98da263b477cdbaea8aa7bde16cae62f65b33e589",
+    "from_kind": "A",
+    "from_sheet_sha256": "60b72e09be4d1e9cd7a0241f4a3e5baf834be1e92f798662a2f29201467a6bce",
+    "from_version": 2,
+    "notes": {
+      "break_wait": "允許清掃後等待 3 至 7 小時的 M15 K 線，保留候選的有限有效期和末根突破資格。",
+      "max_gap_points": "從相交或相接延伸至最多 2 點的間距，仍要求 OB 與同次突破的 FVG 緊鄰。",
+      "min_body_fraction": "實體至少占全幅一半，可提高門檻至四分之三以調整突破要求。",
+      "ob_search": "將清掃前的 OB 搜尋窗口設為 3 至 8 小時的 M15 K 線，沿用最後一根反色線的取法。",
+      "size_factor": "允許使用平台基礎倉位的五成至全額，符合引擎的倉位比例上限。",
+      "stop_buffer_points": "1 至 4 點保留 FVG 外側的小幅止損緩衝，並維持正距離。",
+      "structure_lookback": "120 至 280 根 M15 涵蓋 30 至 70 小時的 K 線，讓清掃參考點與止盈目標可在近期結構內搜尋。",
+      "swing_span": "每側取 1 至 4 根 M15，可調整局部極值的確認尺度。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "8fa6dd3257e0ce6a4d01fbc1b0e83e304c3f8fa6376dcec7d24d34bb1ff544c3",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "break_wait": "12–28",
+      "max_gap_points": "0–2",
+      "min_body_fraction": "0.5–0.75",
+      "ob_search": "12–32",
+      "size_factor": "0.5–1.0",
+      "stop_buffer_points": "1–4",
+      "structure_lookback": "120–280",
+      "swing_span": "1–4"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 3,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v2 參數全固定，轉成可調參數的 v3 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_7ju3m9bzasm_7662_i01:v3",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：break_wait=12–28、max_gap_points=0–2、min_body_fraction=0.5–0.75、ob_search=12–32、size_factor=0.5–1.0、stop_buffer_points=1–4、structure_lookback=120–280、swing_span=1–4；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（size_factor 1.0，數值不變）"
+}
