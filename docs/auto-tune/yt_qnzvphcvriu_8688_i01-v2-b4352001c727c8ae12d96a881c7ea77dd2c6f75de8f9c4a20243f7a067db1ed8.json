@@ -1,0 +1,124 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_qnzvphcvriu_8688_i01-v2-b4352001c727c8ae12d96a881c7ea77dd2c6f75de8f9c4a20243f7a067db1ed8",
+  "strategies": [
+    {
+      "code": "yt_qnzvphcvriu_8688_i01",
+      "version": 2,
+      "sheet_sha256": "14c29f2d0c6d32cffab08465d4703703a0fb9f7a0e780831e563d3f81b31416a",
+      "code_sha256": "2deb516c3b227ab681882acef259ac8114ea2d7ebcf2a63f546e7fcbefba5a4b",
+      "symbol": "XAUUSD",
+      "core": {
+        "reward_risk": [
+          2.5,
+          3.0,
+          3.5
+        ],
+        "history_bars": [
+          180,
+          240,
+          300
+        ],
+        "swing_left": [
+          1,
+          2,
+          3
+        ]
+      },
+      "non_core_scan": {
+        "swing_right": [
+          1,
+          2,
+          3
+        ],
+        "atr_period": [
+          10,
+          14,
+          20
+        ],
+        "impulse_atr": [
+          1.25,
+          1.5,
+          2.0
+        ],
+        "base_atr": [
+          0.75,
+          1.0,
+          1.2
+        ],
+        "stop_atr": [
+          0.25,
+          0.5,
+          0.75
+        ],
+        "london_start": [
+          8,
+          9,
+          10
+        ],
+        "london_end": [
+          16,
+          17,
+          18
+        ],
+        "newyork_start": [
+          8,
+          9,
+          10
+        ],
+        "newyork_end": [
+          15,
+          16,
+          17
+        ],
+        "friday_cutoff": [
+          12,
+          13,
+          14
+        ],
+        "daily_history": [
+          6,
+          10,
+          14
+        ],
+        "size_factor": [
+          0.5,
+          0.75,
+          1.0
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "history_bars": "AI補完",
+        "swing_left": "AI補完",
+        "swing_right": "AI補完",
+        "atr_period": "AI補完",
+        "impulse_atr": "AI補完",
+        "base_atr": "AI補完",
+        "stop_atr": "AI補完",
+        "reward_risk": "原文",
+        "london_start": "AI補完",
+        "london_end": "AI補完",
+        "newyork_start": "AI補完",
+        "newyork_end": "AI補完",
+        "friday_cutoff": "AI補完",
+        "daily_history": "AI補完",
+        "size_factor": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "11d79517c7a2cf08a866d0b8ecf27b3e9df310635a396049948a2ce42f60b975"
+}
