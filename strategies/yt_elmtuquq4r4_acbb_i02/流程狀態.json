@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_elmtuquq4r4_acbb_i02.md",
  "created": "2026-12-01T23:57:35+00:00",
- "state": "running",
- "state_note": "規則單通過，沒有未決問題",
+ "state": "cancelled",
+ "state_note": "已取消，子程序已停止並回收；可從這一步重跑\n校驗已取消：停在「截斷測試」（truncation）階段，該階段已進行約 33 秒。\n已完成階段耗時：格式檢查（lint）0.0 秒；準備數據（prepare）0.6 秒；參數檢查（parameter_checks）0.0 秒；第一次完整回測（full_run_1）16.3 秒；選截斷點（cut_points）5.5 秒；第二次完整回測（兼截斷基線）（full_run_2）13.9 秒。\n輸出尾段：\nPROGRESS phase=verify stage=lint event=end elapsed_seconds=0.000\nPROGRESS phase=verify stage=prepare event=start\nPROGRESS phase=verify stage=prepare event=end elapsed_seconds=0.573\n校驗 yt_elmtuquq4r4_acbb_i02：EURUSD H4，2017-01-01 ~ 2020-01-01（不含）\nPROGRESS phase=verify stage=parameter_checks event=start\n  通過：參數表每個參數取允許範圍兩端都能構造策略——全部 10 個參數、10 種取值都正常\n  通過：超出允許範圍的參數在構造時被拒絕——全部被拒\nPROGRESS phase=verify stage=parameter_checks event=end elapsed_seconds=0.001\nPROGRESS phase=verify stage=full_run_1 event=start\nPROGRESS phase=verify stage=full_run_1 event=end elapsed_seconds=16.263\nPROGRESS phase=verify stage=cut_points event=start\nPROGRESS phase=verify stage=cut_points event=end elapsed_seconds=5.510\nPROGRESS phase=verify stage=full_run_2 event=start\nPROGRESS phase=verify stage=full_run_2 event=end elapsed_seconds=13.943\n  通過：重跑兩次成交逐筆相同——兩次都是 0 筆成交、0 條被拒指令\nPROGRESS phase=verify stage=truncation event=start\nPROGRESS phase=truncation cut_index=1 cut_total=6 cut_time=2017-06-06T05:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=1 cut_total=6 cut_time=2017-06-06T05:00:00+00:00 event=end elapsed_seconds=2.302 passed=true\nPROGRESS phase=truncation cut_index=2 cut_total=6 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=2 cut_total=6 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=8.798 passed=true\nPROGRESS phase=truncation cut_index=3 cut_total=6 cut_time=2018-04-16T00:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=3 cut_total=6 cut_time=2018-04-16T00:59:00+00:00 event=end elapsed_seconds=8.387 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=6 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=6 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=10.670 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=6 cut_time=2019-02-21T22:01:00+00:00 event=start",
  "last_step": "impl",
  "steps": [
   {
@@ -309,26 +309,98 @@
     "params_sha256": "bba289a30fc05f7c3317a150fffd247b9a90b5c68c8d5c14bce721767bb24090",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 6,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-08T06:09:46+00:00",
+   "finished": "2026-12-08T06:18:38+00:00",
+   "seconds": 532.0,
+   "outcome": "ok",
+   "message": "已取消，子程序已停止並回收；可從這一步重跑\n校驗已取消：停在「截斷測試」（truncation）階段，該階段已進行約 33 秒。\n已完成階段耗時：格式檢查（lint）0.0 秒；準備數據（prepare）0.6 秒；參數檢查（parameter_checks）0.0 秒；第一次完整回測（full_run_1）16.3 秒；選截斷點（cut_points）5.5 秒；第二次完整回測（兼截斷基線）（full_run_2）13.9 秒。\n輸出尾段：\nPROGRESS phase=verify stage=lint event=end elapsed_seconds=0.000\nPROGRESS phase=verify stage=prepare event=start\nPROGRESS phase=verify stage=prepare event=end elapsed_seconds=0.573\n校驗 yt_elmtuquq4r4_acbb_i02：EURUSD H4，2017-01-01 ~ 2020-01-01（不含）\nPROGRESS phase=verify stage=parameter_checks event=start\n  通過：參數表每個參數取允許範圍兩端都能構造策略——全部 10 個參數、10 種取值都正常\n  通過：超出允許範圍的參數在構造時被拒絕——全部被拒\nPROGRESS phase=verify stage=parameter_checks event=end elapsed_seconds=0.001\nPROGRESS phase=verify stage=full_run_1 event=start\nPROGRESS phase=verify stage=full_run_1 event=end elapsed_seconds=16.263\nPROGRESS phase=verify stage=cut_points event=start\nPROGRESS phase=verify stage=cut_points event=end elapsed_seconds=5.510\nPROGRESS phase=verify stage=full_run_2 event=start\nPROGRESS phase=verify stage=full_run_2 event=end elapsed_seconds=13.943\n  通過：重跑兩次成交逐筆相同——兩次都是 0 筆成交、0 條被拒指令\nPROGRESS phase=verify stage=truncation event=start\nPROGRESS phase=truncation cut_index=1 cut_total=6 cut_time=2017-06-06T05:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=1 cut_total=6 cut_time=2017-06-06T05:00:00+00:00 event=end elapsed_seconds=2.302 passed=true\nPROGRESS phase=truncation cut_index=2 cut_total=6 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=2 cut_total=6 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=8.798 passed=true\nPROGRESS phase=truncation cut_index=3 cut_total=6 cut_time=2018-04-16T00:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=3 cut_total=6 cut_time=2018-04-16T00:59:00+00:00 event=end elapsed_seconds=8.387 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=6 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=6 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=10.670 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=6 cut_time=2019-02-21T22:01:00+00:00 event=start",
+   "log": "06-impl-20261208-060946",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 625519,
+      "cached_input_tokens": 554496,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 21282,
+      "reasoning_output_tokens": 11211
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 462.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 625519,
+    "cached_input_tokens": 554496,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 21282,
+    "reasoning_output_tokens": 11211
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 462.6,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "15b5d38f5e0a7e30dfce44924a0dc2c68f87f49ebc8fbcf6a406a89ab2af6923",
+    "code_sha256": "ca0c663d20b3c6e49a0570089c3fc0d9dddf701236b1968cd9b910de69ddff61",
+    "params_sha256": "bba289a30fc05f7c3317a150fffd247b9a90b5c68c8d5c14bce721767bb24090",
+    "verify_record_sha256": null,
+    "result_sha256": "a8068d082b03375ea77934ccd1cda10dcbbe835a930266429aa49e26bafeb673"
+   }
   }
  ],
  "lint": {
   "ok": true,
   "errors": [],
-  "n_warnings": 6,
+  "n_warnings": 7,
   "warnings": [
    "規則單第 28 行（D1）：正文直接寫了數字「27」；可調的數字應進參數表、正文用反引號引用參數名",
    "規則單第 28 行（D1）：正文直接寫了數字「08」；可調的數字應進參數表、正文用反引號引用參數名",
    "規則單第 28 行（D1）：正文直接寫了數字「51」；可調的數字應進參數表、正文用反引號引用參數名",
    "規則單第 57 行（X1）：正文直接寫了數字「13」；可調的數字應進參數表、正文用反引號引用參數名",
    "規則單第 57 行（X1）：正文直接寫了數字「48」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 57 行（X1）：正文直接寫了數字「29」；可調的數字應進參數表、正文用反引號引用參數名"
+   "規則單第 57 行（X1）：正文直接寫了數字「29」；可調的數字應進參數表、正文用反引號引用參數名",
+   "strategy.py 第 36 行：DEFAULTS 之外出現字面數字 0.0001；可調的數字應進參數表"
   ],
   "open_questions": [],
   "question_levels": {},
-  "has_code": false,
+  "has_code": true,
   "version": 1
  },
- "verify": null,
+ "verify": {
+  "passed": false,
+  "n_trades": null,
+  "zero_trades": false,
+  "text": "校驗已取消：停在「截斷測試」（truncation）階段，該階段已進行約 33 秒。\n已完成階段耗時：格式檢查（lint）0.0 秒；準備數據（prepare）0.6 秒；參數檢查（parameter_checks）0.0 秒；第一次完整回測（full_run_1）16.3 秒；選截斷點（cut_points）5.5 秒；第二次完整回測（兼截斷基線）（full_run_2）13.9 秒。\n輸出尾段：\nPROGRESS phase=verify stage=lint event=end elapsed_seconds=0.000\nPROGRESS phase=verify stage=prepare event=start\nPROGRESS phase=verify stage=prepare event=end elapsed_seconds=0.573\n校驗 yt_elmtuquq4r4_acbb_i02：EURUSD H4，2017-01-01 ~ 2020-01-01（不含）\nPROGRESS phase=verify stage=parameter_checks event=start\n  通過：參數表每個參數取允許範圍兩端都能構造策略——全部 10 個參數、10 種取值都正常\n  通過：超出允許範圍的參數在構造時被拒絕——全部被拒\nPROGRESS phase=verify stage=parameter_checks event=end elapsed_seconds=0.001\nPROGRESS phase=verify stage=full_run_1 event=start\nPROGRESS phase=verify stage=full_run_1 event=end elapsed_seconds=16.263\nPROGRESS phase=verify stage=cut_points event=start\nPROGRESS phase=verify stage=cut_points event=end elapsed_seconds=5.510\nPROGRESS phase=verify stage=full_run_2 event=start\nPROGRESS phase=verify stage=full_run_2 event=end elapsed_seconds=13.943\n  通過：重跑兩次成交逐筆相同——兩次都是 0 筆成交、0 條被拒指令\nPROGRESS phase=verify stage=truncation event=start\nPROGRESS phase=truncation cut_index=1 cut_total=6 cut_time=2017-06-06T05:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=1 cut_total=6 cut_time=2017-06-06T05:00:00+00:00 event=end elapsed_seconds=2.302 passed=true\nPROGRESS phase=truncation cut_index=2 cut_total=6 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=2 cut_total=6 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=8.798 passed=true\nPROGRESS phase=truncation cut_index=3 cut_total=6 cut_time=2018-04-16T00:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=3 cut_total=6 cut_time=2018-04-16T00:59:00+00:00 event=end elapsed_seconds=8.387 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=6 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=6 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=10.670 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=6 cut_time=2019-02-21T22:01:00+00:00 event=start",
+  "checks": [],
+  "outcome": "cancelled",
+  "stage_timings": {
+   "completed": {
+    "lint": 0.0,
+    "prepare": 0.573,
+    "parameter_checks": 0.001,
+    "full_run_1": 16.263,
+    "cut_points": 5.51,
+    "full_run_2": 13.943
+   },
+   "running": "truncation",
+   "running_seconds": 33.27213791598566
+  }
+ },
  "blocked_issues": [
   "D4 的「用其前 daily_lookback 根可用 D1 中、截至上一根收盤已確認的擺點」及 D5 的「用 D4 同一歷史窗及確認時點」未說明：若某個日線擺點的中心根在窗內，但 D3 所需的左側確認根有一部分已滑出窗外，應保留先前已確認的擺點，還是只有中心根與全部確認根都在窗內才納入？D8 已明定 H4 可用窗外左側根，D4、D5 的日線窗未明定這一點。"
  ],
@@ -382,13 +454,13 @@
   "prepared_sha256": "07d29596df7c2a4260cc2f21cf4dee9e24be7ba8c12d3587a7770726bdc82f9a",
   "prepared_size_bytes": 12960
  },
- "updated": "2026-12-08T06:09:45+00:00",
+ "updated": "2026-12-08T06:18:38+00:00",
  "queued_step": null,
  "resume_state": "impl_blocked",
  "resume_note": "規則單有 1 處需要澄清",
  "retry_plan_id": null,
- "running_step": "impl",
- "rerun_note": null,
+ "running_step": null,
+ "rerun_note": "上次交付的 strategy.py校驗沒有通過：\n- 校驗已取消：停在「截斷測試」（truncation）階段，該階段已進行約 33 秒。\n已完成階段耗時：格式檢查（lint）0.0 秒；準備數據（prepare）0.6 秒；參數檢查（parameter_checks）0.0 秒；第一次完整回測（full_run_1）16.3 秒；選截斷點（cut_points）5.5 秒；第二次完整回測（兼截斷基線）（full_run_2）13.9 秒。\n輸出尾段：\nPROGRESS phase=verify stage=lint event=end elapsed_seconds=0.000\nPROGRESS phase=verify stage=prepare event=start\nPROGRESS phase=verify stage=prepare event=end elapsed_seconds=0.573\n校驗 yt_elmtuquq4r4_acbb_i02：EURUSD H4，2017-01-01 ~ 2020-01-01（不含）\nPROGRESS phase=verify stage=parameter_checks event=start\n  通過：參數表每個參數取允許範圍兩端都能構造策略——全部 10 個參數、10 種取值都正常\n  通過：超出允許範圍的參數在構造時被拒絕——全部被拒\nPROGRESS phase=verify stage=parameter_checks event=end elapsed_seconds=0.001\nPROGRESS phase=verify stage=full_run_1 event=start\nPROGRESS phase=verify stage=full_run_1 event=end elapsed_seconds=16.263\nPROGRESS phase=verify stage=cut_points event=start\nPROGRESS phase=verify stage=cut_points event=end elapsed_seconds=5.510\nPROGRESS phase=verify stage=full_run_2 event=start\nPROGRESS phase=verify stage=full_run_2 event=end elapsed_seconds=13.943\n  通過：重跑兩次成交逐筆相同——兩次都是 0 筆成交、0 條被拒指令\nPROGRESS phase=verify stage=truncation event=start\nPROGRESS phase=truncation cut_index=1 cut_total=6 cut_time=2017-06-06T05:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=1 cut_total=6 cut_time=2017-06-06T05:00:00+00:00 event=end elapsed_seconds=2.302 passed=true\nPROGRESS phase=truncation cut_index=2 cut_total=6 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=2 cut_total=6 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=8.798 passed=true\nPROGRESS phase=truncation cut_index=3 cut_total=6 cut_time=2018-04-16T00:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=3 cut_total=6 cut_time=2018-04-16T00:59:00+00:00 event=end elapsed_seconds=8.387 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=6 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=6 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=10.670 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=6 cut_time=2019-02-21T22:01:00+00:00 event=start",
  "pending_ruling": "裁定-20261208-054642.md",
  "pending_extra": "- D4 的「用其前 daily_lookback 根可用 D1 中、截至上一根收盤已確認的擺點」及 D5 的「用 D4 同一歷史窗及確認時點」未說明：若某個日線擺點的中心根在窗內，但 D3 所需的左側確認根有一部分已滑出窗外，應保留先前已確認的擺點，還是只有中心根與全部確認根都在窗內才納入？D8 已明定 H4 可用窗外左側根，D4、D5 的日線窗未明定這一點。",
  "impl_fill_used": true,
