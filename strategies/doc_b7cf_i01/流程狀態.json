@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "doc_b7cf_i01.md",
  "created": "2026-11-16T06:34:16+00:00",
- "state": "interrupted",
- "state_note": "平台關閉，這一步可以繼續",
- "last_step": "tunable",
+ "state": "frozen",
+ "state_note": "已轉成可調參數 v2（atr_period 10–18、body_atr_multiple 0.8–1.2、breakout_period 15–25、ema_period 80–120、size_factor 0.75–1.0、stop_atr_multiple 1.5–2.5），預設值下成交與原版逐筆相同；接著自動登記調參",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -877,6 +877,84 @@
    "num_turns": null,
    "ai_seconds": 20.1,
    "denials": 0
+  },
+  {
+   "n": 17,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T12:58:26+00:00",
+   "finished": "2026-12-08T13:01:36+00:00",
+   "seconds": 190.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（atr_period 10–18、body_atr_multiple 0.8–1.2、breakout_period 15–25、ema_period 80–120、size_factor 0.75–1.0、stop_atr_multiple 1.5–2.5），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "17-tunable-20261208-125826",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 5794,
+     "staged_sha256": "e48439f07c9e646ded52b044990382a725de8758050e84da6e159f79d7833db8",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-043553.md",
+     "staged_size_bytes": 946,
+     "staged_sha256": "b9214bd87bd6cac5071c00d7885018631dc1c19f20085f32bc23d5b2870053ff",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 52252,
+      "cached_input_tokens": 28416,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1309,
+      "reasoning_output_tokens": 725
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 39.0,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 121644,
+      "cached_input_tokens": 92672,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3023,
+      "reasoning_output_tokens": 2101
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 78.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 173896,
+    "cached_input_tokens": 121088,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4332,
+    "reasoning_output_tokens": 2826
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 117.1,
+   "denials": 0
   }
  ],
  "lint": {
@@ -999,10 +1077,10 @@
   "plan": "p20261116-063416-037343",
   "title": "4H 历史高点突破与 ATR 动态防守策略"
  },
- "updated": "2026-12-08T12:58:20+00:00",
+ "updated": "2026-12-08T13:01:36+00:00",
  "queued_step": null,
- "resume_state": "frozen",
- "resume_note": "轉調參已自動重試 2 次仍未成功，原凍結版本保留：參數 body_atr_multiple 是整數參數，範圍兩端也要寫整數",
+ "resume_state": "interrupted",
+ "resume_note": "平台關閉，這一步可以繼續",
  "running_step": null,
  "rerun_note": null,
  "mismatch_rounds": 1,
@@ -1015,5 +1093,69 @@
  "repair_verify_range": null,
  "data_gap": null,
  "gap_reasons": [],
- "tunable_blocked": null
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "fd6e314a041663c8d383f96695c0466244f1627a9db869b94b077b57eb48aaf4",
+  "from_code_sha256": "87a186f8bbecd000d908b3638cbf54547f987a43d85ad12449b48c342967dfab",
+  "ranges": {
+   "atr_period": "10–18",
+   "body_atr_multiple": "0.8–1.2",
+   "breakout_period": "15–25",
+   "ema_period": "80–120",
+   "size_factor": "0.75–1.0",
+   "stop_atr_multiple": "1.5–2.5"
+  },
+  "notes": {
+   "atr_period": "在 14 根前後各調整 4 根，讓 Wilder ATR 對近期波動的反應速度有可比較的變化。",
+   "body_atr_multiple": "以 1 倍 ATR 為中心上下調整 0.2 倍，保留對突破 K 線實體的波動門檻。",
+   "breakout_period": "在 20 根前後各調整 5 根，以檢驗前窗長度對收盤突破的影響。",
+   "ema_period": "以 100 根為中心調整方向濾網的反應速度，整段範圍仍長於突破前窗。",
+   "size_factor": "允許使用平台基礎倉位的 75% 至 100%，上限等於完整基礎倉位。",
+   "stop_atr_multiple": "在原本 2 倍 ATR 上下各調整 0.5 倍，初始止損與追蹤止損共用同一倍數。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": false,
+  "original_screening": {
+   "screened": false,
+   "validation_seen": false
+  },
+  "counts_toward_upgrade_limit": false,
+  "sheet_sha256": "806996cd2384f32e955bb206d3cffaac1f9ee428e6593bba1bad60624c006937",
+  "code_sha256": "e5f71e62646e8c8cb8995b288dbb07ae07faedf6c36d4891fcb9728f3bd7683f",
+  "trades_sha256": "face04dac5864d7b7de1a279e8e7054ee6d8ffc01c39f282ca23c5bf60186319",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "doc_b7cf_i01",
+  "symbol": "XAUUSD",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "atr_period": "10–18",
+   "body_atr_multiple": "0.8–1.2",
+   "breakout_period": "15–25",
+   "ema_period": "80–120",
+   "size_factor": "0.75–1.0",
+   "stop_atr_multiple": "1.5–2.5"
+  },
+  "validation_seen": false,
+  "reason_doc": null,
+  "reason_commit": null,
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/doc_b7cf_i01/20261208T125905827743Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }

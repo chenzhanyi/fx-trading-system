@@ -1,11 +1,11 @@
 {
  "code": "doc_b7cf_i01",
  "current": {
-  "version": 1,
+  "version": 2,
   "date": "2026-12-08",
-  "frozen_at": "2026-12-08T07:13:34.294292+00:00",
-  "sheet_sha256": "fd6e314a041663c8d383f96695c0466244f1627a9db869b94b077b57eb48aaf4",
-  "code_sha256": "87a186f8bbecd000d908b3638cbf54547f987a43d85ad12449b48c342967dfab",
+  "frozen_at": "2026-12-08T13:01:36.409488+00:00",
+  "sheet_sha256": "806996cd2384f32e955bb206d3cffaac1f9ee428e6593bba1bad60624c006937",
+  "code_sha256": "e5f71e62646e8c8cb8995b288dbb07ae07faedf6c36d4891fcb9728f3bd7683f",
   "rule_ids": [
    "D1",
    "D2",
@@ -18,13 +18,14 @@
    "F2",
    "F3",
    "P1",
+   "Q1",
    "S1",
    "S2",
    "S3",
    "S4",
    "X1"
   ],
-  "verify_time": "2026-12-08T04:51:17+00:00",
+  "verify_time": "2026-12-08T13:01:36+00:00",
   "deps": {
    "files": {
     "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
@@ -46,6 +47,114 @@
   "verification_sizing": {
    "mode": "risk",
    "risk_pct": 1.0
+  },
+  "screen_v2": {
+   "family_id": "doc_b7cf",
+   "classification": "B",
+   "family_source_evidence": {
+    "references": [
+     {
+      "uri": "original-idea:strategies/doc_b7cf_i01/來源/01-原始說明.md",
+      "sha256": "e48439f07c9e646ded52b044990382a725de8758050e84da6e159f79d7833db8"
+     }
+    ],
+    "source_type": "generated_original_idea",
+    "family_id": "doc_b7cf"
+   },
+   "source_evidence": {
+    "references": [
+     {
+      "uri": "rule-sheet:strategies/doc_b7cf_i01/規則單.md",
+      "sha256": "f0e210ca11287e7de4201c8f22b39cf764b9ff2edd264804bb30205492d9c9e8"
+     },
+     {
+      "uri": "strategy:strategies/doc_b7cf_i01/strategy.py",
+      "sha256": "e5f71e62646e8c8cb8995b288dbb07ae07faedf6c36d4891fcb9728f3bd7683f"
+     },
+     {
+      "uri": "generation-state:strategies/doc_b7cf_i01/流程狀態.json",
+      "sha256": "8477e40635fea02e8bab88137797010330d6445c9307f46cbfcd9121e5a6ca1d"
+     },
+     {
+      "uri": "original-idea:strategies/doc_b7cf_i01/來源/01-原始說明.md",
+      "sha256": "e48439f07c9e646ded52b044990382a725de8758050e84da6e159f79d7833db8"
+     },
+     {
+      "uri": "verify-record:strategies/doc_b7cf_i01/校驗記錄.json",
+      "sha256": "1c7fa58607552ff48131dec7e78a14d5c2e82189eefa374ca85af8b1d318844d"
+     }
+    ],
+    "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
+    "controlled_steps": [
+     "sheet",
+     "impl",
+     "review",
+     "review",
+     "review",
+     "impl",
+     "review",
+     "ruling",
+     "impl",
+     "review",
+     "review",
+     "freeze",
+     "tunable",
+     "tunable",
+     "tunable",
+     "tunable"
+    ],
+    "tunable_parameters": true,
+    "historical_tuning": false,
+    "tunable_parameter_names": [
+     "ema_period",
+     "breakout_period",
+     "atr_period",
+     "body_atr_multiple",
+     "stop_atr_multiple",
+     "size_factor"
+    ],
+    "optimizer_history": null,
+    "a_to_b_migration": {
+     "schema": "tunable_range_migration_v1",
+     "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+     "from_kind": "legacy",
+     "from_version": 1,
+     "to_version": 2,
+     "from_sheet_sha256": "fd6e314a041663c8d383f96695c0466244f1627a9db869b94b077b57eb48aaf4",
+     "from_code_sha256": "87a186f8bbecd000d908b3638cbf54547f987a43d85ad12449b48c342967dfab",
+     "ranges": {
+      "atr_period": "10–18",
+      "body_atr_multiple": "0.8–1.2",
+      "breakout_period": "15–25",
+      "ema_period": "80–120",
+      "size_factor": "0.75–1.0",
+      "stop_atr_multiple": "1.5–2.5"
+     },
+     "notes": {
+      "atr_period": "在 14 根前後各調整 4 根，讓 Wilder ATR 對近期波動的反應速度有可比較的變化。",
+      "body_atr_multiple": "以 1 倍 ATR 為中心上下調整 0.2 倍，保留對突破 K 線實體的波動門檻。",
+      "breakout_period": "在 20 根前後各調整 5 根，以檢驗前窗長度對收盤突破的影響。",
+      "ema_period": "以 100 根為中心調整方向濾網的反應速度，整段範圍仍長於突破前窗。",
+      "size_factor": "允許使用平台基礎倉位的 75% 至 100%，上限等於完整基礎倉位。",
+      "stop_atr_multiple": "在原本 2 倍 ATR 上下各調整 0.5 倍，初始止損與追蹤止損共用同一倍數。"
+     },
+     "date": "2026-12-08",
+     "validation_seen": false,
+     "original_screening": {
+      "screened": false,
+      "validation_seen": false
+     },
+     "counts_toward_upgrade_limit": false,
+     "sheet_sha256": "806996cd2384f32e955bb206d3cffaac1f9ee428e6593bba1bad60624c006937",
+     "code_sha256": "e5f71e62646e8c8cb8995b288dbb07ae07faedf6c36d4891fcb9728f3bd7683f",
+     "trades_sha256": "face04dac5864d7b7de1a279e8e7054ee6d8ffc01c39f282ca23c5bf60186319",
+     "verify_range": [
+      "2017-01-01T00:00:00+00:00",
+      "2020-01-01T00:00:00+00:00"
+     ]
+    }
+   },
+   "source_evidence_sha256": "aa73f6d3d69627f5749b751427cc319e044944538e75e8809c58530190899146"
   }
  },
  "history": [
@@ -95,6 +204,163 @@
    "verification_sizing": {
     "mode": "risk",
     "risk_pct": 1.0
+   }
+  },
+  {
+   "version": 2,
+   "date": "2026-12-08",
+   "frozen_at": "2026-12-08T13:01:36.409488+00:00",
+   "sheet_sha256": "806996cd2384f32e955bb206d3cffaac1f9ee428e6593bba1bad60624c006937",
+   "code_sha256": "e5f71e62646e8c8cb8995b288dbb07ae07faedf6c36d4891fcb9728f3bd7683f",
+   "rule_ids": [
+    "D1",
+    "D2",
+    "D3",
+    "D4",
+    "E1",
+    "E2",
+    "E3",
+    "F1",
+    "F2",
+    "F3",
+    "P1",
+    "Q1",
+    "S1",
+    "S2",
+    "S3",
+    "S4",
+    "X1"
+   ],
+   "verify_time": "2026-12-08T13:01:36+00:00",
+   "deps": {
+    "files": {
+     "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
+     "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+     "src/fx/backtest/engine.py": "021b5d5b15d14c2dc5a5dc950d38b205818df00d5d2700ddf9ad3b590f3e4ede",
+     "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+     "src/fx/backtest/costs.py": "a942704f6200bef5b054ec5fea74a52438a36a3791d8413902a4158d499c0631",
+     "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+    },
+    "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c"
+   },
+   "trades_sha256": "face04dac5864d7b7de1a279e8e7054ee6d8ffc01c39f282ca23c5bf60186319",
+   "data_range": {
+    "start": "2017-01-01T00:00:00+00:00",
+    "end": "2020-01-01T00:00:00+00:00",
+    "warmup_from": "2016-12-02T00:00:00+00:00",
+    "m1_rows": 1087628
+   },
+   "verification_sizing": {
+    "mode": "risk",
+    "risk_pct": 1.0
+   },
+   "screen_v2": {
+    "family_id": "doc_b7cf",
+    "classification": "B",
+    "family_source_evidence": {
+     "references": [
+      {
+       "uri": "original-idea:strategies/doc_b7cf_i01/來源/01-原始說明.md",
+       "sha256": "e48439f07c9e646ded52b044990382a725de8758050e84da6e159f79d7833db8"
+      }
+     ],
+     "source_type": "generated_original_idea",
+     "family_id": "doc_b7cf"
+    },
+    "source_evidence": {
+     "references": [
+      {
+       "uri": "rule-sheet:strategies/doc_b7cf_i01/規則單.md",
+       "sha256": "f0e210ca11287e7de4201c8f22b39cf764b9ff2edd264804bb30205492d9c9e8"
+      },
+      {
+       "uri": "strategy:strategies/doc_b7cf_i01/strategy.py",
+       "sha256": "e5f71e62646e8c8cb8995b288dbb07ae07faedf6c36d4891fcb9728f3bd7683f"
+      },
+      {
+       "uri": "generation-state:strategies/doc_b7cf_i01/流程狀態.json",
+       "sha256": "8477e40635fea02e8bab88137797010330d6445c9307f46cbfcd9121e5a6ca1d"
+      },
+      {
+       "uri": "original-idea:strategies/doc_b7cf_i01/來源/01-原始說明.md",
+       "sha256": "e48439f07c9e646ded52b044990382a725de8758050e84da6e159f79d7833db8"
+      },
+      {
+       "uri": "verify-record:strategies/doc_b7cf_i01/校驗記錄.json",
+       "sha256": "1c7fa58607552ff48131dec7e78a14d5c2e82189eefa374ca85af8b1d318844d"
+      }
+     ],
+     "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
+     "controlled_steps": [
+      "sheet",
+      "impl",
+      "review",
+      "review",
+      "review",
+      "impl",
+      "review",
+      "ruling",
+      "impl",
+      "review",
+      "review",
+      "freeze",
+      "tunable",
+      "tunable",
+      "tunable",
+      "tunable"
+     ],
+     "tunable_parameters": true,
+     "historical_tuning": false,
+     "tunable_parameter_names": [
+      "ema_period",
+      "breakout_period",
+      "atr_period",
+      "body_atr_multiple",
+      "stop_atr_multiple",
+      "size_factor"
+     ],
+     "optimizer_history": null,
+     "a_to_b_migration": {
+      "schema": "tunable_range_migration_v1",
+      "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+      "from_kind": "legacy",
+      "from_version": 1,
+      "to_version": 2,
+      "from_sheet_sha256": "fd6e314a041663c8d383f96695c0466244f1627a9db869b94b077b57eb48aaf4",
+      "from_code_sha256": "87a186f8bbecd000d908b3638cbf54547f987a43d85ad12449b48c342967dfab",
+      "ranges": {
+       "atr_period": "10–18",
+       "body_atr_multiple": "0.8–1.2",
+       "breakout_period": "15–25",
+       "ema_period": "80–120",
+       "size_factor": "0.75–1.0",
+       "stop_atr_multiple": "1.5–2.5"
+      },
+      "notes": {
+       "atr_period": "在 14 根前後各調整 4 根，讓 Wilder ATR 對近期波動的反應速度有可比較的變化。",
+       "body_atr_multiple": "以 1 倍 ATR 為中心上下調整 0.2 倍，保留對突破 K 線實體的波動門檻。",
+       "breakout_period": "在 20 根前後各調整 5 根，以檢驗前窗長度對收盤突破的影響。",
+       "ema_period": "以 100 根為中心調整方向濾網的反應速度，整段範圍仍長於突破前窗。",
+       "size_factor": "允許使用平台基礎倉位的 75% 至 100%，上限等於完整基礎倉位。",
+       "stop_atr_multiple": "在原本 2 倍 ATR 上下各調整 0.5 倍，初始止損與追蹤止損共用同一倍數。"
+      },
+      "date": "2026-12-08",
+      "validation_seen": false,
+      "original_screening": {
+       "screened": false,
+       "validation_seen": false
+      },
+      "counts_toward_upgrade_limit": false,
+      "sheet_sha256": "806996cd2384f32e955bb206d3cffaac1f9ee428e6593bba1bad60624c006937",
+      "code_sha256": "e5f71e62646e8c8cb8995b288dbb07ae07faedf6c36d4891fcb9728f3bd7683f",
+      "trades_sha256": "face04dac5864d7b7de1a279e8e7054ee6d8ffc01c39f282ca23c5bf60186319",
+      "verify_range": [
+       "2017-01-01T00:00:00+00:00",
+       "2020-01-01T00:00:00+00:00"
+      ]
+     }
+    },
+    "source_evidence_sha256": "aa73f6d3d69627f5749b751427cc319e044944538e75e8809c58530190899146"
    }
   }
  ]

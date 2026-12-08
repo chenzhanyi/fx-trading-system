@@ -11,19 +11,12 @@ DEFAULTS = {
     "ema_period": 100,
     "breakout_period": 20,
     "atr_period": 14,
-    "body_atr_multiple": 1,
-    "stop_atr_multiple": 2,
-    "size_factor": 1,
+    "body_atr_multiple": 1.0,
+    "stop_atr_multiple": 2.0,
+    "size_factor": 1.0,
 }
 
-RANGES = {
-    "ema_period": (100, 100),
-    "breakout_period": (20, 20),
-    "atr_period": (14, 14),
-    "body_atr_multiple": (1, 1),
-    "stop_atr_multiple": (2, 2),
-    "size_factor": (1, 1),
-}
+RANGES = {'ema_period': (80, 120), 'breakout_period': (15, 25), 'atr_period': (10, 18), 'body_atr_multiple': (0.8, 1.2), 'stop_atr_multiple': (1.5, 2.5), 'size_factor': (0.75, 1.0)}
 
 
 def mid_values(bars, bid_column, ask_column):
@@ -37,12 +30,32 @@ class Strategy:
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
         values = {**DEFAULTS, **params}
-        for name, (lower, upper) in RANGES.items():
+        for name, default in DEFAULTS.items():
             value = values[name]
-            if (isinstance(value, (bool, np.bool_))
-                    or not isinstance(value, (int, float, np.integer, np.floating))
-                    or not lower <= value <= upper):
-                raise ValueError(f"{name} 固定為 {lower}，收到 {value!r}")
+            bounds = RANGES.get(name)
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須為布林值，收到 {value!r}")
+            else:
+                integer_only = (
+                    isinstance(default, int)
+                    if bounds is None
+                    else all(isinstance(bound, int) for bound in bounds)
+                )
+                valid_types = (int, np.integer)
+                if not integer_only:
+                    valid_types += (float, np.floating)
+                if isinstance(value, (bool, np.bool_)) or not isinstance(value, valid_types):
+                    expected = "整數" if integer_only else "數值"
+                    raise ValueError(f"{name} 必須為{expected}，收到 {value!r}")
+
+            if bounds is None:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default!r}，收到 {value!r}")
+            else:
+                lower, upper = bounds
+                if not lower <= value <= upper:
+                    raise ValueError(f"{name} 必須介於 {lower} 和 {upper}，收到 {value!r}")
 
         self.ema_period = int(values["ema_period"])
         self.breakout_period = int(values["breakout_period"])
