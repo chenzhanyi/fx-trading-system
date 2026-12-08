@@ -1,0 +1,18 @@
+{
+ "reason": "「併入裁定」產出了新規則單，這些是按舊規則單寫的實現及其校驗、抽查",
+ "step": "ruling",
+ "step_n": 11,
+ "time": "2026-12-08T12:28:34+00:00",
+ "files": [
+  "strategy.py"
+ ],
+ "verify_before": {
+  "passed": false,
+  "n_trades": null,
+  "zero_trades": false,
+  "text": "  ✓ 入場段寫明做多／做空各需哪幾條\n  ✓ 規則正文沒有含糊詞\n  ✓ 規則正文反引號裡的名字都在參數表\n  ✓ 參數表每個參數都被規則或所需數據引用\n  ✓ 參數表格式（名稱、預設值、允許範圍、出處）\n  ✓ 所需數據（週期、回看根數）\n  ✓ 未決問題\n  ✓ 標〔AI補完〕的規則和參數都有補完記錄\n  ✓ 標〔用戶裁定〕的規則和參數都有裁定記錄\n  ✓ 來源材料\n  ✓ 狀態與凍結記錄一致\n  ✓ 全文不用 pip、point、小點、微點等別的點數單位（模板寫法規定第 11 條）\n  ✓ strategy.py 能解析，有 Strategy 類和 DEFAULTS\n  ✓ 規則編號與代碼標註一一對應\n  ✓ DEFAULTS 與參數表逐項相同\n  ✓ 不訪問以底線開頭的屬性\n  ✓ 不用禁用的內置函數\n  ✓ import 只用白名單\n  ✓ 不用系統時間和隨機數\n  ✓ 不讀寫文件\n  ✓ DEFAULTS 之外沒有可調的字面數字\n  ✓ 只用系統 prompt 列出的 ctx 屬性\n\n凍結狀態：未凍結\n結論：不通過（1 個錯誤）",
+  "checks": [],
+  "outcome": "failed"
+ },
+ "review_before": null
+}
