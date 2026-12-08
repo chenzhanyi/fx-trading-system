@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_xbcmiyk7qyy_b9bc_i01.md",
  "created": "2026-11-12T11:24:14+00:00",
- "state": "review_mismatch",
- "state_note": "7 筆不符合規則單",
+ "state": "running",
+ "state_note": "格式檢查、校驗通過，2114 筆成交",
  "last_step": "review",
  "steps": [
   {
@@ -101,6 +101,24 @@
    "num_turns": null,
    "ai_seconds": 242.1,
    "denials": 0
+  },
+  {
+   "n": 5,
+   "step": "verify",
+   "label": "重新校驗",
+   "started": "2026-12-08T06:40:07+00:00",
+   "finished": "2026-12-08T06:44:12+00:00",
+   "seconds": 245.0,
+   "outcome": null,
+   "message": "格式檢查、校驗通過，2114 筆成交",
+   "log": "05-verify-20261208-064007",
+   "artifact_fingerprints": {
+    "sheet_sha256": "2051384cdcf28e3f1957666a7cf4f767d4792a393c1f42dd3f1dfe756679ca50",
+    "code_sha256": "8fc4daab3ff413a2084f0b6f59475615ae7fec99c8b04805a327d334f3aa7fb3",
+    "params_sha256": "a1851102f3e9cb274dc09d0f033d848e22b833c6d8897b29ff67f456a9924a4d",
+    "verify_record_sha256": "205812aaaafc2a814262ef8b637525d809daf959da02c41ba54769c6fb289287",
+    "result_sha256": "74faa49d9761a9da1b130d28d60f3d51538e47bc4716cef73d6ae0948aa29021"
+   }
   }
  ],
  "lint": {
@@ -132,7 +150,12 @@
   "passed": true,
   "n_trades": 2114,
   "zero_trades": false,
-  "text": "校驗 yt_xbcmiyk7qyy_b9bc_i01：EURUSD M5，2017-01-01 ~ 2020-01-01（不含）\n  通過：參數表每個參數取允許範圍兩端都能構造策略——全部 7 個參數、7 種取值都正常\n  通過：超出允許範圍的參數在構造時被拒絕——全部被拒\n  通過：重跑兩次成交逐筆相同——兩次都是 2114 筆成交、0 條被拒指令\n  通過：截斷測試——11 個截斷點全部一致（其中 9 個切在持倉中、1 個切在入場信號已出而尚未成交時）\n  通過：試跑有成交——2114 筆成交\n結論：全部通過。共 2114 筆成交（多 1082、空 1032），出場原因：數據結束強平、止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Documents/外匯交易系統/strategies/yt_xbcmiyk7qyy_b9bc_i01/校驗記錄.json",
+  "text": "PROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=8.697 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T00:19:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T00:19:00+00:00 event=end elapsed_seconds=13.071 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-05-28T21:40:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-05-28T21:40:00+00:00 event=end elapsed_seconds=14.590 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=16.928 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T23:11:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T23:11:00+00:00 event=end elapsed_seconds=21.901 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=24.792 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-12-11T19:50:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-12-11T19:50:00+00:00 event=end elapsed_seconds=29.149 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-23T12:55:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-23T12:55:00+00:00 event=end elapsed_seconds=29.335 passed=true\n  通過：截斷測試——11 個截斷點全部一致（其中 9 個切在持倉中、1 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=177.372\n  通過：試跑成交數——2114 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.001\n校驗基礎倉位為固定 0.01 手（P1〔AI補完〕／base_lots〔AI補完〕）。\n結論：全部通過。共 2114 筆成交（多 1082、空 1032），出場原因：數據結束強平、止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_xbcmiyk7qyy_b9bc_i01/校驗記錄.json",
+  "outcome": "completed",
+  "verification_sizing": {
+   "mode": "fixed",
+   "lots": 0.01
+  },
   "checks": [
    {
     "name": "參數表每個參數取允許範圍兩端都能構造策略",
@@ -155,7 +178,7 @@
     "detail": "11 個截斷點全部一致（其中 9 個切在持倉中、1 個切在入場信號已出而尚未成交時）"
    },
    {
-    "name": "試跑有成交",
+    "name": "試跑成交數",
     "passed": true,
     "detail": "2114 筆成交"
    }
@@ -166,52 +189,11 @@
   ]
  },
  "blocked_issues": [],
- "review": {
-  "report": "抽查報告-20261112-113425.md",
-  "sample": "抽查-v1-20261112-113407.md",
-  "verdicts": [
-   {
-    "trade": "1",
-    "verdict": "不符合",
-    "reason": "P1 要求固定 0.01 手，記錄為 1.32 手。"
-   },
-   {
-    "trade": "2",
-    "verdict": "不符合",
-    "reason": "P1 要求固定 0.01 手，記錄為 1.23 手。"
-   },
-   {
-    "trade": "268",
-    "verdict": "不符合",
-    "reason": "P1 要求固定 0.01 手，記錄為 1.43 手。"
-   },
-   {
-    "trade": "1161",
-    "verdict": "不符合",
-    "reason": "P1 要求固定 0.01 手，記錄為 0.72 手。"
-   },
-   {
-    "trade": "1351",
-    "verdict": "不符合",
-    "reason": "P1 要求固定 0.01 手，記錄為 0.38 手。"
-   },
-   {
-    "trade": "2004",
-    "verdict": "不符合",
-    "reason": "P1 要求固定 0.01 手，記錄為 0.15 手。"
-   },
-   {
-    "trade": "2114",
-    "verdict": "不符合",
-    "reason": "P1 要求固定 0.01 手，記錄為 0.32 手。"
-   }
-  ],
-  "overall": "七筆均違反 P1 的固定手數規定。計算腳本執行遭環境拒絕，EMA、RSI 完整遞推尚未獨立驗證。"
- },
+ "review": null,
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -221,10 +203,14 @@
   "plan": "p20261112-105922-627391",
   "title": "EMA+RSI+Engulfing 趋势跟随日内剥头皮策略"
  },
- "updated": "2026-11-12T11:38:28+00:00",
+ "updated": "2026-12-08T06:44:12+00:00",
  "queued_step": null,
- "resume_state": "sheet_failed",
- "resume_note": "規則單有 1 個錯誤",
- "running_step": null,
- "rerun_note": "抽查發現不符合規則單的成交：\n- 第 1 筆：P1 要求固定 0.01 手，記錄為 1.32 手。\n- 第 2 筆：P1 要求固定 0.01 手，記錄為 1.23 手。\n- 第 268 筆：P1 要求固定 0.01 手，記錄為 1.43 手。\n- 第 1161 筆：P1 要求固定 0.01 手，記錄為 0.72 手。\n- 第 1351 筆：P1 要求固定 0.01 手，記錄為 0.38 手。\n- 第 2004 筆：P1 要求固定 0.01 手，記錄為 0.15 手。\n- 第 2114 筆：P1 要求固定 0.01 手，記錄為 0.32 手。"
+ "resume_state": "review_mismatch",
+ "resume_note": "7 筆不符合規則單",
+ "running_step": "review",
+ "rerun_note": null,
+ "auto_next_at": null,
+ "manual_verify_range": null,
+ "repair_pending_verify": false,
+ "repair_verify_range": null
 }
