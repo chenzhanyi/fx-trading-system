@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_7cuvqskqzoa_170b_i01.md",
  "created": "2026-12-05T19:14:08+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -302,6 +302,17 @@
     "verify_record_sha256": "852841d67a732713e22d7a6ddb9e73aa256480e92d15f6430c87959cc3e6352a",
     "result_sha256": "b0060c44101cb5478463ff81c46922723403c8a7b167aac9d4da0204cf0e0ca8"
    }
+  },
+  {
+   "n": 6,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-08T05:46:17+00:00",
+   "finished": "2026-12-08T05:46:18+00:00",
+   "seconds": 1.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "06-freeze-20261208-054617"
   }
  ],
  "lint": {
@@ -480,12 +491,12 @@
   "prepared_sha256": "7cdf7fd82a18c6782c71f2f16aa0f584eaa6b7b16cc72b70fe40783284fa3187",
   "prepared_size_bytes": 5477
  },
- "updated": "2026-12-08T05:46:17+00:00",
+ "updated": "2026-12-08T05:46:18+00:00",
  "queued_step": null,
  "resume_state": "review_failed",
  "resume_note": "平台計算失敗：計算程序失敗",
  "retry_plan_id": null,
- "running_step": "freeze",
+ "running_step": null,
  "data_gap": null,
  "gap_reasons": [],
  "rerun_note": null,
