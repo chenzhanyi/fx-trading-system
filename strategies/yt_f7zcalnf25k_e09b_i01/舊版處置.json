@@ -1,0 +1,59 @@
+{
+  "code": "yt_f7zcalnf25k_e09b_i01",
+  "history": [
+    {
+      "action": "defer",
+      "at": "2026-12-04T11:17:15.339478+00:00",
+      "basis": "4859762bdf88e6afec0395ccd646c40a79050826dc979ed133a5ff5ce8cf5e22",
+      "category": "zero_trades",
+      "classification": null,
+      "code": "yt_f7zcalnf25k_e09b_i01",
+      "code_sha256": "b0d6153a9ee038f4c5f283a043a356015320a459ad4a614472b901667a213a63",
+      "evidence": {
+        "family_id": "main_f7zcalnf25k_i01_99da27dc4066",
+        "files": {
+          "strategy.py": "b0d6153a9ee038f4c5f283a043a356015320a459ad4a614472b901667a213a63",
+          "來源/01-原始說明.md": "f9003e4bc3eb31fba724a4dce57876fc5340d886580e29804f45e70b9a06420f",
+          "凍結.json": "f5c9e483bd0abde465bb2c0ca52ee32de2047af4b416ee2c192e39cba1121e84",
+          "校驗記錄.json": "700c633bbb0254625b0cadede1817422ac1f73b79cb08482c69e0e1134479a66",
+          "流程狀態.json": "930b73574347a7328490529bf6e8aa5443a62f04eee3c4368d95be6c2bd7fa88",
+          "規則單.md": "f7949e956071d8dc18b3bbf485d5d5e82fc9431b37645c8b4821c5015c20142a"
+        },
+        "historical": {
+          "anchor_reference": null,
+          "archive_available": true,
+          "archived_record": null,
+          "current_record": null,
+          "fixed_anchor": false,
+          "holdout_uses": [],
+          "issues": [],
+          "validation_pending": false,
+          "validation_uses": []
+        },
+        "source_fingerprint": "fb370f819fe6ff4edc0aefe8e51d563fe27a7d17b234f4c2ab95cb2713d9900e",
+        "source_key": "F7zCaLnf25k:I01",
+        "source_packet_sha256": "db60c0b6d48eaf54df530f1d1a975ca8a64ddb92233e9bd263f6fa0a06ef2880",
+        "source_plan": "p20261202-235351-886543",
+        "trade_count": 0,
+        "trades_sha256": "d28defc1323eb89c7648aa4a8c18730ce37b3633528e7572f12a2d4737eed338",
+        "validation_used": false,
+        "verify_end": "2020-01-01T00:00:00+00:00",
+        "verify_passed": true,
+        "verify_start": "2017-01-01T00:00:00+00:00",
+        "verify_time": "2026-12-03T00:38:47+00:00"
+      },
+      "family_id": "main_f7zcalnf25k_i01_99da27dc4066",
+      "note": "依本版校驗收據暫緩首輪。原版於校驗區間 2017-01-01 至 2020-01-01（不含終點）零成交，缺少可抽查成交",
+      "previous": null,
+      "reason": "原版於校驗區間 2017-01-01 至 2020-01-01（不含終點）零成交，缺少可抽查成交",
+      "revision": "c8613a0ebfd4c10fb1c992597287a663111661b90bd2e3f2a9326909188a00fa",
+      "sha256": "7a4bd407fbfed2be70a7183d5f2c24c6444edfa158bcd11c245051dab8d5644b",
+      "sheet_sha256": "2e315bdf7d076ce7d50be23ff30c5ccb964a6901a8bcb1cde577a377b2d2d43f",
+      "source_fingerprint": "fb370f819fe6ff4edc0aefe8e51d563fe27a7d17b234f4c2ab95cb2713d9900e",
+      "source_key": "F7zCaLnf25k:I01",
+      "status": "deferred",
+      "version": 1
+    }
+  ],
+  "schema": 1
+}
