@@ -12,8 +12,9 @@ DEFAULTS = {
     "entry_cutoff_minute": 720,
     "session_end_minute": 960,
     "stop_buffer": 0.1,
-    "size_factor": 1,
+    "size_factor": 1.0,
 }
+RANGES = {'entry_cutoff_minute': (690, 720), 'session_end_minute': (930, 960), 'stop_buffer': (0.1, 0.5), 'size_factor': (0.5, 1.0)}
 
 TIMEFRAME = "M5"
 NEW_YORK = "America/New_York"
@@ -51,14 +52,31 @@ class Strategy:
         unknown = set(params) - DEFAULTS.keys()
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
 
         self.params = DEFAULTS.copy()
+        for name, value in params.items():
+            default = DEFAULTS[name]
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須是布林值")
+            elif isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{name} 必須是數值")
+
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            lower, upper = RANGES[name]
+            if isinstance(lower, int) and isinstance(upper, int) and not isinstance(value, int):
+                raise ValueError(f"{name} 必須是整數")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 和 {upper} 之間")
+            self.params[name] = value
+
         start = self.params["session_start_minute"]
         cutoff = self.params["entry_cutoff_minute"]
-        self.lookback = (cutoff - start) // int(TIMEFRAME[1:]) - 1
+        self.lookback = (cutoff - start - 1) // int(TIMEFRAME[1:])
         self.session_date = None
         self.session_source = None
         self.session_valid = True
@@ -261,3 +279,4 @@ class Strategy:
         self.signal_date = local_date  # [X3] 以發出信號的日期計算期限。
         # [E5] [P1] 成交時點與基礎倉位由引擎處理。
         return Open(direction, stop=stop, target=target, indicators=snapshot, size_factor=p["size_factor"])
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c

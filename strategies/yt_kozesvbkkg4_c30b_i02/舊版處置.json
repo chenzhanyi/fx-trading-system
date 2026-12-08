@@ -1,0 +1,59 @@
+{
+  "code": "yt_kozesvbkkg4_c30b_i02",
+  "history": [
+    {
+      "action": "review",
+      "at": "2026-12-04T11:17:25.178413+00:00",
+      "basis": "f322b4eb3052fdd1956fd61c68689391e8dcaa69a3244e47586fa3017787a2f6",
+      "category": "unproven",
+      "classification": null,
+      "code": "yt_kozesvbkkg4_c30b_i02",
+      "code_sha256": "3c0c3ed7f75fe6dad08cc12953ed0ef35ec5d67fe411ec3e7e554a12e7771337",
+      "evidence": {
+        "family_id": "main_kozesvbkkg4_i02_5abe086cc258",
+        "files": {
+          "strategy.py": "3c0c3ed7f75fe6dad08cc12953ed0ef35ec5d67fe411ec3e7e554a12e7771337",
+          "來源/01-原始說明.md": "d1062f51cf8e6eabd93d8ec35b82b333e82472130c3f90ab0ca22714fac3e9c6",
+          "凍結.json": "08012abe5f53dbe0ad7f579f4c481032944e65878f8f7a07d74b0db194dd4807",
+          "校驗記錄.json": "7466f4ca124952abd68689c16ec89c97241417dfdb618931fe47d0d6c266cc23",
+          "流程狀態.json": "1be4af17de5130ecb42a5c457854d7e49315040242bb4f7f890aeeb69bc2d867",
+          "規則單.md": "ee349a240b206f6e255356d2a3437a34e4b0f138c2d382f8f98e96f193a8fb0c"
+        },
+        "historical": {
+          "anchor_reference": null,
+          "archive_available": true,
+          "archived_record": null,
+          "current_record": null,
+          "fixed_anchor": false,
+          "holdout_uses": [],
+          "issues": [],
+          "validation_pending": false,
+          "validation_uses": []
+        },
+        "source_fingerprint": "c5f0d87385d544320af7fcc7a368ccca4f87ed6f6178dfa4a7e8674ff566fb8a",
+        "source_key": "kozesVBKkg4:I02",
+        "source_packet_sha256": "d72bba282ee147ad6da7937e2239f48bd862ede52148421f8c2873be0a4fd59b",
+        "source_plan": "p20261201-235735-745919",
+        "trade_count": 547,
+        "trades_sha256": "e69169834d6b37a0b7cfff91d37ec0623cb8471786d50a6d66906b3502c1f2a0",
+        "validation_used": false,
+        "verify_end": "2020-01-01T00:00:00+00:00",
+        "verify_passed": true,
+        "verify_start": "2017-01-01T00:00:00+00:00",
+        "verify_time": "2026-12-02T17:09:44+00:00"
+      },
+      "family_id": "main_kozesvbkkg4_i02_5abe086cc258",
+      "note": "請人工核對原版證據。證據核對未通過：生成過程有未通過的 review 步驟，無從證明沒有依結果修改",
+      "previous": null,
+      "reason": "證據核對未通過：生成過程有未通過的 review 步驟，無從證明沒有依結果修改",
+      "revision": "eee616e23f019e39450a7a5d25ed413cfb25fef19448fbdd29a3c9fefdb008a4",
+      "sha256": "81d170346fb1ae5a5bd697770e82c664d48f3b25943faff360be1481f5bc5782",
+      "sheet_sha256": "d0a877f219d2c5a3b217acd0f935210b611c6fe4bc4490905eda291a862af8a1",
+      "source_fingerprint": "c5f0d87385d544320af7fcc7a368ccca4f87ed6f6178dfa4a7e8674ff566fb8a",
+      "source_key": "kozesVBKkg4:I02",
+      "status": "review",
+      "version": 1
+    }
+  ],
+  "schema": 1
+}
