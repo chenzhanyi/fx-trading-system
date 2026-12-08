@@ -1,0 +1,54 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T11:23:06.880116+00:00",
+  "development_only": true,
+  "family_id": "main_4mpr-7bicke_i01_1ad5387b2113",
+  "from_code_sha256": "ceb482c8ae6d10fa1fa14f48c92b2c012dea4c859826bdb3548c64b1503e5167",
+  "from_frozen_at": "2026-12-03T16:08:19.812705+00:00",
+  "from_sheet_sha256": "2aa12ac9973bcea02da0339c7aa43d99948c134caf4cbb7b225e1aaab156634f",
+  "from_strategy_code": "yt_4mpr_7bicke_421e_i01",
+  "from_version": 1,
+  "from_version_id": "yt_4mpr_7bicke_421e_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "ceb482c8ae6d10fa1fa14f48c92b2c012dea4c859826bdb3548c64b1503e5167",
+    "from_kind": "A",
+    "from_sheet_sha256": "2aa12ac9973bcea02da0339c7aa43d99948c134caf4cbb7b225e1aaab156634f",
+    "from_version": 1,
+    "notes": {
+      "ma_first": "以 20 根為預設，調整第一層對日線回調的反應速度，上限仍低於第二層下限。",
+      "ma_second": "以 50 根為預設，調整第二層回調區的觀察尺度，整段範圍介於第一層與第三層之間。",
+      "ma_third": "以 200 根為預設，調整長期日線回調區的觀察尺度，下限仍高於第二層上限。",
+      "size_factor": "容許使用一半至全部基礎倉位，各方向與各層仍共用同一比例。",
+      "stop_buffer": "下限為一個最小報價差，上限為二十個，止損始終位於 H4 結構極值外側。",
+      "swing_span": "每側 1 至 3 根對應 3、5、7 根確認窗口，可調整 D1 與 H4 擺點的確認延遲，並保留六個交替擺點的結構。"
+    },
+    "original_screening": {
+      "nine_year_window": false,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "412454955901ccdc608938e7c2491c4aa85dd0e0b42ace782c18cdc84925f12c",
+      "screened": true,
+      "validation_seen": false
+    },
+    "ranges": {
+      "ma_first": "15–30",
+      "ma_second": "40–70",
+      "ma_third": "150–250",
+      "size_factor": "0.5–1.0",
+      "stop_buffer": "0.1–2.0",
+      "swing_span": "1–3"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": false
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "XAUUSD",
+  "target_version_id": "yt_4mpr_7bicke_421e_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：ma_first=15–30、ma_second=40–70、ma_third=150–250、size_factor=0.5–1.0、stop_buffer=0.1–2.0、swing_span=1–3；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）"
+}
