@@ -556,6 +556,47 @@
    "num_turns": null,
    "ai_seconds": 89.4,
    "denials": 0
+  },
+  {
+   "n": 11,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T15:33:42+00:00",
+   "finished": "2026-12-08T16:34:47+00:00",
+   "seconds": 3665.0,
+   "outcome": "ok",
+   "message": "校驗沒有全部通過",
+   "log": "11-tunable-20261208-153342",
+   "calls": [
+    {
+     "provider": null,
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 121108,
+      "cached_input_tokens": 92416,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2467,
+      "reasoning_output_tokens": 1507
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 64.3,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 121108,
+    "cached_input_tokens": 92416,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 2467,
+    "reasoning_output_tokens": 1507
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 64.3,
+   "denials": 0
   }
  ],
  "lint": {
@@ -679,7 +720,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -715,10 +756,10 @@
   "prepared_sha256": "ea3af01b594ffaa19fa63dbfa5218fc3c4802b424c0996d85abf2a849876b08c",
   "prepared_size_bytes": 6848
  },
- "updated": "2026-12-08T14:23:54+00:00",
+ "updated": "2026-12-08T16:34:47+00:00",
  "queued_step": null,
  "resume_state": "tunable_failed",
- "resume_note": "AI 沒有給出允許範圍：Codex shell 無法建立執行程序（No such file or directory, os error 2），未能讀取 strategies/yt_2r_mup9a79y_0c1b_i01/規則單.md。",
+ "resume_note": "校驗沒有全部通過",
  "retry_plan_id": null,
  "running_step": null,
  "rerun_note": null,
