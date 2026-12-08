@@ -1,0 +1,56 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T12:54:34.159310+00:00",
+  "development_only": true,
+  "family_id": "main_emadwrptqog_i01_a5fe0a3afd0b",
+  "from_code_sha256": "aaa0cefb248c80b13d3845c38463d63be16a30fb287b5d697b51b440647ca19c",
+  "from_frozen_at": "2026-12-02T05:15:35.076325+00:00",
+  "from_sheet_sha256": "35848b3c4e0ceab4d5ac760e062a08a08f808fd7713976b6fdb2f673dc537a26",
+  "from_strategy_code": "yt_emadwrptqog_a847_i01",
+  "from_version": 1,
+  "from_version_id": "yt_emadwrptqog_a847_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "aaa0cefb248c80b13d3845c38463d63be16a30fb287b5d697b51b440647ca19c",
+    "from_kind": "A",
+    "from_sheet_sha256": "35848b3c4e0ceab4d5ac760e062a08a08f808fd7713976b6fdb2f673dc537a26",
+    "from_version": 1,
+    "notes": {
+      "atr_period": "用盤整前 10 至 20 根估算波幅，可調整 ATR 對近期波動的敏感度。",
+      "range_atr_mult": "盤整寬度上限可調至盤整前 ATR 的 2 至 4 倍，涵蓋比預設值更嚴和更寬的門檻。",
+      "range_bars": "盤整窗涵蓋 2.5 至 4 小時的 M15 根數，可在預設 3 小時兩側調整。",
+      "size_fraction": "每筆可使用基礎倉位的 50% 至 100%，上限對應引擎允許的全額基礎倉位。",
+      "stop_buffer_pts": "0.1 至 0.5 點等於 EURUSD 價格差 0.00001 至 0.00005，即清掃極值外 1 至 5 個報價增量。",
+      "swing_side": "每側 1 至 3 根可調整局部轉折的確認尺度，最短盤整窗仍能容納高、低兩種擺動。",
+      "target_bars": "回看涵蓋 18 至 30 小時的 M15 根數，目標仍取盤整前最近完成且方向相符的波段。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "ceafce7dc62b01b454b5f473cc14f7dfe5222ca1e4898d994efe90d4dc42e900",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "atr_period": "10–20",
+      "range_atr_mult": "2–4",
+      "range_bars": "10–16",
+      "size_fraction": "0.5–1.0",
+      "stop_buffer_pts": "0.1–0.5",
+      "swing_side": "1–3",
+      "target_bars": "72–120"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_emadwrptqog_a847_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：atr_period=10–20、range_atr_mult=2–4、range_bars=10–16、size_fraction=0.5–1.0、stop_buffer_pts=0.1–0.5、swing_side=1–3、target_bars=72–120；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）"
+}
