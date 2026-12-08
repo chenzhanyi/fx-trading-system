@@ -1,0 +1,60 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T21:02:38.615196+00:00",
+  "development_only": true,
+  "family_id": "main_qqijkhhej9g_i01_d42100ba9623",
+  "from_code_sha256": "f6e24637eb70c9c2be00bca09ab701ce1603949ff09e135122908e82951a791b",
+  "from_frozen_at": "2026-12-02T16:58:18.737217+00:00",
+  "from_sheet_sha256": "e80005e65c1b7f60243a832768dac27c8be31c44cbf6aaddbc148a9a8db07531",
+  "from_strategy_code": "yt_qqijkhhej9g_09d5_i01",
+  "from_version": 1,
+  "from_version_id": "yt_qqijkhhej9g_09d5_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "f6e24637eb70c9c2be00bca09ab701ce1603949ff09e135122908e82951a791b",
+    "from_kind": "A",
+    "from_sheet_sha256": "e80005e65c1b7f60243a832768dac27c8be31c44cbf6aaddbc148a9a8db07531",
+    "from_version": 1,
+    "notes": {
+      "atr_period": "以 14 根 H1 為基準，在箱體前的真實振幅均值上調整平滑程度。",
+      "base_size_factor": "從平台基礎倉位的一半到全額，保留有意義的縮倉幅度及引擎允許的上限。",
+      "range_atr_mult": "圍繞 2 倍 ATR 調整箱寬上限，保留相對於箱體前波動的整理條件。",
+      "range_bars": "以 20 根 H1 為基準，涵蓋半日到略多於一日的箱體窗口。",
+      "stop_offset": "從突破根對應報價極值向外移 EURUSD 報價末位的 1 至 5 格，維持初始止損位於極值外側。",
+      "swing_bars": "每側取 2 至 5 根 H1，讓止盈水準可從不同尺度的已確認局部極值中選取。",
+      "target_lookback": "涵蓋約 3 至 7 個外匯交易日的 H1 根數，以原本約一週的窗口為基準調整搜尋深度。",
+      "trend_atr_mult": "圍繞 2 倍 ATR 調整前段淨位移門檻，仍要求價格沿指定方向有明確位移。",
+      "trend_bars": "以 10 根 H1 間隔為基準，調整箱體前一段價格位移的觀察長度。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "72da2dc68304ea63da250aa0425eabfc35fe01a8a8b848a185a9f6f63b867610",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "atr_period": "10–20",
+      "base_size_factor": "0.5–1.0",
+      "range_atr_mult": "1.5–3.0",
+      "range_bars": "14–28",
+      "stop_offset": "0.1–0.5",
+      "swing_bars": "2–5",
+      "target_lookback": "72–168",
+      "trend_atr_mult": "1.5–3.0",
+      "trend_bars": "6–14"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_qqijkhhej9g_09d5_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：atr_period=10–20、base_size_factor=0.5–1.0、range_atr_mult=1.5–3.0、range_bars=14–28、stop_offset=0.1–0.5、swing_bars=2–5、target_lookback=72–168、trend_atr_mult=1.5–3.0、trend_bars=6–14；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（base_size_factor 1.0、range_atr_mult 2.0、trend_atr_mult 2.0，數值不變）"
+}
