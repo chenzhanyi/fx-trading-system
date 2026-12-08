@@ -361,6 +361,17 @@
    "outcome": null,
    "message": "轉換申報沒有登記：此版本已存在不同升級理由文件，理由不可覆寫",
    "log": "09-tunable-20261208-181110"
+  },
+  {
+   "n": 10,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T18:30:56+00:00",
+   "finished": "2026-12-08T18:30:56+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "轉換申報沒有登記：此版本已存在不同升級理由文件，理由不可覆寫",
+   "log": "10-tunable-20261208-183056"
   }
  ],
  "lint": {
@@ -464,7 +475,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -474,7 +485,7 @@
   "plan": "p20261116-063416-037343",
   "title": "XAUUSD 前日 K 线极值 Fib 突破策略"
  },
- "updated": "2026-12-08T18:11:10+00:00",
+ "updated": "2026-12-08T18:30:56+00:00",
  "queued_step": null,
  "resume_state": "tunable_failed",
  "resume_note": "轉換申報沒有登記：此版本已存在不同升級理由文件，理由不可覆寫",
