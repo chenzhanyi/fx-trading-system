@@ -7,7 +7,7 @@
  "source_file": "yt_rbxan6pt1ly_92ae_i01.md",
  "created": "2026-12-06T01:05:23+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v2（htf_lookback 16–36、ltf_lookback 24–72、pivot_span 1–4、stop_buffer 0.1–1.0、sweep_max 4–7、sweep_min 2–4、wick_share 0.45–0.7），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -201,6 +201,77 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "04-freeze-20261206-014135"
+  },
+  {
+   "n": 5,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T21:43:17+00:00",
+   "finished": "2026-12-08T21:53:12+00:00",
+   "seconds": 595.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（htf_lookback 16–36、ltf_lookback 24–72、pivot_span 1–4、stop_buffer 0.1–1.0、sweep_max 4–7、sweep_min 2–4、wick_share 0.45–0.7），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "05-tunable-20261208-214317",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 6991,
+     "staged_sha256": "9d2352cbf5fc3c1bfe61d4c93d7f1a2079677d60d92276d80d900f132943fd0b",
+     "archive_sha256": "98b04587a3ac3b54388f41951a0dc479f61df18780dff2852d9541aee7895196",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 87294,
+      "cached_input_tokens": 65408,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2302,
+      "reasoning_output_tokens": 1561
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 55.8,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 204605,
+      "cached_input_tokens": 172544,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3259,
+      "reasoning_output_tokens": 2193
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 79.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 291899,
+    "cached_input_tokens": 237952,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 5561,
+    "reasoning_output_tokens": 3754
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 134.89999999999998,
+   "denials": 0
   }
  ],
  "lint": {
@@ -369,13 +440,86 @@
   "prepared_sha256": "9d2352cbf5fc3c1bfe61d4c93d7f1a2079677d60d92276d80d900f132943fd0b",
   "prepared_size_bytes": 6991
  },
- "updated": "2026-12-06T01:41:35+00:00",
+ "updated": "2026-12-08T21:53:12+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "retry_plan_id": "p20261204-113537-359159",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
+ "retry_plan_id": null,
  "running_step": null,
  "data_gap": null,
  "gap_reasons": [],
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "aeac7e9affe7e8326d92d39011b37b97ec668619db3f54b6eb4e64583227bf5a",
+  "from_code_sha256": "32651c5eb986a3958e13f9b1148264b4a697c5cbf5a96e3d15c2dc36203fa8c5",
+  "ranges": {
+   "htf_lookback": "16–36",
+   "ltf_lookback": "24–72",
+   "pivot_span": "1–4",
+   "stop_buffer": "0.1–1.0",
+   "sweep_max": "4–7",
+   "sweep_min": "2–4",
+   "wick_share": "0.45–0.7"
+  },
+  "notes": {
+   "htf_lookback": "按 30 分鐘根數換算為 8 至 18 小時的候選窗口，圍繞預設的 12 小時調整高週期支撐、阻力及趨勢線的搜尋深度。",
+   "ltf_lookback": "按 M5 根數換算為 2 至 6 小時的候選窗口，圍繞預設的 4 小時調整近期掃掠位與目標的搜尋深度。",
+   "pivot_span": "每側比較 1 至 4 根，涵蓋 3 至 9 根的局部波段形態，並保留右側收盤確認。",
+   "stop_buffer": "依 1 點等於 0.01 美元報價換算，極值外的止損偏移為 0.001 至 0.010 美元報價，相當於 1 至 10 格最小報價變動。",
+   "sweep_max": "以 R03 示例的 5 根為基準，將連續位外收盤上限調至 4 至 7 根，保留短段越位後收回的型態。",
+   "sweep_min": "以 E004 的至少兩根為下限，允許把多根分支的最低連續位外收盤要求提高到 3 或 4 根。",
+   "wick_share": "以全幅一半為基準，在 45% 至 70% 之間調整單根掃掠的影線門檻。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": true,
+  "original_screening": {
+   "screened": true,
+   "validation_seen": true,
+   "nine_year_window": true,
+   "record_ruleset": "two_round_v2",
+   "record_sha256": "631337ef344f1f24cddb03c6e180f7cac8001eabe86e60c34585a0f1670f9eb4"
+  },
+  "counts_toward_upgrade_limit": false,
+  "reason_doc": "strategies/yt_rbxan6pt1ly_92ae_i01/screen_v2_upgrade_yt_rbxan6pt1ly_92ae_i01_v2.json",
+  "sheet_sha256": "097b0e8a0a636633237ee16bdadb11f3fe18077496ed834c14f56047dbae1c91",
+  "code_sha256": "4abeef92fba61cb61468bf43954268cbbccbdb595542e2dcdb2312461f37e8b5",
+  "trades_sha256": "4b236ee776543ecddef77bf7c9f42507e1a31216fdc8be50cd1b5989e3d81ae3",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_rbxan6pt1ly_92ae_i01",
+  "symbol": "XAUUSD",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "htf_lookback": "16–36",
+   "ltf_lookback": "24–72",
+   "pivot_span": "1–4",
+   "stop_buffer": "0.1–1.0",
+   "sweep_max": "4–7",
+   "sweep_min": "2–4",
+   "wick_share": "0.45–0.7"
+  },
+  "validation_seen": true,
+  "reason_doc": "strategies/yt_rbxan6pt1ly_92ae_i01/screen_v2_upgrade_yt_rbxan6pt1ly_92ae_i01_v2.json",
+  "reason_commit": "83ed97c5bfe63b4c3280e75698e6b6ab54127765",
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_rbxan6pt1ly_92ae_i01/20261208T214413554485Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }

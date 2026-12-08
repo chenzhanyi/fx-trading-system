@@ -17,15 +17,7 @@ DEFAULTS = {
     "wick_share": 0.5,
     "stop_buffer": 0.1,
 }
-RANGES = {
-    "pivot_span": (2, 2),
-    "ltf_lookback": (48, 48),
-    "htf_lookback": (24, 24),
-    "sweep_min": (2, 2),
-    "sweep_max": (5, 5),
-    "wick_share": (0.5, 0.5),
-    "stop_buffer": (0.1, 0.1),
-}
+RANGES = {'pivot_span': (1, 4), 'ltf_lookback': (24, 72), 'htf_lookback': (16, 36), 'sweep_min': (2, 4), 'sweep_max': (4, 7), 'wick_share': (0.45, 0.7), 'stop_buffer': (0.1, 1.0)}
 
 POINT_VALUE = 0.01
 HTF_INTERVAL = "datetime64[30m]"  # [D2] NumPy 時界從 UTC 整點對齊。
@@ -280,15 +272,33 @@ class Strategy:
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
         values = {**DEFAULTS, **params}
-        for name, (lower, upper) in RANGES.items():
+        for name, default in DEFAULTS.items():
             value = values[name]
-            if (
-                isinstance(value, bool)
-                or not isinstance(value, (int, float, np.integer, np.floating))
-                or not lower <= value <= upper
-            ):
-                raise ValueError(f"{name} 固定為 {lower}")
-            values[name] = type(lower)(value)
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須為布林值")
+            elif isinstance(value, (bool, np.bool_)):
+                raise ValueError(f"{name} 不接受布林值")
+
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                values[name] = default
+                continue
+
+            lower, upper = RANGES[name]
+            if isinstance(default, bool):
+                value_type = bool
+                accepted_types = (bool,)
+            elif isinstance(lower, int) and isinstance(upper, int):
+                value_type = int
+                accepted_types = (int, np.integer)
+            else:
+                value_type = float
+                accepted_types = (int, float, np.integer, np.floating)
+            if not isinstance(value, accepted_types) or not lower <= value <= upper:
+                raise ValueError(f"{name} 的型別或取值不符，允許範圍為 {lower}–{upper}")
+            values[name] = value_type(value)
 
         self.params = values
         self.ltf_need = values["ltf_lookback"] + 2 * values["pivot_span"] + 1
