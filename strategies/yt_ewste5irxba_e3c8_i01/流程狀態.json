@@ -7,8 +7,8 @@
  "source_file": "yt_ewste5irxba_e3c8_i01.md",
  "created": "2026-12-01T14:40:48+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題；舊實現（strategy.py、校驗記錄.json、抽查）是按舊規則單寫的，已封存到 .versions/superseded/11-ruling-20261208-120252，接下來重新寫實現",
- "last_step": "impl",
+ "state_note": "格式檢查、校驗通過，740 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -659,22 +659,115 @@
     "params_sha256": "eb09377b7eb6892301e7242abe1df592d210b0beb546554197c80435e5c9f538",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 12,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-08T12:05:12+00:00",
+   "finished": "2026-12-08T12:45:22+00:00",
+   "seconds": 2410.0,
+   "outcome": "ok",
+   "message": "格式檢查、校驗通過，740 筆成交",
+   "log": "12-impl-20261208-120512",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 505740,
+      "cached_input_tokens": 441472,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 17946,
+      "reasoning_output_tokens": 10724
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 378.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 505740,
+    "cached_input_tokens": 441472,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 17946,
+    "reasoning_output_tokens": 10724
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 378.0,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "50f1729b508796e2bc6a08eb0bf9437a5c8e44f957e474136a8a50fdda13726d",
+    "code_sha256": "f61f4c15bc246bf8e8d8ab36ffae16edc70b004cc449b9d0dd5dbaaac2aa2a5e",
+    "params_sha256": "eb09377b7eb6892301e7242abe1df592d210b0beb546554197c80435e5c9f538",
+    "verify_record_sha256": "3ac9432b9241538e838845a9abf4e70869d697d827c01fcb360657239db17aeb",
+    "result_sha256": "7888434ca29d9e86e14369da8f6e74f156b44dbeb1ba6570dfba318440acd233"
+   }
   }
  ],
  "lint": {
   "ok": true,
   "errors": [],
-  "n_warnings": 0,
-  "warnings": [],
+  "n_warnings": 1,
+  "warnings": [
+   "strategy.py 第 13 行：DEFAULTS 之外出現字面數字 0.01；可調的數字應進參數表"
+  ],
   "open_questions": [],
   "question_levels": {},
-  "has_code": false,
+  "has_code": true,
   "version": 1
  },
- "verify": null,
- "blocked_issues": [
-  "規則單「參數表」把 fractal_side、stop_buffer 和 position_fraction 都列為「固定」，但平台 lint 要求至少一個可調數字參數。需要裁定是保留全固定並由平台允許此策略通過，還是指定至少一個可調參數並在規則單寫明其允許上下限。"
- ],
+ "verify": {
+  "passed": true,
+  "n_trades": 740,
+  "zero_trades": false,
+  "text": "PROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T10:17:00+00:00 event=end elapsed_seconds=71.969 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T18:43:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T18:43:00+00:00 event=end elapsed_seconds=105.559 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-05-01T07:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-05-01T07:01:00+00:00 event=end elapsed_seconds=154.121 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T03:03:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T03:03:00+00:00 event=end elapsed_seconds=145.094 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T23:45:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T23:45:00+00:00 event=end elapsed_seconds=190.926 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T09:28:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T09:28:00+00:00 event=end elapsed_seconds=196.075 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-09-12T16:19:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-09-12T16:19:00+00:00 event=end elapsed_seconds=190.685 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-19T21:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-19T21:04:00+00:00 event=end elapsed_seconds=199.524 passed=true\n  通過：截斷測試——！！沒有一個截斷點切在持倉中，持倉中的狀態沒被驗到。11 個截斷點全部一致（其中 0 個切在持倉中、1 個切在入場信號已出而尚未成交時、5 個切在掛單掛著尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=1330.247\n  通過：試跑成交數——740 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.000\n校驗基礎倉位為每筆風險 1.0%（平台預設）。\n！！截斷測試沒有一個截斷點切在持倉中：持倉中的狀態沒被驗到。\n結論：全部通過。共 740 筆成交（多 373、空 367），出場原因：同根止損止盈都碰到（按止損）、止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_ewste5irxba_e3c8_i01/校驗記錄.json",
+  "outcome": "completed",
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  },
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 3 個參數、6 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 740 筆成交、1195 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "！！沒有一個截斷點切在持倉中，持倉中的狀態沒被驗到。11 個截斷點全部一致（其中 0 個切在持倉中、1 個切在入場信號已出而尚未成交時、5 個切在掛單掛著尚未成交時）"
+   },
+   {
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "740 筆成交"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
+ },
+ "blocked_issues": [],
  "review": null,
  "ruling_mode": "ai",
  "models": {
@@ -725,11 +818,11 @@
   "prepared_sha256": "f0acfb73222fc7db2e41df1bd034ed0903dbf4c7cb4f2ee370011367abd2ff48",
   "prepared_size_bytes": 6802
  },
- "updated": "2026-12-08T12:05:12+00:00",
+ "updated": "2026-12-08T12:45:22+00:00",
  "queued_step": null,
  "resume_state": "impl_blocked",
  "resume_note": "規則單有 1 處需要澄清",
- "running_step": "impl",
+ "running_step": "review",
  "rerun_note": null,
  "mismatch_rounds": 2,
  "auto_next_at": null,
