@@ -19,6 +19,7 @@ DEFAULTS = {
     "stop_atr": 0.5,
     "size_factor": 1.0,
 }
+RANGES = {'swing_side': (1, 4), 'atr_period': (8, 24), 'body_atr': (0.75, 1.5), 'stop_atr': (0.25, 1.0), 'size_factor': (0.5, 1.0)}
 
 
 @dataclass(frozen=True)
@@ -95,11 +96,20 @@ class Strategy:
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
         for name, value in params.items():
-            default = DEFAULTS[name]
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != default:
-                raise ValueError(f"{name} 固定為 {default}")
+            if name in RANGES:
+                lower, upper = RANGES[name]
+                accepted_type = int if name in ("swing_side", "atr_period") else (int, float)
+                if isinstance(value, bool) or not isinstance(value, accepted_type):
+                    raise ValueError(f"{name} 的型別不符")
+                if not lower <= value <= upper:
+                    raise ValueError(f"{name} 必須在 {lower} 至 {upper} 之間")
+                continue
 
-        self.params = DEFAULTS.copy()
+            default = DEFAULTS[name]
+            if isinstance(value, bool) or not isinstance(value, int) or value != default:
+                raise ValueError(f"{name} 固定為整數 {default}")
+
+        self.params = {**DEFAULTS, **params}
         self.lookback = max(2 * self.params["swing_side"] + 1,
                             self.params["atr_period"] + 2, self.params["fvg_bars"])
         self.last_close_time = None
@@ -300,3 +310,4 @@ class Strategy:
                 self.sequences[-1] = None
                 return order
         return None
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
