@@ -7,8 +7,8 @@
  "source_file": "yt_g3odyq4p9ze_f040_i01.md",
  "created": "2026-11-16T07:42:34+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題；舊實現（strategy.py、校驗記錄.json、抽查）是按舊規則單寫的，已封存到 .versions/superseded/08-ruling-20261208-101224，接下來重新寫實現",
- "last_step": "impl",
+ "state_note": "格式檢查、校驗通過，95 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -443,22 +443,115 @@
     "params_sha256": "782c6862989099cee5038fc9b22f189367a71ea14982a9e67f05b72b3be608b2",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 9,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-08T10:15:57+00:00",
+   "finished": "2026-12-08T10:25:19+00:00",
+   "seconds": 562.0,
+   "outcome": "ok",
+   "message": "格式檢查、校驗通過，95 筆成交",
+   "log": "09-impl-20261208-101557",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 441142,
+      "cached_input_tokens": 379776,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 18312,
+      "reasoning_output_tokens": 9582
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 393.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 441142,
+    "cached_input_tokens": 379776,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 18312,
+    "reasoning_output_tokens": 9582
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 393.0,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "0f94703e71052460beb63b8c3f9fb3804ce344b6c9a4aa4680d3fd1c0704ccb2",
+    "code_sha256": "9f9852c0555c7a352d8a6389f1e8963b1c58f2b0a3addb59bf05b0b03ebd3fa1",
+    "params_sha256": "782c6862989099cee5038fc9b22f189367a71ea14982a9e67f05b72b3be608b2",
+    "verify_record_sha256": "c6d70f3aa4a073e76de712d23328e147eb089354dc1a315e5560872cfeb7c8ae",
+    "result_sha256": "000a60c93767f0c5b7a2f4260609646547ccc8919db73cd627d74d196bf4b2ad"
+   }
   }
  ],
  "lint": {
   "ok": true,
   "errors": [],
-  "n_warnings": 0,
-  "warnings": [],
+  "n_warnings": 1,
+  "warnings": [
+   "strategy.py 第 32 行：DEFAULTS 之外出現字面數字 0.0001；可調的數字應進參數表"
+  ],
   "open_questions": [],
   "question_levels": {},
-  "has_code": false,
+  "has_code": true,
   "version": 1
  },
- "verify": null,
- "blocked_issues": [
-  "X2「若窗口未覆蓋所需區間，不使用該候選」未定義窗口內的時間缺口如何處理。例如前週於週一 00:00 UTC 結束，窗口中有該時刻之前的 K 線，但其後第一根可用 K 線於 01:00 開盤。應因 00:00 至 01:00 無 K 線而排除前週目標，還是因窗口起訖已涵蓋該段，只檢查實際存在的 K 線？"
- ],
+ "verify": {
+  "passed": true,
+  "n_trades": 95,
+  "zero_trades": false,
+  "text": "PROGRESS phase=truncation cut_index=7 cut_total=14 cut_time=2018-05-08T08:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=14 cut_time=2018-05-08T08:01:00+00:00 event=end elapsed_seconds=7.494 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=14 cut_time=2018-06-05T08:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=14 cut_time=2018-06-05T08:01:00+00:00 event=end elapsed_seconds=7.617 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=14 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=14 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=10.084 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=14 cut_time=2019-02-21T23:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=14 cut_time=2019-02-21T23:01:00+00:00 event=end elapsed_seconds=11.490 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=14 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=14 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=13.564 passed=true\nPROGRESS phase=truncation cut_index=12 cut_total=14 cut_time=2019-08-16T15:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=12 cut_total=14 cut_time=2019-08-16T15:01:00+00:00 event=end elapsed_seconds=13.435 passed=true\nPROGRESS phase=truncation cut_index=13 cut_total=14 cut_time=2019-11-26T10:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=13 cut_total=14 cut_time=2019-11-26T10:01:00+00:00 event=end elapsed_seconds=15.035 passed=true\nPROGRESS phase=truncation cut_index=14 cut_total=14 cut_time=2019-12-04T10:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=14 cut_total=14 cut_time=2019-12-04T10:00:00+00:00 event=end elapsed_seconds=15.399 passed=true\n  通過：截斷測試——14 個截斷點全部一致（其中 4 個切在持倉中、1 個切在入場信號已出而尚未成交時、4 個切在掛單掛著尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=120.847\n  通過：試跑成交數——95 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.001\n校驗基礎倉位為每筆風險 1.0%（平台預設）。\n結論：全部通過。共 95 筆成交（多 37、空 58），出場原因：止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_g3odyq4p9ze_f040_i01/校驗記錄.json",
+  "outcome": "completed",
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  },
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 9 個參數、17 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 95 筆成交、0 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "14 個截斷點全部一致（其中 4 個切在持倉中、1 個切在入場信號已出而尚未成交時、4 個切在掛單掛著尚未成交時）"
+   },
+   {
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "95 筆成交"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
+ },
+ "blocked_issues": [],
  "review": null,
  "ruling_mode": "ai",
  "models": {},
@@ -473,11 +566,11 @@
   "plan": "p20261116-063416-037343",
   "title": "PDH/PDL与\"次日模型(Next Day Model)\"叠加的多周期方向偏见策略"
  },
- "updated": "2026-12-08T10:15:56+00:00",
+ "updated": "2026-12-08T10:25:19+00:00",
  "queued_step": null,
  "resume_state": "impl_blocked",
  "resume_note": "規則單有 1 處需要澄清",
- "running_step": "impl",
+ "running_step": "review",
  "rerun_note": null,
  "mismatch_rounds": 2,
  "auto_next_at": null,
