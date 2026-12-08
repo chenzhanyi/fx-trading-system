@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_f7zcalnf25k_e09b_i01.md",
  "created": "2026-12-03T00:25:48+00:00",
- "state": "tunable_failed",
- "state_note": "參數 target_r 是整數參數，範圍兩端也要寫整數",
- "last_step": "tunable",
+ "state": "frozen",
+ "state_note": "已轉成可調參數 v2（ema_fast 8–16、ema_slow 20–34、macd_fast 8–16、macd_signal 6–12、macd_slow 20–34、pivot_span 1–3、size_ratio 0.5–1.0、target_r 1.5–3.0），預設值下成交與原版逐筆相同；接著自動登記調參",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -257,6 +257,77 @@
    "num_turns": null,
    "ai_seconds": 42.8,
    "denials": 0
+  },
+  {
+   "n": 7,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T18:41:05+00:00",
+   "finished": "2026-12-08T18:43:55+00:00",
+   "seconds": 170.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（ema_fast 8–16、ema_slow 20–34、macd_fast 8–16、macd_signal 6–12、macd_slow 20–34、pivot_span 1–3、size_ratio 0.5–1.0、target_r 1.5–3.0），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "07-tunable-20261208-184105",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 5304,
+     "staged_sha256": "f9003e4bc3eb31fba724a4dce57876fc5340d886580e29804f45e70b9a06420f",
+     "archive_sha256": "db60c0b6d48eaf54df530f1d1a975ca8a64ddb92233e9bd263f6fa0a06ef2880",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 86075,
+      "cached_input_tokens": 65920,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2259,
+      "reasoning_output_tokens": 1439
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 55.1,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 211892,
+      "cached_input_tokens": 152320,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1900,
+      "reasoning_output_tokens": 995
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 52.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 297967,
+    "cached_input_tokens": 218240,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4159,
+    "reasoning_output_tokens": 2434
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 107.9,
+   "denials": 0
   }
  ],
  "lint": {
@@ -328,7 +399,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -364,7 +435,7 @@
   "prepared_sha256": "f9003e4bc3eb31fba724a4dce57876fc5340d886580e29804f45e70b9a06420f",
   "prepared_size_bytes": 5304
  },
- "updated": "2026-12-08T12:10:35+00:00",
+ "updated": "2026-12-08T18:43:55+00:00",
  "queued_step": null,
  "resume_state": "tunable_failed",
  "resume_note": "參數 target_r 是整數參數，範圍兩端也要寫整數",
@@ -372,5 +443,75 @@
  "running_step": null,
  "rerun_note": null,
  "auto_next_at": null,
- "tunable_blocked": null
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "2e315bdf7d076ce7d50be23ff30c5ccb964a6901a8bcb1cde577a377b2d2d43f",
+  "from_code_sha256": "b0d6153a9ee038f4c5f283a043a356015320a459ad4a614472b901667a213a63",
+  "ranges": {
+   "ema_fast": "8–16",
+   "ema_slow": "20–34",
+   "macd_fast": "8–16",
+   "macd_signal": "6–12",
+   "macd_slow": "20–34",
+   "pivot_span": "1–3",
+   "size_ratio": "0.5–1.0",
+   "target_r": "1.5–3.0"
+  },
+  "notes": {
+   "ema_fast": "以轉述的 12 根為預設，調整日線價格穿越快線的反應速度。",
+   "ema_slow": "以原文的 26 根為預設，調整日線價格穿越慢線的反應速度。",
+   "macd_fast": "以 12 根為預設，調整日線與週線 MACD 對近期收盤價的反應。",
+   "macd_signal": "以 9 根為預設，在數週內調整週線 MACD 信號線的平滑程度。",
+   "macd_slow": "以 26 根為預設，讓日線與週線 MACD 的慢線維持比快線更長的觀察期。",
+   "pivot_span": "以每側 2 根為預設，讓擺點確認延遲可在 1 至 3 根日線之間調整。",
+   "size_ratio": "以 100% 為預設，允許使用平台基礎倉位的 50% 至 100%。",
+   "target_r": "以 2 倍為預設，在 1.5 至 3 倍參考風險距離內調整止盈。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": false,
+  "original_screening": {
+   "screened": false,
+   "validation_seen": false
+  },
+  "counts_toward_upgrade_limit": false,
+  "sheet_sha256": "9615f257d5edbe37df74ea644cc16bfd0aaa83a7af376462ed828e0b6a8ac231",
+  "code_sha256": "af1be6430062068387bbed962845edb56d976bfcc252ad608ac4dbcc42f019d8",
+  "trades_sha256": "d28defc1323eb89c7648aa4a8c18730ce37b3633528e7572f12a2d4737eed338",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_f7zcalnf25k_e09b_i01",
+  "symbol": "EURUSD",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "ema_fast": "8–16",
+   "ema_slow": "20–34",
+   "macd_fast": "8–16",
+   "macd_signal": "6–12",
+   "macd_slow": "20–34",
+   "pivot_span": "1–3",
+   "size_ratio": "0.5–1.0",
+   "target_r": "1.5–3.0"
+  },
+  "validation_seen": false,
+  "reason_doc": null,
+  "reason_commit": null,
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_f7zcalnf25k_e09b_i01/20261208T184201199247Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }

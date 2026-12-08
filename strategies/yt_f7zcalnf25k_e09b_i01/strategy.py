@@ -17,9 +17,10 @@ DEFAULTS = {
     "pivot_span": 2,
     "weekly_hour_limit": 120,
     "daily_hour_limit": 25,
-    "target_r": 2,
-    "size_ratio": 1,
+    "target_r": 2.0,
+    "size_ratio": 1.0,
 }
+RANGES = {'ema_fast': (8, 16), 'ema_slow': (20, 34), 'macd_fast': (8, 16), 'macd_slow': (20, 34), 'macd_signal': (6, 12), 'pivot_span': (1, 3), 'target_r': (1.5, 3.0), 'size_ratio': (0.5, 1.0)}
 
 # [D2] 用紐約牆鐘時間定位週日開市與週五收市。
 NEW_YORK = "America/New_York"
@@ -124,12 +125,27 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
+        self.params = dict(DEFAULTS)
         for name, value in params.items():
             default = DEFAULTS[name]
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != default:
-                raise ValueError(f"{name} 固定為 {default}")
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須為布林值")
+            elif isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{name} 必須為數值")
 
-        self.params = dict(DEFAULTS)
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            low, high = RANGES[name]
+            if isinstance(low, int) and isinstance(high, int) and not isinstance(value, int):
+                raise ValueError(f"{name} 必須為整數")
+            if not low <= value <= high:
+                raise ValueError(f"{name} 必須介於 {low} 和 {high} 之間")
+            self.params[name] = value
+
         p = self.params
         self.first_daily_limit = max(p["ema_slow"], p["macd_slow"]) + 2 * p["pivot_span"] + 1
         self.first_hour_limit = p["weekly_hour_limit"] * (p["macd_slow"] + p["macd_signal"] + 1)
@@ -450,3 +466,4 @@ class Strategy:
         # [E8] 發出指令即使用該對擺點。
         self.used_confirmation[direction] = second.confirmed_at
         return instruction
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
