@@ -1,0 +1,106 @@
+{
+ "reason": "「併入裁定」產出了新規則單，這些是按舊規則單寫的實現及其校驗、抽查",
+ "step": "ruling",
+ "step_n": 13,
+ "time": "2026-12-08T07:04:38+00:00",
+ "files": [
+  "strategy.py",
+  "校驗記錄.json",
+  "抽查"
+ ],
+ "verify_before": {
+  "passed": true,
+  "n_trades": 82,
+  "zero_trades": false,
+  "text": "PROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=4.953 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T00:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T00:59:00+00:00 event=end elapsed_seconds=7.448 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-05-08T03:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-05-08T03:00:00+00:00 event=end elapsed_seconds=7.721 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=9.748 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T23:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T23:01:00+00:00 event=end elapsed_seconds=12.248 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=14.647 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-11-13T12:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-11-13T12:00:00+00:00 event=end elapsed_seconds=16.419 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-11-25T06:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-11-25T06:00:00+00:00 event=end elapsed_seconds=16.530 passed=true\n  通過：截斷測試——11 個截斷點全部一致（其中 4 個切在持倉中、1 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=97.150\n  通過：試跑成交數——82 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.001\n校驗基礎倉位為每筆風險 1.0%（平台預設）。\n結論：全部通過。共 82 筆成交（多 44、空 38），出場原因：止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_2h5rypi6zyo_a708_i01/校驗記錄.json",
+  "outcome": "completed",
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  },
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 6 個參數、6 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 82 筆成交、0 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "11 個截斷點全部一致（其中 4 個切在持倉中、1 個切在入場信號已出而尚未成交時）"
+   },
+   {
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "82 筆成交"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
+ },
+ "review_before": {
+  "report": "抽查報告-20261208-054953.md",
+  "sample": "抽查-v1-20261208-054923.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "算不出來",
+    "reason": "2017-01-12 17:00 的樣本為多單，暖機期推進 H4 結構時重放為空頭且沒有多頭型態，從校驗起點才建結構時則重現同時刻的多頭確認。",
+    "cause": "規則含糊",
+    "clause": "D6：高週期初始化時，用第一根高週期 ATR 可用 K 線的 H、L 當種子上、下界。",
+    "suggestion": "校驗起點前的已收盤高週期 K 線用於暖機 D5 的 ATR，D6 至 D9 自開盤時間不早於校驗起點且 ATR 可用的第一根已收盤高週期 K 線開始，取該根 H、L 當種子上、下界，後續逐根推進結構。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "多頭雙底及入場過濾成立，2017-01-18 20:00 以 1.06720 進場 0.29 手，20:23 依固定止損 1.06386682 出場。"
+   },
+   {
+    "trade": "21",
+    "verdict": "符合",
+    "reason": "多頭雙底及入場過濾成立，2017-06-08 15:00 以 1.12214 進場 0.22 手，翌日 08:32 依固定止損 1.11744717 出場。"
+   },
+   {
+    "trade": "23",
+    "verdict": "符合",
+    "reason": "多頭雙底及入場過濾成立，2017-07-26 06:00 以 1.16390 進場 0.61 手，06:34 依固定止損 1.16221296 出場。"
+   },
+   {
+    "trade": "38",
+    "verdict": "符合",
+    "reason": "空頭雙頂及入場過濾成立，2018-04-24 13:00 以 1.22066 進場 0.32 手，16:55 依固定止損 1.22381596 出場。"
+   },
+   {
+    "trade": "52",
+    "verdict": "符合",
+    "reason": "空頭雙頂及入場過濾成立，2018-08-14 08:00 以 1.14225 進場 0.36 手，15:16 依固定止盈 1.136505 出場。"
+   },
+   {
+    "trade": "56",
+    "verdict": "符合",
+    "reason": "跨週末的多頭雙底及入場過濾成立，2018-09-23 23:00 以 1.17465 進場 0.36 手，翌日 13:10 依固定止盈 1.180285 出場。"
+   }
+  ],
+  "overall": "七筆樣本中六筆符合，一筆因 H4 結構初始化口徑未明而算不出來。七筆樣本的實際進出場均可依提交的保護價及引擎成交規則核對。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "56b54adc2fe900a4a207f23ecbf0eb1f45d2c0f515fa539af23b71f1d7f8eeb1",
+   "returncode": 0,
+   "duration_s": 0.608,
+   "stdout_sha256": "a8d8cf58b3db1b402fa86a158cc8796d7b54c937dc8f4c28a2ed8c87134c8686",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ }
+}
