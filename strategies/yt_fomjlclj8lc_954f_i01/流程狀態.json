@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_fomjlclj8lc_954f_i01.md",
  "created": "2026-12-05T21:11:48+00:00",
- "state": "review_mismatch",
- "state_note": "2 筆不符合規則單",
- "last_step": "review",
+ "state": "cancelled",
+ "state_note": "已取消",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -190,6 +190,45 @@
     "verify_record_sha256": "234ce00cc7e4ab3a0d88b39924869573d1aa3e4a7b4b05f0546d2c817597b8ee",
     "result_sha256": "8441c5c7f6795c9244ba7bf36790e59715f083cafe686a44a0b9184acda31c18"
    }
+  },
+  {
+   "n": 4,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-08T06:18:43+00:00",
+   "finished": "2026-12-08T06:18:44+00:00",
+   "seconds": 1.0,
+   "outcome": "cancelled",
+   "message": "已取消",
+   "log": "04-impl-20261208-061843",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "cancelled",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 0.5,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 0.5,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "d060b153e9879c8af6278c716e7d7dca373742806cf784aa3eaab627194002da",
+    "code_sha256": "d13146b2d5238918bcb680e7b85d4492f1d4fa0f58c5f8efd165b11e436228b9",
+    "params_sha256": "150505cedfdc478ad43e5aebdd651adde613b41c2df1490e97d264c6c100ac14",
+    "verify_record_sha256": "234ce00cc7e4ab3a0d88b39924869573d1aa3e4a7b4b05f0546d2c817597b8ee"
+   }
   }
  ],
  "lint": {
@@ -346,13 +385,15 @@
   "prepared_sha256": "3ddb7ae876b26aceed762c9f290d9efa1f9576b49fe7a084eb80b5eb977925f4",
   "prepared_size_bytes": 15139
  },
- "updated": "2026-12-05T21:38:09+00:00",
+ "updated": "2026-12-08T06:18:44+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "retry_plan_id": "p20261204-113537-359159",
+ "resume_state": "review_mismatch",
+ "resume_note": "2 筆不符合規則單；已取消排隊",
+ "retry_plan_id": null,
  "running_step": null,
  "data_gap": null,
  "gap_reasons": [],
- "rerun_note": "抽查發現不符合規則單的成交：\n- 第 1 筆：D3 訊號 ATR 獨立核算為 0.00125504031628318，策略快照回報 0.0012550403041322164。\n- 第 2 筆：D3 訊號 ATR 獨立核算為 0.00185601644603334，策略快照回報 0.00185601644598983。"
+ "rerun_note": "抽查發現不符合規則單的成交：\n- 第 1 筆：D3 訊號 ATR 獨立核算為 0.00125504031628318，策略快照回報 0.0012550403041322164。\n- 第 2 筆：D3 訊號 ATR 獨立核算為 0.00185601644603334，策略快照回報 0.00185601644598983。",
+ "mismatch_rounds": 2,
+ "auto_next_at": null
 }
