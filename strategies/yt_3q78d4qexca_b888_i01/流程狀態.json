@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_3q78d4qexca_b888_i01.md",
  "created": "2026-11-16T10:01:40+00:00",
- "state": "impl_blocked",
- "state_note": "規則單有 1 處需要澄清",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
  "last_step": "impl",
  "steps": [
   {
@@ -703,6 +703,94 @@
     "params_sha256": "05946049d97091b3addd6159a53c455b8bca40a97f8cf8e5c3f95a9319a375e3",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 13,
+   "step": "ruling",
+   "label": "併入裁定",
+   "started": "2026-12-08T05:28:06+00:00",
+   "finished": "2026-12-08T05:30:22+00:00",
+   "seconds": 136.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "13-ruling-20261208-052806",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 13278,
+     "staged_sha256": "dc32acfd69c4dec1a575053390ff9ce9aaa2cb401aebea575f495f07ff55e5c8",
+     "archive_sha256": "f7c5a614227a5ba80af78c3bc535f0a605aa3a9c80fe97ae40189ebc4141d7f4",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261122-190653.md",
+     "staged_size_bytes": 1208,
+     "staged_sha256": "7973cba6b5ba810f0aba148b86341fe5437d02502cb363f77c7c4e03b9668d3b",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-041300.md",
+     "staged_size_bytes": 1156,
+     "staged_sha256": "cc884b862cb017c721fc1a93b5ffba1d20be95cb7ad128fc8dcc6af39e8508df",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-043922.md",
+     "staged_size_bytes": 792,
+     "staged_sha256": "d496b6f13989911ceeeb4fc3aa626fe7ba9e29b1f1656f1dac232cccce46f181",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-052806.md",
+     "staged_size_bytes": 792,
+     "staged_sha256": "d496b6f13989911ceeeb4fc3aa626fe7ba9e29b1f1656f1dac232cccce46f181",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 276650,
+      "cached_input_tokens": 225536,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 5967,
+      "reasoning_output_tokens": 1946
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 135.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 276650,
+    "cached_input_tokens": 225536,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 5967,
+    "reasoning_output_tokens": 1946
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 135.4,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "e2867bc06204026ae9acaac646d36962edcaac596e1b6005e269c1ecc38f2481",
+    "code_sha256": null,
+    "params_sha256": "05946049d97091b3addd6159a53c455b8bca40a97f8cf8e5c3f95a9319a375e3",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -710,7 +798,7 @@
   "errors": [],
   "n_warnings": 1,
   "warnings": [
-   "規則單第 89 行（P1）：正文直接寫了數字「1%」；可調的數字應進參數表、正文用反引號引用參數名"
+   "規則單第 90 行（P1）：正文直接寫了數字「1%」；可調的數字應進參數表、正文用反引號引用參數名"
   ],
   "open_questions": [],
   "question_levels": {},
@@ -774,11 +862,11 @@
    "suffix": ".docx"
   }
  },
- "updated": "2026-12-08T04:39:22+00:00",
+ "updated": "2026-12-08T05:30:22+00:00",
  "queued_step": null,
  "resume_state": "impl_blocked",
- "resume_note": "規則單有 3 處需要澄清",
- "running_step": null,
+ "resume_note": "規則單有 1 處需要澄清；已取消排隊",
+ "running_step": "impl",
  "gap_reasons": [],
  "source_capture": {
   "kind": "inbox",
@@ -830,10 +918,10 @@
   "prepared_size_bytes": 13278
  },
  "rerun_note": null,
- "pending_ruling": "裁定-20261208-041300.md",
- "pending_extra": "- Bash 工具被拒絕（don't ask 模式），lint 和 verify 都沒能運行。strategy.py 已寫好並對照規則單自查過，但沒有任何靜態檢查或回測結果。請有權限的人運行 `python -m fx strategy lint yt_3q78d4qexca_b888_i01` 和 `python -m fx strategy verify yt_3q78d4qexca_b888_i01 --start 2017-01-01 --end 2020-01-01`，再決定是否放行。\n- 規則單沒有交代掛單價是否取整：我提交的掛單價（h乙原值加 entry_buffer）保留原值，與止損、止盈一致。若應取整後再提交，需要改一行。\n- 規則單基本信息寫 1 點 = 0.0001，但參數表沒有點值這一項；我用模組常量 POINT=0.0001，lint 可能報字面數字警告。",
+ "pending_ruling": "裁定-20261208-052806.md",
+ "pending_extra": "- D7「t0 時沒有任何已可用報告，則首份已可用報告即為新報告」與 F3「缺失必需報告也不能維持掛單」都要求缺報時繼續判定。現有 COT 介面遇缺報會終止回測。需由引擎回傳可供策略判斷的缺報狀態，或修訂規則，明訂 COT 資料完整是執行前提且缺報時中止回測。",
  "impl_fill_used": true,
- "rule_fill_rounds": 1,
+ "rule_fill_rounds": 3,
  "auto_next_at": null,
  "data_gap": null
 }
