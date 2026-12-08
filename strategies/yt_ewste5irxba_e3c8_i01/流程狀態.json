@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_ewste5irxba_e3c8_i01.md",
  "created": "2026-12-01T14:40:48+00:00",
- "state": "review_failed",
- "state_note": "平台計算失敗：計算程序失敗",
+ "state": "eliminated",
+ "state_note": "已淘汰（停在「抽查沒有結論」）：抽查沒有結論，已自動重試 2 次（上限 2）仍未通過。最後的訊息：平台計算失敗：計算程序失敗",
  "last_step": "review",
  "steps": [
   {
@@ -943,7 +943,7 @@
   "prepared_sha256": "f0acfb73222fc7db2e41df1bd034ed0903dbf4c7cb4f2ee370011367abd2ff48",
   "prepared_size_bytes": 6802
  },
- "updated": "2026-12-08T18:33:05+00:00",
+ "updated": "2026-12-08T18:33:06+00:00",
  "queued_step": null,
  "resume_state": "interrupted",
  "resume_note": "平台關閉，子程序已停止並回收；可從這一步繼續\n抽樣失敗：抽樣子程序\ncancelled：子程序已停止並回收；輸出尾段如下",
@@ -958,5 +958,13 @@
  "repair_pending_impl": false,
  "repair_verify_range": null,
  "data_gap": null,
- "gap_reasons": []
+ "gap_reasons": [],
+ "eliminated": {
+  "stage": "review_failed",
+  "stage_label": "抽查沒有結論",
+  "reason": "抽查沒有結論，已自動重試 2 次（上限 2）仍未通過",
+  "issues": [],
+  "last_note": "平台計算失敗：計算程序失敗",
+  "at": "2026-12-08T18:33:06+00:00"
+ }
 }
