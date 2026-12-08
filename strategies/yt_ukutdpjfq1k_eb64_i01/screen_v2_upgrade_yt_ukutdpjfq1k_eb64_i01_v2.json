@@ -1,0 +1,52 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T23:35:02.631808+00:00",
+  "development_only": true,
+  "family_id": "main_ukutdpjfq1k_i01_b9a0fd8752a4",
+  "from_code_sha256": "8fb9dd9fc53efb5313656e293aa80680d4e23ef4e4eb0584ec357744626214af",
+  "from_frozen_at": "2026-12-04T12:46:50.146163+00:00",
+  "from_sheet_sha256": "e67a5983929869560305fd9a6e07709dd894b73a800d95fe65b536367813590d",
+  "from_strategy_code": "yt_ukutdpjfq1k_eb64_i01",
+  "from_version": 1,
+  "from_version_id": "yt_ukutdpjfq1k_eb64_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "8fb9dd9fc53efb5313656e293aa80680d4e23ef4e4eb0584ec357744626214af",
+    "from_kind": "A",
+    "from_sheet_sha256": "e67a5983929869560305fd9a6e07709dd894b73a800d95fe65b536367813590d",
+    "from_version": 1,
+    "notes": {
+      "donchian_period": "在預設 20 根周圍測試通道對新高低價的反應，同時維持近期區間的用途。",
+      "ema_period": "以 200 根為中心測試趨勢濾網的反應速度，整段範圍維持長週期設定。",
+      "pullback_lookback": "以預設 20 根通道窗口為基準，測試前置回調在觸發前可追溯的時間。",
+      "reward_risk": "在原定 1.5 倍兩側測試固定止盈距離，全段維持止盈距離大於初始止損距離。",
+      "stop_buffer": "下限為一個最小報價變動，上限為二十個，保留止損緊貼反向軌道外側的設計。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "e9a9e716fb31d874bf60f2402f04f4493033ec84dda7f6d3cd0081f2bc100121",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "donchian_period": "15–30",
+      "ema_period": "150–250",
+      "pullback_lookback": "12–30",
+      "reward_risk": "1.2–2.0",
+      "stop_buffer": "0.1–2.0"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "XAUUSD",
+  "target_version_id": "yt_ukutdpjfq1k_eb64_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：donchian_period=15–30、ema_period=150–250、pullback_lookback=12–30、reward_risk=1.2–2.0、stop_buffer=0.1–2.0；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）"
+}
