@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_d_q_7_6oq3g_765a_i01.md",
  "created": "2026-11-15T13:43:06+00:00",
- "state": "impl_blocked",
- "state_note": "規則單有 1 處需要澄清",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
  "last_step": "impl",
  "steps": [
   {
@@ -839,6 +839,87 @@
     "params_sha256": "90771a6a2967f0e3b875565801a7c0fe626705043891d8f3f096e29b3fd054a0",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 15,
+   "step": "ruling",
+   "label": "併入裁定",
+   "started": "2026-12-08T09:56:38+00:00",
+   "finished": "2026-12-08T09:59:00+00:00",
+   "seconds": 142.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "15-ruling-20261208-095638",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 14789,
+     "staged_sha256": "eb07f64d87cefa0e0723647506b120a169cd30b121f329d960ee0baf95e9595d",
+     "archive_sha256": "ebc48051c704259335062bb6a782bde3340e298a21df0bbb292261dc0ac8b08c",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261122-191033.md",
+     "staged_size_bytes": 1293,
+     "staged_sha256": "98ca1000541c215538927139374bbccbdc873d95629d3bbcf62b084c6c551a28",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-053354.md",
+     "staged_size_bytes": 1190,
+     "staged_sha256": "c52ba8d390b813ef137cc160112208b3770e8de644c4b72c854d546413953923",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-073806.md",
+     "staged_size_bytes": 777,
+     "staged_sha256": "377f8c4e82d97957eb18dfa13c280082ba965f40f6e683f8520c9ca0a8101735",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 326553,
+      "cached_input_tokens": 272384,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 6160,
+      "reasoning_output_tokens": 3043
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 141.3,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 326553,
+    "cached_input_tokens": 272384,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 6160,
+    "reasoning_output_tokens": 3043
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 141.3,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "0de0047e13d2efd2165e95e915ee1567667b4a54876d337e4766e895c74b96dc",
+    "code_sha256": null,
+    "params_sha256": "90771a6a2967f0e3b875565801a7c0fe626705043891d8f3f096e29b3fd054a0",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -909,11 +990,11 @@
    "suffix": ".docx"
   }
  },
- "updated": "2026-12-08T07:38:06+00:00",
+ "updated": "2026-12-08T09:59:00+00:00",
  "queued_step": null,
- "resume_state": "cancelled",
- "resume_note": "已取消",
- "running_step": null,
+ "resume_state": "impl_blocked",
+ "resume_note": "規則單有 1 處需要澄清",
+ "running_step": "impl",
  "gap_reasons": [],
  "source_capture": {
   "kind": "inbox",
@@ -966,10 +1047,10 @@
   "prepared_size_bytes": 14789
  },
  "rerun_note": null,
- "pending_ruling": "裁定-20261208-053354.md",
- "pending_extra": "- verify 第一次完整回測就因 CotContextError 中止：COT eur_legacy_futures_only_noncommercial 的報告序列不連續，不能滿足連續 2 份要求（調參段 2017-01-01~2020-01-01，EUR 契約 099741）。問題一：調參段的 EUR COT 資料或發布時間綁定是否缺了某份報告？若是資料缺口，需補資料或讓 COT 預熱段涵蓋到調參段起點。問題二：規則單 F2 寫「可用報告少於 2 份……條件不成立」，但引擎對『不連續』直接拋錯而非返回不足；是否接受把『不連續』也視為條件不成立，或要求先修資料？策略內不能用 try/except 吞掉例外。lint 已通過（0 錯誤，2 警告：來源/ 為空、POINT_SIZE=0.0001 字面數字）。",
+ "pending_ruling": "裁定-20261208-073806.md",
+ "pending_extra": "- D5「低乙不早於 D3 周線小 M 低乙所在周組起點」未指定用低乙所在日 K 線的開盤時間或收盤時間。D1 只明訂收盤時間用於周組和月組歸組。若日 K 線在 UTC 週一 00:00 前開盤、恰於該週起點收盤，用開盤時間會排除該 W，用收盤時間則符合 D5 的時間條件。",
  "impl_fill_used": true,
- "rule_fill_rounds": 1,
+ "rule_fill_rounds": 2,
  "auto_next_at": null,
  "data_gap": null
 }
