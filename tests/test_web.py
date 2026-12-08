@@ -418,8 +418,12 @@ def test_holdout_dates_refused(env, kw):
     assert e.value.status == 400 and "保留段" in e.value.message
 
 
-def test_end_exactly_at_cutoff_allowed(env):
-    assert jobs.validate(env["app"], _form(start="2023-01-01", end="2024-01-01"))["end"] == "2024-01-01"
+def test_end_exactly_at_validate_start_allowed(env):
+    # 調優段止於 2021-01-01（不含）：end 恰等於驗證段起點可跑；end 等於保留段起點(2024-01-01)會跨進驗證段，被拒
+    assert jobs.validate(env["app"], _form(start="2020-12-01", end="2021-01-01"))["end"] == "2021-01-01"
+    with pytest.raises(ApiError) as e:
+        jobs.validate(env["app"], _form(start="2023-01-01", end="2024-01-01"))
+    assert e.value.status == 400 and "驗證段" in e.value.message
 
 
 @pytest.mark.parametrize("kw", [
@@ -667,8 +671,13 @@ def test_rerun_end_to_end_with_real_cli(env, tmp_path):
     before = real_log.read_bytes() if real_log.exists() else None
     app = App(runs_dir=runs, data_dir=env["data"], segments=SEGMENTS, symbols=config.symbols(),
               registry=REGISTRY)
+    tune_data = tmp_path / "tune_data"                     # 調優段合成數據（驗證段只留給篩選）
+    store.merge_write(tune_data, "EURUSD", random_walk_m1(start="2020-12-07", days=28, seed=3))
+    derived.build(tune_data, "EURUSD", log=lambda *a: None)
+    app = App(runs_dir=runs, data_dir=tune_data, segments=SEGMENTS, symbols=config.symbols(),
+              registry=REGISTRY)
     mgr = jobs.JobManager(app)
-    form = _form(start="2023-12-18", end="2024-01-01", tf="M15", cost="data", spread=None,
+    form = _form(start="2020-12-14", end="2021-01-01", tf="M15", cost="data", spread=None,
                  sizing="fixed", lots=0.2, risk=None, balance=5000, slippage=0.3,
                  params={"fast": 4, "slow": 9}, base_run=None)
     form.pop("spread")
@@ -680,7 +689,7 @@ def test_rerun_end_to_end_with_real_cli(env, tmp_path):
     assert p["timeframe"] == "M15" and p["lots"] == 0.2 and p["initial_balance"] == 5000
     assert p["slippage_pips"] == 0.3 and p["cost_model"] == "data" and p["holdout"] is False
     assert p["spread_pips"] is None
-    assert p["start"].startswith("2023-12-18") and p["end"].startswith("2024-01-01")
+    assert p["start"].startswith("2020-12-14") and p["end"].startswith("2021-01-01")
     assert p["tag"] == f"web-{j['id']}" and p["strategy_key"] == "ma_cross"
     assert (real_log.read_bytes() if real_log.exists() else None) == before
     mgr.shutdown()

@@ -48,6 +48,7 @@ CHECKS = {
     "C07": "不讀寫文件",
     "C08": "DEFAULTS 之外沒有可調的字面數字",
     "C09": "只用系統 prompt 列出的 ctx 屬性",
+    "C10": "點值與最小報價單位按品種從系統取，不寫死",
 }
 CODE_CHECKS = [k for k in CHECKS if k.startswith("C")]
 

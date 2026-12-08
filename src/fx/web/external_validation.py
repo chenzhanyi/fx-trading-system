@@ -414,6 +414,10 @@ def _engine_interval(app, payload) -> tuple[str, pd.Timestamp, pd.Timestamp]:
         return segment, tune_start, tune_end - pd.Timedelta(days=TAIL_DAYS)
     if segment == "custom":
         start, end = _utc(payload.get("start"), "開始").normalize(), _utc(payload.get("end"), "結束").normalize()
+        if start < tune_start or tune_end is None or end > tune_end - pd.Timedelta(days=TAIL_DAYS):
+            raise ValueError("自訂區間必須完整落在調參段內")
+        if start > end:
+            raise ValueError("回測區間須有有效開始與結束日期")
         return segment, start, end
     raise ValueError("此驗證只開放調參段；保留段與驗證段不在本頁授權範圍")
 

@@ -19,7 +19,7 @@ from fx.strategies.loader import discover
 from fx.web import api, jobs
 from fx.web.api import ApiError, App
 
-from screen_util import EDGE, make_data, make_strategy
+from screen_util import EDGE, freeze_now, make_data, make_strategy
 
 SEGMENTS = config.settings()["segments"]          # 子進程照真設定判段：測試區間取在真調參段內
 CODE = "edge_cross"
@@ -36,7 +36,14 @@ def env(tmp_path_factory):
     sdir, data_dir, runs = root / "strategies", root / "data", root / "runs"
     sdir.mkdir()
     runs.mkdir()
-    make_strategy(sdir, CODE)                                   # 規則單宣告 EURUSD，已凍結
+    d = make_strategy(sdir, CODE)                               # 規則單宣告 EURUSD，已凍結
+    # 點值按品種從系統取（寫死點值的策略不准換品種試跑，見 test_trial_symbol_guards）
+    src = (d / "strategy.py").read_text(encoding="utf-8")
+    src = src.replace("from fx.backtest.strategy import Close, Open",
+                      "from fx.backtest.strategy import Close, Open\nfrom fx.backtest.symbol_info import point_size")
+    src = src.replace('self.params["stop_pips"] * 0.0001', 'self.params["stop_pips"] * point_size(ctx.symbol)')
+    (d / "strategy.py").write_text(src, encoding="utf-8")
+    freeze_now(d)
     eur = make_data(data_dir, EDGE, start="2016-01-04", end="2016-02-20")
     xau = eur.copy()
     for col in [c for c in xau.columns if c.startswith(("bid_", "ask_"))]:

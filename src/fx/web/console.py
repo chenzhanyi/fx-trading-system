@@ -705,7 +705,18 @@ class Console:
                          "screen_record": None, "samples": [], "runs": runs_by.get(code) or [],
                          "lint_detail": None, "commands": _commands(code, builtin=True)}
         d = self.strategy_dir(code)
-        return 200, self._read_strategy(d, runs_by, detail=True)
+        out = self._read_strategy(d, runs_by, detail=True)
+        from ..stratgen.trial_symbol import cross_symbol_block
+        blocks = {}
+        for sym in getattr(self.app, "symbols", None) or {}:
+            try:
+                why = cross_symbol_block(d, sym)
+            except Exception:                              # 只作提示；後端提交時還會再查一次
+                why = None
+            if why:
+                blocks[sym] = why
+        out["trial_blocks"] = blocks
+        return 200, out
 
     def _strategy_detail(self, d: Path, runs_by: dict, row: dict, lint: dict) -> dict:
         from ..stratgen.engine_stamp import read_generation_engine

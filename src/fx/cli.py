@@ -139,6 +139,12 @@ def cmd_backtest(args):
         sys.exit(f"未知策略 {args.strategy}，可選 {sorted(REGISTRY)}")
     if args.tag and not re.fullmatch(r"[A-Za-z0-9-]{1,32}", args.tag):
         sys.exit("--tag 只能是 1–32 個英文字母、數字或連字號")
+    if args.strategy not in BUILTIN:
+        from .strategies import loader
+        from .stratgen.trial_symbol import cross_symbol_block
+        blocked = cross_symbol_block(loader.STRATEGIES_DIR / args.strategy, args.symbol)
+        if blocked:
+            sys.exit(blocked)
     # 讀數據之前先擋一次（不寫記錄）；真正的守衛與使用記錄在 run_backtest 裡，同一條路。
     holdout = overlaps_holdout(segs, start, end)
     if holdout and args.holdout:

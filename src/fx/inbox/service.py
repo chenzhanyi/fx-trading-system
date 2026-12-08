@@ -36,6 +36,12 @@ def conversion_of(st):
     return out
 
 
+
+def cot_trial_block(source_symbol: str, trial: str) -> str:
+    """需 COT 的想法換品種：持倉數據綁的是原品種的合約，目標品種沒有對應綁定。"""
+    return (f"這個想法要用 {source_symbol} 的 COT 持倉數據，{trial} 沒有對應的持倉數據，"
+            f"不能生成 {trial} 版本（只按原品種 {source_symbol} 生成）")
+
 class Inbox:
     def __init__(self, flow, *, directory: Path, plan_path: Path):
         self.directory = Path(directory).resolve()
@@ -306,6 +312,8 @@ class Inbox:
         cot = self._retail_gate(cot, idea, parsed, required=cot_required)
         if cot.get("blocked") is True:
             raise PlanError(422, f"{cot.get('label') or dependencies.COT_LABEL}：{cot.get('reason') or '此想法依賴未接入的外部數據'}")
+        if trial and cot_required:
+            raise PlanError(422, cot_trial_block(row["symbol"], trial))
         source_text = None
         if parsed.get("material", {}).get("实际输入") == "我方自寫的策略測試說明。":
             source_text = render.render_user_authored_single_idea(parsed, idea)

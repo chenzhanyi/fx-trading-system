@@ -14,7 +14,7 @@ from .sheet import param_default
 TAG_RE = re.compile(r"\[([A-Z]+\d+)\]")
 
 ALLOWED_IMPORTS = {"math", "numpy", "dataclasses", "typing", "__future__", "fx.indicators",
-                   "fx.backtest.strategy"}
+                   "fx.backtest.strategy", "fx.backtest.symbol_info"}
 LOAD_PACKAGE = "fx.strategies"            # 策略模塊加載時的包名（見 strategies/loader.py）
 
 BANNED_NAMES = {"getattr", "setattr", "delattr", "hasattr", "vars", "globals", "locals", "eval", "exec",
@@ -247,6 +247,16 @@ def check_code(source: str, *, sheet_ids: set[str], deleted_ids: set[str], param
             E("C03", "字符串格式化裡訪問了以底線開頭的屬性", ln)
         elif isinstance(n, (ast.Import, ast.ImportFrom)):
             _check_import(n, E)
+
+    # C10 寫死點值：換品種跑會按錯的單位算止損和手數
+    from . import pointsize
+    try:
+        values = pointsize.spec_values()
+    except Exception:                                   # 讀不到品種規格就不查這一條
+        values = set()
+    for line, what in pointsize.find(source, values):
+        W("C10", f"把點值寫死在代碼裡（{what}）；改用 fx.backtest.symbol_info 的 point_size(ctx.symbol) / "
+                 "tick_size(ctx.symbol)，否則這份策略不能換品種試跑", line)
 
     # C08 字面數字
     skip = {id(n.value) for n in (dnode, rnode) if n is not None and getattr(n, "value", None) is not None}

@@ -77,6 +77,7 @@
    規則單的參數表一般都有允許範圍（調參是每個策略必經的一步）；寫「固定」的只剩結構性常數，它們不進 `RANGES`、構造時只接受預設值。
    參數表中的 `true` / `false` 對應 Python 的 `True` / `False`，構造時只接受布林值。「固定」開關只接受其預設值。只有規則單允許其他判定週期、且程式以 `ctx.timeframe` 正確處理可切換週期時，才在模塊用 `TUNING_TIMEFRAMES` 宣告可調優週期。
 3. **數據只經 `ctx` 取**。只用 `ctx.bars(週期, 根數)`、`ctx.now`、`ctx.position`、`ctx.equity`、`ctx.symbol`、`ctx.timeframe`、`ctx.round_price(價格)`、`ctx.order`（當前掛單，沒有就是 None）、`ctx.closed_trades`（判定時刻之前已平倉的成交，舊的在前；要看上一筆輸贏用它，不要用權益變化推算）。`ctx.cot`（CFTC COT 報告）只在任務附有已核准 COT 契約（任務目錄有 `COT_REQUIREMENTS.json`）、且 `Strategy` 類宣告了與契約逐鍵相同的 `COT_REQUIREMENTS` 時可用，用法見同目錄 `COT接口.md`；其他任務一律不用。`ctx.bars()` 欄位及 `volume` / `source` 語義依本節開頭說明；按規則需要該數據時應使用可用欄位，同時尊重來源差異。指令見 `src/fx/backtest/strategy.py`：`Open`、`Modify`（`clear_target=True` 取消止盈）、`Close`（`fraction` 分批平倉）、`PlaceOrder`、`CancelOrder`。不訪問任何以底線開頭的屬性，不讀文件，不聯網，不用當前系統時間，不用隨機數。指標只在 `ctx.bars` 交出的數據上現算。需要跨 K 線記住的狀態放在策略對象自己的屬性裡（屬性名不以底線開頭），每個都在構造函數 `__init__` 裡顯式賦初值，並且只能由已經看到過的數據算出來。
+3a. **點值與最小報價單位不寫死**。規則單裡的「點」換算成價格一律用 `from fx.backtest.symbol_info import point_size, tick_size`，按 `point_size(ctx.symbol)`（一點等於多少價格）、`tick_size(ctx.symbol)`（最小報價單位）取，不要把 0.0001、0.01 之類的點值寫成常量；同一份代碼換到別的品種也必須算對。寫死點值的策略不能拿去別的品種試跑，靜態檢查會報警告。
 4. **比較前取整**。價格和由價格算出的線值比大小之前用 `ctx.round_price` 取整，規則單寫「高於」就用嚴格大於，寫「不低於」就用大於等於。
 
 5. **留下核對用的快照**。開倉和平倉指令的 `indicators` 裡帶上這次判定實際拿去比較的每個數：當前一根和前一根的原值，以及取整後的值（鍵名以 `_r` 結尾，例如 `fast`、`fast_r`、`fast_prev`、`fast_prev_r`）。抽查的人靠這些數核對，抽樣工具也靠 `_r` 的值找出「取整後相等或只差一個最小單位」的邊界成交。快照只記錄，不參與判斷。

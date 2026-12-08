@@ -29,8 +29,8 @@ def _app(tmp_path):
 
 
 def _request(slippage=0.0):
-    return {"strategy": "ma_cross", "symbol": "EURUSD", "tf": "M15", "start": "2023-12-01",
-            "end": "2023-12-20", "cost": "data", "spread": None, "slippage": slippage,
+    return {"strategy": "ma_cross", "symbol": "EURUSD", "tf": "M15", "start": "2020-12-01",
+            "end": "2020-12-20", "cost": "data", "spread": None, "slippage": slippage,
             "sizing": "risk", "size": 0.5, "balance": 10000.0, "params": {}, "base_run": None}
 
 
@@ -116,8 +116,8 @@ def _handler(manager, body, token=None, key=None):
 
 
 def _form(slippage=0.0):
-    return {"strategy": "ma_cross", "symbol": "EURUSD", "tf": "M15", "start": "2023-12-01",
-            "end": "2023-12-20", "cost": "data", "slippage": slippage, "sizing": "risk",
+    return {"strategy": "ma_cross", "symbol": "EURUSD", "tf": "M15", "start": "2020-12-01",
+            "end": "2020-12-20", "cost": "data", "slippage": slippage, "sizing": "risk",
             "risk": 0.5, "balance": 10000.0, "params": {}}
 
 

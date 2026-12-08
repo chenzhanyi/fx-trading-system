@@ -31,8 +31,8 @@ def _fixture(tmp_path, monkeypatch, *, legacy=False):
         params.update(warmup_from="2019-12-02T00:00:00+00:00", spread_floor_enabled=True,
                       spread_floor_pips=0.5, commission_usd_per_lot=7, trade_through_pips=0.1)
     (run / "params.json").write_text(json.dumps(params), encoding="utf-8")
-    app = App(runs, tmp_path / "data", {"tune": ("2000-01-01", "2020-01-01"),
-             "validate": ("2020-01-01", "2022-01-01"), "holdout": ("2022-01-01", "2030-01-01")},
+    app = App(runs, tmp_path / "data", {"tune": ("2000-01-01", "2021-01-01"),
+             "validate": ("2021-01-01", "2023-01-01"), "holdout": ("2023-01-01", "2030-01-01")},
              config.symbols(), REGISTRY, strategies_dir=tmp_path)
     monkeypatch.setattr("fx.data.config.settings", lambda: {"backtest": {"warmup_days": 30}})
     return app

@@ -59,6 +59,19 @@ def _fmt(x) -> str:
     return str(int(x)) if x.is_integer() and abs(x) < 1e15 else repr(x)
 
 
+def reject_protected_segments(app: App, start: pd.Timestamp, end: pd.Timestamp) -> None:
+    """驗證段只留給篩選流程，保留段誰都不跑：控制台各處的回測區間與兩段有任何重疊一律拒絕。"""
+    from ..backtest.segments import segment_range
+    for name, label in (("validate", "驗證段"), ("holdout", "保留段")):
+        if name not in app.segments:
+            continue
+        a, b = segment_range(app.segments, name)
+        if (b is None or start < b) and (a is None or end > a):
+            span = f"{a.date()} 起" if b is None else f"{a.date()} 至 {b.date()}"
+            who = "只留給篩選使用" if name == "validate" else "不在平台上跑"
+            raise ApiError(400, f"{label}（{span}）{who}，這裡不能跑；請把區間放在 {a.date()} 之前")
+
+
 def validate(app: App, form: dict, *, strategy_factory=None, allowed_timeframes=RERUN_TFS) -> dict:
     """校驗表單並返回規整後的請求；任何不合規都拋 ApiError(400)。"""
     if not isinstance(form, dict):
@@ -68,6 +81,11 @@ def validate(app: App, form: dict, *, strategy_factory=None, allowed_timeframes=
         raise ApiError(400, "未知策略")
     factory = strategy_factory or app.registry[key]
     symbol = app.check_symbol(form.get("symbol"))
+    if strategy_factory is None:
+        from ..stratgen.trial_symbol import cross_symbol_block
+        blocked = cross_symbol_block(app.strategies_dir / key, symbol)
+        if blocked:
+            raise ApiError(400, blocked)
     tf = form.get("tf")
     if tf not in allowed_timeframes:
         raise ApiError(400, f"判定週期只能是 {'、'.join(allowed_timeframes)}")
@@ -85,6 +103,7 @@ def validate(app: App, form: dict, *, strategy_factory=None, allowed_timeframes=
     cut = app.holdout_start
     if dates["end"] > cut or dates["start"] >= cut:
         raise ApiError(400, f"平台不跑保留段：結束日期最晚只能是 {cut.date()}（不含當天）")
+    reject_protected_segments(app, dates["start"], dates["end"])
     if dates["start"] < pd.Timestamp("2000-01-01", tz="UTC"):
         raise ApiError(400, "起始日期太早")
 

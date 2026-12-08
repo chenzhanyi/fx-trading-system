@@ -151,15 +151,19 @@
       if (d.symbol && !symbols.includes(d.symbol)) symbols.unshift(d.symbol);
       const sym = h("select", null, symbols.map((x) => h("option", { value: x, selected: x === d.symbol }, x)));
       const symNote = h("p.small.warn");
+      const go = h("button.btn.primary", { type: "submit" }, "開始回測");
+      const blocks = d.trial_blocks || {};
       const syncSym = () => {
         const other = sym.value && d.symbol && sym.value !== d.symbol;
+        const blocked = other ? blocks[sym.value] : null;
         symNote.hidden = !other;
-        symNote.textContent = other ? `研究用試跑：策略本身是 ${d.symbol}，在 ${sym.value} 上跑一次只供參考，不算篩選，也不改變策略進度。策略裡按 ${d.symbol} 價位設定的距離不會跟著換算，結果可能失真。` : "";
+        symNote.textContent = blocked ? `不能在 ${sym.value} 上試跑：${blocked}`
+          : other ? `研究用試跑：策略本身是 ${d.symbol}，在 ${sym.value} 上跑一次只供參考，不算篩選，也不改變策略進度。策略裡按 ${d.symbol} 價位設定的距離不會跟著換算，結果可能失真。` : "";
+        go.disabled = !!blocked;
       };
       sym.addEventListener("change", syncSym);
       syncSym();
       const msg = h("div");
-      const go = h("button.btn.primary", { type: "submit" }, "開始回測");
       const panel = h("section.panel.quick-run", { style: { marginBottom: "16px", padding: "12px 16px" } },
         h("div.plate", null, "跑一次回測"),
         h("p.small.muted", null, `只限調參段（${tune[0]} 至 ${tune[1]}，終點不含），不動用驗證段與保留段。成本用數據自帶點差、每筆風險 1%、初始資金 10,000 美元，參數全用策略預設。`),
@@ -177,7 +181,7 @@
                 created.run_id ? "查看已記錄的條件與結果" : "查看任務狀態")));
             if (created.deduplicated && (created.id || created.job_id)) FX.go("#/runs?job=" + encodeURIComponent(created.id || created.job_id));
           } catch (err) { msg.appendChild(FX.errorBox(err.message)); }
-          finally { go.disabled = false; }
+          finally { go.disabled = !!(sym.value !== d.symbol && blocks[sym.value]); }
         } },
           h("label.field", null, h("span", null, "品種"), sym),
           h("label.field", null, h("span", null, "判定週期"), tf),

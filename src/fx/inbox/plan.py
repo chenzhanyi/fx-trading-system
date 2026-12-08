@@ -408,7 +408,25 @@ class PlanManager:
                     item["symbol"] = sym
                 if code and (self.flow.root / code / gst.STATE_NAME).is_file():
                     item.update(code=code, status="skipped", note=f"已經轉換過（代號 {code}），沒有重複導入")
+                elif sym:
+                    why = self._trial_block(k, sym)
+                    if why:
+                        item.update(status="skipped", note=why)
                 plan["items"].append(item)
+
+    def _trial_block(self, key, sym):
+        """換到別的品種生成前的把關：需 COT 的想法只按原品種生成。讀不到來源 ⟹ 交給導入時再查。"""
+        try:
+            src = self.source(key)
+        except Exception:
+            return None
+        if not src or sym == src.get("symbol"):
+            return None
+        dep = self._dependency(src)
+        if dep.get("label") == dependencies.COT_LABEL or dep.get("cot_binding") or src.get("cot_binding"):
+            from .service import cot_trial_block
+            return cot_trial_block(src.get("symbol"), sym)
+        return None
 
     def pause(self, *, expected_id: str | None = None) -> dict:
         with self._lock:
