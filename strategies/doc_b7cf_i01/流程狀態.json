@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "doc_b7cf_i01.md",
  "created": "2026-11-16T06:34:16+00:00",
- "state": "tunable_failed",
- "state_note": "參數 body_atr_multiple 是整數參數，範圍兩端也要寫整數",
+ "state": "interrupted",
+ "state_note": "平台關閉，這一步可以繼續",
  "last_step": "tunable",
  "steps": [
   {
@@ -828,6 +828,55 @@
    "num_turns": null,
    "ai_seconds": 35.6,
    "denials": 0
+  },
+  {
+   "n": 16,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T12:58:00+00:00",
+   "finished": "2026-12-08T12:58:20+00:00",
+   "seconds": 20.0,
+   "outcome": "cancelled",
+   "message": "平台關閉，這一步可以繼續",
+   "log": "16-tunable-20261208-125800",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 5794,
+     "staged_sha256": "e48439f07c9e646ded52b044990382a725de8758050e84da6e159f79d7833db8",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-043553.md",
+     "staged_size_bytes": 946,
+     "staged_sha256": "b9214bd87bd6cac5071c00d7885018631dc1c19f20085f32bc23d5b2870053ff",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "cancelled",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 20.1,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 20.1,
+   "denials": 0
   }
  ],
  "lint": {
@@ -940,7 +989,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
- "auto_retries": 2,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -950,10 +999,10 @@
   "plan": "p20261116-063416-037343",
   "title": "4H 历史高点突破与 ATR 动态防守策略"
  },
- "updated": "2026-12-08T11:41:00+00:00",
+ "updated": "2026-12-08T12:58:20+00:00",
  "queued_step": null,
- "resume_state": "tunable_failed",
- "resume_note": "參數 body_atr_multiple 是整數參數，範圍兩端也要寫整數",
+ "resume_state": "frozen",
+ "resume_note": "轉調參已自動重試 2 次仍未成功，原凍結版本保留：參數 body_atr_multiple 是整數參數，範圍兩端也要寫整數",
  "running_step": null,
  "rerun_note": null,
  "mismatch_rounds": 1,
