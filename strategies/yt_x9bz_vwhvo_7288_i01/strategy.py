@@ -13,9 +13,10 @@ DEFAULTS = {
     "min_touches": 2,
     "min_wick_ratio": 0.5,
     "stop_buffer": 0.1,
-    "risk_reward": 2,
-    "size_factor": 1,
+    "risk_reward": 2.0,
+    "size_factor": 1.0,
 }
+RANGES = {'level_lookback': (48, 144), 'swing_side': (1, 4), 'level_tolerance': (1, 4), 'min_touches': (2, 4), 'min_wick_ratio': (0.5, 0.75), 'stop_buffer': (0.1, 0.5), 'risk_reward': (1.5, 2.5), 'size_factor': (0.5, 1.0)}
 
 PIP_SIZE = float("0.0001")
 QUOTE_STEP = float("0.00001")
@@ -91,20 +92,42 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if (isinstance(value, (bool, np.bool_))
-                    or not isinstance(value, (int, float, np.integer, np.floating))
-                    or value != DEFAULTS[name]):
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
+        values = {**DEFAULTS, **params}
+        for name, value in values.items():
+            default = DEFAULTS[name]
+            is_switch = isinstance(default, bool)
+            if is_switch:
+                if not isinstance(value, (bool, np.bool_)):
+                    raise ValueError(f"{name} 必須是布林值")
+                value = bool(value)
+            elif (isinstance(value, (bool, np.bool_, np.timedelta64))
+                  or not isinstance(value, (int, float, np.integer, np.floating))):
+                raise ValueError(f"{name} 必須是數值")
 
-        self.level_lookback = DEFAULTS["level_lookback"]
-        self.swing_side = DEFAULTS["swing_side"]
-        self.level_tolerance = DEFAULTS["level_tolerance"] * PIP_SIZE
-        self.min_touches = DEFAULTS["min_touches"]
-        self.min_wick_ratio = DEFAULTS["min_wick_ratio"]
-        self.stop_buffer = DEFAULTS["stop_buffer"] * PIP_SIZE  # [S3]
-        self.risk_reward = DEFAULTS["risk_reward"]
-        self.size_factor = DEFAULTS["size_factor"]
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                values[name] = default
+                continue
+
+            lower, upper = RANGES[name]
+            integer_range = isinstance(lower, int) and isinstance(upper, int)
+            if integer_range and not is_switch and not isinstance(value, (int, np.integer)):
+                raise ValueError(f"{name} 必須是整數")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 和 {upper} 之間")
+            if not is_switch:
+                value = int(value) if integer_range else float(value)
+            values[name] = value
+
+        self.level_lookback = values["level_lookback"]
+        self.swing_side = values["swing_side"]
+        self.level_tolerance = values["level_tolerance"] * PIP_SIZE
+        self.min_touches = values["min_touches"]
+        self.min_wick_ratio = values["min_wick_ratio"]
+        self.stop_buffer = values["stop_buffer"] * PIP_SIZE  # [S3]
+        self.risk_reward = values["risk_reward"]
+        self.size_factor = values["size_factor"]
         self.last_history_time = None
         self.history = np.empty((0, len(HLC)))
         self.history_r = np.empty((0, len(HLC)))
@@ -271,3 +294,4 @@ class Strategy:
         # [P1] 使用平台計算的基礎倉位乘以固定比例。
         return Open(direction, stop=stop, target=target, size_factor=self.size_factor,
                     indicators=indicators)
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
