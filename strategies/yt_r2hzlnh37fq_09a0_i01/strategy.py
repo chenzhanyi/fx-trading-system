@@ -16,8 +16,9 @@ DEFAULTS = {
     "min_factors": 2,
     "zone_distance": 5,
     "stop_pad": 1,
-    "size_ratio": 1,
+    "size_ratio": 1.0,
 }
+RANGES = {'structure_side': (4, 7), 'counter_side': (1, 3), 'swing_window': (96, 144), 'ma_period': (40, 60), 'zone_distance': (3, 8), 'stop_pad': (1, 3), 'size_ratio': (0.75, 1.0)}
 
 # [D6] [S3] EURUSD 的點值是規則單指定的價格單位。
 POINT = float("0.0001")
@@ -71,12 +72,29 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            expected = DEFAULTS[name]
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != expected:
-                raise ValueError(f"{name} 固定為 {expected}，收到 {value!r}")
 
         self.params = DEFAULTS.copy()
+        for name, value in params.items():
+            expected = DEFAULTS[name]
+            if isinstance(expected, bool):
+                valid_type = isinstance(value, bool)
+            else:
+                valid_type = isinstance(value, (int, float)) and not isinstance(value, bool)
+
+            if name not in RANGES:
+                if not valid_type or value != expected:
+                    raise ValueError(f"{name} 固定為 {expected}，收到 {value!r}")
+                continue
+
+            lower, upper = RANGES[name]
+            if isinstance(lower, int) and isinstance(upper, int):
+                valid_type = valid_type and isinstance(value, int)
+            if not valid_type:
+                raise ValueError(f"{name} 的型別不符，收到 {value!r}")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 須介於 {lower} 和 {upper} 之間，收到 {value!r}")
+            self.params[name] = value
+
         self.lookback = max(
             self.params["swing_window"] + max(self.params["structure_side"], self.params["counter_side"]),
             self.params["ma_period"] + 1,
@@ -419,3 +437,4 @@ class Strategy:
             direction, stop=stop.raw, target=target.price.raw,
             indicators=snapshot, size_factor=self.params["size_ratio"],
         )
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
