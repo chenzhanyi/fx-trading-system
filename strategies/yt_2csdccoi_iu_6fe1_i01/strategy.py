@@ -15,9 +15,10 @@ DEFAULTS = {
     "macd_slow": 26,
     "macd_signal": 9,
     "stop_buffer": 0.1,
-    "target_rr": 2,
-    "size_factor": 1,
+    "target_rr": 2.0,
+    "size_factor": 1.0,
 }
+RANGES = {'swing_span': (1, 4), 'macd_fast': (8, 16), 'macd_slow': (20, 34), 'macd_signal': (5, 13), 'stop_buffer': (0.1, 0.5), 'target_rr': (1.5, 3.0), 'size_factor': (0.5, 1.0)}
 
 POINT_SIZE = float("0.0001")  # 基本信息給定的 EURUSD 點值。
 SWINGS_TO_KEEP = 2 + 1  # [D4]
@@ -78,20 +79,39 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if (isinstance(value, (bool, np.bool_))
-                    or not isinstance(value, (int, float, np.integer, np.floating))
-                    or value != DEFAULTS[name]):
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}，收到 {value!r}")
+        values = {**DEFAULTS, **params}
+        for name, value in values.items():
+            default = DEFAULTS[name]
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 須為布林值，收到 {value!r}")
+            elif isinstance(value, (bool, np.bool_, np.timedelta64)) or not isinstance(
+                value, (int, float, np.integer, np.floating)
+            ):
+                raise ValueError(f"{name} 須為數值，收到 {value!r}")
 
-        self.span = DEFAULTS["swing_span"]
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}，收到 {value!r}")
+                continue
+
+            lower, upper = RANGES[name]
+            integer_range = isinstance(lower, int) and isinstance(upper, int)
+            if integer_range and not isinstance(value, (int, np.integer)):
+                raise ValueError(f"{name} 須為整數，收到 {value!r}")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 須介於 {lower} 和 {upper} 之間，收到 {value!r}")
+            if not isinstance(value, bool):
+                values[name] = int(value) if integer_range else float(value)
+
+        self.span = values["swing_span"]
         self.window_size = max(2, 2 * self.span + 1)
-        self.fast_period = DEFAULTS["macd_fast"]
-        self.slow_period = DEFAULTS["macd_slow"]
-        self.signal_period = DEFAULTS["macd_signal"]
-        self.stop_distance = DEFAULTS["stop_buffer"] * POINT_SIZE
-        self.target_rr = DEFAULTS["target_rr"]
-        self.size_factor = DEFAULTS["size_factor"]
+        self.fast_period = values["macd_fast"]
+        self.slow_period = values["macd_slow"]
+        self.signal_period = values["macd_signal"]
+        self.stop_distance = values["stop_buffer"] * POINT_SIZE
+        self.target_rr = values["target_rr"]
+        self.size_factor = values["size_factor"]
         self.last_close_time = None
         self.bar_index = -1
         self.window = []
@@ -324,3 +344,4 @@ class Strategy:
         snapshot[f"{prefix}_volume_a"] = volume_a
         snapshot[f"{prefix}_volume_b"] = volume_b
         return volume_a >= 0 and volume_b >= 0 and volume_b < volume_a
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
