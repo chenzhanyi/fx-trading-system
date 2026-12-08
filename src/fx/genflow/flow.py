@@ -50,7 +50,7 @@ MISMATCH_REIMPL_MAX = 2         # 抽查不符：帶不符理由自動重寫實�
 FAIL_RETRY_MAX = 2              # 出錯／沒結論：自動重試同一步的次數（沿用 auto_retries 計數，不另計）
 AI_FILL_STATES = {"impl_blocked": "寫實現受阻", "review_unclear": "抽查發現規則含糊", "awaiting_ruling": "規則單仍有未決問題"}
 AI_FAIL_STATES = {"review_failed", "sheet_failed", "impl_failed", "zero_trades", "error"}
-AI_AUTO_STATES = set(AI_FILL_STATES) | AI_FAIL_STATES | {"review_mismatch", "engine_gap"}
+AI_AUTO_STATES = set(AI_FILL_STATES) | AI_FAIL_STATES | {"review_mismatch", "engine_gap", "interrupted"}
 AI_BUDGET_RESET = {"rule_fill_rounds": 0, "mismatch_rounds": 0, "auto_retries": 0, "ai_fill_rounds": 0,
                    "auto_next_at": None, "eliminated": None}
 SUPPLEMENT_STATES = ("impl_blocked", "review_mismatch", "review_unclear", "engine_gap", "impl_failed", "zero_trades")
@@ -1771,6 +1771,13 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         s = st.get("state")
         if s not in AI_AUTO_STATES:
             return None
+        if s == "interrupted":
+            # 平台重啟／關閉造成的中斷不是失敗：從同一步接著跑，不扣任何預算。
+            step = self.next_step(st)
+            if not step or not may_enqueue:
+                return None
+            return ("enqueue", step, {"auto_next_at": None},
+                    f"平台重啟時中斷，自動從「{stt.STEPS.get(step, step)}」繼續")
         if self._ai_hold(d, st):
             # 舊校驗收據的倉位口徑與現行規則單不一致：AI 模式不等人工複審，按現行規則單在原區間重新校驗
             # （用戶 2026-12-08 裁定）。佔用出錯重試預算，用完即淘汰。

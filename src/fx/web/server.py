@@ -1735,15 +1735,9 @@ def _active_managed_work(server):
                 rows.append({"kind": "backtest", "id": job.get("id"), "state": status})
     except Exception as exc:
         rows.append({"kind": "backtest", "state": "read_error", "error": str(exc)[:200]})
-    try:
-        if server.gen is not None:
-            queue = (server.gen.list().get("queue") or {})
-            rows.extend({"kind": "generation", "code": code, "state": "queued"}
-                        for code in (queue.get("queued") or []))
-            rows.extend({"kind": "generation", "code": code, "state": "running"}
-                        for code in (queue.get("running") or {}))
-    except Exception as exc:
-        rows.append({"kind": "generation", "state": "read_error", "error": str(exc)[:200]})
+    # 策略生成不擋停止（用戶 2026-12-08）：AI 補完模式持續自動推進，等它排空就永遠重啟不了。
+    # 生成每一步都可中斷後續跑：停止時 gen.shutdown 收回子程序並標「中斷」，重啟後 recover 再由自動推進
+    # （AI 模式）或收件計劃從同一步接著跑。
     try:
         optimizer = server.optimizer
         with optimizer.lock:

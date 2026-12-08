@@ -738,7 +738,8 @@ def test_quiesce_snapshot_includes_queued_generation_and_remote_optimizer_work(t
         optimizer = Optimizer()
 
     rows = _active_managed_work(ServerStub())
-    assert {row["code"] for row in rows if row["kind"] == "generation"} == {"GQ1", "GR1"}
+    # 生成可中斷續跑，不擋停止（2026-12-08）。
+    assert not [row for row in rows if row["kind"] == "generation"]
     remote = next(row for row in rows if row.get("run_id") == "remote-run")
     assert remote["kind"] == "optimizer" and remote["worker"] == "home" and remote["state"] == "running"
     assert sum(row["kind"] == "optimizer" for row in rows) == 2

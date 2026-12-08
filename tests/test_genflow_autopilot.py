@@ -223,3 +223,12 @@ def test_sizing_hold_is_reverified_automatically(env, monkeypatch):
     assert env.flow.ai_will_advance(st, d)
     kind, _, fields, note = env.flow._ai_decide(d, dict(st, auto_retries=fl.FAIL_RETRY_MAX))
     assert kind == "eliminate" and fields["state"] == "eliminated" and "倉位口徑" in note
+
+
+# 9. 平台重啟造成的中斷：AI 模式自動從同一步接著跑，不扣預算
+def test_interrupted_ai_task_resumes_same_step_without_budget(env):
+    d = env.imp("interrupted_ai", ruling_mode="ai")
+    st = {"state": "interrupted", "ruling_mode": "ai", "last_step": "impl", "auto_retries": 1}
+    kind, step, fields, note = env.flow._ai_decide(d, st)
+    assert (kind, step) == ("enqueue", "impl") and "_retry" not in fields and "繼續" in note
+    assert env.flow._ai_decide(d, st, may_enqueue=False) is None
