@@ -7,7 +7,7 @@
  "source_file": "yt_ssagizqahum_4f3b_i01.md",
  "created": "2026-12-02T18:14:33+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v2（base_fraction 0.5–1.0、poi_penetration 0.35–0.75、pool_distance 5–15、pool_tolerance 0–2、stop_buffer 1–4、swing_wing 1–4），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -252,6 +252,77 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "05-freeze-20261203-074636"
+  },
+  {
+   "n": 6,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T22:45:46+00:00",
+   "finished": "2026-12-08T23:34:25+00:00",
+   "seconds": 2919.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（base_fraction 0.5–1.0、poi_penetration 0.35–0.75、pool_distance 5–15、pool_tolerance 0–2、stop_buffer 1–4、swing_wing 1–4），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "06-tunable-20261208-224546",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7981,
+     "staged_sha256": "5a7e93cc0c7e8bea8b2ebe88df8cc69d8c7cbf683f12b46742401516c5ab3917",
+     "archive_sha256": "dae26b5eeade1726bc7e962bdc3af75b9980c1c2e9c665bd977f95b1c6e370e6",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 88286,
+      "cached_input_tokens": 60544,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1891,
+      "reasoning_output_tokens": 1157
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 47.8,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 265198,
+      "cached_input_tokens": 234112,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3196,
+      "reasoning_output_tokens": 1809
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 78.3,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 353484,
+    "cached_input_tokens": 294656,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 5087,
+    "reasoning_output_tokens": 2966
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 126.1,
+   "denials": 0
   }
  ],
  "lint": {
@@ -411,11 +482,81 @@
   "prepared_sha256": "5a7e93cc0c7e8bea8b2ebe88df8cc69d8c7cbf683f12b46742401516c5ab3917",
   "prepared_size_bytes": 7981
  },
- "updated": "2026-12-03T07:46:36+00:00",
+ "updated": "2026-12-08T23:34:25+00:00",
  "queued_step": null,
- "resume_state": "error",
- "resume_note": "校驗逾時（上限 60 分鐘，上限不變）：停在「截斷測試」（truncation）階段，該階段已進行約 2916 秒。\n已完成階段耗時：格式檢查（lint）0.0 秒；準備數據（prepare）0.3 秒；參數檢查（parameter_checks）0.0 秒；第一次完整回測（full_run_1）340.0 秒；選截斷點（cut_points）2.4 秒；第二次完整回測（兼截斷基線）（full_run_2）341.2 秒。\n校驗要在上限內跑完兩次完整回測和截斷測試（截斷測試要從頭重跑十來段部分歷史，通常是一次完整回測耗時的 3 到 9 倍），所以一次完整回測宜在上限的十五分之一以內（約 4 分鐘）；這次第一次完整回測用了 340 秒，約為上限的 9%。\n輸出尾段：\nPROGRESS phase=truncation cut_index=3 cut_total=15 cut_time=2017-11-07T14:11:00+00:00 event=start\nPROGRESS phase=truncation cut_index=3 cut_total=15 cut_time=2017-11-07T14:11:00+00:00 event=end elapsed_seconds=99.112 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=15 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=15 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=98.741 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=15 cut_time=2018-04-16T01:28:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=15 cut_time=2018-04-16T01:28:00+00:00 event=end elapsed_seconds=151.119 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=15 cut_time=2018-05-29T08:19:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=15 cut_time=2018-05-29T08:19:00+00:00 event=end elapsed_seconds=163.022 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=15 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=15 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=197.280 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-12-20T04:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-12-20T04:04:00+00:00 event=end elapsed_seconds=225.958 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-12-20T04:09:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-12-20T04:09:00+00:00 event=end elapsed_seconds=232.308 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-21T22:50:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-21T22:50:00+00:00 event=end elapsed_seconds=245.568 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-05-31T14:46:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-05-31T14:46:00+00:00 event=end elapsed_seconds=275.109 passed=true\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-05-31T18:10:00+00:00 event=start\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-05-31T18:10:00+00:00 event=end elapsed_seconds=273.611 passed=true\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-06-04T05:49:00+00:00 event=start\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-06-04T05:49:00+00:00 event=end elapsed_seconds=274.267 passed=true\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=291.893 passed=true\nPROGRESS phase=truncation cut_index=15 cut_total=15 cut_time=2019-10-08T13:16:00+00:00 event=start",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "retry_plan_id": null,
  "running_step": null,
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "14d328fb81f5147bfb7416dc9bf9a1be79fcfe8ebc627aeac40c138f37415db0",
+  "from_code_sha256": "3b2bc0ad8efaf2b0297de6509a591dbd9c2097c44b83ce0176b0b518a63afa30",
+  "ranges": {
+   "base_fraction": "0.5–1.0",
+   "poi_penetration": "0.35–0.75",
+   "pool_distance": "5–15",
+   "pool_tolerance": "0–2",
+   "stop_buffer": "1–4",
+   "swing_wing": "1–4"
+  },
+  "notes": {
+   "base_fraction": "使用基礎倉位的 50% 至 100%，可縮減倉位並保留完整基礎倉位的預設設定。",
+   "poi_penetration": "要求刺入區寬的 35% 至 75%，各門檻都要求價格進入區內，並保留原規則對遠端的限制。",
+   "pool_distance": "把池價到 M15 區近端的最大距離限定在 5 至 15 點（0.00050 至 0.00150），仍須在同一次清掃中首觸該區。",
+   "pool_tolerance": "從取整後同價到價差上限 2 點（0.00020），維持兩個擺點構成等高或等低池的要求。",
+   "stop_buffer": "在極端區外保留 1 至 4 點（0.00010 至 0.00040）的正緩衝。",
+   "swing_wing": "M1 與 M15 的擺點都以左右各 1 至 4 根已收盤 K 線確認，總窗口為 3 至 9 根。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": true,
+  "original_screening": {
+   "screened": true,
+   "validation_seen": true,
+   "nine_year_window": true,
+   "record_ruleset": "two_round_v2",
+   "record_sha256": "32c4db2ddc4f6862e11701f134b998e3744bcd716b1517cdd24f35e22aa76052"
+  },
+  "counts_toward_upgrade_limit": false,
+  "reason_doc": "strategies/yt_ssagizqahum_4f3b_i01/screen_v2_upgrade_yt_ssagizqahum_4f3b_i01_v2.json",
+  "sheet_sha256": "b690da70afd3b3db3dae875dea5a21fc933585119d446f0ab902fafda0162338",
+  "code_sha256": "c4c520b010941c97c251f4e88592cc1ba4f6afdc89fe2665e8a2e18fba74eb49",
+  "trades_sha256": "fc6d8e88f727746e53a25158ce385d9c41f6e4dad602257b1e7b14817b040ee4",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_ssagizqahum_4f3b_i01",
+  "symbol": "EURUSD",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "base_fraction": "0.5–1.0",
+   "poi_penetration": "0.35–0.75",
+   "pool_distance": "5–15",
+   "pool_tolerance": "0–2",
+   "stop_buffer": "1–4",
+   "swing_wing": "1–4"
+  },
+  "validation_seen": true,
+  "reason_doc": "strategies/yt_ssagizqahum_4f3b_i01/screen_v2_upgrade_yt_ssagizqahum_4f3b_i01_v2.json",
+  "reason_commit": "a997d2a497947bade1b55408d1acb6bec0d414c3",
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_ssagizqahum_4f3b_i01/20261208T224635477366Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }

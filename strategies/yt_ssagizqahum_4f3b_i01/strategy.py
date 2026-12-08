@@ -14,8 +14,9 @@ DEFAULTS = {
     "poi_penetration": 0.5,
     "opposing_zones": 2,
     "stop_buffer": 2,
-    "base_fraction": 1,
+    "base_fraction": 1.0,
 }
+RANGES = {'swing_wing': (1, 4), 'pool_tolerance': (0, 2), 'pool_distance': (5, 15), 'poi_penetration': (0.35, 0.75), 'stop_buffer': (1, 4), 'base_fraction': (0.5, 1.0)}
 
 # [D1] EURUSD 每點的價格單位，依規則單基本信息。
 POINT = float("0.0001")
@@ -176,18 +177,35 @@ class Strategy:
         unknown = set(params) - DEFAULTS.keys()
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if type(value) not in (int, float) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
+        values = DEFAULTS.copy()
+        for name, default in DEFAULTS.items():
+            value = params.get(name, default)
+            bounds = RANGES.get(name)
+            if type(default) is bool:
+                allowed_types = (bool,)
+            elif bounds is not None and all(type(endpoint) is int for endpoint in bounds):
+                allowed_types = (int,)
+            else:
+                allowed_types = (int, float)
+            if type(value) not in allowed_types:
+                raise ValueError(f"{name} 的型別不符，收到 {value!r}")
+            if bounds is None:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+            lower, upper = bounds
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須在 {lower} 至 {upper} 之間，收到 {value!r}")
+            values[name] = value
 
-        self.wing = DEFAULTS["swing_wing"]
+        self.wing = values["swing_wing"]
         self.window_size = 2 * self.wing + 1
-        self.pool_tolerance = DEFAULTS["pool_tolerance"] * POINT
-        self.pool_distance = DEFAULTS["pool_distance"] * POINT
-        self.penetration_fraction = DEFAULTS["poi_penetration"]
-        self.opposing_count = DEFAULTS["opposing_zones"]
-        self.stop_buffer = DEFAULTS["stop_buffer"] * POINT
-        self.base_fraction = DEFAULTS["base_fraction"]
+        self.pool_tolerance = values["pool_tolerance"] * POINT
+        self.pool_distance = values["pool_distance"] * POINT
+        self.penetration_fraction = values["poi_penetration"]
+        self.opposing_count = values["opposing_zones"]
+        self.stop_buffer = values["stop_buffer"] * POINT
+        self.base_fraction = values["base_fraction"]
         self.first_decision = None
         self.micro_window = []
         self.m15_window = []
@@ -562,3 +580,4 @@ class Strategy:
             if values is not None:
                 return self.make_order(side, visit, bar, previous, values, round_price)
         return None
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c

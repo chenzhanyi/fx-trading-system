@@ -1,11 +1,11 @@
 {
  "code": "yt_ssagizqahum_4f3b_i01",
  "current": {
-  "version": 1,
-  "date": "2026-12-03",
-  "frozen_at": "2026-12-03T07:46:36.542325+00:00",
-  "sheet_sha256": "14d328fb81f5147bfb7416dc9bf9a1be79fcfe8ebc627aeac40c138f37415db0",
-  "code_sha256": "3b2bc0ad8efaf2b0297de6509a591dbd9c2097c44b83ce0176b0b518a63afa30",
+  "version": 2,
+  "date": "2026-12-08",
+  "frozen_at": "2026-12-08T23:34:24.561136+00:00",
+  "sheet_sha256": "b690da70afd3b3db3dae875dea5a21fc933585119d446f0ab902fafda0162338",
+  "code_sha256": "c4c520b010941c97c251f4e88592cc1ba4f6afdc89fe2665e8a2e18fba74eb49",
   "rule_ids": [
    "D1",
    "D2",
@@ -22,12 +22,13 @@
    "F2",
    "F3",
    "P1",
+   "Q1",
    "S1",
    "S2",
    "X1",
    "X2"
   ],
-  "verify_time": "2026-12-03T07:22:45+00:00",
+  "verify_time": "2026-12-08T23:34:24+00:00",
   "deps": {
    "files": {
     "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
@@ -46,9 +47,13 @@
    "warmup_from": "2016-12-02T00:00:00+00:00",
    "m1_rows": 1149782
   },
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  },
   "screen_v2": {
    "family_id": "main_ssagizqahum_i01_2f198c034a85",
-   "classification": "A",
+   "classification": "B",
    "family_source_evidence": {
     "references": [
      {
@@ -63,15 +68,15 @@
     "references": [
      {
       "uri": "rule-sheet:strategies/yt_ssagizqahum_4f3b_i01/規則單.md",
-      "sha256": "4c15215896dd916b6d9c4c305f208ca4d4d3dfaa279c694914d1545fef51b1ac"
+      "sha256": "2ddc431857370cf05890f13aa2e7fa87af67b4691f92f765309bb572dd3755f0"
      },
      {
       "uri": "strategy:strategies/yt_ssagizqahum_4f3b_i01/strategy.py",
-      "sha256": "3b2bc0ad8efaf2b0297de6509a591dbd9c2097c44b83ce0176b0b518a63afa30"
+      "sha256": "c4c520b010941c97c251f4e88592cc1ba4f6afdc89fe2665e8a2e18fba74eb49"
      },
      {
       "uri": "generation-state:strategies/yt_ssagizqahum_4f3b_i01/流程狀態.json",
-      "sha256": "a262d2d62dda9448145cc3b448c8ce5ef14453d426890fdb29bf602ea08c0b4d"
+      "sha256": "c99afc5491ac7bd239959d7c58340a7f27654b7921fb88e1404199165a5ae6e8"
      },
      {
       "uri": "original-idea:strategies/yt_ssagizqahum_4f3b_i01/來源/01-原始說明.md",
@@ -79,32 +84,73 @@
      },
      {
       "uri": "verify-record:strategies/yt_ssagizqahum_4f3b_i01/校驗記錄.json",
-      "sha256": "d5a62b92421e4cd7e854fb432179e78a71e16f0864b265471651b90608852258"
+      "sha256": "ceee2195625309648b204d411466fd2176821b3f9995538e59d76d20c80c300b"
      }
     ],
-    "basis": "fixed_parameter_controlled_generation_with_passed_verify_and_review_and_no_optimizer_record",
+    "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
     "controlled_steps": [
      "sheet",
      "impl",
      "impl",
-     "review"
+     "review",
+     "freeze"
     ],
-    "fixed_parameters": true,
-    "no_result_driven_edits": true,
-    "optimizer_history": {
-     "matching_batches": [],
-     "source_root": "file:///Users/mac/Projects/%E5%A4%96%E5%8C%AF%E4%BA%A4%E6%98%93%E7%B3%BB%E7%B5%B1/runs/_optimization"
-    },
-    "workflow_audit": {
-     "verify_passed": true,
-     "review_all_passed": true,
-     "complete_successful_pipeline": true,
-     "all_rulesheet_work_preceded_first_implementation_or_hash_unchanged_after": true,
-     "implementation_retries_allowed": true,
-     "verify_record_matches_current_artifact_hashes": true
+    "tunable_parameters": true,
+    "historical_tuning": false,
+    "tunable_parameter_names": [
+     "swing_wing",
+     "pool_tolerance",
+     "pool_distance",
+     "poi_penetration",
+     "stop_buffer",
+     "base_fraction"
+    ],
+    "optimizer_history": null,
+    "a_to_b_migration": {
+     "schema": "tunable_range_migration_v1",
+     "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+     "from_kind": "A",
+     "from_version": 1,
+     "to_version": 2,
+     "from_sheet_sha256": "14d328fb81f5147bfb7416dc9bf9a1be79fcfe8ebc627aeac40c138f37415db0",
+     "from_code_sha256": "3b2bc0ad8efaf2b0297de6509a591dbd9c2097c44b83ce0176b0b518a63afa30",
+     "ranges": {
+      "base_fraction": "0.5–1.0",
+      "poi_penetration": "0.35–0.75",
+      "pool_distance": "5–15",
+      "pool_tolerance": "0–2",
+      "stop_buffer": "1–4",
+      "swing_wing": "1–4"
+     },
+     "notes": {
+      "base_fraction": "使用基礎倉位的 50% 至 100%，可縮減倉位並保留完整基礎倉位的預設設定。",
+      "poi_penetration": "要求刺入區寬的 35% 至 75%，各門檻都要求價格進入區內，並保留原規則對遠端的限制。",
+      "pool_distance": "把池價到 M15 區近端的最大距離限定在 5 至 15 點（0.00050 至 0.00150），仍須在同一次清掃中首觸該區。",
+      "pool_tolerance": "從取整後同價到價差上限 2 點（0.00020），維持兩個擺點構成等高或等低池的要求。",
+      "stop_buffer": "在極端區外保留 1 至 4 點（0.00010 至 0.00040）的正緩衝。",
+      "swing_wing": "M1 與 M15 的擺點都以左右各 1 至 4 根已收盤 K 線確認，總窗口為 3 至 9 根。"
+     },
+     "date": "2026-12-08",
+     "validation_seen": true,
+     "original_screening": {
+      "screened": true,
+      "validation_seen": true,
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "32c4db2ddc4f6862e11701f134b998e3744bcd716b1517cdd24f35e22aa76052"
+     },
+     "counts_toward_upgrade_limit": false,
+     "reason_doc": "strategies/yt_ssagizqahum_4f3b_i01/screen_v2_upgrade_yt_ssagizqahum_4f3b_i01_v2.json",
+     "sheet_sha256": "b690da70afd3b3db3dae875dea5a21fc933585119d446f0ab902fafda0162338",
+     "code_sha256": "c4c520b010941c97c251f4e88592cc1ba4f6afdc89fe2665e8a2e18fba74eb49",
+     "trades_sha256": "fc6d8e88f727746e53a25158ce385d9c41f6e4dad602257b1e7b14817b040ee4",
+     "verify_range": [
+      "2017-01-01T00:00:00+00:00",
+      "2020-01-01T00:00:00+00:00"
+     ]
     }
    },
-   "source_evidence_sha256": "e50edf55c4b5e67b0a8d6a65d5fd7238b8cfdbe7bda8dbdb8ea9a7bd3297e743"
+   "source_evidence_sha256": "146b42eaa67440b97a6f6b90df772238cd00cde2eae92223f1f86cb8629a8c07"
   }
  },
  "history": [
@@ -213,6 +259,159 @@
      }
     },
     "source_evidence_sha256": "e50edf55c4b5e67b0a8d6a65d5fd7238b8cfdbe7bda8dbdb8ea9a7bd3297e743"
+   }
+  },
+  {
+   "version": 2,
+   "date": "2026-12-08",
+   "frozen_at": "2026-12-08T23:34:24.561136+00:00",
+   "sheet_sha256": "b690da70afd3b3db3dae875dea5a21fc933585119d446f0ab902fafda0162338",
+   "code_sha256": "c4c520b010941c97c251f4e88592cc1ba4f6afdc89fe2665e8a2e18fba74eb49",
+   "rule_ids": [
+    "D1",
+    "D2",
+    "D3",
+    "D4",
+    "E1",
+    "E2",
+    "E3",
+    "E4",
+    "E5",
+    "E6",
+    "E7",
+    "F1",
+    "F2",
+    "F3",
+    "P1",
+    "Q1",
+    "S1",
+    "S2",
+    "X1",
+    "X2"
+   ],
+   "verify_time": "2026-12-08T23:34:24+00:00",
+   "deps": {
+    "files": {
+     "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
+     "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+     "src/fx/backtest/engine.py": "021b5d5b15d14c2dc5a5dc950d38b205818df00d5d2700ddf9ad3b590f3e4ede",
+     "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+     "src/fx/backtest/costs.py": "a942704f6200bef5b054ec5fea74a52438a36a3791d8413902a4158d499c0631",
+     "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+    },
+    "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c"
+   },
+   "trades_sha256": "fc6d8e88f727746e53a25158ce385d9c41f6e4dad602257b1e7b14817b040ee4",
+   "data_range": {
+    "start": "2017-01-01T00:00:00+00:00",
+    "end": "2020-01-01T00:00:00+00:00",
+    "warmup_from": "2016-12-02T00:00:00+00:00",
+    "m1_rows": 1149782
+   },
+   "verification_sizing": {
+    "mode": "risk",
+    "risk_pct": 1.0
+   },
+   "screen_v2": {
+    "family_id": "main_ssagizqahum_i01_2f198c034a85",
+    "classification": "B",
+    "family_source_evidence": {
+     "references": [
+      {
+       "uri": "original-idea:strategies/yt_ssagizqahum_4f3b_i01/來源/01-原始說明.md",
+       "sha256": "5a7e93cc0c7e8bea8b2ebe88df8cc69d8c7cbf683f12b46742401516c5ab3917"
+      }
+     ],
+     "source_type": "generated_original_idea",
+     "family_id": "main_ssagizqahum_i01_2f198c034a85"
+    },
+    "source_evidence": {
+     "references": [
+      {
+       "uri": "rule-sheet:strategies/yt_ssagizqahum_4f3b_i01/規則單.md",
+       "sha256": "2ddc431857370cf05890f13aa2e7fa87af67b4691f92f765309bb572dd3755f0"
+      },
+      {
+       "uri": "strategy:strategies/yt_ssagizqahum_4f3b_i01/strategy.py",
+       "sha256": "c4c520b010941c97c251f4e88592cc1ba4f6afdc89fe2665e8a2e18fba74eb49"
+      },
+      {
+       "uri": "generation-state:strategies/yt_ssagizqahum_4f3b_i01/流程狀態.json",
+       "sha256": "c99afc5491ac7bd239959d7c58340a7f27654b7921fb88e1404199165a5ae6e8"
+      },
+      {
+       "uri": "original-idea:strategies/yt_ssagizqahum_4f3b_i01/來源/01-原始說明.md",
+       "sha256": "5a7e93cc0c7e8bea8b2ebe88df8cc69d8c7cbf683f12b46742401516c5ab3917"
+      },
+      {
+       "uri": "verify-record:strategies/yt_ssagizqahum_4f3b_i01/校驗記錄.json",
+       "sha256": "ceee2195625309648b204d411466fd2176821b3f9995538e59d76d20c80c300b"
+      }
+     ],
+     "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
+     "controlled_steps": [
+      "sheet",
+      "impl",
+      "impl",
+      "review",
+      "freeze"
+     ],
+     "tunable_parameters": true,
+     "historical_tuning": false,
+     "tunable_parameter_names": [
+      "swing_wing",
+      "pool_tolerance",
+      "pool_distance",
+      "poi_penetration",
+      "stop_buffer",
+      "base_fraction"
+     ],
+     "optimizer_history": null,
+     "a_to_b_migration": {
+      "schema": "tunable_range_migration_v1",
+      "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+      "from_kind": "A",
+      "from_version": 1,
+      "to_version": 2,
+      "from_sheet_sha256": "14d328fb81f5147bfb7416dc9bf9a1be79fcfe8ebc627aeac40c138f37415db0",
+      "from_code_sha256": "3b2bc0ad8efaf2b0297de6509a591dbd9c2097c44b83ce0176b0b518a63afa30",
+      "ranges": {
+       "base_fraction": "0.5–1.0",
+       "poi_penetration": "0.35–0.75",
+       "pool_distance": "5–15",
+       "pool_tolerance": "0–2",
+       "stop_buffer": "1–4",
+       "swing_wing": "1–4"
+      },
+      "notes": {
+       "base_fraction": "使用基礎倉位的 50% 至 100%，可縮減倉位並保留完整基礎倉位的預設設定。",
+       "poi_penetration": "要求刺入區寬的 35% 至 75%，各門檻都要求價格進入區內，並保留原規則對遠端的限制。",
+       "pool_distance": "把池價到 M15 區近端的最大距離限定在 5 至 15 點（0.00050 至 0.00150），仍須在同一次清掃中首觸該區。",
+       "pool_tolerance": "從取整後同價到價差上限 2 點（0.00020），維持兩個擺點構成等高或等低池的要求。",
+       "stop_buffer": "在極端區外保留 1 至 4 點（0.00010 至 0.00040）的正緩衝。",
+       "swing_wing": "M1 與 M15 的擺點都以左右各 1 至 4 根已收盤 K 線確認，總窗口為 3 至 9 根。"
+      },
+      "date": "2026-12-08",
+      "validation_seen": true,
+      "original_screening": {
+       "screened": true,
+       "validation_seen": true,
+       "nine_year_window": true,
+       "record_ruleset": "two_round_v2",
+       "record_sha256": "32c4db2ddc4f6862e11701f134b998e3744bcd716b1517cdd24f35e22aa76052"
+      },
+      "counts_toward_upgrade_limit": false,
+      "reason_doc": "strategies/yt_ssagizqahum_4f3b_i01/screen_v2_upgrade_yt_ssagizqahum_4f3b_i01_v2.json",
+      "sheet_sha256": "b690da70afd3b3db3dae875dea5a21fc933585119d446f0ab902fafda0162338",
+      "code_sha256": "c4c520b010941c97c251f4e88592cc1ba4f6afdc89fe2665e8a2e18fba74eb49",
+      "trades_sha256": "fc6d8e88f727746e53a25158ce385d9c41f6e4dad602257b1e7b14817b040ee4",
+      "verify_range": [
+       "2017-01-01T00:00:00+00:00",
+       "2020-01-01T00:00:00+00:00"
+      ]
+     }
+    },
+    "source_evidence_sha256": "146b42eaa67440b97a6f6b90df772238cd00cde2eae92223f1f86cb8629a8c07"
    }
   }
  ]
