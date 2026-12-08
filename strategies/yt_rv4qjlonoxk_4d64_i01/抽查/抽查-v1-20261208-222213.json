@@ -1,0 +1,1884 @@
+{
+  "schema_version": 1,
+  "format": "numpy.npz",
+  "timeframe": "M1",
+  "time_encoding": "UTC epoch nanoseconds, int64",
+  "price_encoding": "float64",
+  "columns": [
+    "time",
+    "bid_open",
+    "bid_high",
+    "bid_low",
+    "bid_close",
+    "ask_open",
+    "ask_high",
+    "ask_low",
+    "ask_close",
+    "volume",
+    "source"
+  ],
+  "timeframes": [
+    "H1",
+    "M1",
+    "M5"
+  ],
+  "rows_by_timeframe": {
+    "M1": 1068698,
+    "H1": 17825,
+    "M5": 213889
+  },
+  "timeframe_bounds": {
+    "M1": {
+      "rows": 1068698,
+      "first_open_time": "2016-12-02T00:00:00+00:00",
+      "first_close_time": "2016-12-02T00:01:00+00:00",
+      "last_open_time": "2019-10-11T20:55:00+00:00",
+      "last_close_time": "2019-10-11T20:56:00+00:00",
+      "first_bar_crosses_warmup": false
+    },
+    "H1": {
+      "rows": 17825,
+      "first_open_time": "2016-12-02T00:00:00+00:00",
+      "first_close_time": "2016-12-02T01:00:00+00:00",
+      "last_open_time": "2019-10-11T19:00:00+00:00",
+      "last_close_time": "2019-10-11T20:00:00+00:00",
+      "first_bar_crosses_warmup": false
+    },
+    "M5": {
+      "rows": 213889,
+      "first_open_time": "2016-12-02T00:00:00+00:00",
+      "first_close_time": "2016-12-02T00:05:00+00:00",
+      "last_open_time": "2019-10-11T20:50:00+00:00",
+      "last_close_time": "2019-10-11T20:55:00+00:00",
+      "first_bar_crosses_warmup": false
+    }
+  },
+  "columns_by_timeframe": {
+    "M1": [
+      "time",
+      "bid_open",
+      "bid_high",
+      "bid_low",
+      "bid_close",
+      "ask_open",
+      "ask_high",
+      "ask_low",
+      "ask_close",
+      "volume",
+      "source"
+    ],
+    "H1": [
+      "H1_open_time",
+      "H1_close_time",
+      "H1_bid_open",
+      "H1_bid_high",
+      "H1_bid_low",
+      "H1_bid_close",
+      "H1_ask_open",
+      "H1_ask_high",
+      "H1_ask_low",
+      "H1_ask_close",
+      "H1_volume",
+      "H1_source"
+    ],
+    "M5": [
+      "M5_open_time",
+      "M5_close_time",
+      "M5_bid_open",
+      "M5_bid_high",
+      "M5_bid_low",
+      "M5_bid_close",
+      "M5_ask_open",
+      "M5_ask_high",
+      "M5_ask_low",
+      "M5_ask_close",
+      "M5_volume",
+      "M5_source"
+    ]
+  },
+  "column_semantics": {
+    "volume": "source-specific raw field; not a cross-source normalized unit",
+    "source": "M1 market-source id; a higher-timeframe value is mixed if source ids differ"
+  },
+  "volume_contract": {
+    "available": true,
+    "source_available": true,
+    "source_values": [
+      "archive"
+    ],
+    "m1_field": "volume",
+    "higher_timeframe_field": "<tf>_volume",
+    "aggregation": "sum of the available M1 volume values in each resampled bar",
+    "archive_semantics": "The project quality report describes archive-source volume as decimal-valued source volume; its upstream provenance is source-specific.",
+    "oanda_semantics": "The project quality report describes OANDA-source volume as an integer quote count.",
+    "limitations": "Do not compare values across source types or treat FX bar volume as equity traded volume, trade-by-trade price-volume distribution, Level 2 depth, order flow, or sentiment."
+  },
+  "higher_timeframe_gap_policy": "Higher-timeframe OHLC uses the same direct resample of available M1 rows as Gate; source gaps and partial edge bars are preserved, with no synthetic minutes or edge filtering.",
+  "size_bytes": 36110854,
+  "symbol": "EURUSD",
+  "tuning_start": "2017-01-01T00:00:00+00:00",
+  "end_exclusive": "2020-01-01T00:00:00+00:00",
+  "warmup_start": "2016-12-02T00:00:00+00:00",
+  "warmup_contract": "warmup_start is the requested lower bound, not a claim that every timeframe has a row at that instant; this writer retains supplied rows through cutoff_exclusive; upstream verify.py clips supplied M1 rows at warmup_start before they reach this writer. Higher-timeframe bars are resampled directly from available source M1 rows, so a first bar may open before warmup_start and close after it; it can be a partial edge bar because upstream M1 rows were clipped at warmup_start. A bar is available to a decision only when close_time <= decision_time.",
+  "time_contract": {
+    "encoding": "All attachment timestamps are UTC; M1 time is bar open and its close is open + 60 seconds.",
+    "decision_window": "A platform decision bar must have open_time >= tuning_start and close_time <= end_exclusive; the decision occurs at that bar's close_time. A higher-timeframe bar whose open_time < tuning_start is history only, even if it closes after tuning_start; it is not a decision bar. Do not emit decisions or hold positions before tuning_start. warmup_start is the requested history lower bound and is separate from actual starts.",
+    "source_m1": "Every supplied source M1 row with open_time < cutoff_exclusive is included; source gaps are preserved.",
+    "higher_timeframes": "M5/M15/H1 buckets align to UTC; H4/D1 use America/New_York trading-day boundaries at 17:00 local with daylight-saving conversion. These platform resampling boundaries do not define any strategy-specific clock.",
+    "strategy_clock": "Not inferred or exported: strategy-specific session/day boundaries must be read from its explicit rules; do not assume they equal platform resampling boundaries.",
+    "decision_availability": "A timeframe bar may be used only when its close_time <= decision_time.",
+    "cutoff_exclusive": "M1 rows have open_time < cutoff_exclusive; higher-timeframe rows have close_time <= cutoff_exclusive."
+  },
+  "cutoff_exclusive": "2019-10-11T20:56:00+00:00",
+  "last_m1_open_time": "2019-10-11T20:55:00+00:00",
+  "last_m1_close_time": "2019-10-11T20:56:00+00:00",
+  "cutoff_contract": {
+    "rule": "cutoff_exclusive = min(last sampled trade exit_time + 1 minute, end_exclusive); the NPZ holds every M1 row with open time < cutoff_exclusive",
+    "last_sampled_exit_reason": "signal_close",
+    "data_end_forced_exit": false,
+    "cutoff_minus_last_m1_close_seconds": 0.0,
+    "note": "A normal exit fills at an M1 open T, so cutoff_exclusive = T + 1 minute = that bar's close and cutoff_minus_last_m1_close_seconds is 0. When the last sampled trade is a data-end forced exit (end_of_data), its exit_time is already the CLOSE of the last M1 bar, so cutoff_exclusive may exceed last_m1_close_time by up to 60 seconds (capped by end_exclusive). Locate the last bar with last_m1_open_time; do not assert last_m1_open_time + 1 minute == cutoff_exclusive."
+  },
+  "rows": 1068698,
+  "sha256": "7997006b36bdb1cb67f86d65362902983a89e610640c0ac11bf820d2868133bc",
+  "platform_context": {
+    "initial_balance": 10000.0,
+    "cost_model": {
+      "mode": "data",
+      "spread_pips": null,
+      "slippage_pips": 0.0
+    },
+    "sizing": {
+      "mode": "risk",
+      "lots": 0.1,
+      "risk_pct": 1.0
+    },
+    "instrument_spec": {
+      "digits": 5,
+      "pip_size": 0.0001,
+      "contract_size": 100000,
+      "pip_value_usd": 10.0,
+      "quote_currency": "USD",
+      "min_lot": 0.01,
+      "lot_step": 0.01,
+      "oanda_instrument": "EUR_USD",
+      "archive": {
+        "zip": "EURGBP.zip",
+        "dir": "EURUSD"
+      },
+      "session": {
+        "week_open": "Sun 17:00",
+        "week_close": "Fri 17:00",
+        "daily_break": null
+      }
+    },
+    "base_lots_formula": "fixed: floor(lots/lot_step + 1e-9)*lot_step; risk: floor((balance_before_entry*risk_pct/100)/(abs(sizing_entry_price-initial_stop)*contract_size)/lot_step + 1e-9)*lot_step",
+    "time_encoding": "UTC epoch nanoseconds, int64",
+    "trade_entries_columns": [
+      "trade_id",
+      "entry_time_ns",
+      "balance_before_entry",
+      "direction",
+      "exit_reason"
+    ],
+    "trade_entries_semantics": {
+      "row": "One row per actual platform trade whose entry_time < cutoff_exclusive, sorted by entry time then trade_id.",
+      "direction": "Trade direction from the engine trade record: \"long\" or \"short\" (null only if the record has none). Use it to check rules that depend on the next/previous trade's direction, e.g. stop-and-reverse.",
+      "exit_reason": "Engine exit reason of that trade (e.g. stop, both_stop, target, signal_close, end_of_data); null when the trade exits at or after cutoff_exclusive.",
+      "legacy": "Older samples only have trade_id, entry_time_ns, balance_before_entry; read columns by name via trade_entries_columns."
+    },
+    "balance_timeline_columns": [
+      "event_time_ns",
+      "seq",
+      "trade_id",
+      "type",
+      "balance_after"
+    ],
+    "balance_timeline_semantics": {
+      "initial": "Row 0 only: type \"initial\", seq 0, trade_id 0, event_time_ns = tuning start, balance_after = initial balance. It is the starting balance, NOT a trade and NOT a settlement; trade_id 0 is a placeholder. Skip it when iterating settlements or grouping by trade.",
+      "partial": "A partial-close settlement of trade_id; balance_after includes it.",
+      "final": "The final (residual) settlement of trade_id when it fully closes; balance_after includes it."
+    },
+    "trade_entries": [
+      [
+        1,
+        1484244900000000000,
+        10000.0,
+        "long",
+        "stop"
+      ],
+      [
+        2,
+        1486052100000000000,
+        9900.097621740877,
+        "long",
+        "stop"
+      ],
+      [
+        3,
+        1490385600000000000,
+        9801.127895484757,
+        "long",
+        "signal_close"
+      ],
+      [
+        4,
+        1490685300000000000,
+        10233.767895484727,
+        "short",
+        "stop"
+      ],
+      [
+        5,
+        1491277500000000000,
+        9524.767895484018,
+        "short",
+        "stop"
+      ],
+      [
+        6,
+        1491490500000000000,
+        9429.716814374502,
+        "short",
+        "signal_close"
+      ],
+      [
+        7,
+        1492170900000000000,
+        9989.4168143745,
+        "long",
+        "stop"
+      ],
+      [
+        8,
+        1492188900000000000,
+        9889.625148768311,
+        "long",
+        "stop"
+      ],
+      [
+        9,
+        1492806000000000000,
+        9790.789768103175,
+        "short",
+        "stop"
+      ],
+      [
+        10,
+        1493289300000000000,
+        9624.649768103316,
+        "short",
+        "stop"
+      ],
+      [
+        11,
+        1493859000000000000,
+        9528.42940903123,
+        "long",
+        "stop"
+      ],
+      [
+        12,
+        1493879400000000000,
+        9433.207472201871,
+        "long",
+        "stop"
+      ],
+      [
+        13,
+        1494306900000000000,
+        9327.847472201765,
+        "long",
+        "stop"
+      ],
+      [
+        14,
+        1495433100000000000,
+        9131.647472201352,
+        "short",
+        "stop"
+      ],
+      [
+        15,
+        1496191200000000000,
+        9040.384337645432,
+        "short",
+        "stop"
+      ],
+      [
+        16,
+        1496211000000000000,
+        8950.022785049423,
+        "short",
+        "stop"
+      ],
+      [
+        17,
+        1496406000000000000,
+        8860.610450939708,
+        "short",
+        "stop"
+      ],
+      [
+        18,
+        1497272400000000000,
+        8772.071020733969,
+        "long",
+        "stop"
+      ],
+      [
+        19,
+        1497359400000000000,
+        8684.38995182752,
+        "long",
+        "stop"
+      ],
+      [
+        20,
+        1499280900000000000,
+        8597.671328163768,
+        "short",
+        "stop"
+      ],
+      [
+        21,
+        1499324400000000000,
+        8511.783133011133,
+        "short",
+        "stop"
+      ],
+      [
+        22,
+        1499447100000000000,
+        8426.670792333172,
+        "short",
+        "signal_close"
+      ],
+      [
+        23,
+        1499778600000000000,
+        8539.310792333206,
+        "long",
+        "stop"
+      ],
+      [
+        24,
+        1500336600000000000,
+        8453.95934630106,
+        "short",
+        "stop"
+      ],
+      [
+        25,
+        1500456000000000000,
+        8369.52032383646,
+        "short",
+        "stop"
+      ],
+      [
+        26,
+        1500512400000000000,
+        8285.921402633905,
+        "long",
+        "stop"
+      ],
+      [
+        27,
+        1502932500000000000,
+        8203.095302321573,
+        "short",
+        "stop"
+      ],
+      [
+        28,
+        1503304200000000000,
+        8121.194957771896,
+        "short",
+        "stop"
+      ],
+      [
+        29,
+        1505174400000000000,
+        8040.178124689488,
+        "long",
+        "stop"
+      ],
+      [
+        30,
+        1505204700000000000,
+        7959.826069399922,
+        "long",
+        "stop"
+      ],
+      [
+        31,
+        1507182000000000000,
+        7880.274917467623,
+        "long",
+        "stop"
+      ],
+      [
+        32,
+        1507282800000000000,
+        7801.49045478721,
+        "short",
+        "stop"
+      ],
+      [
+        33,
+        1508499600000000000,
+        7723.499158714392,
+        "short",
+        "stop"
+      ],
+      [
+        34,
+        1509557400000000000,
+        7646.321082633793,
+        "short",
+        "stop"
+      ],
+      [
+        35,
+        1509669300000000000,
+        7569.878741353494,
+        "long",
+        "stop"
+      ],
+      [
+        36,
+        1510617600000000000,
+        7494.359709041019,
+        "short",
+        "stop"
+      ],
+      [
+        37,
+        1511487000000000000,
+        7415.279709041087,
+        "short",
+        "stop"
+      ],
+      [
+        38,
+        1511510400000000000,
+        7341.238832436644,
+        "short",
+        "stop"
+      ],
+      [
+        39,
+        1512415500000000000,
+        7267.875370606949,
+        "short",
+        "stop"
+      ],
+      [
+        40,
+        1513326900000000000,
+        7195.256732259686,
+        "long",
+        "stop"
+      ],
+      [
+        41,
+        1516204200000000000,
+        7123.412091683688,
+        "short",
+        "stop"
+      ],
+      [
+        42,
+        1516687500000000000,
+        7052.390889477372,
+        "short",
+        "stop"
+      ],
+      [
+        43,
+        1519417800000000000,
+        6981.875363272699,
+        "short",
+        "signal_close"
+      ],
+      [
+        44,
+        1519676700000000000,
+        7265.955363272772,
+        "short",
+        "stop"
+      ],
+      [
+        45,
+        1519891500000000000,
+        7193.532953810552,
+        "long",
+        "stop"
+      ],
+      [
+        46,
+        1520321700000000000,
+        7121.809136631824,
+        "short",
+        "stop"
+      ],
+      [
+        47,
+        1521444000000000000,
+        7043.459136631659,
+        "short",
+        "stop"
+      ],
+      [
+        48,
+        1522236900000000000,
+        6973.266890981377,
+        "short",
+        "stop"
+      ],
+      [
+        49,
+        1522888500000000000,
+        6903.57848036492,
+        "long",
+        "stop"
+      ],
+      [
+        50,
+        1523444400000000000,
+        6834.78218031301,
+        "long",
+        "stop"
+      ],
+      [
+        51,
+        1524078000000000000,
+        6766.7497378304,
+        "long",
+        "stop"
+      ],
+      [
+        52,
+        1524834900000000000,
+        6699.420502052407,
+        "short",
+        "stop"
+      ],
+      [
+        53,
+        1525651800000000000,
+        6632.757848766755,
+        "short",
+        "stop"
+      ],
+      [
+        54,
+        1526574900000000000,
+        6531.997848767213,
+        "short",
+        "signal_close"
+      ],
+      [
+        55,
+        1529302200000000000,
+        6728.097848767184,
+        "long",
+        "stop"
+      ],
+      [
+        56,
+        1529677500000000000,
+        6660.878634482806,
+        "long",
+        "stop"
+      ],
+      [
+        57,
+        1531143900000000000,
+        6594.388929159124,
+        "long",
+        "stop"
+      ],
+      [
+        58,
+        1531921200000000000,
+        6528.490244470186,
+        "short",
+        "stop"
+      ],
+      [
+        59,
+        1532520900000000000,
+        6463.240672172084,
+        "long",
+        "stop"
+      ],
+      [
+        60,
+        1533018600000000000,
+        6398.625622569107,
+        "long",
+        "stop"
+      ],
+      [
+        61,
+        1533168300000000000,
+        6334.982141703906,
+        "long",
+        "stop"
+      ],
+      [
+        62,
+        1536300000000000000,
+        5924.43214170304,
+        "long",
+        "stop"
+      ],
+      [
+        63,
+        1536540300000000000,
+        5865.360848874502,
+        "long",
+        "stop"
+      ],
+      [
+        64,
+        1536696900000000000,
+        5726.240848875135,
+        "short",
+        "stop"
+      ],
+      [
+        65,
+        1536820500000000000,
+        5669.065330481387,
+        "short",
+        "stop"
+      ],
+      [
+        66,
+        1537986600000000000,
+        5612.580980410093,
+        "long",
+        "stop"
+      ],
+      [
+        67,
+        1538006400000000000,
+        5556.469053802683,
+        "long",
+        "stop"
+      ],
+      [
+        68,
+        1540836300000000000,
+        5500.9697301247925,
+        "short",
+        "stop"
+      ],
+      [
+        69,
+        1540873200000000000,
+        5202.619730125046,
+        "long",
+        "stop"
+      ],
+      [
+        70,
+        1541130600000000000,
+        5150.670695992724,
+        "short",
+        "stop"
+      ],
+      [
+        71,
+        1541995500000000000,
+        4868.070695994011,
+        "long",
+        "stop"
+      ],
+      [
+        72,
+        1542371700000000000,
+        4819.4790881489935,
+        "short",
+        "stop"
+      ],
+      [
+        73,
+        1542886200000000000,
+        4771.448065782496,
+        "long",
+        "stop"
+      ],
+      [
+        74,
+        1542916800000000000,
+        4723.862895646417,
+        "long",
+        "stop"
+      ],
+      [
+        75,
+        1542956700000000000,
+        4676.877029000643,
+        "long",
+        "stop"
+      ],
+      [
+        76,
+        1544042400000000000,
+        4630.134700193652,
+        "long",
+        "signal_close"
+      ],
+      [
+        77,
+        1544681700000000000,
+        4687.374700193674,
+        "short",
+        "stop"
+      ],
+      [
+        78,
+        1546574100000000000,
+        4584.294700193571,
+        "short",
+        "stop"
+      ],
+      [
+        79,
+        1546607400000000000,
+        4538.53807771422,
+        "long",
+        "stop"
+      ],
+      [
+        80,
+        1546938300000000000,
+        4493.162571138365,
+        "short",
+        "stop"
+      ],
+      [
+        81,
+        1547038200000000000,
+        4448.531767791211,
+        "short",
+        "stop"
+      ],
+      [
+        82,
+        1547205300000000000,
+        4404.490607169035,
+        "long",
+        "stop"
+      ],
+      [
+        83,
+        1547434800000000000,
+        4360.649646705369,
+        "long",
+        "stop"
+      ],
+      [
+        84,
+        1547491800000000000,
+        4283.009646705292,
+        "long",
+        "stop"
+      ],
+      [
+        85,
+        1547793900000000000,
+        4240.232090459503,
+        "short",
+        "stop"
+      ],
+      [
+        86,
+        1548104400000000000,
+        4197.893331872889,
+        "short",
+        "signal_close"
+      ],
+      [
+        87,
+        1549045200000000000,
+        4189.0033318728865,
+        "long",
+        "stop"
+      ],
+      [
+        88,
+        1550568900000000000,
+        4147.205905962863,
+        "long",
+        "stop"
+      ],
+      [
+        89,
+        1551456900000000000,
+        4105.867001191979,
+        "long",
+        "stop"
+      ],
+      [
+        90,
+        1553512500000000000,
+        4065.057188007717,
+        "long",
+        "stop"
+      ],
+      [
+        91,
+        1554350400000000000,
+        4024.5073056797696,
+        "short",
+        "stop"
+      ],
+      [
+        92,
+        1557260700000000000,
+        3984.313618762784,
+        "short",
+        "signal_close"
+      ],
+      [
+        93,
+        1558496400000000000,
+        3981.7036187628246,
+        "short",
+        "stop"
+      ],
+      [
+        94,
+        1558919100000000000,
+        3941.984566391389,
+        "short",
+        "stop"
+      ],
+      [
+        95,
+        1559905800000000000,
+        3902.6726759913968,
+        "short",
+        "stop"
+      ],
+      [
+        96,
+        1560791700000000000,
+        3863.6876658819037,
+        "long",
+        "stop"
+      ],
+      [
+        97,
+        1561537800000000000,
+        3825.105786826726,
+        "long",
+        "stop"
+      ],
+      [
+        98,
+        1562652000000000000,
+        3786.888937216739,
+        "long",
+        "stop"
+      ],
+      [
+        99,
+        1562739300000000000,
+        3749.0549248434536,
+        "long",
+        "stop"
+      ],
+      [
+        100,
+        1562835900000000000,
+        3711.614574233177,
+        "long",
+        "stop"
+      ],
+      [
+        101,
+        1563771900000000000,
+        3674.264574233209,
+        "long",
+        "stop"
+      ],
+      [
+        102,
+        1564540800000000000,
+        3637.5684954633425,
+        "short",
+        "stop"
+      ],
+      [
+        103,
+        1565123100000000000,
+        3601.288856783174,
+        "short",
+        "stop"
+      ],
+      [
+        104,
+        1565687700000000000,
+        3565.469788768574,
+        "short",
+        "stop"
+      ],
+      [
+        105,
+        1565741400000000000,
+        3529.919683823505,
+        "long",
+        "stop"
+      ],
+      [
+        106,
+        1566281100000000000,
+        3494.8148822628496,
+        "short",
+        "stop"
+      ],
+      [
+        107,
+        1566883800000000000,
+        3459.9486222987002,
+        "short",
+        "stop"
+      ],
+      [
+        108,
+        1567056000000000000,
+        3425.625584034871,
+        "short",
+        "stop"
+      ],
+      [
+        109,
+        1567169700000000000,
+        3391.483610525745,
+        "short",
+        "stop"
+      ],
+      [
+        110,
+        1570432200000000000,
+        3357.709766056602,
+        "short",
+        "stop"
+      ],
+      [
+        111,
+        1570755300000000000,
+        3324.201480815403,
+        "long",
+        "stop"
+      ],
+      [
+        112,
+        1570774800000000000,
+        3291.0136680393134,
+        "long",
+        "stop"
+      ],
+      [
+        113,
+        1570824300000000000,
+        3258.1821714228327,
+        "long",
+        "signal_close"
+      ]
+    ],
+    "balance_timeline": [
+      [
+        1483228800000000000,
+        0,
+        0,
+        "initial",
+        10000.0
+      ],
+      [
+        1484245260000000000,
+        1,
+        1,
+        "final",
+        9900.097621740877
+      ],
+      [
+        1486052100000000000,
+        2,
+        2,
+        "final",
+        9801.127895484757
+      ],
+      [
+        1490388900000000000,
+        3,
+        3,
+        "final",
+        10233.767895484727
+      ],
+      [
+        1490685300000000000,
+        4,
+        4,
+        "final",
+        9524.767895484018
+      ],
+      [
+        1491279720000000000,
+        5,
+        5,
+        "final",
+        9429.716814374502
+      ],
+      [
+        1491512100000000000,
+        6,
+        6,
+        "final",
+        9989.4168143745
+      ],
+      [
+        1492172280000000000,
+        7,
+        7,
+        "final",
+        9889.625148768311
+      ],
+      [
+        1492188960000000000,
+        8,
+        8,
+        "final",
+        9790.789768103175
+      ],
+      [
+        1492806000000000000,
+        9,
+        9,
+        "final",
+        9624.649768103316
+      ],
+      [
+        1493296500000000000,
+        10,
+        10,
+        "final",
+        9528.42940903123
+      ],
+      [
+        1493859060000000000,
+        11,
+        11,
+        "final",
+        9433.207472201871
+      ],
+      [
+        1493879400000000000,
+        12,
+        12,
+        "final",
+        9327.847472201765
+      ],
+      [
+        1494306900000000000,
+        13,
+        13,
+        "final",
+        9131.647472201352
+      ],
+      [
+        1495433160000000000,
+        14,
+        14,
+        "final",
+        9040.384337645432
+      ],
+      [
+        1496191200000000000,
+        15,
+        15,
+        "final",
+        8950.022785049423
+      ],
+      [
+        1496211060000000000,
+        16,
+        16,
+        "final",
+        8860.610450939708
+      ],
+      [
+        1496406000000000000,
+        17,
+        17,
+        "final",
+        8772.071020733969
+      ],
+      [
+        1497272460000000000,
+        18,
+        18,
+        "final",
+        8684.38995182752
+      ],
+      [
+        1497360540000000000,
+        19,
+        19,
+        "final",
+        8597.671328163768
+      ],
+      [
+        1499281800000000000,
+        20,
+        20,
+        "final",
+        8511.783133011133
+      ],
+      [
+        1499324400000000000,
+        21,
+        21,
+        "final",
+        8426.670792333172
+      ],
+      [
+        1499460900000000000,
+        22,
+        22,
+        "final",
+        8539.310792333206
+      ],
+      [
+        1499778600000000000,
+        23,
+        23,
+        "final",
+        8453.95934630106
+      ],
+      [
+        1500337620000000000,
+        24,
+        24,
+        "final",
+        8369.52032383646
+      ],
+      [
+        1500468540000000000,
+        25,
+        25,
+        "final",
+        8285.921402633905
+      ],
+      [
+        1500514140000000000,
+        26,
+        26,
+        "final",
+        8203.095302321573
+      ],
+      [
+        1502932560000000000,
+        27,
+        27,
+        "final",
+        8121.194957771896
+      ],
+      [
+        1503311640000000000,
+        28,
+        28,
+        "final",
+        8040.178124689488
+      ],
+      [
+        1505174640000000000,
+        29,
+        29,
+        "final",
+        7959.826069399922
+      ],
+      [
+        1505205060000000000,
+        30,
+        30,
+        "final",
+        7880.274917467623
+      ],
+      [
+        1507182000000000000,
+        31,
+        31,
+        "final",
+        7801.49045478721
+      ],
+      [
+        1507283040000000000,
+        32,
+        32,
+        "final",
+        7723.499158714392
+      ],
+      [
+        1508499660000000000,
+        33,
+        33,
+        "final",
+        7646.321082633793
+      ],
+      [
+        1509559320000000000,
+        34,
+        34,
+        "final",
+        7569.878741353494
+      ],
+      [
+        1509669540000000000,
+        35,
+        35,
+        "final",
+        7494.359709041019
+      ],
+      [
+        1510617900000000000,
+        36,
+        36,
+        "final",
+        7415.279709041087
+      ],
+      [
+        1511487000000000000,
+        37,
+        37,
+        "final",
+        7341.238832436644
+      ],
+      [
+        1511511600000000000,
+        38,
+        38,
+        "final",
+        7267.875370606949
+      ],
+      [
+        1512415620000000000,
+        39,
+        39,
+        "final",
+        7195.256732259686
+      ],
+      [
+        1513328280000000000,
+        40,
+        40,
+        "final",
+        7123.412091683688
+      ],
+      [
+        1516204320000000000,
+        41,
+        41,
+        "final",
+        7052.390889477372
+      ],
+      [
+        1516687620000000000,
+        42,
+        42,
+        "final",
+        6981.875363272699
+      ],
+      [
+        1519422900000000000,
+        43,
+        43,
+        "final",
+        7265.955363272772
+      ],
+      [
+        1519679700000000000,
+        44,
+        44,
+        "final",
+        7193.532953810552
+      ],
+      [
+        1519891560000000000,
+        45,
+        45,
+        "final",
+        7121.809136631824
+      ],
+      [
+        1520321700000000000,
+        46,
+        46,
+        "final",
+        7043.459136631659
+      ],
+      [
+        1521445380000000000,
+        47,
+        47,
+        "final",
+        6973.266890981377
+      ],
+      [
+        1522236960000000000,
+        48,
+        48,
+        "final",
+        6903.57848036492
+      ],
+      [
+        1522891500000000000,
+        49,
+        49,
+        "final",
+        6834.78218031301
+      ],
+      [
+        1523469660000000000,
+        50,
+        50,
+        "final",
+        6766.7497378304
+      ],
+      [
+        1524078420000000000,
+        51,
+        51,
+        "final",
+        6699.420502052407
+      ],
+      [
+        1524835500000000000,
+        52,
+        52,
+        "final",
+        6632.757848766755
+      ],
+      [
+        1525651800000000000,
+        53,
+        53,
+        "final",
+        6531.997848767213
+      ],
+      [
+        1526590500000000000,
+        54,
+        54,
+        "final",
+        6728.097848767184
+      ],
+      [
+        1529302380000000000,
+        55,
+        55,
+        "final",
+        6660.878634482806
+      ],
+      [
+        1529677560000000000,
+        56,
+        56,
+        "final",
+        6594.388929159124
+      ],
+      [
+        1531144500000000000,
+        57,
+        57,
+        "final",
+        6528.490244470186
+      ],
+      [
+        1531921260000000000,
+        58,
+        58,
+        "final",
+        6463.240672172084
+      ],
+      [
+        1532520900000000000,
+        59,
+        59,
+        "final",
+        6398.625622569107
+      ],
+      [
+        1533042900000000000,
+        60,
+        60,
+        "final",
+        6334.982141703906
+      ],
+      [
+        1533168300000000000,
+        61,
+        61,
+        "final",
+        5924.43214170304
+      ],
+      [
+        1536300060000000000,
+        62,
+        62,
+        "final",
+        5865.360848874502
+      ],
+      [
+        1536540300000000000,
+        63,
+        63,
+        "final",
+        5726.240848875135
+      ],
+      [
+        1536697020000000000,
+        64,
+        64,
+        "final",
+        5669.065330481387
+      ],
+      [
+        1536821340000000000,
+        65,
+        65,
+        "final",
+        5612.580980410093
+      ],
+      [
+        1537986960000000000,
+        66,
+        66,
+        "final",
+        5556.469053802683
+      ],
+      [
+        1538006400000000000,
+        67,
+        67,
+        "final",
+        5500.9697301247925
+      ],
+      [
+        1540836300000000000,
+        68,
+        68,
+        "final",
+        5202.619730125046
+      ],
+      [
+        1540873320000000000,
+        69,
+        69,
+        "final",
+        5150.670695992724
+      ],
+      [
+        1541130600000000000,
+        70,
+        70,
+        "final",
+        4868.070695994011
+      ],
+      [
+        1541995560000000000,
+        71,
+        71,
+        "final",
+        4819.4790881489935
+      ],
+      [
+        1542372780000000000,
+        72,
+        72,
+        "final",
+        4771.448065782496
+      ],
+      [
+        1542898920000000000,
+        73,
+        73,
+        "final",
+        4723.862895646417
+      ],
+      [
+        1542921360000000000,
+        74,
+        74,
+        "final",
+        4676.877029000643
+      ],
+      [
+        1542958260000000000,
+        75,
+        75,
+        "final",
+        4630.134700193652
+      ],
+      [
+        1544046900000000000,
+        76,
+        76,
+        "final",
+        4687.374700193674
+      ],
+      [
+        1544681700000000000,
+        77,
+        77,
+        "final",
+        4584.294700193571
+      ],
+      [
+        1546586100000000000,
+        78,
+        78,
+        "final",
+        4538.53807771422
+      ],
+      [
+        1546607700000000000,
+        79,
+        79,
+        "final",
+        4493.162571138365
+      ],
+      [
+        1546938300000000000,
+        80,
+        80,
+        "final",
+        4448.531767791211
+      ],
+      [
+        1547040960000000000,
+        81,
+        81,
+        "final",
+        4404.490607169035
+      ],
+      [
+        1547205360000000000,
+        82,
+        82,
+        "final",
+        4360.649646705369
+      ],
+      [
+        1547434800000000000,
+        83,
+        83,
+        "final",
+        4283.009646705292
+      ],
+      [
+        1547492760000000000,
+        84,
+        84,
+        "final",
+        4240.232090459503
+      ],
+      [
+        1547793960000000000,
+        85,
+        85,
+        "final",
+        4197.893331872889
+      ],
+      [
+        1548107700000000000,
+        86,
+        86,
+        "final",
+        4189.0033318728865
+      ],
+      [
+        1549047360000000000,
+        87,
+        87,
+        "final",
+        4147.205905962863
+      ],
+      [
+        1550569620000000000,
+        88,
+        88,
+        "final",
+        4105.867001191979
+      ],
+      [
+        1551457200000000000,
+        89,
+        89,
+        "final",
+        4065.057188007717
+      ],
+      [
+        1553512560000000000,
+        90,
+        90,
+        "final",
+        4024.5073056797696
+      ],
+      [
+        1554356700000000000,
+        91,
+        91,
+        "final",
+        3984.313618762784
+      ],
+      [
+        1557262500000000000,
+        92,
+        92,
+        "final",
+        3981.7036187628246
+      ],
+      [
+        1558516260000000000,
+        93,
+        93,
+        "final",
+        3941.984566391389
+      ],
+      [
+        1558919220000000000,
+        94,
+        94,
+        "final",
+        3902.6726759913968
+      ],
+      [
+        1559905920000000000,
+        95,
+        95,
+        "final",
+        3863.6876658819037
+      ],
+      [
+        1560792120000000000,
+        96,
+        96,
+        "final",
+        3825.105786826726
+      ],
+      [
+        1561537800000000000,
+        97,
+        97,
+        "final",
+        3786.888937216739
+      ],
+      [
+        1562652000000000000,
+        98,
+        98,
+        "final",
+        3749.0549248434536
+      ],
+      [
+        1562739300000000000,
+        99,
+        99,
+        "final",
+        3711.614574233177
+      ],
+      [
+        1562835900000000000,
+        100,
+        100,
+        "final",
+        3674.264574233209
+      ],
+      [
+        1563775440000000000,
+        101,
+        101,
+        "final",
+        3637.5684954633425
+      ],
+      [
+        1564544460000000000,
+        102,
+        102,
+        "final",
+        3601.288856783174
+      ],
+      [
+        1565124240000000000,
+        103,
+        103,
+        "final",
+        3565.469788768574
+      ],
+      [
+        1565687760000000000,
+        104,
+        104,
+        "final",
+        3529.919683823505
+      ],
+      [
+        1565746620000000000,
+        105,
+        105,
+        "final",
+        3494.8148822628496
+      ],
+      [
+        1566281220000000000,
+        106,
+        106,
+        "final",
+        3459.9486222987002
+      ],
+      [
+        1566885300000000000,
+        107,
+        107,
+        "final",
+        3425.625584034871
+      ],
+      [
+        1567057020000000000,
+        108,
+        108,
+        "final",
+        3391.483610525745
+      ],
+      [
+        1567170540000000000,
+        109,
+        109,
+        "final",
+        3357.709766056602
+      ],
+      [
+        1570432200000000000,
+        110,
+        110,
+        "final",
+        3324.201480815403
+      ],
+      [
+        1570755300000000000,
+        111,
+        111,
+        "final",
+        3291.0136680393134
+      ],
+      [
+        1570778580000000000,
+        112,
+        112,
+        "final",
+        3258.1821714228327
+      ],
+      [
+        1570827300000000000,
+        113,
+        113,
+        "final",
+        3237.062171422831
+      ]
+    ],
+    "cutoff_exclusive": 1570827360000000000,
+    "balance_lookup_rule": "For a candidate fill at M1 open T, use the latest balance event with event_time_ns < T. The fill happens before scanning that M1 bar, so no same-bar intrabar settlement is available.",
+    "sampled_entries": [
+      {
+        "trade_id": 1,
+        "entry_time_ns": 1484244900000000000,
+        "balance_before_entry": 10000.0,
+        "sizing_entry_price": 1.06419,
+        "initial_stop": 1.0635057371352115,
+        "base_lots": 1.46,
+        "size_factor": 1.0
+      },
+      {
+        "trade_id": 2,
+        "entry_time_ns": 1486052100000000000,
+        "balance_before_entry": 9900.097621740877,
+        "sizing_entry_price": 1.08014,
+        "initial_stop": 1.080003865575989,
+        "base_lots": 7.27,
+        "size_factor": 1.0
+      },
+      {
+        "trade_id": 23,
+        "entry_time_ns": 1499778600000000000,
+        "balance_before_entry": 8539.310792333206,
+        "sizing_entry_price": 1.13947,
+        "initial_stop": 1.13940658882167,
+        "base_lots": 13.46,
+        "size_factor": 1.0
+      },
+      {
+        "trade_id": 70,
+        "entry_time_ns": 1541130600000000000,
+        "balance_before_entry": 5150.670695992724,
+        "sizing_entry_price": 1.14013,
+        "initial_stop": 1.1401372898394915,
+        "base_lots": 70.65,
+        "size_factor": 1.0
+      },
+      {
+        "trade_id": 76,
+        "entry_time_ns": 1544042400000000000,
+        "balance_before_entry": 4630.134700193652,
+        "sizing_entry_price": 1.13411,
+        "initial_stop": 1.1338197023118375,
+        "base_lots": 1.59,
+        "size_factor": 1.0
+      },
+      {
+        "trade_id": 92,
+        "entry_time_ns": 1557260700000000000,
+        "balance_before_entry": 3984.313618762784,
+        "sizing_entry_price": 1.11925,
+        "initial_stop": 1.1194025389907443,
+        "base_lots": 2.61,
+        "size_factor": 1.0
+      },
+      {
+        "trade_id": 113,
+        "entry_time_ns": 1570824300000000000,
+        "balance_before_entry": 3258.1821714228327,
+        "sizing_entry_price": 1.10396,
+        "initial_stop": 1.103220463187009,
+        "base_lots": 0.44,
+        "size_factor": 1.0
+      }
+    ],
+    "settlement_note": "Initial balance (row 0, type initial, trade_id 0 placeholder) is active before the first decision and is not a trade. Events are ordered by UTC event_time_ns, then trade_id, then within-trade settlement order; seq is the resulting global order. Partial events precede the final settlement for the same trade and timestamp. Each balance_after applies that event. The balance series can be differenced; no cashflow/P&L field or performance statistics are exported.",
+    "applied_trade_through": {
+      "trade_through_pips": 0.0,
+      "comparison": "touch",
+      "offset_price": 0.0,
+      "epsilon_price": 0.0
+    },
+    "verification_sizing": {
+      "mode": "risk",
+      "risk_pct": 1.0
+    },
+    "verification_sizing_source": "平台預設"
+  },
+  "rounding_contract": {
+    "function": "fx.backtest.strategy.round_to_digits",
+    "digits": 5,
+    "guard_digits": 4,
+    "guard_stage": "Decimal ROUND_HALF_EVEN to digits + guard_digits",
+    "final_stage": "Decimal ROUND_HALF_UP to digits",
+    "halfway": "away from zero",
+    "input_conversion": "Decimal(repr(float(x)))"
+  }
+}
