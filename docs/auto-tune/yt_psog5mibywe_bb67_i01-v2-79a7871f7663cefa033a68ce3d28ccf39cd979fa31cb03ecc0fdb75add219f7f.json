@@ -1,0 +1,88 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_psog5mibywe_bb67_i01-v2-79a7871f7663cefa033a68ce3d28ccf39cd979fa31cb03ecc0fdb75add219f7f",
+  "strategies": [
+    {
+      "code": "yt_psog5mibywe_bb67_i01",
+      "version": 2,
+      "sheet_sha256": "14b0e381e8747f95deca2f0cea0e35fd37f515a103caf90c9b35ddaced37913d",
+      "code_sha256": "c234f7eba479e9428f1e138fa10dab98c9e03b8ce0765933e00897bdab9ed14c",
+      "symbol": "EURUSD",
+      "core": {
+        "ema_period": [
+          40,
+          50,
+          65
+        ],
+        "stop_buffer": [
+          10,
+          20,
+          30
+        ],
+        "reward_risk": [
+          1.5,
+          2.0,
+          2.5
+        ]
+      },
+      "non_core_scan": {
+        "swing_side": [
+          1,
+          2,
+          3
+        ],
+        "break_atr_period": [
+          10,
+          14,
+          20
+        ],
+        "break_atr_mult": [
+          0.05,
+          0.1,
+          0.2
+        ],
+        "long_wick_min": [
+          1.5,
+          2.0,
+          3.0
+        ],
+        "short_wick_max": [
+          0.25,
+          0.5,
+          0.75
+        ],
+        "size_fraction": [
+          0.5,
+          0.75,
+          1.0
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "ema_period": "原文",
+        "swing_side": "AI補完",
+        "break_atr_period": "AI補完",
+        "break_atr_mult": "AI補完",
+        "long_wick_min": "AI補完",
+        "short_wick_max": "AI補完",
+        "stop_buffer": "原文",
+        "reward_risk": "原文",
+        "size_fraction": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "4dbdebbc41db4d533bcaf2df66b7ac339f9dd5c63bec9280d4250008472df0e3"
+}
