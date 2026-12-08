@@ -17,8 +17,9 @@ DEFAULTS = {
     "tp_second": -0.27,
     "tp_final": -0.618,
     "target_parts": 3,
-    "size_factor": 1,
+    "size_factor": 1.0,
 }
+RANGES = {'swing_span': (1, 4), 'ote_entry': (0.68, 0.73), 'stop_buffer': (1, 4), 'tp_second': (-0.35, -0.2), 'tp_final': (-0.75, -0.5), 'size_factor': (0.5, 1.0)}
 
 DECISION_TIMEFRAME = "M5"
 M1_LOOKBACK = int(DECISION_TIMEFRAME[1:])
@@ -218,11 +219,29 @@ class Strategy:
         unknown = params.keys() - DEFAULTS.keys()
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
 
         self.params = DEFAULTS.copy()
+        for name, value in params.items():
+            default = DEFAULTS[name]
+            if isinstance(default, bool):
+                valid_type = isinstance(value, bool)
+            else:
+                valid_type = isinstance(value, (int, float)) and not isinstance(value, bool)
+            if not valid_type:
+                raise ValueError(f"{name} 的參數型別不正確")
+
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            lower, upper = RANGES[name]
+            if isinstance(lower, int) and isinstance(upper, int) and not isinstance(value, int):
+                raise ValueError(f"{name} 必須是整數")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 與 {upper} 之間")
+            self.params[name] = value
+
         self.span = self.params["swing_span"]
         self.window_size = 2 * self.span + 1
         self.h1_window = []
@@ -493,3 +512,4 @@ class Strategy:
         if not self.direction_valid(direction) or not self.space_filter(direction, plan.entry, plan.final)[0]:
             return CancelOrder("H1 方向或空間失效")
         return None
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
