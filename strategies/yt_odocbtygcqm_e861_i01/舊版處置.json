@@ -1,0 +1,59 @@
+{
+  "code": "yt_odocbtygcqm_e861_i01",
+  "history": [
+    {
+      "action": "review",
+      "at": "2026-12-04T11:17:25.825803+00:00",
+      "basis": "5c92b861795a3127599629f528e78fb780a8b6e1b9782d9f4207fa2cdf8bc309",
+      "category": "unproven",
+      "classification": null,
+      "code": "yt_odocbtygcqm_e861_i01",
+      "code_sha256": "72754abf30fcbaf91f280de23c0483734f109f84780f454d6c58962e1e2c74b8",
+      "evidence": {
+        "family_id": "main_odocbtygcqm_i01_753f162d7c56",
+        "files": {
+          "strategy.py": "72754abf30fcbaf91f280de23c0483734f109f84780f454d6c58962e1e2c74b8",
+          "來源/01-原始說明.md": "6a6f9f15e324b55c1adbd155a138caf3c8d915b7c4431d0d48086aa68d8d59f6",
+          "凍結.json": "d9c9d78ae361a134efb12fd0dbe22ffc4b2f8a2361b2b646860aeb47c3e598c7",
+          "校驗記錄.json": "35ca4ac9131fcec0ef5fcbcb4469398d2d8da4411bbdb5d8593579dc57e8df9d",
+          "流程狀態.json": "fc7637bb581edcd7712e0d73f079d17c8a3c9d68e67fb9ffca2bc466d72dbdc2",
+          "規則單.md": "d4b50efee231d061b704611801af9d22eb8e8147de5f8edb8cc0f0fab596c124"
+        },
+        "historical": {
+          "anchor_reference": null,
+          "archive_available": true,
+          "archived_record": null,
+          "current_record": null,
+          "fixed_anchor": false,
+          "holdout_uses": [],
+          "issues": [],
+          "validation_pending": false,
+          "validation_uses": []
+        },
+        "source_fingerprint": "b8dbc1aba4a4f62864f67a57e1631e57be7500b14434b0b0616e41ee32dae134",
+        "source_key": "oDOCBTYgCQM:I01",
+        "source_packet_sha256": "8d20f4ccd27d65e1e04dd6ad0c7a48ed608627f36d5d19fa6afcb20168b8998f",
+        "source_plan": "p20261201-235735-745919",
+        "trade_count": 506,
+        "trades_sha256": "30261d09cb3e29e631a587b7e61d473a2d2f638a4817fd5c8f50408c46429ca1",
+        "validation_used": false,
+        "verify_end": "2020-01-01T00:00:00+00:00",
+        "verify_passed": true,
+        "verify_start": "2017-01-01T00:00:00+00:00",
+        "verify_time": "2026-12-03T06:16:27+00:00"
+      },
+      "family_id": "main_odocbtygcqm_i01_753f162d7c56",
+      "note": "請人工核對原版證據。證據核對未通過：生成過程有未通過的 sheet 步驟，無從證明沒有依結果修改",
+      "previous": null,
+      "reason": "證據核對未通過：生成過程有未通過的 sheet 步驟，無從證明沒有依結果修改",
+      "revision": "f9621753ad9ec2a85cc3f4df32a4f1658a9a7ec9eb12efb0b3caeadb06f5581d",
+      "sha256": "34adc9f1820fc960b7c051e4398ee46aff87512639537652fe2a79b5b9838a64",
+      "sheet_sha256": "eab201ec5e7e091d026377e6834bbd223dbc702fd64ac6b1195d25687af54589",
+      "source_fingerprint": "b8dbc1aba4a4f62864f67a57e1631e57be7500b14434b0b0616e41ee32dae134",
+      "source_key": "oDOCBTYgCQM:I01",
+      "status": "review",
+      "version": 1
+    }
+  ],
+  "schema": 1
+}

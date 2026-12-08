@@ -16,15 +16,16 @@ DEFAULTS = {
     "smma_slow": 200,
     "pullback_bars": 3,
     "strike_fraction": 0.5,
-    "stop_multiple": 2,
+    "stop_multiple": 2.0,
     "stop_buffer": 0.1,
     "rsi_period": 14,
     "pivot_span": 2,
     "stall_bars": 2,
     "max_hold_minutes": 60,
     "max_hold_bars": 6,
-    "entry_size": 1,
+    "entry_size": 1.0,
 }
+RANGES = {'smma_fast': (15, 30), 'smma_mid': (40, 70), 'smma_slow': (150, 250), 'strike_fraction': (0.4, 0.65), 'stop_multiple': (1.5, 2.5), 'stop_buffer': (0.1, 0.5), 'rsi_period': (10, 21), 'pivot_span': (1, 3), 'stall_bars': (1, 3), 'max_hold_minutes': (25, 60), 'max_hold_bars': (4, 10), 'entry_size': (0.5, 1.0)}
 
 POINT_PRICE = float("0.01")  # [S2] 每點的美元報價
 RSI_SCALE = float("100")  # [D4] 把漲幅占比轉成 RSI
@@ -91,10 +92,26 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}，收到 {value!r}")
         self.params = DEFAULTS.copy()
+        for name, value in params.items():
+            default = DEFAULTS[name]
+            bounds = RANGES.get(name)
+            if isinstance(default, bool):
+                valid_type = isinstance(value, bool)
+            elif bounds is not None and all(isinstance(bound, int) for bound in bounds):
+                valid_type = isinstance(value, int) and not isinstance(value, bool)
+            else:
+                valid_type = isinstance(value, (int, float)) and not isinstance(value, bool)
+            if not valid_type:
+                raise ValueError(f"{name} 的型別不符，收到 {value!r}")
+            if bounds is None:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}，收到 {value!r}")
+                continue
+            lower, upper = bounds
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 須在 {lower} 至 {upper} 之間，收到 {value!r}")
+            self.params[name] = value
         # [D2]
         self.smma_periods = tuple(self.params[name] for name in ("smma_fast", "smma_mid", "smma_slow"))
         self.pivot_width = 2 * self.params["pivot_span"] + 1
@@ -378,3 +395,4 @@ class Strategy:
         if reasons:
             return Close("、".join(reasons), indicators=snapshot, fraction=1)
         return None
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
