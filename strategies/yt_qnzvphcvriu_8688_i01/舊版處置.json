@@ -1,0 +1,59 @@
+{
+  "code": "yt_qnzvphcvriu_8688_i01",
+  "history": [
+    {
+      "action": "review",
+      "at": "2026-12-04T11:17:26.561190+00:00",
+      "basis": "d9ed118e12740b391181db6d7f8c8ca08494677e00a1ba6c88444f5ccffe50ad",
+      "category": "unproven",
+      "classification": null,
+      "code": "yt_qnzvphcvriu_8688_i01",
+      "code_sha256": "fb3ddbbf93849410ce44beb160e444e8d2c587dc4f230fa25cd43bedc80c9cc1",
+      "evidence": {
+        "family_id": "main_qnzvphcvriu_i01_c0e046dd0fff",
+        "files": {
+          "strategy.py": "fb3ddbbf93849410ce44beb160e444e8d2c587dc4f230fa25cd43bedc80c9cc1",
+          "來源/01-原始說明.md": "790ddae5f89d0239336fe071ce838123f6249b8169edc439e1b4cf4cf8c3b231",
+          "凍結.json": "a87ae9a059192fa5e74d5eadbeab097d3ac686c195f85e7de21611fa4428c4eb",
+          "校驗記錄.json": "41437bd0c33c38009a48ba27f1c6ad11a4515907a8939fa197dfc0c80964a3b2",
+          "流程狀態.json": "057ab22483eda40aa4723eb9314421921858ca5e3b1603852470c36b83fe0e8f",
+          "規則單.md": "5e3108a2106db4300d2a6d12228f8d476dfb0fb3d6a4fb01b860a8acdd5b3282"
+        },
+        "historical": {
+          "anchor_reference": null,
+          "archive_available": true,
+          "archived_record": null,
+          "current_record": null,
+          "fixed_anchor": false,
+          "holdout_uses": [],
+          "issues": [],
+          "validation_pending": false,
+          "validation_uses": []
+        },
+        "source_fingerprint": "32d1db0a15333cc6c6f71b8e31309079e0a764126373e4c9796ddb24d980587a",
+        "source_key": "QnzVPHcVriU:I01",
+        "source_packet_sha256": "c953e27206586d7a9f282327ce431d5c6f0b2159bb5635253a1a965c6da0b9b4",
+        "source_plan": "p20261115-133917-184769",
+        "trade_count": 3,
+        "trades_sha256": "565055b11b801ff51693be5a8af1513149a73cb52eee1afd4fc072bad51bcf0b",
+        "validation_used": false,
+        "verify_end": "2020-01-01T00:00:00+00:00",
+        "verify_passed": true,
+        "verify_start": "2017-01-01T00:00:00+00:00",
+        "verify_time": "2026-11-15T20:08:56+00:00"
+      },
+      "family_id": "main_qnzvphcvriu_i01_c0e046dd0fff",
+      "note": "請人工核對原版證據。證據核對未通過：校驗與凍結的系統依賴指紋尚未確認，須在原校驗區間核對成交",
+      "previous": null,
+      "reason": "證據核對未通過：校驗與凍結的系統依賴指紋尚未確認，須在原校驗區間核對成交",
+      "revision": "e1adb9398a91757c25599f7133261a38554110b2f90685b3036349f0d48cb074",
+      "sha256": "7872de20112222e78c5b87873bacfad4b1b25f663aa308fbf7ce6025935bd259",
+      "sheet_sha256": "3f38c79f3447439d205dcfbfb200ea7c556f9d6038df42186668f22ea9c6f77d",
+      "source_fingerprint": "32d1db0a15333cc6c6f71b8e31309079e0a764126373e4c9796ddb24d980587a",
+      "source_key": "QnzVPHcVriU:I01",
+      "status": "review",
+      "version": 1
+    }
+  ],
+  "schema": 1
+}

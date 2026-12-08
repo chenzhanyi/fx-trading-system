@@ -13,9 +13,9 @@ DEFAULTS = {
     "swing_right": 2,
     "atr_period": 14,
     "impulse_atr": 1.5,
-    "base_atr": 1,
+    "base_atr": 1.0,
     "stop_atr": 0.5,
-    "reward_risk": 3,
+    "reward_risk": 3.0,
     "london_start": 8,
     "london_end": 17,
     "newyork_start": 8,
@@ -23,8 +23,9 @@ DEFAULTS = {
     "friday_cutoff": 12,
     "daily_history": 10,
     "mone_history": 5,
-    "size_factor": 1,
+    "size_factor": 1.0,
 }
+RANGES = {'history_bars': (180, 300), 'swing_left': (1, 3), 'swing_right': (1, 3), 'atr_period': (10, 20), 'impulse_atr': (1.25, 2.0), 'base_atr': (0.75, 1.2), 'stop_atr': (0.25, 0.75), 'reward_risk': (2.5, 3.5), 'london_start': (8, 10), 'london_end': (16, 18), 'newyork_start': (8, 10), 'newyork_end': (15, 17), 'friday_cutoff': (12, 14), 'daily_history': (6, 14), 'size_factor': (0.5, 1.0)}
 
 
 class Strategy:
@@ -36,9 +37,21 @@ class Strategy:
         self.params = {**DEFAULTS, **params}
         for name, default in DEFAULTS.items():
             value = self.params[name]
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != default:
-                raise ValueError(f"{name} 固定為 {default}")
-            self.params[name] = default
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須為布林值")
+            elif isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{name} 必須為數值")
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                self.params[name] = default
+                continue
+            lower, upper = RANGES[name]
+            if isinstance(lower, int) and isinstance(upper, int) and not isinstance(value, int):
+                raise ValueError(f"{name} 必須為整數")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 和 {upper} 之間")
         # [D1] [D8] 有界窗口、已確認擺點和消耗狀態皆只來自已見資料。
         self.frames = {
             tf: {"bars": [], "high": [], "low": [], "next": 0, "last": None}
@@ -457,3 +470,4 @@ class Strategy:
         if cancel:
             return CancelOrder("趨勢、區域、時段或目標先到條件撤單")
         return None
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c

@@ -7,7 +7,7 @@
  "source_file": "yt_qnzvphcvriu_8688_i01.md",
  "created": "2026-11-15T13:50:30+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v2（atr_period 10–20、base_atr 0.75–1.2、daily_history 6–14、friday_cutoff 12–14、history_bars 180–300、impulse_atr 1.25–2.0、london_end 16–18、london_start 8–10、newyork_end 15–17、newyork_start 8–10、reward_risk 2.5–3.5、size_factor 0.5–1.0、stop_atr 0.25–0.75、swing_left 1–3、swing_right 1–3），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -494,6 +494,84 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "11-freeze-20261202-102552"
+  },
+  {
+   "n": 12,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T20:05:22+00:00",
+   "finished": "2026-12-08T21:01:10+00:00",
+   "seconds": 3348.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（atr_period 10–20、base_atr 0.75–1.2、daily_history 6–14、friday_cutoff 12–14、history_bars 180–300、impulse_atr 1.25–2.0、london_end 16–18、london_start 8–10、newyork_end 15–17、newyork_start 8–10、reward_risk 2.5–3.5、size_factor 0.5–1.0、stop_atr 0.25–0.75、swing_left 1–3、swing_right 1–3），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "12-tunable-20261208-200522",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7507,
+     "staged_sha256": "a5b857364260e45c82d0d963cf374ee9e03fdb5142fc9d339dadfa9479472716",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261115-160935.md",
+     "staged_size_bytes": 974,
+     "staged_sha256": "b9399f4e932538d582a57ef98129f50beaf2b5e95be5689a36552dc0e780d36e",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 90593,
+      "cached_input_tokens": 67200,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3611,
+      "reasoning_output_tokens": 2405
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 81.5,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 206577,
+      "cached_input_tokens": 172288,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2090,
+      "reasoning_output_tokens": 951
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 55.7,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 297170,
+    "cached_input_tokens": 239488,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 5701,
+    "reasoning_output_tokens": 3356
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 137.2,
+   "denials": 0
   }
  ],
  "lint": {
@@ -600,13 +678,106 @@
   "plan": "p20261115-133917-184769",
   "title": "黄金多周期供需区及M5 CHoCH 机械剥头皮策略"
  },
- "updated": "2026-12-02T10:25:52+00:00",
+ "updated": "2026-12-08T21:01:10+00:00",
  "queued_step": null,
- "resume_state": "review_failed",
- "resume_note": "平台計算失敗：計算程序失敗",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261115-160935.md",
  "pending_extra": "- D5「只接受生效後首根與區間相交的已收盤 M5」及 D8「初次判定從回看數據重建 POI，已在此前觸區的候選視為消耗」存在初始化歷史範圍缺口：H1 候選可能形成於指定的 240 根 M5 窗口之前，無法用現有窗口確定它是否早已觸區。請明定：只計算 M5 窗口內的歷史觸區；將生效時間早於 M5 窗口的 POI 一律視為消耗；或允許擴大初始化 M5 回看範圍至候選生效時刻。這些處理會產生不同交易，不能自行選擇。",
- "impl_fill_used": true
+ "impl_fill_used": true,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "3f38c79f3447439d205dcfbfb200ea7c556f9d6038df42186668f22ea9c6f77d",
+  "from_code_sha256": "fb3ddbbf93849410ce44beb160e444e8d2c587dc4f230fa25cd43bedc80c9cc1",
+  "ranges": {
+   "atr_period": "10–20",
+   "base_atr": "0.75–1.2",
+   "daily_history": "6–14",
+   "friday_cutoff": "12–14",
+   "history_bars": "180–300",
+   "impulse_atr": "1.25–2.0",
+   "london_end": "16–18",
+   "london_start": "8–10",
+   "newyork_end": "15–17",
+   "newyork_start": "8–10",
+   "reward_risk": "2.5–3.5",
+   "size_factor": "0.5–1.0",
+   "stop_atr": "0.25–0.75",
+   "swing_left": "1–3",
+   "swing_right": "1–3"
+  },
+  "notes": {
+   "atr_period": "十至二十根維持短期波幅尺度，並涵蓋原有十四根設定。",
+   "base_atr": "圍繞一倍自身 ATR 調整停頓線的高低差上限，且最高倍數低於推進門檻的最低倍數。",
+   "daily_history": "調整日線讀取及備齊門檻並為四根所需日線保留餘量，周五方向判定仍取本週 UTC 周一至周四。",
+   "friday_cutoff": "以紐約正午至 14:00 涵蓋周五下午的不同截點，所有截點均早於最早的紐約盤終點。",
+   "history_bars": "以 240 根為中心調整三個週期的共同窗口，最短窗口仍足以計算範圍內的 ATR 並檢查擺動點。",
+   "impulse_atr": "推進線實體的最低倍數始終高於停頓線高低差的最高倍數，保留先停頓再推進的關係。",
+   "london_end": "在倫敦當地 17:00 前後各放一小時，各端點組合仍與紐約盤重疊。",
+   "london_start": "從倫敦當地原定 08:00 起最多延後兩小時，維持倫敦早盤入場。",
+   "newyork_end": "允許紐約盤提早最多兩小時結束，最晚維持在紐約 17:00 交易日界。",
+   "newyork_start": "從紐約當地原定 08:00 起最多延後兩小時，各端點組合仍與倫敦盤重疊。",
+   "reward_risk": "以作者的 3 倍為預設，在其兩側調整固定止盈距離，每次回測中的各筆掛單採用同一倍數。",
+   "size_factor": "允許使用基礎倉位的一半至全額，維持平台基礎倉位為上限。",
+   "stop_atr": "以四分之一至四分之三根信號線 ATR 在結構極值之外提供緩衝。",
+   "swing_left": "用中心線之前的一至三根線調節局部結構的辨識尺度。",
+   "swing_right": "用中心線之後的一至三根已收盤線調節確認延遲。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": false,
+  "original_screening": {
+   "screened": false,
+   "validation_seen": false
+  },
+  "counts_toward_upgrade_limit": false,
+  "sheet_sha256": "14c29f2d0c6d32cffab08465d4703703a0fb9f7a0e780831e563d3f81b31416a",
+  "code_sha256": "2deb516c3b227ab681882acef259ac8114ea2d7ebcf2a63f546e7fcbefba5a4b",
+  "trades_sha256": "565055b11b801ff51693be5a8af1513149a73cb52eee1afd4fc072bad51bcf0b",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_qnzvphcvriu_8688_i01",
+  "symbol": "XAUUSD",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "atr_period": "10–20",
+   "base_atr": "0.75–1.2",
+   "daily_history": "6–14",
+   "friday_cutoff": "12–14",
+   "history_bars": "180–300",
+   "impulse_atr": "1.25–2.0",
+   "london_end": "16–18",
+   "london_start": "8–10",
+   "newyork_end": "15–17",
+   "newyork_start": "8–10",
+   "reward_risk": "2.5–3.5",
+   "size_factor": "0.5–1.0",
+   "stop_atr": "0.25–0.75",
+   "swing_left": "1–3",
+   "swing_right": "1–3"
+  },
+  "validation_seen": false,
+  "reason_doc": null,
+  "reason_commit": null,
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_qnzvphcvriu_8688_i01/20261208T203312037393Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }
