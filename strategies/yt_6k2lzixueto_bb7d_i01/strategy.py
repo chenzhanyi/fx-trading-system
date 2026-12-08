@@ -10,17 +10,12 @@ from fx.backtest.strategy import PlaceOrder
 DEFAULTS = {
     "pivot_side": 2,
     "stop_buffer": 0.1,
-    "reward_risk": 2,
-    "size_factor": 1,
+    "reward_risk": 2.0,
+    "size_factor": 1.0,
 }
 
-# 固定參數的上下限相同，與預設值分開檢查。
-RANGES = {
-    "pivot_side": (2, 2),
-    "stop_buffer": (0.1, 0.1),
-    "reward_risk": (2, 2),
-    "size_factor": (1, 1),
-}
+# 可調參數的上下限獨立於預設值。
+RANGES = {'pivot_side': (1, 3), 'stop_buffer': (0.1, 0.5), 'reward_risk': (1.5, 3.0), 'size_factor': (0.5, 1.0)}
 
 POINT_SIZE = 0.0001  # [S2] EURUSD 一點對應的價格。
 SWING_COUNT = 2 + 1
@@ -89,14 +84,29 @@ class Strategy:
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
         values = {**DEFAULTS, **params}
-        for name, (lower, upper) in RANGES.items():
+        for name, default in DEFAULTS.items():
             value = values[name]
-            if (
-                isinstance(value, (bool, np.bool_))
-                or not isinstance(value, (int, float, np.integer, np.floating))
-                or not lower <= value <= upper
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須是布林值")
+            elif isinstance(value, (bool, np.bool_)) or not isinstance(
+                value, (int, float, np.integer, np.floating)
             ):
-                raise ValueError(f"{name} 固定為 {lower}")
+                raise ValueError(f"{name} 必須是數值")
+
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            lower, upper = RANGES[name]
+            if (
+                isinstance(lower, int) and isinstance(upper, int)
+                and not isinstance(value, (int, np.integer))
+            ):
+                raise ValueError(f"{name} 必須是整數")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 和 {upper} 之間（含端點）")
 
         self.pivot_side = int(values["pivot_side"])
         self.window_size = self.pivot_side * 2 + 1
