@@ -1,0 +1,54 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T11:36:52.729978+00:00",
+  "development_only": true,
+  "family_id": "main_ckklujadvzk_i01_095f46d42b1f",
+  "from_code_sha256": "e9367fdf3f2c8c5893d8fd6eb1543f95966725c80b884cc6da049bd2442d5783",
+  "from_frozen_at": "2026-12-05T19:55:35.133535+00:00",
+  "from_sheet_sha256": "8d3e4c730062b57622c826924e17ffb3c698eb85078b8133bb1d7f4ed52de6b4",
+  "from_strategy_code": "yt_ckklujadvzk_52d9_i01",
+  "from_version": 1,
+  "from_version_id": "yt_ckklujadvzk_52d9_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "e9367fdf3f2c8c5893d8fd6eb1543f95966725c80b884cc6da049bd2442d5783",
+    "from_kind": "A",
+    "from_sheet_sha256": "8d3e4c730062b57622c826924e17ffb3c698eb85078b8133bb1d7f4ed52de6b4",
+    "from_version": 1,
+    "notes": {
+      "hammer_shadow_ratio": "以主影線至少為實體兩倍作為下限，向上調整可測試更嚴格的錘子線確認。",
+      "major_pivot_span": "以單側 5 根 H1 為預設調整擺點確認所需根數，且主要視窗的下限高於次級視窗的上限。",
+      "minor_pivot_span": "單側 1 至 3 根 H1 可調整短趨勢線對回調內部起伏的敏感度，並維持次級視窗短於主要視窗。",
+      "reward_risk": "範圍涵蓋第三方建議的 1.5 倍與 2 倍，並允許在預設值下方小幅縮短固定止盈距離。",
+      "rsi_period": "在 Wilder RSI 的 14 期預設兩側調整平滑速度，涵蓋較快與較慢的 H1 動能反應。",
+      "sma_period": "以來源示例的 50 根 H1 為基準，在 40 至 65 根之間調整回調均線的反應速度。"
+    },
+    "original_screening": {
+      "nine_year_window": false,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "dc48888cee46b0d8cc2a15fa743982a708c303edc05d4c4a54462f57251aee82",
+      "screened": true,
+      "validation_seen": false
+    },
+    "ranges": {
+      "hammer_shadow_ratio": "2–3",
+      "major_pivot_span": "4–7",
+      "minor_pivot_span": "1–3",
+      "reward_risk": "1.25–2.0",
+      "rsi_period": "10–20",
+      "sma_period": "40–65"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": false
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_ckklujadvzk_52d9_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：hammer_shadow_ratio=2–3、major_pivot_span=4–7、minor_pivot_span=1–3、reward_risk=1.25–2.0、rsi_period=10–20、sma_period=40–65；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）"
+}
