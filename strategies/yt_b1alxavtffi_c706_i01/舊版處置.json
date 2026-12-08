@@ -1,0 +1,59 @@
+{
+  "code": "yt_b1alxavtffi_c706_i01",
+  "history": [
+    {
+      "action": "review",
+      "at": "2026-12-04T11:18:44.926572+00:00",
+      "basis": "b30d1ca8c5ec4e45cbd93dcc507a37d6dac6d73bf5e19dd37293801a613b260c",
+      "category": "unproven",
+      "classification": null,
+      "code": "yt_b1alxavtffi_c706_i01",
+      "code_sha256": "c9806b49a8c095dd3c5099930bcfd00ce8fabd3f9d5e0d18702b3dd0a8decbc3",
+      "evidence": {
+        "family_id": "main_b1alxavtffi_i01_78e94469923d",
+        "files": {
+          "strategy.py": "c9806b49a8c095dd3c5099930bcfd00ce8fabd3f9d5e0d18702b3dd0a8decbc3",
+          "來源/01-原始說明.md": "9e4ad9e86a306e36c8ec157ccc209cd2ad41356f12e1ee7fe35c25c961771a37",
+          "凍結.json": "98232ab0eebb3d9c5d8781b1bc59a943aee28884ad07cc101895e1e6637bb9b4",
+          "校驗記錄.json": "dd461e2a3641ee5c4c06492be5bac4d20722fbc61ead08d2d482afc628a23ef4",
+          "流程狀態.json": "4369207a2a19aab2ad60f4efe376a85fbb497922acb53d561afdec70d30dd8d4",
+          "規則單.md": "a028f24eeccf705e2d5a76de36146438f05545ce6f3b865f29d8f1e490cbc3f9"
+        },
+        "historical": {
+          "anchor_reference": null,
+          "archive_available": true,
+          "archived_record": null,
+          "current_record": null,
+          "fixed_anchor": false,
+          "holdout_uses": [],
+          "issues": [],
+          "validation_pending": false,
+          "validation_uses": []
+        },
+        "source_fingerprint": "bb26cb56aceb05c034d55f3c3cabac783b312d81855fc396eb57da2b5630b455",
+        "source_key": "B1ALxAVtFfI:I01",
+        "source_packet_sha256": "7866d416b108732334669226aa9addefd374a82deff726274febaa4d0067329b",
+        "source_plan": "p20261201-235735-745919",
+        "trade_count": 513,
+        "trades_sha256": "552d1c93fc80e4d9f46977857a3aae28773650eadc56a78863bbd9b007407374",
+        "validation_used": false,
+        "verify_end": "2020-01-01T00:00:00+00:00",
+        "verify_passed": true,
+        "verify_start": "2017-01-01T00:00:00+00:00",
+        "verify_time": "2026-12-04T10:21:55+00:00"
+      },
+      "family_id": "main_b1alxavtffi_i01_78e94469923d",
+      "note": "本次更新前剛完成凍結。校驗有 513 筆成交，原生成紀錄有未通過的規則單步驟，請人工核對修改時間與來源。",
+      "previous": null,
+      "reason": "證據核對未通過：生成過程有未通過的 sheet 步驟，無從證明沒有依結果修改",
+      "revision": "070b810ce8e82ff4e93c3589d4278f6e5631298c33268ff40161a4e0befd2b22",
+      "sha256": "7f7e071a245cba9a67cb70149f75fdc276e556abb7dde635a5f0760b35d6d341",
+      "sheet_sha256": "a4e6521c30e855c0e5af22647de4b6ea80199e739b21aa9ca68f087103bda31b",
+      "source_fingerprint": "bb26cb56aceb05c034d55f3c3cabac783b312d81855fc396eb57da2b5630b455",
+      "source_key": "B1ALxAVtFfI:I01",
+      "status": "review",
+      "version": 1
+    }
+  ],
+  "schema": 1
+}
