@@ -1,0 +1,58 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T14:59:13.156356+00:00",
+  "development_only": true,
+  "family_id": "main_jiqtztnfnhy_i01_23f022dc7048",
+  "from_code_sha256": "721a80436e696a06fd6b571eb4fa4b95d525c5266c6484d7b43a0a3bc0c59157",
+  "from_frozen_at": "2026-12-03T11:32:47.546935+00:00",
+  "from_sheet_sha256": "4d59250a06ce91e00579cbc637f3ff73322a8930b4f9ea8b5de8ea063d3a84d1",
+  "from_strategy_code": "yt_jiqtztnfnhy_26d6_i01",
+  "from_version": 1,
+  "from_version_id": "yt_jiqtztnfnhy_26d6_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "721a80436e696a06fd6b571eb4fa4b95d525c5266c6484d7b43a0a3bc0c59157",
+    "from_kind": "A",
+    "from_sheet_sha256": "4d59250a06ce91e00579cbc637f3ff73322a8930b4f9ea8b5de8ea063d3a84d1",
+    "from_version": 1,
+    "notes": {
+      "atr_period": "14 至 28 根涵蓋約 3 至 6 個交易週，調整日線波幅平均的反應速度。",
+      "hammer_close_fraction": "收盤至反轉方向極值的最大距離可在全幅的 15% 至 35% 之間調整。",
+      "hammer_wick_mult": "主影線門檻可從實體的 1.5 倍調至 3 倍，主影線始終長於實體。",
+      "size_factor": "可使用基礎倉位的一半至全額，符合引擎只允許按比例縮小基礎倉位的限制。",
+      "stop_atr_mult": "以 1 倍 ATR 為基準調整保護距離，止損始終設在信號根極值外側。",
+      "swing_side": "每側 1 至 3 根形成總長 3 至 7 根的對稱日線分型，中央根仍須是嚴格極值。",
+      "target_atr_mult": "以信號根 ATR 的 5% 至 25% 從最近合格擺動價內縮，止盈仍位於該擺動價內側。",
+      "zone_atr_mult": "區域全寬為突破根 ATR 的 0.30 至 0.90 倍，回踩仍須與突破價周圍的區域相交。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "36f37c8707fc147fc80598416b0919537d492ca5308cae0afe5c8845df856ca5",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "atr_period": "14–28",
+      "hammer_close_fraction": "0.15–0.35",
+      "hammer_wick_mult": "1.5–3.0",
+      "size_factor": "0.5–1.0",
+      "stop_atr_mult": "0.75–1.5",
+      "swing_side": "1–3",
+      "target_atr_mult": "0.05–0.25",
+      "zone_atr_mult": "0.15–0.45"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_jiqtztnfnhy_26d6_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：atr_period=14–28、hammer_close_fraction=0.15–0.35、hammer_wick_mult=1.5–3.0、size_factor=0.5–1.0、stop_atr_mult=0.75–1.5、swing_side=1–3、target_atr_mult=0.05–0.25、zone_atr_mult=0.15–0.45；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（hammer_wick_mult 2.0、size_factor 1.0、stop_atr_mult 1.0，數值不變）"
+}
