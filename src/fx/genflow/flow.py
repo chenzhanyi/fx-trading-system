@@ -1762,15 +1762,25 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
             d = d or self.code_dir(st.get("code"))
         except FlowError:
             return False
-        return not self._ai_hold(d, st)
+        return True  # 倉位口徑不一致也由 AI 自動重新校驗，不再停下等人工複審。
 
     def _ai_decide(self, d: Path, st: dict, now: datetime | None = None, *, may_enqueue: bool = True):
         """停住的 AI 任務下一步：("enqueue", step, 欄位, 說明) / ("wait", None, 欄位, "") / ("eliminate", None, 欄位, 原因) / None。
         只讀狀態並產生決定；補規則時會先寫好裁定文件（來源只增不改）。may_enqueue=False（隊列已滿）時只做淘汰與等待。"""
         now = now or datetime.now(timezone.utc)
         s = st.get("state")
-        if s not in AI_AUTO_STATES or self._ai_hold(d, st):
+        if s not in AI_AUTO_STATES:
             return None
+        if self._ai_hold(d, st):
+            # 舊校驗收據的倉位口徑與現行規則單不一致：AI 模式不等人工複審，按現行規則單在原區間重新校驗
+            # （用戶 2026-12-08 裁定）。佔用出錯重試預算，用完即淘汰。
+            tries = _count(st.get("auto_retries"))
+            if tries >= FAIL_RETRY_MAX:
+                return self._ai_eliminate(st, f"校驗倉位口徑與規則單不一致，已自動重新校驗 {tries} 次（上限 {FAIL_RETRY_MAX}）仍未解決")
+            if not may_enqueue:
+                return None
+            return ("enqueue", "verify", {"auto_next_at": None, "_retry": True, "manual_verify_range": None},
+                    f"校驗倉位口徑與現行規則單不一致，按規則單自動重新校驗（第 {tries + 1} 次，上限 {FAIL_RETRY_MAX}）")
         fill = _count(st.get("rule_fill_rounds"))
 
         def fill_or_eliminate(issues, source, why):

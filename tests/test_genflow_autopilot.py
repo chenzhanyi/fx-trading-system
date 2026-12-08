@@ -211,3 +211,15 @@ def test_any_path_terminates(tmp_path, seed):
     st = stt.read(d)
     assert st["state"] in terminal, st
     assert enqueued <= bound
+
+
+# 8. 舊校驗收據倉位口徑與規則單不一致：AI 模式不等人工複審，自動在原區間重新校驗；用完重試預算淘汰
+def test_sizing_hold_is_reverified_automatically(env, monkeypatch):
+    d = env.imp("sizing_hold", ruling_mode="ai")
+    monkeypatch.setattr(env.flow, "_ai_hold", lambda _d, _st: True)
+    st = {"state": "review_mismatch", "ruling_mode": "ai", "auto_retries": 0, "state_note": "7 筆不符合規則單"}
+    kind, step, fields, note = env.flow._ai_decide(d, st)
+    assert (kind, step) == ("enqueue", "verify") and fields["_retry"] and "重新校驗" in note
+    assert env.flow.ai_will_advance(st, d)
+    kind, _, fields, note = env.flow._ai_decide(d, dict(st, auto_retries=fl.FAIL_RETRY_MAX))
+    assert kind == "eliminate" and fields["state"] == "eliminated" and "倉位口徑" in note
