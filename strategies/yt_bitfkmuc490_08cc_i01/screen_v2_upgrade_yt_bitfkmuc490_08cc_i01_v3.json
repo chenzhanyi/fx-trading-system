@@ -1,0 +1,19 @@
+{
+  "change_category": "rule_parameter_adjustment",
+  "declared_at": "2026-12-08T22:05:56.202497+00:00",
+  "development_only": true,
+  "family_id": "main_bitfkmuc490_i01_1446f19995e8",
+  "from_code_sha256": "012bb721053e5c2a6b6d8de466ee1bfe9c46712fe9203c63ff5faf753318a5ce",
+  "from_frozen_at": "2026-12-08T16:20:43.320489+00:00",
+  "from_sheet_sha256": "913ff2598a6f528e47698f7e052e17e2ea96c06e2c98731aceffda3b6b996b18",
+  "from_strategy_code": "yt_bitfkmuc490_08cc_i01",
+  "from_version": 2,
+  "from_version_id": "yt_bitfkmuc490_08cc_i01:v2",
+  "holdout_or_shadow_results_used": false,
+  "rationale": "B 類第一批：只在調參段 2015-01-01～2021-01-01 跑事前登記的網格，取高原中心（每軸 ±2 格為鄰居、自己與 ≥70% 鄰居每筆期望 > 0、筆數 ≥ 20、鄰域平均最佳）；批次清單 docs/auto-tune/yt_bitfkmuc490_08cc_i01-v2-30ec17312e2c5bfc7699731a4fd14b95d376a54a6416c040785cec5e8f32ac86.json（sha256 e0cd6c58a9c019b8）",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_bitfkmuc490_08cc_i01:v3",
+  "tested_variant": "只改參數預設值：ote_ratio=0.79、reward_risk=4、swing_span=14；規則文字、其他參數與實現邏輯不變"
+}
