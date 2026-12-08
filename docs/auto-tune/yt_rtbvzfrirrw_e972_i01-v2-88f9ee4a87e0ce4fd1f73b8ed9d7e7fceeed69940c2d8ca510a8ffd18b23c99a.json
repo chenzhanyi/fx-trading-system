@@ -1,0 +1,76 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_rtbvzfrirrw_e972_i01-v2-88f9ee4a87e0ce4fd1f73b8ed9d7e7fceeed69940c2d8ca510a8ffd18b23c99a",
+  "strategies": [
+    {
+      "code": "yt_rtbvzfrirrw_e972_i01",
+      "version": 2,
+      "sheet_sha256": "1fd8a2437cc2f01cf4a5cd90ccfa9cb766e23979942cf075212f741cb2cd40fc",
+      "code_sha256": "8a8309c0984e14a4bf9adbf321625251cb04013adbd9b1b16afde4102318ae0c",
+      "symbol": "XAUUSD",
+      "core": {
+        "impulse_atr_period": [
+          10,
+          14,
+          20
+        ],
+        "impulse_atr_multiple": [
+          0.75,
+          1.0,
+          1.5
+        ],
+        "mid_tolerance": [
+          50,
+          200,
+          300
+        ]
+      },
+      "non_core_scan": {
+        "mid_tolerance_fraction": [
+          0.05,
+          0.1,
+          0.15
+        ],
+        "stop_buffer": [
+          1,
+          5,
+          10
+        ],
+        "reward_multiple": [
+          2,
+          3,
+          4
+        ],
+        "size_factor": [
+          0.5,
+          0.75,
+          1.0
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "impulse_atr_period": "AI補完",
+        "impulse_atr_multiple": "AI補完",
+        "mid_tolerance": "AI補完",
+        "mid_tolerance_fraction": "AI補完",
+        "stop_buffer": "AI補完",
+        "reward_multiple": "AI補完",
+        "size_factor": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "e37d5ca09dbf6696a294fc9f186bd0f5b3c5a21599b94b04f5fc31f2048a35ca"
+}
