@@ -1,0 +1,57 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_d_5e_ssqwqc_6140_i01-v2-fb61bef68be13784edd7e31d0c72845bb86ab9428fa38bd0413ff4db15d1efab",
+  "strategies": [
+    {
+      "code": "yt_d_5e_ssqwqc_6140_i01",
+      "version": 2,
+      "sheet_sha256": "dc6cae66cad624d4d9d55800a83031e2026f8d63a895c57427de1144dc05352a",
+      "code_sha256": "481b823ac50d7d86a7ec1ebb9c61b3bad423187ff19685133ddad038da0b7f32",
+      "symbol": "EURUSD",
+      "core": {
+        "stop_offset": [
+          1,
+          2,
+          3
+        ],
+        "reward_ratio": [
+          1,
+          2
+        ],
+        "swing_width": [
+          1,
+          2,
+          4
+        ]
+      },
+      "non_core_scan": {
+        "size_factor": [
+          0.5,
+          0.75,
+          1.0
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "swing_width": "AI補完",
+        "stop_offset": "原文",
+        "reward_ratio": "原文",
+        "size_factor": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "e84af2062a885bdae35c84214cd261b6b4e70a7e58c7decaeecec6547aa80b8f"
+}
