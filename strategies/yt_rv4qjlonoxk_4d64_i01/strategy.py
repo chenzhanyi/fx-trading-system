@@ -26,6 +26,22 @@ DEFAULTS = {
     "size_fraction": 1,
 }
 
+# 參數表中的固定值各自形成單點區間。
+RANGES = {
+    "fx_day_hour": (17, 17),
+    "session_bars": (288, 288),
+    "untouched_bars": (96, 96),
+    "move_run_bars": (6, 6),
+    "atr_period": (14, 14),
+    "atr_multiple": (3, 3),
+    "zone_wing_bars": (2, 2),
+    "zone_history": (120, 120),
+    "stop_buffer": (1, 1),
+    "exit_lead_bars": (1, 1),
+    "entry_exit_bars": (2, 2),
+    "size_fraction": (1, 1),
+}
+
 TIMEFRAME = "M5"
 BAR_STEP = np.timedelta64(int(TIMEFRAME[1:]), "m")
 DAY = np.timedelta64(1, "D")
@@ -144,10 +160,15 @@ class Strategy:
         unknown = params.keys() - DEFAULTS.keys()
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
-        self.params = dict(DEFAULTS)
+        values = {**DEFAULTS, **params}
+        for name, (lower, upper) in RANGES.items():
+            value = values[name]
+            if (isinstance(value, (bool, np.bool_))
+                    or not isinstance(value, (int, float, np.integer, np.floating))
+                    or not lower <= value <= upper):
+                raise ValueError(f"{name} 固定為 {lower}")
+            values[name] = lower
+        self.params = values
         self.session_start = None
         self.session_end = None
         self.segment_source = None
@@ -158,7 +179,7 @@ class Strategy:
         self.move_witness = None
         self.last_m5 = None
         self.previous_m5 = None
-        self.last_h1 = None
+        self.last_h1_close = None
         self.supply_zones = []
         self.demand_zones = []
         self.position_exit = None
@@ -234,10 +255,11 @@ class Strategy:
         # [D3] 首觸方向以觸線根開盤價判定，偏離段截至上一根。
         if touch and joined and self.run_side and open_r is not None:
             retracing = self.run_side * open_r >= self.run_side * vwap_r
-            # [D4] [E1] 兩個門檻皆含相等。觸線根不計入任一門檻。
+            # [D4] 兩個門檻皆含相等，觸線根不計入任一門檻。
             qualified = self.run_bars >= p["untouched_bars"] or (
                 self.run_bars >= p["move_run_bars"] and self.move_witness is not None
             )
+            # [E1] 合格偏離段的回調首觸才產生入場候選。
             if retracing and qualified:
                 signal = self.run_side, self.run_bars, self.move_witness
 
@@ -263,15 +285,15 @@ class Strategy:
         if len(bars) == 0:
             return None
         times = bars["open_time"].to_numpy(dtype="datetime64[ns]")
+        close_times = bars["close_time"].to_numpy(dtype="datetime64[ns]")
         if self.last_m5 is None:
             self.set_session(times[-1], now)
             first = int(times.searchsorted(self.session_start))
         else:
-            first = int(times.searchsorted(self.last_m5.open_time, side="right"))
-        if first == len(times):
+            first = int(close_times.searchsorted(self.last_m5.close_time, side="right"))
+        if first == len(close_times):
             return None
         start = max(0, first - p["atr_period"])
-        close_times = bars["close_time"].to_numpy(dtype="datetime64[ns]")[first:]
         highs = mid_values(bars, "high", start)
         lows = mid_values(bars, "low", start)
         closes = mid_values(bars, "close", start)
@@ -285,14 +307,15 @@ class Strategy:
         weights = bars["volume"].to_numpy(dtype=float, na_value=np.nan)[first:]
         sources = bars["source"].to_numpy()[first:]
         signal = None
-        for index, bar_open in enumerate(times[first:]):
+        for index, (bar_open, bar_close) in enumerate(zip(times[first:], close_times[first:])):
             if bar_open >= self.session_end:
                 self.set_session(bar_open, now)
             vwap, same_segment = self.update_vwap(sources[index], weights[index], typical[index])
-            signal = self.advance_run(ctx, bar_open, close_times[index], opens[index], highs[index],
+            signal = self.advance_run(ctx, bar_open, bar_close, opens[index], highs[index],
                                       lows[index], closes[index], vwap,
                                       atr_values[offset + index], same_segment)
-        return signal
+        # [E4] 補進的已收盤 K 線只更新狀態，開倉訊號必須來自當前收盤。
+        return signal if self.last_m5.close_time == now_utc else None
 
     def advance_h1(self, ctx):
         # [D5] 只讀判定時刻已收盤的 H1，窗口不足時使用實際根數。
@@ -300,8 +323,11 @@ class Strategy:
         if len(bars) == 0:
             return
         times = bars["open_time"].to_numpy(dtype="datetime64[ns]")
-        seen = 0 if self.last_h1 is None else int(times.searchsorted(self.last_h1, side="right"))
-        if seen == len(times):
+        close_times = bars["close_time"].to_numpy(dtype="datetime64[ns]")
+        seen = 0
+        if self.last_h1_close is not None:
+            seen = int(close_times.searchsorted(self.last_h1_close, side="right"))
+        if seen == len(close_times):
             return
         wing = self.params["zone_wing_bars"]
         # 最早的新中心須在此次新增的 H1 才完成右翼，為它保留左右翼用的窗口。
@@ -315,10 +341,9 @@ class Strategy:
         new_closes = closes[seen - start:]
         self.supply_zones = update_zones(ctx, self.supply_zones, times[0], new_closes, 1)
         self.demand_zones = update_zones(ctx, self.demand_zones, times[0], new_closes, -1)
-        close_times = bars["close_time"].to_numpy(dtype="datetime64[ns]")[start:]
-        self.supply_zones.extend(new_zones(ctx, times[start:], close_times, opens, closes, highs, wing, 1))
-        self.demand_zones.extend(new_zones(ctx, times[start:], close_times, opens, closes, lows, wing, -1))
-        self.last_h1 = times[-1]
+        self.supply_zones.extend(new_zones(ctx, times[start:], close_times[start:], opens, closes, highs, wing, 1))
+        self.demand_zones.extend(new_zones(ctx, times[start:], close_times[start:], opens, closes, lows, wing, -1))
+        self.last_h1_close = close_times[-1]
 
     def snapshot(self):
         snapshot = {"atr_method": "sma_true_range", "vwap_method": "source_segment_typical_volume"}
@@ -341,9 +366,11 @@ class Strategy:
                 snapshot = self.snapshot()
                 snapshot["decision_time"] = time_text(now_utc)
                 snapshot["scheduled_exit_time"] = time_text(self.position_exit)
+                snapshot["session_end"] = time_text(self.position_exit + p["exit_lead_bars"] * BAR_STEP)
                 self.position_exit = None
                 return Close(reason="交易日結束前平倉", indicators=snapshot)
             return None
+        self.position_exit = None
         if signal is None:
             return None
 
@@ -355,25 +382,30 @@ class Strategy:
 
         side, run_bars, witness = signal
         self.advance_h1(ctx)
-        # [F1] [E2] 上方偏離只做多，VWAP 須位於需求區內。
-        # [F2] [E3] 下方偏離只做空，VWAP 須位於供應區內。
+        # [F1] 上方偏離只做多。
+        # [F2] 下方偏離只做空，未達門檻的偏離不產生訊號。
         if side == 1:
             direction = "long"
+            # [E2] 做多比較需求區的下緣和實體邊界。
             bounds = [(zone.edge, zone.body, zone) for zone in self.demand_zones]
         else:
             direction = "short"
+            # [E3] 做空比較供應區的實體邊界和上緣。
             bounds = [(zone.body, zone.edge, zone) for zone in self.supply_zones]
         vwap, vwap_r = self.last_m5.vwap
         checked = [(lower, upper, zone, lower[1] <= vwap_r <= upper[1]) for lower, upper, zone in bounds]
         if not any(contains for lower, upper, zone, contains in checked):
             return None
 
-        # [S1] [S2] [S3] 以 VWAP 原值加減緩衝，原值止損只隨開倉指令送出。
+        # [S1] 多單止損在線下。
+        # [S2] 空單止損在線上。
+        # [S3] 按點數計算原值止損，隨開倉指令設定一次。
         stop = vwap - side * p["stop_buffer"] * EURUSD_POINT
         snapshot = self.snapshot()
         snapshot.update({
             "decision_time": time_text(now_utc),
             "session_start": time_text(self.session_start),
+            "session_end": time_text(self.session_end),
             "latest_entry_time": time_text(latest_entry),
             "scheduled_exit_time": time_text(exit_time),
             "entry_exit_bars": p["entry_exit_bars"],
@@ -396,6 +428,9 @@ class Strategy:
             add_price(snapshot, f"{key}_later_close_extreme", zone.close_extreme)
 
         self.position_exit = exit_time  # [X1]
-        # [E4] [X1] [P1] 市價開倉、無止盈，比例套用平台基礎倉位。
+        # [E4] 於當前收盤發出市價開倉指令。
+        # [X1] 止盈留空。
+        # [P1] 把規則指定的比例套用於平台基礎倉位。
         return Open(direction, stop=stop, target=None, indicators=snapshot,
                     size_factor=p["size_fraction"])
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
