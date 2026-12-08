@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_raveshlnr9o_b73d_i01.md",
  "created": "2026-12-01T14:22:48+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -731,6 +731,17 @@
     "verify_record_sha256": "7c6f5c27c642d0ec7d7221f8061783760f7400bacfffdc0e6674c52d5e7c2ead",
     "result_sha256": "bbb014d58cfee9805e6ccddc57eb4b134fda46b96bac8813c7702ebe9155c429"
    }
+  },
+  {
+   "n": 13,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-08T21:53:58+00:00",
+   "finished": "2026-12-08T21:53:58+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "13-freeze-20261208-215358"
   }
  ],
  "lint": {
@@ -893,7 +904,7 @@
  "queued_step": null,
  "resume_state": "sheet_failed",
  "resume_note": "規則單有 2 個錯誤；舊實現（strategy.py、校驗記錄.json、抽查）是按舊規則單寫的，已封存到 .versions/superseded/09-ruling-20261208-104131，接下來重新寫實現",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null,
  "mismatch_rounds": 2,
  "auto_next_at": null,
