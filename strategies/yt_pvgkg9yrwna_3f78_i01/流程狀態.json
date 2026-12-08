@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_pvgkg9yrwna_3f78_i01.md",
  "created": "2026-12-03T00:39:05+00:00",
- "state": "frozen",
- "state_note": "已凍結 v1",
- "last_step": null,
+ "state": "tunable_failed",
+ "state_note": "預設值下的成交與 v1 凍結時不同；轉換只能改允許範圍，不能改交易行為",
+ "last_step": "tunable",
  "steps": [
   {
    "n": 1,
@@ -316,6 +316,84 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "06-freeze-20261203-011828"
+  },
+  {
+   "n": 7,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T19:38:59+00:00",
+   "finished": "2026-12-08T19:43:13+00:00",
+   "seconds": 254.0,
+   "outcome": "ok",
+   "message": "預設值下的成交與 v1 凍結時不同；轉換只能改允許範圍，不能改交易行為",
+   "log": "07-tunable-20261208-193859",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 15072,
+     "staged_sha256": "9a954fac211c571ee9af89760358430302a2291ec20805c382d364098a4c1229",
+     "archive_sha256": "56b3bd5def93e3ce7d86f29c58671e1c48f58aacf2b50847e09aaa312dee60b3",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261203-004801.md",
+     "staged_size_bytes": 864,
+     "staged_sha256": "d196f8907c3087715777c0c8912497b447b9510adc1cdc7cff6ee334b0f0b346",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 55340,
+      "cached_input_tokens": 46592,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1761,
+      "reasoning_output_tokens": 982
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 43.3,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 178542,
+      "cached_input_tokens": 148352,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2599,
+      "reasoning_output_tokens": 1517
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 64.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 233882,
+    "cached_input_tokens": 194944,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4360,
+    "reasoning_output_tokens": 2499
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 108.2,
+   "denials": 0
   }
  ],
  "lint": {
@@ -466,14 +544,17 @@
   "prepared_sha256": "9a954fac211c571ee9af89760358430302a2291ec20805c382d364098a4c1229",
   "prepared_size_bytes": 15072
  },
- "updated": "2026-12-03T01:18:28+00:00",
+ "updated": "2026-12-08T19:43:13+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "retry_plan_id": "p20261202-235351-886543",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
+ "retry_plan_id": null,
  "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-004801.md",
  "pending_extra": "- D3 要求價格比較前取整，S4 在引擎尚未把止損設到成交價時才發出保本指令，X3 則從該次改單判定時刻起算。若原始止損與成交價取整相同、原值不同，應按原值判定仍須改單，等改單生效後啟動 X3，還是按取整結果視為已保本？若採後者，X3 應從開倉指令判定時刻、首次觸及浮盈門檻的判定時刻，還是其他時刻起算？",
- "impl_fill_used": true
+ "impl_fill_used": true,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": null
 }
