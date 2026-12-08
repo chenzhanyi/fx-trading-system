@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_g3odyq4p9ze_f040_i01.md",
  "created": "2026-11-16T07:42:34+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -564,6 +564,17 @@
     "verify_record_sha256": "c6d70f3aa4a073e76de712d23328e147eb089354dc1a315e5560872cfeb7c8ae",
     "result_sha256": "a50080f3753eed842473360641130aa1196bc4a01109cf1a4d4f1dbd5c737ea4"
    }
+  },
+  {
+   "n": 11,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-08T10:50:22+00:00",
+   "finished": "2026-12-08T10:50:22+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "11-freeze-20261208-105022"
   }
  ],
  "lint": {
@@ -688,11 +699,11 @@
   "plan": "p20261116-063416-037343",
   "title": "PDH/PDL与\"次日模型(Next Day Model)\"叠加的多周期方向偏见策略"
  },
- "updated": "2026-12-08T10:50:21+00:00",
+ "updated": "2026-12-08T10:50:22+00:00",
  "queued_step": null,
  "resume_state": "impl_blocked",
  "resume_note": "規則單有 1 處需要澄清",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null,
  "mismatch_rounds": 2,
  "auto_next_at": null,
