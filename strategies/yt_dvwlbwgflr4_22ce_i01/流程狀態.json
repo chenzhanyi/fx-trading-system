@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_dvwlbwgflr4_22ce_i01.md",
  "created": "2026-11-16T10:45:09+00:00",
- "state": "frozen",
- "state_note": "已凍結 v1",
- "last_step": null,
+ "state": "tunable_failed",
+ "state_note": "寫實現的代理無法只改參數處理：參數修改已交付，lint、verify 與逐筆成交一致性仍待平台確認。",
+ "last_step": "tunable",
  "steps": [
   {
    "n": 1,
@@ -186,6 +186,77 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "04-freeze-20261116-113412"
+  },
+  {
+   "n": 5,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T11:47:47+00:00",
+   "finished": "2026-12-08T11:49:59+00:00",
+   "seconds": 132.0,
+   "outcome": "ok",
+   "message": "寫實現的代理無法只改參數處理：參數修改已交付，lint、verify 與逐筆成交一致性仍待平台確認。",
+   "log": "05-tunable-20261208-114747",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 6849,
+     "staged_sha256": "5a9dbaf61d48c122746e4ec4cc807c2b0b951744d5da9f46225f9f932e3a8193",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 117817,
+      "cached_input_tokens": 91648,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2898,
+      "reasoning_output_tokens": 2071
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 69.6,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 126226,
+      "cached_input_tokens": 102144,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2472,
+      "reasoning_output_tokens": 1646
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 61.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 244043,
+    "cached_input_tokens": 193792,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 5370,
+    "reasoning_output_tokens": 3717
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 131.1,
+   "denials": 0
   }
  ],
  "lint": {
@@ -299,10 +370,13 @@
   "plan": "p20261116-063416-037343",
   "title": "XAUUSD 前日 K 线极值 Fib 突破策略"
  },
- "updated": "2026-11-16T11:34:12+00:00",
+ "updated": "2026-12-08T11:49:59+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "running_step": null,
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": null
 }
