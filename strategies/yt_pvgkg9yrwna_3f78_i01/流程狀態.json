@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_pvgkg9yrwna_3f78_i01.md",
  "created": "2026-12-03T00:39:05+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，65 筆成交",
+ "state": "review_failed",
+ "state_note": "平台計算失敗：計算程序失敗",
  "last_step": "review",
  "steps": [
   {
@@ -412,6 +412,58 @@
     "verify_record_sha256": "6114a53d7c674cee83eb65ae76e7c63533da1130c7c6deec3da78b4a5dd5ef6f",
     "result_sha256": "39cd646fd60248c4feb45c250832b3cb4576eadff45e5cad488fd6176fbfbb61"
    }
+  },
+  {
+   "n": 9,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-08T19:51:32+00:00",
+   "finished": "2026-12-08T20:05:21+00:00",
+   "seconds": 829.0,
+   "outcome": "ok",
+   "message": "平台計算失敗：計算程序失敗",
+   "log": "09-review-20261208-195132",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 2072546,
+      "cached_input_tokens": 1987840,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 36197,
+      "reasoning_output_tokens": 7287
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 772.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2072546,
+    "cached_input_tokens": 1987840,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 36197,
+    "reasoning_output_tokens": 7287
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 772.6,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "d6f5352ebd7c9934516790b98997f7a76a960b12b47342fe272334573e8d2dc3",
+    "code_sha256": "02c9cb5e6ab5bf8ea9cae2e790dac28dfc536b2892f3467c08c0d36ba07709c2",
+    "params_sha256": "9a0426bd1cc5268e08dec8be4d2919705d7ae54813798926b7461c0f1585826d",
+    "verify_record_sha256": "6114a53d7c674cee83eb65ae76e7c63533da1130c7c6deec3da78b4a5dd5ef6f",
+    "result_sha256": "2f6e0862f45817613bcd7b85e6180ccb0897d18eef54e678f49ec87db64cb3ca"
+   }
   }
  ],
  "lint": {
@@ -474,7 +526,20 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "sample": "抽查-v1-20261208-195149.md",
+  "verdicts": [],
+  "overall": "平台計算未成功，無法形成抽查結論",
+  "calculation": {
+   "state": "error",
+   "sha256": "7d8886a6bf0b33c790cc8ca59a33ae1bf0251b802d29fa1f0404468a8b9fd24c",
+   "returncode": 1,
+   "duration_s": 3.923,
+   "error": "計算程序失敗",
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_sha256": "43c4567b12e3620a713779aeaed2ac7c865b9774511dadcfd0bc470e9c3b4ea1"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -524,12 +589,12 @@
   "prepared_sha256": "9a954fac211c571ee9af89760358430302a2291ec20805c382d364098a4c1229",
   "prepared_size_bytes": 15072
  },
- "updated": "2026-12-08T19:51:32+00:00",
+ "updated": "2026-12-08T20:05:21+00:00",
  "queued_step": null,
  "resume_state": "tunable_failed",
  "resume_note": "預設值下的成交與 v1 凍結時不同；轉換只能改允許範圍，不能改交易行為",
  "retry_plan_id": null,
- "running_step": "review",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-004801.md",
  "pending_extra": "- D3 要求價格比較前取整，S4 在引擎尚未把止損設到成交價時才發出保本指令，X3 則從該次改單判定時刻起算。若原始止損與成交價取整相同、原值不同，應按原值判定仍須改單，等改單生效後啟動 X3，還是按取整結果視為已保本？若採後者，X3 應從開倉指令判定時刻、首次觸及浮盈門檻的判定時刻，還是其他時刻起算？",
