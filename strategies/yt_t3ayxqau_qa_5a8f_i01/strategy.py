@@ -19,6 +19,7 @@ DEFAULTS = {
     "stop_cap": 30,
     "target_lookback": 400,
 }
+RANGES = {'range_bars': (400, 600), 'atr_period': (10, 20), 'range_atr_mult': (9, 16), 'swing_span': (1, 3), 'leg_tolerance': (0.15, 0.35), 'min_reward_risk': (1.5, 2.25), 'stop_pad': (0.1, 0.5), 'stop_cap': (20, 30), 'target_lookback': (300, 600)}
 
 # [D1] 規則單基本信息所列的點值和報價增量。
 PRICE_PER_POINT = float("0.01")
@@ -98,12 +99,30 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if (isinstance(value, bool) or not isinstance(value, (int, float, np.integer, np.floating))
-                    or value != DEFAULTS[name]):
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
-
         self.params = DEFAULTS.copy()
+        numeric_types = (int, float, np.integer, np.floating)
+        for name, value in params.items():
+            if name not in RANGES:
+                default = DEFAULTS[name]
+                if isinstance(default, bool):
+                    matches_default = value is default
+                else:
+                    matches_default = (not isinstance(value, (bool, np.timedelta64))
+                                       and isinstance(value, numeric_types) and value == default)
+                if not matches_default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            lower, upper = RANGES[name]
+            integer_range = isinstance(lower, int) and isinstance(upper, int)
+            allowed_types = (int, np.integer) if integer_range else numeric_types
+            if isinstance(value, (bool, np.timedelta64)) or not isinstance(value, allowed_types):
+                expected = "整數" if integer_range else "數值"
+                raise ValueError(f"{name} 必須是{expected}，收到 {value!r}")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 和 {upper} 之間，收到 {value!r}")
+            self.params[name] = int(value) if integer_range else float(value)
+
         self.history = max(self.params["range_bars"] + 1,
                            self.params["target_lookback"] + self.params["swing_span"] + 1)
         self.last_close_time = None

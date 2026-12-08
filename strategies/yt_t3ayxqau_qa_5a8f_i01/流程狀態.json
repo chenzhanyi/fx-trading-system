@@ -7,7 +7,7 @@
  "source_file": "yt_t3ayxqau_qa_5a8f_i01.md",
  "created": "2026-12-05T15:55:56+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v2（atr_period 10–20、leg_tolerance 0.15–0.35、min_reward_risk 1.5–2.25、range_atr_mult 9–16、range_bars 400–600、stop_cap 20–30、stop_pad 0.1–0.5、swing_span 1–3、target_lookback 300–600），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -150,6 +150,77 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "04-freeze-20261205-160937"
+  },
+  {
+   "n": 5,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T23:05:55+00:00",
+   "finished": "2026-12-08T23:11:36+00:00",
+   "seconds": 341.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（atr_period 10–20、leg_tolerance 0.15–0.35、min_reward_risk 1.5–2.25、range_atr_mult 9–16、range_bars 400–600、stop_cap 20–30、stop_pad 0.1–0.5、swing_span 1–3、target_lookback 300–600），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "05-tunable-20261208-230555",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 6759,
+     "staged_sha256": "b61b1c257b7a4dba7507c68303400cc166fc64279b4258c09220ecb6038afc79",
+     "archive_sha256": "8be065b4af9f628d04d58a5c89146b30fd78f436559efd819a98c0fbf3e04849",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 112700,
+      "cached_input_tokens": 82176,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2368,
+      "reasoning_output_tokens": 1460
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 58.0,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 231890,
+      "cached_input_tokens": 199424,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 4082,
+      "reasoning_output_tokens": 2657
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 94.3,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 344590,
+    "cached_input_tokens": 281600,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 6450,
+    "reasoning_output_tokens": 4117
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 152.3,
+   "denials": 0
   }
  ],
  "lint": {
@@ -276,13 +347,88 @@
   "prepared_sha256": "b61b1c257b7a4dba7507c68303400cc166fc64279b4258c09220ecb6038afc79",
   "prepared_size_bytes": 6759
  },
- "updated": "2026-12-05T16:09:37+00:00",
+ "updated": "2026-12-08T23:11:36+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "retry_plan_id": "p20261204-113537-359159",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
+ "retry_plan_id": null,
  "running_step": null,
  "data_gap": null,
  "gap_reasons": [],
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "4652d2aa83c9ee1fa3a816a161ba765f8c65af51dc2a1b2aa9cb7b02dd802d6b",
+  "from_code_sha256": "077ac42728b82805fca85b98d529c3d476b5f724d24120bcc06f907704de6b03",
+  "ranges": {
+   "atr_period": "10–20",
+   "leg_tolerance": "0.15–0.35",
+   "min_reward_risk": "1.5–2.25",
+   "range_atr_mult": "9–16",
+   "range_bars": "400–600",
+   "stop_cap": "20–30",
+   "stop_pad": "0.1–0.5",
+   "swing_span": "1–3",
+   "target_lookback": "300–600"
+  },
+  "notes": {
+   "atr_period": "涵蓋 10 至 20 根 M15 的平均，調整箱末波幅估計對近期變動的反應速度。",
+   "leg_tolerance": "同類擺點價差上限取較淺波段深度的 15% 至 35%，保留雙底與雙頂對兩端價位的限制。",
+   "min_reward_risk": "以作者指定的 1.5 倍為下限，向上測試對獲利空間要求更高的門檻。",
+   "range_atr_mult": "以原值 12 為基準，測試收緊或放寬盤整箱寬上限。",
+   "range_bars": "以作者指定的 400 根為下限，向上測試更長的盤整窗口。",
+   "stop_cap": "以原有 30 點為最高上限，向下測試更嚴的距離限制，等於所選上限時仍禁止入場。",
+   "stop_pad": "端點分別等於 1 與 5 個最小報價增量，止損始終放在形態極值外側。",
+   "swing_span": "涵蓋每側 1 至 3 根的擺點判定，確認仍在右側 K 線收盤後進行。",
+   "target_lookback": "以原值 400 根為基準，測試縮短或延長歷史支撐與阻力擺點的搜尋窗口。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": false,
+  "original_screening": {
+   "screened": false,
+   "validation_seen": false
+  },
+  "counts_toward_upgrade_limit": false,
+  "sheet_sha256": "e0ffecc70b657a7f5ace2a1cdf505afe612d6d988551e8019581d6b2f83b22c3",
+  "code_sha256": "fa94c6ede91be9f6109fd477eb9513598905a73656120731556a9cec462195af",
+  "trades_sha256": "d28defc1323eb89c7648aa4a8c18730ce37b3633528e7572f12a2d4737eed338",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_t3ayxqau_qa_5a8f_i01",
+  "symbol": "XAUUSD",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "atr_period": "10–20",
+   "leg_tolerance": "0.15–0.35",
+   "min_reward_risk": "1.5–2.25",
+   "range_atr_mult": "9–16",
+   "range_bars": "400–600",
+   "stop_cap": "20–30",
+   "stop_pad": "0.1–0.5",
+   "swing_span": "1–3",
+   "target_lookback": "300–600"
+  },
+  "validation_seen": false,
+  "reason_doc": null,
+  "reason_commit": null,
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_t3ayxqau_qa_5a8f_i01/20261208T230653390734Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }
