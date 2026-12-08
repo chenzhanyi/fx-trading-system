@@ -18,16 +18,17 @@ DEFAULTS = {
     "hammer_shadow_ratio": 2,
     "reward_risk": 1.5,
 }
-RANGES = {}
+RANGES = {'major_pivot_span': (4, 7), 'minor_pivot_span': (1, 3), 'sma_period': (40, 65), 'rsi_period': (10, 20), 'hammer_shadow_ratio': (2, 3), 'reward_risk': (1.25, 2.0)}
+INTEGER_PARAMS = (
+    "major_pivot_span",
+    "minor_pivot_span",
+    "sma_period",
+    "rsi_period",
+    "hammer_shadow_ratio",
+)
 # 參數表的固定取值同時用於檢查顯式傳入的參數。
 FIXED_PARAMS = {
-    "major_pivot_span": 5,
-    "minor_pivot_span": 2,
-    "sma_period": 50,
-    "rsi_period": 14,
     "rsi_midline": 50,
-    "hammer_shadow_ratio": 2,
-    "reward_risk": 1.5,
 }
 RSI_SCALE = 100  # [D7]
 LONG, SHORT = 1, -1
@@ -319,6 +320,15 @@ class Strategy:
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
         values = {**DEFAULTS, **params}
+        for name, (lower, upper) in RANGES.items():
+            value = values[name]
+            if name in INTEGER_PARAMS:
+                if isinstance(value, bool) or not isinstance(value, int):
+                    raise ValueError(f"{name} 必須是整數，收到 {value!r}")
+            elif isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{name} 必須是數值，收到 {value!r}")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須在 {lower} 到 {upper} 之間，收到 {value!r}")
         for name, fixed in FIXED_PARAMS.items():
             value = values[name]
             if isinstance(value, bool) or not isinstance(value, (int, float)) or value != fixed:
