@@ -17,9 +17,10 @@ DEFAULTS = {
     "confluence_atr": 0.5,
     "signal_body_atr": 0.5,
     "stop_atr": 0.5,
-    "reward_risk": 2,
-    "size_factor": 1,
+    "reward_risk": 2.0,
+    "size_factor": 1.0,
 }
+RANGES = {'ma_period': (40, 60), 'atr_period': (10, 20), 'pivot_side': (1, 3), 'pullback_min': (2, 4), 'confluence_atr': (0.25, 0.75), 'signal_body_atr': (0.35, 0.75), 'stop_atr': (0.5, 1.0), 'reward_risk': (1.5, 2.5), 'size_factor': (0.5, 1.0)}
 
 
 class Strategy:
@@ -27,11 +28,23 @@ class Strategy:
         unknown = params.keys() - DEFAULTS.keys()
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if type(value) not in (int, float) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
-
         self.params = DEFAULTS.copy()
+        for name, value in params.items():
+            if name not in RANGES:
+                default = DEFAULTS[name]
+                allowed_types = (bool,) if type(default) is bool else (int, float)
+                if type(value) not in allowed_types or value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            lower, upper = RANGES[name]
+            integer_range = type(lower) is int and type(upper) is int
+            allowed_types = (int,) if integer_range else (int, float)
+            if type(value) not in allowed_types or not lower <= value <= upper:
+                kind = "整數" if integer_range else "數值"
+                raise ValueError(f"{name} 必須是 {lower} 至 {upper} 範圍內的{kind}")
+            self.params[name] = value
+
         self.lookback = max(
             self.params["ma_period"] + 1,
             self.params["atr_period"] + 2,
@@ -263,3 +276,4 @@ class Strategy:
         # [X3] 整筆倉位只用入場時設定的固定止損與止盈出場。
         # [P1] 由引擎計算基礎倉位，再套用比例。
         return Open(direction, stop=float(stop), target=float(target), indicators=snapshot, size_factor=p["size_factor"])
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
