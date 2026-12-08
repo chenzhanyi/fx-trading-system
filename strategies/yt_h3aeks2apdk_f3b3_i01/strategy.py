@@ -21,6 +21,7 @@ DEFAULTS = {
     "extension_ratio": -0.27,
     "size_ratio": 1.0,
 }
+RANGES = {'swing_span': (1, 4), 'retracement_one': (0.35, 0.42), 'retracement_two': (0.46, 0.54), 'retracement_three': (0.58, 0.66), 'retracement_four': (0.74, 0.83), 'wick_ratio': (0.5, 0.75), 'star_body_ratio': (0.3, 0.65), 'stop_buffer': (0.1, 2.0), 'extension_ratio': (-0.35, -0.2), 'size_ratio': (0.5, 1.0)}
 
 EURUSD_POINT = float("0.0001")  # 規則單基本信息指定的點值。
 SWING_POINT_COUNT = 2 + 2
@@ -59,17 +60,32 @@ def swing_snapshot(snapshot, name, point):
 
 class Strategy:
     def __init__(self, **params):
+        self.params = DEFAULTS.copy()
         for name, value in params.items():
             if name not in DEFAULTS:
                 raise ValueError(f"未知參數 {name}")
+            default = DEFAULTS[name]
             if (
-                isinstance(value, bool)
-                or not isinstance(value, (int, float))
-                or value != DEFAULTS[name]
+                not isinstance(value, (int, float))
+                or isinstance(value, bool) != isinstance(default, bool)
             ):
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
+                raise ValueError(f"{name} 的型別不符")
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
 
-        self.params = DEFAULTS.copy()
+            lower, upper = RANGES[name]
+            if (
+                isinstance(lower, int)
+                and isinstance(upper, int)
+                and not isinstance(value, int)
+            ):
+                raise ValueError(f"{name} 必須為整數")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 與 {upper} 之間")
+            self.params[name] = value
+
         self.last_close_time = None
         self.swings = []
         self.wave = None
@@ -322,3 +338,4 @@ class Strategy:
         )
         self.wave_used = True  # [F3] 發單即耗用波段。
         return instruction
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c

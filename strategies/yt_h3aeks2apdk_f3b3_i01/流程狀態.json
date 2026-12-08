@@ -7,7 +7,7 @@
  "source_file": "yt_h3aeks2apdk_f3b3_i01.md",
  "created": "2026-12-01T14:49:09+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v2（extension_ratio -0.35–-0.2、retracement_four 0.74–0.83、retracement_one 0.35–0.42、retracement_three 0.58–0.66、retracement_two 0.46–0.54、size_ratio 0.5–1.0、star_body_ratio 0.3–0.65、stop_buffer 0.1–2.0、swing_span 1–4、wick_ratio 0.5–0.75），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -593,6 +593,77 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "11-freeze-20261208-094743"
+  },
+  {
+   "n": 12,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T18:46:53+00:00",
+   "finished": "2026-12-08T18:49:45+00:00",
+   "seconds": 172.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（extension_ratio -0.35–-0.2、retracement_four 0.74–0.83、retracement_one 0.35–0.42、retracement_three 0.58–0.66、retracement_two 0.46–0.54、size_ratio 0.5–1.0、star_body_ratio 0.3–0.65、stop_buffer 0.1–2.0、swing_span 1–4、wick_ratio 0.5–0.75），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "12-tunable-20261208-184653",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 6076,
+     "staged_sha256": "572c83b95a841e2b766b60d9ed6860f600c04fad345cdaa7e0026f3d9f4f9774",
+     "archive_sha256": "2b92a65d795f5b98ec9ebc3376f7fbfaedd5b3ca889f3d28009f0bd144cf3e2b",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 85701,
+      "cached_input_tokens": 76160,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2084,
+      "reasoning_output_tokens": 1180
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 51.2,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 125306,
+      "cached_input_tokens": 102400,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1631,
+      "reasoning_output_tokens": 820
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 44.7,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 211007,
+    "cached_input_tokens": 178560,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3715,
+    "reasoning_output_tokens": 2000
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 95.9,
+   "denials": 0
   }
  ],
  "lint": {
@@ -743,14 +814,95 @@
   "prepared_sha256": "572c83b95a841e2b766b60d9ed6860f600c04fad345cdaa7e0026f3d9f4f9774",
   "prepared_size_bytes": 6076
  },
- "updated": "2026-12-08T09:47:43+00:00",
+ "updated": "2026-12-08T18:49:45+00:00",
  "queued_step": null,
- "resume_state": "eliminated",
- "resume_note": "已淘汰（停在「抽查沒有結論」）：抽查沒有結論，已自動重試 2 次（上限 2）仍未通過。最後的訊息：平台計算失敗：計算程序失敗；已取消排隊",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "running_step": null,
  "rerun_note": null,
  "auto_next_at": null,
  "eliminated": null,
  "rule_fill_rounds": 0,
- "mismatch_rounds": 0
+ "mismatch_rounds": 0,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "4116cb0f95af7566d4a4082d63ab1a6b5f45624efc30a673ab06d317b97441c6",
+  "from_code_sha256": "b453a324621ad7c11e0dc34e03cc9da82258ea80eaed4d0b1325d163b27aec68",
+  "ranges": {
+   "extension_ratio": "-0.35–-0.2",
+   "retracement_four": "0.74–0.83",
+   "retracement_one": "0.35–0.42",
+   "retracement_three": "0.58–0.66",
+   "retracement_two": "0.46–0.54",
+   "size_ratio": "0.5–1.0",
+   "star_body_ratio": "0.3–0.65",
+   "stop_buffer": "0.1–2.0",
+   "swing_span": "1–4",
+   "wick_ratio": "0.5–0.75"
+  },
+  "notes": {
+   "extension_ratio": "在原定 −27% 周圍測試目標距離，全段皆為負值，止盈始終位於波段終點 B 的順勢延伸側。",
+   "retracement_four": "在 78.6% 周圍測試深回撤，區間上限仍低於 100% 失效線。",
+   "retracement_one": "在 38.2% 周圍測試淺回撤，區間上限低於第二個區間下限。",
+   "retracement_three": "在 61.8% 周圍測試回撤位置，與第二和第四個區間保有間隔。",
+   "retracement_two": "以波段中點 50% 為中心向兩側各放寬 4 個百分點。",
+   "size_ratio": "測試平台基礎倉位的半額至全額，上限符合引擎的比例限制。",
+   "star_body_ratio": "中間根實體上限可在首根實體的 30% 至 65% 間調整，保留中間根實體較短的形態。",
+   "stop_buffer": "以 EURUSD 的 1 至 20 個最小報價增量測試緩衝，止損始終位於波段起點外。",
+   "swing_span": "每側取 1 至 4 根 H1，對應 3 至 9 根的分形窗口，候選點仍須等右側 K 線收盤確認。",
+   "wick_ratio": "影線仍須嚴格超過全幅的一半，最高門檻要求影線超過全幅的四分之三。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": true,
+  "original_screening": {
+   "screened": true,
+   "validation_seen": true,
+   "nine_year_window": true,
+   "record_ruleset": "two_round_v2",
+   "record_sha256": "7fce49ce3e6f046846abe711e7b2b2ee70fc53f7581d48f6b5265fc657b0d7e7"
+  },
+  "counts_toward_upgrade_limit": false,
+  "reason_doc": "strategies/yt_h3aeks2apdk_f3b3_i01/screen_v2_upgrade_yt_h3aeks2apdk_f3b3_i01_v2.json",
+  "sheet_sha256": "b8aa83cf8533ff8fc2632142b412a1ffd623ffb7c00b4d0476870dfab114ea17",
+  "code_sha256": "0719a2f6ed22dde9aafb830fae2509b53a7d4ae252ad04af4bc84477932e7095",
+  "trades_sha256": "957b6d6157659357195a26804fddaa1d1ec5b98e5043dac9e6c471c5d4184db1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_h3aeks2apdk_f3b3_i01",
+  "symbol": "EURUSD",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "extension_ratio": "-0.35–-0.2",
+   "retracement_four": "0.74–0.83",
+   "retracement_one": "0.35–0.42",
+   "retracement_three": "0.58–0.66",
+   "retracement_two": "0.46–0.54",
+   "size_ratio": "0.5–1.0",
+   "star_body_ratio": "0.3–0.65",
+   "stop_buffer": "0.1–2.0",
+   "swing_span": "1–4",
+   "wick_ratio": "0.5–0.75"
+  },
+  "validation_seen": true,
+  "reason_doc": "strategies/yt_h3aeks2apdk_f3b3_i01/screen_v2_upgrade_yt_h3aeks2apdk_f3b3_i01_v2.json",
+  "reason_commit": "c0a3e98422d8f040a8aff8de68928dafc5015a7f",
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_h3aeks2apdk_f3b3_i01/20261208T184745325543Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }
