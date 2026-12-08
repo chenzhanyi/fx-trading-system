@@ -20,6 +20,7 @@ DEFAULTS = {
     "min_split_lots": 0.02,
     "reversal_progress": 0.5,
 }
+RANGES = {'doji_distance': (1, 3), 'doji_ratio': (0.05, 0.15), 'first_exit_fraction': (0.5, 0.65), 'pivot_span': (1, 3), 'reversal_progress': (0.5, 0.8), 'stop_buffer': (0.1, 0.5), 'touch_min': (3, 5), 'touch_tolerance': (1, 3), 'wick_count': (2, 4), 'wick_ratio': (0.45, 0.65)}
 
 # [D1] EURUSD 的點值及報價最小間隔。這些單位和 M1 回看根數由規則單固定。
 POINT_VALUE = float("0.0001")
@@ -122,13 +123,26 @@ class Strategy:
     title = "趨勢線突破矩形回踩與觸點分批出場"
 
     def __init__(self, **params):
+        self.params = DEFAULTS.copy()
         for name, value in params.items():
             if name not in DEFAULTS:
                 raise ValueError(f"未知參數 {name}")
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
+            if name not in RANGES:
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or value != DEFAULTS[name]:
+                    raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
+                continue
 
-        self.params = DEFAULTS.copy()
+            lower, upper = RANGES[name]
+            # 整數參數的範圍以整數標示，型別約束不隨調優後的預設值改變。
+            integer_only = isinstance(lower, int)
+            allowed_type = int if integer_only else (int, float)
+            if isinstance(value, bool) or not isinstance(value, allowed_type):
+                requirement = "整數" if integer_only else "數值"
+                raise ValueError(f"{name} 必須為{requirement}，收到 {value!r}")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 和 {upper} 之間，收到 {value!r}")
+            self.params[name] = value
+
         self.pivot_span = self.params["pivot_span"]
         self.touch_units = quote_units(self.params["touch_tolerance"] * POINT_VALUE)
         self.doji_units = quote_units(self.params["doji_distance"] * POINT_VALUE)
