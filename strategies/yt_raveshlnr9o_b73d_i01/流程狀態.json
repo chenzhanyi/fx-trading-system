@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_raveshlnr9o_b73d_i01.md",
  "created": "2026-12-01T14:22:48+00:00",
- "state": "review_unclear",
- "state_note": "2 筆成交算不出來，其中 2 筆因規則含糊：規則 D5：啟動時，首次有截至當前根的連續 `atr_period` 根完整資料即建立初值。；抽查建議補完：從回測首個可判定的 D1 收盤起，首次有截至當前根的連續 `atr_period` 根有限中間價高、低、收資料時，以該窗口建立 ATR 初值，窗口可含已收盤的暖機根。（成交 #2、#3）",
- "last_step": "review",
+ "state": "sheet_failed",
+ "state_note": "規則單有 2 個錯誤；舊實現（strategy.py、校驗記錄.json、抽查）是按舊規則單寫的，已封存到 .versions/superseded/09-ruling-20261208-104131，接下來重新寫實現",
+ "last_step": "sheet",
  "steps": [
   {
    "n": 1,
@@ -468,119 +468,101 @@
     "verify_record_sha256": "a06bfb75684087381a31ce5bb5e9db4b06084bb916bd3ea20d4337987a73b733",
     "result_sha256": "5b6d419bb98e85434f39be47000e8a028e3840b357db283fa869b4fa4444a31d"
    }
+  },
+  {
+   "n": 9,
+   "step": "ruling",
+   "label": "併入裁定",
+   "started": "2026-12-08T10:41:31+00:00",
+   "finished": "2026-12-08T10:43:56+00:00",
+   "seconds": 145.0,
+   "outcome": "ok",
+   "message": "規則單有 2 個錯誤；舊實現（strategy.py、校驗記錄.json、抽查）是按舊規則單寫的，已封存到 .versions/superseded/09-ruling-20261208-104131，接下來重新寫實現",
+   "log": "09-ruling-20261208-104131",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 12611,
+     "staged_sha256": "11af420e48297286cae82da20b5e337a687df956ff5cde6b4e6030da0f400adf",
+     "archive_sha256": "b40fcaeed7416de1240c63add41f28d7c856e434b846efb7b0c087efb2204bd4",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261208-085329.md",
+     "staged_size_bytes": 891,
+     "staged_sha256": "8ffedd5d531eca126c5777f903ebaed295a165169f6fab092149a06c8c6ad8bb",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 281459,
+      "cached_input_tokens": 234496,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 6247,
+      "reasoning_output_tokens": 2578
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 143.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 281459,
+    "cached_input_tokens": 234496,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 6247,
+    "reasoning_output_tokens": 2578
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 143.4,
+   "denials": 0,
+   "superseded": {
+    "dir": ".versions/superseded/09-ruling-20261208-104131",
+    "files": [
+     "strategy.py",
+     "校驗記錄.json",
+     "抽查"
+    ]
+   },
+   "artifact_fingerprints": {
+    "sheet_sha256": "7d8edf57a09e531ed040801edd54acb0f0bd87b64980941c9fa112730389bac0",
+    "code_sha256": null,
+    "params_sha256": "fe85fa302ebf7f0c8656d186a1c65f3ccd69c912ec6d342d120bbef92557a465",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
-  "ok": true,
-  "errors": [],
+  "ok": false,
+  "errors": [
+   "規則單第 70 行（atr_multiplier）：atr_multiplier 的預設值是整數，允許範圍兩端也要寫整數",
+   "規則單第 71 行（size_factor）：size_factor 的預設值是整數，允許範圍兩端也要寫整數"
+  ],
   "n_warnings": 0,
   "warnings": [],
   "open_questions": [],
   "question_levels": {},
-  "has_code": true,
+  "has_code": false,
   "version": 1
  },
- "verify": {
-  "passed": true,
-  "n_trades": 29,
-  "zero_trades": false,
-  "text": "PROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=1.253 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T20:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T20:59:00+00:00 event=end elapsed_seconds=1.911 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=2.517 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-21T21:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-21T21:00:00+00:00 event=end elapsed_seconds=2.581 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T22:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T22:01:00+00:00 event=end elapsed_seconds=3.045 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=3.720 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-09-02T21:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-09-02T21:00:00+00:00 event=end elapsed_seconds=3.934 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-12T22:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-12T22:00:00+00:00 event=end elapsed_seconds=4.308 passed=true\n  通過：截斷測試——11 個截斷點全部一致（其中 8 個切在持倉中、5 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=26.218\n  通過：試跑成交數——29 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.002\n校驗基礎倉位為每筆風險 1.0%（平台預設）。\n結論：全部通過。共 29 筆成交（多 14、空 15），出場原因：策略平倉、止損。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_raveshlnr9o_b73d_i01/校驗記錄.json",
-  "outcome": "completed",
-  "verification_sizing": {
-   "mode": "risk",
-   "risk_pct": 1.0
-  },
-  "checks": [
-   {
-    "name": "參數表每個參數取允許範圍兩端都能構造策略",
-    "passed": true,
-    "detail": "全部 5 個參數、5 種取值都正常"
-   },
-   {
-    "name": "超出允許範圍的參數在構造時被拒絕",
-    "passed": true,
-    "detail": "全部被拒"
-   },
-   {
-    "name": "重跑兩次成交逐筆相同",
-    "passed": true,
-    "detail": "兩次都是 29 筆成交、0 條被拒指令"
-   },
-   {
-    "name": "截斷測試",
-    "passed": true,
-    "detail": "11 個截斷點全部一致（其中 8 個切在持倉中、5 個切在入場信號已出而尚未成交時）"
-   },
-   {
-    "name": "試跑成交數",
-    "passed": true,
-    "detail": "29 筆成交"
-   }
-  ],
-  "range": [
-   "2017-01-01",
-   "2020-01-01"
-  ]
- },
+ "verify": null,
  "blocked_issues": [
   "規則 D5：啟動時，首次有截至當前根的連續 `atr_period` 根完整資料即建立初值。；抽查建議補完：從回測首個可判定的 D1 收盤起，首次有截至當前根的連續 `atr_period` 根有限中間價高、低、收資料時，以該窗口建立 ATR 初值，窗口可含已收盤的暖機根。（成交 #2、#3）"
  ],
- "review": {
-  "report": "抽查報告-20261208-083626.md",
-  "sample": "抽查-v1-20261208-083558.md",
-  "verdicts": [
-   {
-    "trade": "2",
-    "verdict": "算不出來",
-    "reason": "D5 的兩個啟動時點使 S1 初始止損分別為 1.091349153242116 和 1.091209918705168，後者與實錄相符。",
-    "cause": "規則含糊",
-    "clause": "D5：啟動時，首次有截至當前根的連續 `atr_period` 根完整資料即建立初值。",
-    "suggestion": "從回測首個可判定的 D1 收盤起，首次有截至當前根的連續 `atr_period` 根有限中間價高、低、收資料時，以該窗口建立 ATR 初值，窗口可含已收盤的暖機根。"
-   },
-   {
-    "trade": "3",
-    "verdict": "算不出來",
-    "reason": "D5 的兩個啟動時點使 S2 初始止損分別為 1.044519315496516 和 1.044548683107861，後者與實錄相符。",
-    "cause": "規則含糊",
-    "clause": "D5：啟動時，首次有截至當前根的連續 `atr_period` 根完整資料即建立初值。",
-    "suggestion": "從回測首個可判定的 D1 收盤起，首次有截至當前根的連續 `atr_period` 根有限中間價高、低、收資料時，以該窗口建立 ATR 初值，窗口可含已收盤的暖機根。"
-   },
-   {
-    "trade": "17",
-    "verdict": "符合",
-    "reason": "突破做多及 0.03 手相符，首個持倉 D1 的買價收盤低於可收緊的中軌，於週末後首根 M1 以 1.13692 全平。"
-   },
-   {
-    "trade": "21",
-    "verdict": "符合",
-    "reason": "突破做空及 0.03 手相符，止損於週末後收緊至 1.12981，首根觸價 M1 按該價出場。"
-   },
-   {
-    "trade": "23",
-    "verdict": "符合",
-    "reason": "突破做多及週末後 0.03 手入場相符，止損收緊至 1.122745 並於首根觸價 M1 出場。"
-   },
-   {
-    "trade": "24",
-    "verdict": "符合",
-    "reason": "突破做多及 0.03 手相符，四次中軌改單均收緊，首根觸價 M1 按 1.1286125 出場。"
-   },
-   {
-    "trade": "27",
-    "verdict": "符合",
-    "reason": "突破做空及 0.03 手相符，三次中軌改單後於抽查末根 M1 觸及 1.099435 止損。"
-   }
-  ],
-  "overall": "七筆中五筆符合，兩筆因 D5 未明定 ATR 啟動時點而算不出來。兩筆的判定差異涉及初始止損及首次改單的舊止損，入場、手數、改單的新價與出場均相符。",
-  "calculation": {
-   "state": "ok",
-   "sha256": "405ffaf427755e685f76b6ba5d44eeb0a866fbf0a41affcd34f0a3d48c9376db",
-   "returncode": 0,
-   "duration_s": 0.523,
-   "stdout_sha256": "4358077c05870eadcf16ab26ff9f0ee5369b33b9625652e451798fcba82b8d30",
-   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-  }
- },
+ "review": null,
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -630,12 +612,18 @@
   "prepared_sha256": "11af420e48297286cae82da20b5e337a687df956ff5cde6b4e6030da0f400adf",
   "prepared_size_bytes": 12611
  },
- "updated": "2026-12-08T08:53:29+00:00",
+ "updated": "2026-12-08T10:43:56+00:00",
  "queued_step": null,
- "resume_state": "cancelled",
- "resume_note": "已取消",
+ "resume_state": "review_unclear",
+ "resume_note": "2 筆成交算不出來，其中 2 筆因規則含糊：規則 D5：啟動時，首次有截至當前根的連續 `atr_period` 根完整資料即建立初值。；抽查建議補完：從回測首個可判定的 D1 收盤起，首次有截至當前根的連續 `atr_period` 根有限中間價高、低、收資料時，以該窗口建立 ATR 初值，窗口可含已收盤的暖機根。（成交 #2、#3）",
  "running_step": null,
  "rerun_note": null,
  "mismatch_rounds": 2,
- "auto_next_at": null
+ "auto_next_at": null,
+ "pending_ruling": "裁定-20261208-085329.md",
+ "pending_extra": "- 規則 D5：啟動時，首次有截至當前根的連續 `atr_period` 根完整資料即建立初值。；抽查建議補完：從回測首個可判定的 D1 收盤起，首次有截至當前根的連續 `atr_period` 根有限中間價高、低、收資料時，以該窗口建立 ATR 初值，窗口可含已收盤的暖機根。（成交 #2、#3）",
+ "rule_fill_rounds": 1,
+ "repair_pending_verify": false,
+ "repair_pending_impl": false,
+ "repair_verify_range": null
 }
