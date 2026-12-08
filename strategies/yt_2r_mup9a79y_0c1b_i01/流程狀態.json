@@ -7,7 +7,7 @@
  "source_file": "yt_2r_mup9a79y_0c1b_i01.md",
  "created": "2026-12-02T02:59:13+00:00",
  "state": "tunable_failed",
- "state_note": "參數 base_fraction 是整數參數，範圍兩端也要寫整數",
+ "state_note": "AI 沒有給出允許範圍：Codex shell 無法建立執行程序（No such file or directory, os error 2），未能讀取 strategies/yt_2r_mup9a79y_0c1b_i01/規則單.md。",
  "last_step": "tunable",
  "steps": [
   {
@@ -431,6 +431,60 @@
    "num_turns": null,
    "ai_seconds": 36.0,
    "denials": 0
+  },
+  {
+   "n": 9,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T13:01:37+00:00",
+   "finished": "2026-12-08T13:01:56+00:00",
+   "seconds": 19.0,
+   "outcome": "ok",
+   "message": "AI 沒有給出允許範圍：Codex shell 無法建立執行程序（No such file or directory, os error 2），未能讀取 strategies/yt_2r_mup9a79y_0c1b_i01/規則單.md。",
+   "log": "09-tunable-20261208-130137",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 6848,
+     "staged_sha256": "ea3af01b594ffaa19fa63dbfa5218fc3c4802b424c0996d85abf2a849876b08c",
+     "archive_sha256": "23c351950c44ed00533a4b8140a56d27e34e3d7c200725562c23054ddd76ecec",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 47792,
+      "cached_input_tokens": 35072,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 453,
+      "reasoning_output_tokens": 160
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 19.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 47792,
+    "cached_input_tokens": 35072,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 453,
+    "reasoning_output_tokens": 160
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 19.0,
+   "denials": 0
   }
  ],
  "lint": {
@@ -554,7 +608,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 2,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -590,10 +644,10 @@
   "prepared_sha256": "ea3af01b594ffaa19fa63dbfa5218fc3c4802b424c0996d85abf2a849876b08c",
   "prepared_size_bytes": 6848
  },
- "updated": "2026-12-08T11:43:00+00:00",
+ "updated": "2026-12-08T13:01:56+00:00",
  "queued_step": null,
- "resume_state": "tunable_failed",
- "resume_note": "參數 base_fraction 是整數參數，範圍兩端也要寫整數",
+ "resume_state": "interrupted",
+ "resume_note": "平台重啟時這一步還在排隊中，已中斷；可從「轉調參」重跑",
  "retry_plan_id": null,
  "running_step": null,
  "rerun_note": null,
