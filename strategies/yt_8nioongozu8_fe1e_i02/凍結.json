@@ -1,11 +1,11 @@
 {
  "code": "yt_8nioongozu8_fe1e_i02",
  "current": {
-  "version": 1,
-  "date": "2026-12-03",
-  "frozen_at": "2026-12-03T10:46:20.478104+00:00",
-  "sheet_sha256": "0dc9dca06a36ee1200f3d27d049993dcee4cd5b0152269fe528d6fb937f164ec",
-  "code_sha256": "7d5838d295f060c8741b739f6c9302b7732b928898ec6dd08d91f030ca42a865",
+  "version": 2,
+  "date": "2026-12-08",
+  "frozen_at": "2026-12-08T14:26:49.866894+00:00",
+  "sheet_sha256": "5751c034d70ed9284a838db2d9cf4e419932f084e83ce9a770fac631a62ac07a",
+  "code_sha256": "0139f943856e4bf4e0774e0da3182f7ccb573f850e55050450b164edd4c95d33",
   "rule_ids": [
    "D1",
    "D2",
@@ -27,13 +27,14 @@
    "F1",
    "F2",
    "P1",
+   "Q1",
    "S1",
    "S2",
    "S3",
    "X1",
    "X2"
   ],
-  "verify_time": "2026-12-03T10:46:19+00:00",
+  "verify_time": "2026-12-08T14:26:49+00:00",
   "deps": {
    "files": {
     "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
@@ -51,6 +52,112 @@
    "end": "2020-01-01T00:00:00+00:00",
    "warmup_from": "2016-12-02T00:00:00+00:00",
    "m1_rows": 1149782
+  },
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  },
+  "screen_v2": {
+   "family_id": "main_8nioongozu8_i02_51d327e8b5f3",
+   "classification": "B",
+   "family_source_evidence": {
+    "references": [
+     {
+      "uri": "original-idea:strategies/yt_8nioongozu8_fe1e_i02/來源/01-原始說明.md",
+      "sha256": "9f071f7ea5cd5c03e9b8d629920023a0d3b498adf598c14b58af33e7158f47ce"
+     }
+    ],
+    "source_type": "generated_original_idea",
+    "family_id": "main_8nioongozu8_i02_51d327e8b5f3"
+   },
+   "source_evidence": {
+    "references": [
+     {
+      "uri": "rule-sheet:strategies/yt_8nioongozu8_fe1e_i02/規則單.md",
+      "sha256": "531ec490716623a11a067543befa5761730e1d6d1c32b6ac6104e1972ad26859"
+     },
+     {
+      "uri": "strategy:strategies/yt_8nioongozu8_fe1e_i02/strategy.py",
+      "sha256": "0139f943856e4bf4e0774e0da3182f7ccb573f850e55050450b164edd4c95d33"
+     },
+     {
+      "uri": "generation-state:strategies/yt_8nioongozu8_fe1e_i02/流程狀態.json",
+      "sha256": "a63789e1ed74a7882520517c38722bcd499e21aeff4af2b2014c0dff106bf73a"
+     },
+     {
+      "uri": "original-idea:strategies/yt_8nioongozu8_fe1e_i02/來源/01-原始說明.md",
+      "sha256": "9f071f7ea5cd5c03e9b8d629920023a0d3b498adf598c14b58af33e7158f47ce"
+     },
+     {
+      "uri": "verify-record:strategies/yt_8nioongozu8_fe1e_i02/校驗記錄.json",
+      "sha256": "44614756a51cd68542d04bbcc67bfed6ab618509ac7f08934a86bd6e46503e67"
+     }
+    ],
+    "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
+    "controlled_steps": [
+     "sheet",
+     "impl",
+     "review",
+     "freeze",
+     "tunable",
+     "tunable",
+     "tunable"
+    ],
+    "tunable_parameters": true,
+    "historical_tuning": false,
+    "tunable_parameter_names": [
+     "swing_span",
+     "history_bars",
+     "breakout_bars",
+     "max_body_ratio",
+     "equal_tolerance",
+     "stop_buffer",
+     "size_factor"
+    ],
+    "optimizer_history": null,
+    "a_to_b_migration": {
+     "schema": "tunable_range_migration_v1",
+     "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+     "from_kind": "legacy",
+     "from_version": 1,
+     "to_version": 2,
+     "from_sheet_sha256": "0dc9dca06a36ee1200f3d27d049993dcee4cd5b0152269fe528d6fb937f164ec",
+     "from_code_sha256": "7d5838d295f060c8741b739f6c9302b7732b928898ec6dd08d91f030ca42a865",
+     "ranges": {
+      "breakout_bars": "2–4",
+      "equal_tolerance": "0.5–2.0",
+      "history_bars": "72–168",
+      "max_body_ratio": "0.35–0.65",
+      "size_factor": "0.5–1.0",
+      "stop_buffer": "0.1–1.0",
+      "swing_span": "1–4"
+     },
+     "notes": {
+      "breakout_bars": "從 E006 示範的兩根開始，最多四根，保留短段同向連續越線及其後的反轉確認。",
+      "equal_tolerance": "0.5 至 2 點讓等高等低配對可在 5 至 20 個最小報價增量內測試。",
+      "history_bars": "以 120 根 H1 為中心，前後各放寬 48 根，測試近期結構搜尋對回看長度的敏感度。",
+      "max_body_ratio": "以示範的半倍為中心上下各調 0.15，使突破實體上限始終低於前段參照實體。",
+      "size_factor": "以基礎倉位的半額至全額測試倉位比例，符合引擎只允許縮小基礎倉位的限制。",
+      "stop_buffer": "0.1 至 1 點讓止損始終位於假突破報價極值之外，距離為 1 至 10 個最小報價增量。",
+      "swing_span": "每側驗證 1 至 4 根 H1，涵蓋總長 3 至 9 根的局部分型。"
+     },
+     "date": "2026-12-08",
+     "validation_seen": false,
+     "original_screening": {
+      "screened": false,
+      "validation_seen": false
+     },
+     "counts_toward_upgrade_limit": false,
+     "sheet_sha256": "5751c034d70ed9284a838db2d9cf4e419932f084e83ce9a770fac631a62ac07a",
+     "code_sha256": "0139f943856e4bf4e0774e0da3182f7ccb573f850e55050450b164edd4c95d33",
+     "trades_sha256": "d28defc1323eb89c7648aa4a8c18730ce37b3633528e7572f12a2d4737eed338",
+     "verify_range": [
+      "2017-01-01T00:00:00+00:00",
+      "2020-01-01T00:00:00+00:00"
+     ]
+    }
+   },
+   "source_evidence_sha256": "08e3fa2829286777de0477955a53e23098587cb291a56b93e1158d5d1cdfa67b"
   }
  },
  "history": [
@@ -105,6 +212,166 @@
     "end": "2020-01-01T00:00:00+00:00",
     "warmup_from": "2016-12-02T00:00:00+00:00",
     "m1_rows": 1149782
+   }
+  },
+  {
+   "version": 2,
+   "date": "2026-12-08",
+   "frozen_at": "2026-12-08T14:26:49.866894+00:00",
+   "sheet_sha256": "5751c034d70ed9284a838db2d9cf4e419932f084e83ce9a770fac631a62ac07a",
+   "code_sha256": "0139f943856e4bf4e0774e0da3182f7ccb573f850e55050450b164edd4c95d33",
+   "rule_ids": [
+    "D1",
+    "D2",
+    "D3",
+    "D4",
+    "E1",
+    "E10",
+    "E11",
+    "E12",
+    "E13",
+    "E2",
+    "E3",
+    "E4",
+    "E5",
+    "E6",
+    "E7",
+    "E8",
+    "E9",
+    "F1",
+    "F2",
+    "P1",
+    "Q1",
+    "S1",
+    "S2",
+    "S3",
+    "X1",
+    "X2"
+   ],
+   "verify_time": "2026-12-08T14:26:49+00:00",
+   "deps": {
+    "files": {
+     "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
+     "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+     "src/fx/backtest/engine.py": "021b5d5b15d14c2dc5a5dc950d38b205818df00d5d2700ddf9ad3b590f3e4ede",
+     "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+     "src/fx/backtest/costs.py": "a942704f6200bef5b054ec5fea74a52438a36a3791d8413902a4158d499c0631",
+     "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+    },
+    "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c"
+   },
+   "trades_sha256": "d28defc1323eb89c7648aa4a8c18730ce37b3633528e7572f12a2d4737eed338",
+   "data_range": {
+    "start": "2017-01-01T00:00:00+00:00",
+    "end": "2020-01-01T00:00:00+00:00",
+    "warmup_from": "2016-12-02T00:00:00+00:00",
+    "m1_rows": 1149782
+   },
+   "verification_sizing": {
+    "mode": "risk",
+    "risk_pct": 1.0
+   },
+   "screen_v2": {
+    "family_id": "main_8nioongozu8_i02_51d327e8b5f3",
+    "classification": "B",
+    "family_source_evidence": {
+     "references": [
+      {
+       "uri": "original-idea:strategies/yt_8nioongozu8_fe1e_i02/來源/01-原始說明.md",
+       "sha256": "9f071f7ea5cd5c03e9b8d629920023a0d3b498adf598c14b58af33e7158f47ce"
+      }
+     ],
+     "source_type": "generated_original_idea",
+     "family_id": "main_8nioongozu8_i02_51d327e8b5f3"
+    },
+    "source_evidence": {
+     "references": [
+      {
+       "uri": "rule-sheet:strategies/yt_8nioongozu8_fe1e_i02/規則單.md",
+       "sha256": "531ec490716623a11a067543befa5761730e1d6d1c32b6ac6104e1972ad26859"
+      },
+      {
+       "uri": "strategy:strategies/yt_8nioongozu8_fe1e_i02/strategy.py",
+       "sha256": "0139f943856e4bf4e0774e0da3182f7ccb573f850e55050450b164edd4c95d33"
+      },
+      {
+       "uri": "generation-state:strategies/yt_8nioongozu8_fe1e_i02/流程狀態.json",
+       "sha256": "a63789e1ed74a7882520517c38722bcd499e21aeff4af2b2014c0dff106bf73a"
+      },
+      {
+       "uri": "original-idea:strategies/yt_8nioongozu8_fe1e_i02/來源/01-原始說明.md",
+       "sha256": "9f071f7ea5cd5c03e9b8d629920023a0d3b498adf598c14b58af33e7158f47ce"
+      },
+      {
+       "uri": "verify-record:strategies/yt_8nioongozu8_fe1e_i02/校驗記錄.json",
+       "sha256": "44614756a51cd68542d04bbcc67bfed6ab618509ac7f08934a86bd6e46503e67"
+      }
+     ],
+     "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
+     "controlled_steps": [
+      "sheet",
+      "impl",
+      "review",
+      "freeze",
+      "tunable",
+      "tunable",
+      "tunable"
+     ],
+     "tunable_parameters": true,
+     "historical_tuning": false,
+     "tunable_parameter_names": [
+      "swing_span",
+      "history_bars",
+      "breakout_bars",
+      "max_body_ratio",
+      "equal_tolerance",
+      "stop_buffer",
+      "size_factor"
+     ],
+     "optimizer_history": null,
+     "a_to_b_migration": {
+      "schema": "tunable_range_migration_v1",
+      "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+      "from_kind": "legacy",
+      "from_version": 1,
+      "to_version": 2,
+      "from_sheet_sha256": "0dc9dca06a36ee1200f3d27d049993dcee4cd5b0152269fe528d6fb937f164ec",
+      "from_code_sha256": "7d5838d295f060c8741b739f6c9302b7732b928898ec6dd08d91f030ca42a865",
+      "ranges": {
+       "breakout_bars": "2–4",
+       "equal_tolerance": "0.5–2.0",
+       "history_bars": "72–168",
+       "max_body_ratio": "0.35–0.65",
+       "size_factor": "0.5–1.0",
+       "stop_buffer": "0.1–1.0",
+       "swing_span": "1–4"
+      },
+      "notes": {
+       "breakout_bars": "從 E006 示範的兩根開始，最多四根，保留短段同向連續越線及其後的反轉確認。",
+       "equal_tolerance": "0.5 至 2 點讓等高等低配對可在 5 至 20 個最小報價增量內測試。",
+       "history_bars": "以 120 根 H1 為中心，前後各放寬 48 根，測試近期結構搜尋對回看長度的敏感度。",
+       "max_body_ratio": "以示範的半倍為中心上下各調 0.15，使突破實體上限始終低於前段參照實體。",
+       "size_factor": "以基礎倉位的半額至全額測試倉位比例，符合引擎只允許縮小基礎倉位的限制。",
+       "stop_buffer": "0.1 至 1 點讓止損始終位於假突破報價極值之外，距離為 1 至 10 個最小報價增量。",
+       "swing_span": "每側驗證 1 至 4 根 H1，涵蓋總長 3 至 9 根的局部分型。"
+      },
+      "date": "2026-12-08",
+      "validation_seen": false,
+      "original_screening": {
+       "screened": false,
+       "validation_seen": false
+      },
+      "counts_toward_upgrade_limit": false,
+      "sheet_sha256": "5751c034d70ed9284a838db2d9cf4e419932f084e83ce9a770fac631a62ac07a",
+      "code_sha256": "0139f943856e4bf4e0774e0da3182f7ccb573f850e55050450b164edd4c95d33",
+      "trades_sha256": "d28defc1323eb89c7648aa4a8c18730ce37b3633528e7572f12a2d4737eed338",
+      "verify_range": [
+       "2017-01-01T00:00:00+00:00",
+       "2020-01-01T00:00:00+00:00"
+      ]
+     }
+    },
+    "source_evidence_sha256": "08e3fa2829286777de0477955a53e23098587cb291a56b93e1158d5d1cdfa67b"
    }
   }
  ]

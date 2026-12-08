@@ -10,10 +10,11 @@ DEFAULTS = {
     "history_bars": 120,
     "breakout_bars": 2,
     "max_body_ratio": 0.5,
-    "equal_tolerance": 1,
+    "equal_tolerance": 1.0,
     "stop_buffer": 0.1,
-    "size_factor": 1,
+    "size_factor": 1.0,
 }
+RANGES = {'swing_span': (1, 4), 'history_bars': (72, 168), 'breakout_bars': (2, 4), 'max_body_ratio': (0.35, 0.65), 'equal_tolerance': (0.5, 2.0), 'stop_buffer': (0.1, 1.0), 'size_factor': (0.5, 1.0)}
 PRICE_PER_POINT = float("0.0001")
 
 
@@ -153,9 +154,23 @@ class Strategy:
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
         for name, value in params.items():
-            if type(value) not in (int, float) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}，收到 {value!r}")
-        self.params = DEFAULTS.copy()
+            default = DEFAULTS[name]
+            bounds = RANGES.get(name)
+            if type(default) is bool:
+                valid_type = type(value) is bool
+            elif bounds is not None and all(type(bound) is int for bound in bounds):
+                valid_type = type(value) is int
+            else:
+                valid_type = type(value) in (int, float)
+
+            if bounds is None:
+                if not valid_type or value != default:
+                    raise ValueError(f"{name} 固定為 {default!r}，收到 {value!r}")
+            else:
+                lower, upper = bounds
+                if not valid_type or not lower <= value <= upper:
+                    raise ValueError(f"{name} 的型別或範圍不符（{lower}–{upper}），收到 {value!r}")
+        self.params = {**DEFAULTS, **params}
         self.lookback = (
             self.params["history_bars"] + self.params["breakout_bars"] + self.params["swing_span"]
         )
@@ -555,3 +570,4 @@ class Strategy:
             completed = self.update_bar(ctx, bar)
             self.last_open_time = open_times[index]
         return self.instruction(ctx, completed, bar)
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
