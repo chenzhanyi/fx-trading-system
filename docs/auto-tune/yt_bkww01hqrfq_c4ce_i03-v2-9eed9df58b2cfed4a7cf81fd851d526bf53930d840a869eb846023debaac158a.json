@@ -1,0 +1,124 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_bkww01hqrfq_c4ce_i03-v2-9eed9df58b2cfed4a7cf81fd851d526bf53930d840a869eb846023debaac158a",
+  "strategies": [
+    {
+      "code": "yt_bkww01hqrfq_c4ce_i03",
+      "version": 2,
+      "sheet_sha256": "9aa62066edb2b656c2653b4a6c50663337935b1600ddbb5d8d3dba3e0b8824d1",
+      "code_sha256": "021ec6449008e5eff54ca34a5281fa1b82a53c1647432088383bbb42c88c995b",
+      "symbol": "EURUSD",
+      "core": {
+        "atr_period": [
+          10,
+          14,
+          21
+        ],
+        "impulse_bars": [
+          2,
+          3,
+          5
+        ],
+        "impulse_atr": [
+          1.5,
+          2.0,
+          3.0
+        ]
+      },
+      "non_core_scan": {
+        "pivot_wing": [
+          1,
+          2,
+          3
+        ],
+        "setup_bars": [
+          16,
+          18,
+          24
+        ],
+        "approach_atr": [
+          0.5,
+          1.0,
+          1.5
+        ],
+        "macd_bars": [
+          90,
+          100,
+          140
+        ],
+        "macd_fast": [
+          8,
+          12,
+          16
+        ],
+        "macd_slow": [
+          20,
+          26,
+          34
+        ],
+        "evening_start": [
+          16,
+          17,
+          18
+        ],
+        "evening_end": [
+          21,
+          22,
+          23
+        ],
+        "break_offset": [
+          0.1,
+          0.55,
+          1.0
+        ],
+        "stop_atr": [
+          0.25,
+          0.5,
+          1.0
+        ],
+        "level_bars": [
+          80,
+          120,
+          160
+        ],
+        "size_fraction": [
+          0.5,
+          0.75,
+          1.0
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "atr_period": "AI補完",
+        "impulse_bars": "AI補完",
+        "impulse_atr": "AI補完",
+        "pivot_wing": "AI補完",
+        "setup_bars": "AI補完",
+        "approach_atr": "AI補完",
+        "macd_bars": "AI補完",
+        "macd_fast": "AI補完",
+        "macd_slow": "AI補完",
+        "evening_start": "AI補完",
+        "evening_end": "AI補完",
+        "break_offset": "AI補完",
+        "stop_atr": "AI補完",
+        "level_bars": "AI補完",
+        "size_fraction": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "f1c36c0504257fd501845fe6a85e7be00991246439a1914cc79bd310b2e34107"
+}
