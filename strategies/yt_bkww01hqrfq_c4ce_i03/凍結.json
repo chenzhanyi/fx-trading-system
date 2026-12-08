@@ -1,11 +1,11 @@
 {
  "code": "yt_bkww01hqrfq_c4ce_i03",
  "current": {
-  "version": 1,
-  "date": "2026-12-03",
-  "frozen_at": "2026-12-03T18:44:26.622595+00:00",
-  "sheet_sha256": "983d1c2bb21807d5454badb3d9e584b30bd34c280ac6fde31b9a67574f8bb44a",
-  "code_sha256": "2aec5fefa638f1ff6ca4329aa7ed6f2a798458598ea5b6dbfdf6722c63131557",
+  "version": 2,
+  "date": "2026-12-08",
+  "frozen_at": "2026-12-08T16:43:33.735977+00:00",
+  "sheet_sha256": "9aa62066edb2b656c2653b4a6c50663337935b1600ddbb5d8d3dba3e0b8824d1",
+  "code_sha256": "021ec6449008e5eff54ca34a5281fa1b82a53c1647432088383bbb42c88c995b",
   "rule_ids": [
    "D1",
    "D2",
@@ -22,13 +22,14 @@
    "E7",
    "E8",
    "P1",
+   "Q1",
    "S1",
    "X1",
    "X2",
    "X3",
    "X4"
   ],
-  "verify_time": "2026-12-03T18:23:20+00:00",
+  "verify_time": "2026-12-08T16:43:33+00:00",
   "deps": {
    "files": {
     "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
@@ -47,9 +48,13 @@
    "warmup_from": "2016-12-02T00:00:00+00:00",
    "m1_rows": 1149782
   },
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  },
   "screen_v2": {
    "family_id": "main_bkww01hqrfq_i03_4f59575af4ab",
-   "classification": "A",
+   "classification": "B",
    "family_source_evidence": {
     "references": [
      {
@@ -64,15 +69,15 @@
     "references": [
      {
       "uri": "rule-sheet:strategies/yt_bkww01hqrfq_c4ce_i03/規則單.md",
-      "sha256": "941e5e9c1a6408c0446edf74d33f57a8b10a4245f58576ba6f6ab7dfade978b3"
+      "sha256": "b46bd644e5294d24ccbb8002444085d0744204c9fcfb19266c41205d2d4ddaf8"
      },
      {
       "uri": "strategy:strategies/yt_bkww01hqrfq_c4ce_i03/strategy.py",
-      "sha256": "2aec5fefa638f1ff6ca4329aa7ed6f2a798458598ea5b6dbfdf6722c63131557"
+      "sha256": "021ec6449008e5eff54ca34a5281fa1b82a53c1647432088383bbb42c88c995b"
      },
      {
       "uri": "generation-state:strategies/yt_bkww01hqrfq_c4ce_i03/流程狀態.json",
-      "sha256": "3a29495495e8f25e7ea3677e9e685f740dd69af3e3b98fd3b61a4fe0ee98e4d9"
+      "sha256": "6aa6aa757323fcd55067db50660d15cae125d8a2c4f5af026b9763b932a3bde2"
      },
      {
       "uri": "original-idea:strategies/yt_bkww01hqrfq_c4ce_i03/來源/01-原始說明.md",
@@ -80,31 +85,102 @@
      },
      {
       "uri": "verify-record:strategies/yt_bkww01hqrfq_c4ce_i03/校驗記錄.json",
-      "sha256": "0334ad4406b0b567194b1f9cdac5ec0e963bba9b1f008b9c1d7fd2c7e9dad643"
+      "sha256": "8816d5b9c328a7e02d84768d5e405de9664439cb738604f529a78967adfd9cc2"
      }
     ],
-    "basis": "fixed_parameter_controlled_generation_with_passed_verify_and_review_and_no_optimizer_record",
+    "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
     "controlled_steps": [
      "sheet",
      "impl",
-     "review"
+     "review",
+     "freeze",
+     "tunable",
+     "tunable",
+     "tunable"
     ],
-    "fixed_parameters": true,
-    "no_result_driven_edits": true,
-    "optimizer_history": {
-     "matching_batches": [],
-     "source_root": "file:///Users/mac/Projects/%E5%A4%96%E5%8C%AF%E4%BA%A4%E6%98%93%E7%B3%BB%E7%B5%B1/runs/_optimization"
-    },
-    "workflow_audit": {
-     "verify_passed": true,
-     "review_all_passed": true,
-     "complete_successful_pipeline": true,
-     "all_rulesheet_work_preceded_first_implementation_or_hash_unchanged_after": true,
-     "implementation_retries_allowed": true,
-     "verify_record_matches_current_artifact_hashes": true
+    "tunable_parameters": true,
+    "historical_tuning": false,
+    "tunable_parameter_names": [
+     "atr_period",
+     "impulse_bars",
+     "impulse_atr",
+     "pivot_wing",
+     "setup_bars",
+     "approach_atr",
+     "macd_bars",
+     "macd_fast",
+     "macd_slow",
+     "evening_start",
+     "evening_end",
+     "break_offset",
+     "stop_atr",
+     "level_bars",
+     "size_fraction"
+    ],
+    "optimizer_history": null,
+    "a_to_b_migration": {
+     "schema": "tunable_range_migration_v1",
+     "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+     "from_kind": "A",
+     "from_version": 1,
+     "to_version": 2,
+     "from_sheet_sha256": "983d1c2bb21807d5454badb3d9e584b30bd34c280ac6fde31b9a67574f8bb44a",
+     "from_code_sha256": "2aec5fefa638f1ff6ca4329aa7ed6f2a798458598ea5b6dbfdf6722c63131557",
+     "ranges": {
+      "approach_atr": "0.5–1.5",
+      "atr_period": "10–21",
+      "break_offset": "0.1–1.0",
+      "evening_end": "21–23",
+      "evening_start": "16–18",
+      "impulse_atr": "1.5–3.0",
+      "impulse_bars": "2–5",
+      "level_bars": "80–160",
+      "macd_bars": "90–140",
+      "macd_fast": "8–16",
+      "macd_slow": "20–34",
+      "pivot_wing": "1–3",
+      "setup_bars": "16–24",
+      "size_fraction": "0.5–1.0",
+      "stop_atr": "0.25–1.0"
+     },
+     "notes": {
+      "approach_atr": "將收盤到區域內沿的距離上限維持在半倍至一倍半信號根 ATR。",
+      "atr_period": "以約兩至三個半交易日的 H4 資料調整 ATR 對近期波幅的反應。",
+      "break_offset": "保留至少一個最小報價增量，最多偏移 1 點，使突破掛單維持在區域外沿一帶。",
+      "evening_end": "終點可比預設提早或延後一小時，任何組合的終點均晚於起點。",
+      "evening_start": "起點可比預設提早一至兩個整點，同一鐘點仍用作翌日掛單到期時刻。",
+      "impulse_atr": "脈衝總位移下限在基準根 ATR 的 1.5 至 3 倍之間調整。",
+      "impulse_bars": "用 2 至 5 根連續同向 H4 確認脈衝，保留短段推進的定義。",
+      "level_bars": "在約三至五個半交易週的 H4 擺點中尋找前方支阻轉換位。",
+      "macd_bars": "資料齊備時，即使採用最長慢線與形態窗口，窗口最早一根也有至少 33 次慢線初始化後的更新。",
+      "macd_fast": "以原 12 根為中心調整反應速度，所有快線設定都短於慢線。",
+      "macd_slow": "在原 26 根附近調整平滑長度，最短慢線仍比最長快線多 4 根。",
+      "pivot_wing": "兩側各用 1 至 3 根 H4，在確認延遲與局部擺動辨識之間調整。",
+      "setup_bars": "保留約三至四個交易日的形態窗口，即使擺點翼寬取 3 根，窗口也能容納先行脈衝與四個已確認擺點。",
+      "size_fraction": "在基礎倉位的一半至全額之間調整掛單比例。",
+      "stop_atr": "以四分之一至一倍信號根 ATR 調整反向外沿之外的初始止損緩衝。"
+     },
+     "date": "2026-12-08",
+     "validation_seen": true,
+     "original_screening": {
+      "screened": true,
+      "validation_seen": true,
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "48f0f96d46571e659eda07bd8c7b43717c7f13eacf8f35aa4be118e2909d6ac9"
+     },
+     "counts_toward_upgrade_limit": false,
+     "reason_doc": "strategies/yt_bkww01hqrfq_c4ce_i03/screen_v2_upgrade_yt_bkww01hqrfq_c4ce_i03_v2.json",
+     "sheet_sha256": "9aa62066edb2b656c2653b4a6c50663337935b1600ddbb5d8d3dba3e0b8824d1",
+     "code_sha256": "021ec6449008e5eff54ca34a5281fa1b82a53c1647432088383bbb42c88c995b",
+     "trades_sha256": "4bd3de63e580b6f6ed7ebd8c08380106b9ad5b5bf7b56a89f9d291acd811ce85",
+     "verify_range": [
+      "2017-01-01T00:00:00+00:00",
+      "2020-01-01T00:00:00+00:00"
+     ]
     }
    },
-   "source_evidence_sha256": "3343ce28b5efbc36cbb3075c746a7e952e392054a0bd651f71140d34c67e1213"
+   "source_evidence_sha256": "fdabb4586964949b5a928d6a69e718efa50427d3410717f56c1c3fff10b32c0b"
   }
  },
  "history": [
@@ -213,6 +289,189 @@
      }
     },
     "source_evidence_sha256": "3343ce28b5efbc36cbb3075c746a7e952e392054a0bd651f71140d34c67e1213"
+   }
+  },
+  {
+   "version": 2,
+   "date": "2026-12-08",
+   "frozen_at": "2026-12-08T16:43:33.735977+00:00",
+   "sheet_sha256": "9aa62066edb2b656c2653b4a6c50663337935b1600ddbb5d8d3dba3e0b8824d1",
+   "code_sha256": "021ec6449008e5eff54ca34a5281fa1b82a53c1647432088383bbb42c88c995b",
+   "rule_ids": [
+    "D1",
+    "D2",
+    "D3",
+    "D4",
+    "D5",
+    "D6",
+    "E1",
+    "E2",
+    "E3",
+    "E4",
+    "E5",
+    "E6",
+    "E7",
+    "E8",
+    "P1",
+    "Q1",
+    "S1",
+    "X1",
+    "X2",
+    "X3",
+    "X4"
+   ],
+   "verify_time": "2026-12-08T16:43:33+00:00",
+   "deps": {
+    "files": {
+     "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
+     "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+     "src/fx/backtest/engine.py": "021b5d5b15d14c2dc5a5dc950d38b205818df00d5d2700ddf9ad3b590f3e4ede",
+     "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+     "src/fx/backtest/costs.py": "a942704f6200bef5b054ec5fea74a52438a36a3791d8413902a4158d499c0631",
+     "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+    },
+    "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c"
+   },
+   "trades_sha256": "4bd3de63e580b6f6ed7ebd8c08380106b9ad5b5bf7b56a89f9d291acd811ce85",
+   "data_range": {
+    "start": "2017-01-01T00:00:00+00:00",
+    "end": "2020-01-01T00:00:00+00:00",
+    "warmup_from": "2016-12-02T00:00:00+00:00",
+    "m1_rows": 1149782
+   },
+   "verification_sizing": {
+    "mode": "risk",
+    "risk_pct": 1.0
+   },
+   "screen_v2": {
+    "family_id": "main_bkww01hqrfq_i03_4f59575af4ab",
+    "classification": "B",
+    "family_source_evidence": {
+     "references": [
+      {
+       "uri": "original-idea:strategies/yt_bkww01hqrfq_c4ce_i03/來源/01-原始說明.md",
+       "sha256": "14e162fe888e3f10280739e50915b6caa9bb03c71d375c672706c18b4f53de2a"
+      }
+     ],
+     "source_type": "generated_original_idea",
+     "family_id": "main_bkww01hqrfq_i03_4f59575af4ab"
+    },
+    "source_evidence": {
+     "references": [
+      {
+       "uri": "rule-sheet:strategies/yt_bkww01hqrfq_c4ce_i03/規則單.md",
+       "sha256": "b46bd644e5294d24ccbb8002444085d0744204c9fcfb19266c41205d2d4ddaf8"
+      },
+      {
+       "uri": "strategy:strategies/yt_bkww01hqrfq_c4ce_i03/strategy.py",
+       "sha256": "021ec6449008e5eff54ca34a5281fa1b82a53c1647432088383bbb42c88c995b"
+      },
+      {
+       "uri": "generation-state:strategies/yt_bkww01hqrfq_c4ce_i03/流程狀態.json",
+       "sha256": "6aa6aa757323fcd55067db50660d15cae125d8a2c4f5af026b9763b932a3bde2"
+      },
+      {
+       "uri": "original-idea:strategies/yt_bkww01hqrfq_c4ce_i03/來源/01-原始說明.md",
+       "sha256": "14e162fe888e3f10280739e50915b6caa9bb03c71d375c672706c18b4f53de2a"
+      },
+      {
+       "uri": "verify-record:strategies/yt_bkww01hqrfq_c4ce_i03/校驗記錄.json",
+       "sha256": "8816d5b9c328a7e02d84768d5e405de9664439cb738604f529a78967adfd9cc2"
+      }
+     ],
+     "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
+     "controlled_steps": [
+      "sheet",
+      "impl",
+      "review",
+      "freeze",
+      "tunable",
+      "tunable",
+      "tunable"
+     ],
+     "tunable_parameters": true,
+     "historical_tuning": false,
+     "tunable_parameter_names": [
+      "atr_period",
+      "impulse_bars",
+      "impulse_atr",
+      "pivot_wing",
+      "setup_bars",
+      "approach_atr",
+      "macd_bars",
+      "macd_fast",
+      "macd_slow",
+      "evening_start",
+      "evening_end",
+      "break_offset",
+      "stop_atr",
+      "level_bars",
+      "size_fraction"
+     ],
+     "optimizer_history": null,
+     "a_to_b_migration": {
+      "schema": "tunable_range_migration_v1",
+      "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+      "from_kind": "A",
+      "from_version": 1,
+      "to_version": 2,
+      "from_sheet_sha256": "983d1c2bb21807d5454badb3d9e584b30bd34c280ac6fde31b9a67574f8bb44a",
+      "from_code_sha256": "2aec5fefa638f1ff6ca4329aa7ed6f2a798458598ea5b6dbfdf6722c63131557",
+      "ranges": {
+       "approach_atr": "0.5–1.5",
+       "atr_period": "10–21",
+       "break_offset": "0.1–1.0",
+       "evening_end": "21–23",
+       "evening_start": "16–18",
+       "impulse_atr": "1.5–3.0",
+       "impulse_bars": "2–5",
+       "level_bars": "80–160",
+       "macd_bars": "90–140",
+       "macd_fast": "8–16",
+       "macd_slow": "20–34",
+       "pivot_wing": "1–3",
+       "setup_bars": "16–24",
+       "size_fraction": "0.5–1.0",
+       "stop_atr": "0.25–1.0"
+      },
+      "notes": {
+       "approach_atr": "將收盤到區域內沿的距離上限維持在半倍至一倍半信號根 ATR。",
+       "atr_period": "以約兩至三個半交易日的 H4 資料調整 ATR 對近期波幅的反應。",
+       "break_offset": "保留至少一個最小報價增量，最多偏移 1 點，使突破掛單維持在區域外沿一帶。",
+       "evening_end": "終點可比預設提早或延後一小時，任何組合的終點均晚於起點。",
+       "evening_start": "起點可比預設提早一至兩個整點，同一鐘點仍用作翌日掛單到期時刻。",
+       "impulse_atr": "脈衝總位移下限在基準根 ATR 的 1.5 至 3 倍之間調整。",
+       "impulse_bars": "用 2 至 5 根連續同向 H4 確認脈衝，保留短段推進的定義。",
+       "level_bars": "在約三至五個半交易週的 H4 擺點中尋找前方支阻轉換位。",
+       "macd_bars": "資料齊備時，即使採用最長慢線與形態窗口，窗口最早一根也有至少 33 次慢線初始化後的更新。",
+       "macd_fast": "以原 12 根為中心調整反應速度，所有快線設定都短於慢線。",
+       "macd_slow": "在原 26 根附近調整平滑長度，最短慢線仍比最長快線多 4 根。",
+       "pivot_wing": "兩側各用 1 至 3 根 H4，在確認延遲與局部擺動辨識之間調整。",
+       "setup_bars": "保留約三至四個交易日的形態窗口，即使擺點翼寬取 3 根，窗口也能容納先行脈衝與四個已確認擺點。",
+       "size_fraction": "在基礎倉位的一半至全額之間調整掛單比例。",
+       "stop_atr": "以四分之一至一倍信號根 ATR 調整反向外沿之外的初始止損緩衝。"
+      },
+      "date": "2026-12-08",
+      "validation_seen": true,
+      "original_screening": {
+       "screened": true,
+       "validation_seen": true,
+       "nine_year_window": true,
+       "record_ruleset": "two_round_v2",
+       "record_sha256": "48f0f96d46571e659eda07bd8c7b43717c7f13eacf8f35aa4be118e2909d6ac9"
+      },
+      "counts_toward_upgrade_limit": false,
+      "reason_doc": "strategies/yt_bkww01hqrfq_c4ce_i03/screen_v2_upgrade_yt_bkww01hqrfq_c4ce_i03_v2.json",
+      "sheet_sha256": "9aa62066edb2b656c2653b4a6c50663337935b1600ddbb5d8d3dba3e0b8824d1",
+      "code_sha256": "021ec6449008e5eff54ca34a5281fa1b82a53c1647432088383bbb42c88c995b",
+      "trades_sha256": "4bd3de63e580b6f6ed7ebd8c08380106b9ad5b5bf7b56a89f9d291acd811ce85",
+      "verify_range": [
+       "2017-01-01T00:00:00+00:00",
+       "2020-01-01T00:00:00+00:00"
+      ]
+     }
+    },
+    "source_evidence_sha256": "fdabb4586964949b5a928d6a69e718efa50427d3410717f56c1c3fff10b32c0b"
    }
   }
  ]

@@ -12,10 +12,10 @@ from fx.indicators import atr_series, ema
 DEFAULTS = {
     "atr_period": 14,
     "impulse_bars": 3,
-    "impulse_atr": 2,
+    "impulse_atr": 2.0,
     "pivot_wing": 2,
     "setup_bars": 18,
-    "approach_atr": 1,
+    "approach_atr": 1.0,
     "macd_bars": 100,
     "macd_fast": 12,
     "macd_slow": 26,
@@ -24,8 +24,9 @@ DEFAULTS = {
     "break_offset": 0.1,
     "stop_atr": 0.5,
     "level_bars": 120,
-    "size_fraction": 1,
+    "size_fraction": 1.0,
 }
+RANGES = {'atr_period': (10, 21), 'impulse_bars': (2, 5), 'impulse_atr': (1.5, 3.0), 'pivot_wing': (1, 3), 'setup_bars': (16, 24), 'approach_atr': (0.5, 1.5), 'macd_bars': (90, 140), 'macd_fast': (8, 16), 'macd_slow': (20, 34), 'evening_start': (16, 18), 'evening_end': (21, 23), 'break_offset': (0.1, 1.0), 'stop_atr': (0.25, 1.0), 'level_bars': (80, 160), 'size_fraction': (0.5, 1.0)}
 
 BERLIN = "Europe/Berlin"
 POINT_SIZE = float("0.0001")  # [E7] 規則單基本信息的 EURUSD 點值。
@@ -175,11 +176,28 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
 
         self.params = DEFAULTS.copy()
+        for name, value in params.items():
+            default = self.params[name]
+            bounds = RANGES.get(name)
+            if isinstance(default, bool):
+                valid_type = isinstance(value, bool)
+            elif bounds is not None and all(type(bound) is int for bound in bounds):
+                valid_type = isinstance(value, int) and not isinstance(value, bool)
+            else:
+                valid_type = isinstance(value, (int, float)) and not isinstance(value, bool)
+            if not valid_type:
+                raise ValueError(f"{name} 的參數型別不正確")
+            if bounds is None:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+            lower, upper = bounds
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須在 {lower} 至 {upper} 之間")
+            self.params[name] = value
+
         p = self.params
         self.lookback = max(
             p["level_bars"] + p["pivot_wing"],
@@ -542,3 +560,4 @@ class Strategy:
         next_day = local.tz_localize(None).normalize() + np.timedelta64(1, "D")
         expires = (next_day + np.timedelta64(p["evening_start"], "h")).tz_localize(BERLIN).tz_convert("UTC")
         return self.select(ctx, data, mid["close"], bar, previous, expires)
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
