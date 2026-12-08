@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_mfgqr2thox0_01c1_i01.md",
  "created": "2026-11-22T15:58:11+00:00",
- "state": "sheet_failed",
- "state_note": "規則單有 3 個錯誤",
- "last_step": "sheet",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -668,15 +668,85 @@
     "params_sha256": "f4c6a33b15cd14d22dc604bde2a78f1de2b2e0161b4530b8ad7fc2d7ef7fa479",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 12,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-08T19:46:40+00:00",
+   "finished": "2026-12-08T19:48:10+00:00",
+   "seconds": 90.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "12-sheet-20261208-194640",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 6290,
+     "staged_sha256": "2974eeb5e620c446ac80af387624da9e1faed8a369fd9417c127b7cbb4e46e3c",
+     "archive_sha256": "6627f003303c0f1ec420a50883f9abd6b94cc30dd611a2bc2ee8c53192606c9c",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261201-141017.md",
+     "staged_size_bytes": 687,
+     "staged_sha256": "eefe3a2f6e0eb46bfaf6f6cd4177dd52c844df20dc1e93ea74e3bb9ad6a9bac1",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-061844.md",
+     "staged_size_bytes": 714,
+     "staged_sha256": "6f10e64347e44a4a321209c743cb70e9fc90d0358cdf6f1b403d5a56b41770b9",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 272119,
+      "cached_input_tokens": 222208,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3373,
+      "reasoning_output_tokens": 786
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 90.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 272119,
+    "cached_input_tokens": 222208,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3373,
+    "reasoning_output_tokens": 786
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 90.5,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "0a7223da7461b6fe47ec5664864ffc1b8ea76680bcb198fd616d329c680982cc",
+    "code_sha256": null,
+    "params_sha256": "f4c6a33b15cd14d22dc604bde2a78f1de2b2e0161b4530b8ad7fc2d7ef7fa479",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
-  "ok": false,
-  "errors": [
-   "規則單第 47 行：「入場」段裡這一行不是規則格式（應為「- **E1**〔原文〕規則內容」）：- 做多需多方 E1、E2、E3、E4 全部成立，且 F1 允許做多。F1 的多",
-   "規則單第 48 行：「入場」段裡這一行不是規則格式（應為「- **E1**〔原文〕規則內容」）：- 做空需空方 E1、E2、E3、E4 全部成立，且 F1 允許做空。F1 的空",
-   "規則單第 38 行：入場段沒寫做多和做空各需要哪幾條同時成立（例如「做多：E1、E2 同時成立。」）"
-  ],
+  "ok": true,
+  "errors": [],
   "n_warnings": 1,
   "warnings": [
    "規則單第 27 行（D1）：正文直接寫了數字「3」；可調的數字應進參數表、正文用反引號引用參數名"
@@ -704,7 +774,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -740,11 +810,11 @@
   "prepared_sha256": "2974eeb5e620c446ac80af387624da9e1faed8a369fd9417c127b7cbb4e46e3c",
   "prepared_size_bytes": 6290
  },
- "updated": "2026-12-08T19:23:39+00:00",
+ "updated": "2026-12-08T19:48:10+00:00",
  "queued_step": null,
  "resume_state": "sheet_failed",
- "resume_note": "規則單有 11 個錯誤",
- "running_step": null,
+ "resume_note": "規則單有 3 個錯誤",
+ "running_step": "impl",
  "rerun_note": null,
  "repair_pending_verify": false,
  "repair_pending_impl": false,
@@ -753,5 +823,7 @@
  "pending_extra": "- 無法讀取 strategies/yt_mfgqr2thox0_01c1_i01/規則單.md：可用工具沒有文字文件讀取功能，任務又禁止以 Bash 讀文件，且未提供允許執行的命令。需提供文件讀取工具或直接提供規則單及必要接口內容，才能實現。",
  "impl_fill_used": true,
  "rule_fill_rounds": 1,
- "auto_next_at": null
+ "auto_next_at": null,
+ "data_gap": null,
+ "gap_reasons": []
 }
