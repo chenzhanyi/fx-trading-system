@@ -1,0 +1,46 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T12:00:09.803227+00:00",
+  "development_only": true,
+  "family_id": "main_en8rmfrqsme_i01_5d80d8af5d6f",
+  "from_code_sha256": "0b8d14cedb95cc59df17b1684d7898c402f4ecc47aade72597df2b96c0f9f382",
+  "from_frozen_at": "2026-12-05T20:25:58.077444+00:00",
+  "from_sheet_sha256": "770fece2558cbd214bd465a03b400875309ddcf17d1038c0e1404ef802c87796",
+  "from_strategy_code": "yt_en8rmfrqsme_82fa_i01",
+  "from_version": 1,
+  "from_version_id": "yt_en8rmfrqsme_82fa_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "0b8d14cedb95cc59df17b1684d7898c402f4ecc47aade72597df2b96c0f9f382",
+    "from_kind": "A",
+    "from_sheet_sha256": "770fece2558cbd214bd465a03b400875309ddcf17d1038c0e1404ef802c87796",
+    "from_version": 1,
+    "notes": {
+      "stop_buffer": "下限取一個最小報價間距，上限取十個，讓調參集中在信號 K 線極值外的小幅緩衝。",
+      "swing_width": "每側比較 1 至 4 根，讓 H1 與 M15 各自用 3 至 9 根的窗口辨識局部波段。"
+    },
+    "original_screening": {
+      "nine_year_window": false,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "4911ff0063109896c800a79b7c1d2982071be6a11ee04aefc539879bc057dedb",
+      "screened": true,
+      "validation_seen": false
+    },
+    "ranges": {
+      "stop_buffer": "0.1–1.0",
+      "swing_width": "1–4"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": false
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "XAUUSD",
+  "target_version_id": "yt_en8rmfrqsme_82fa_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：stop_buffer=0.1–1.0、swing_width=1–4；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）"
+}
