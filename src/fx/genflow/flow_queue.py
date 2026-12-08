@@ -11,7 +11,53 @@ def _flow_error():
     return facade_global("FlowError")
 
 
+# 控制台停止前排空期間不開始新的生成步驟；任務留在隊列，維護結束後自動接著跑。
+ADMISSION_NOTE = "控制台維護中，這一步暫不開始；維護結束後自動繼續"
+ADMISSION_RETRY_S = 5.0
+
+
 class FlowQueueMixin:
+
+    # ── 控制台准入閘門 ──────────────────────────────────────
+    def set_admission_check(self, check) -> None:
+        """``check()`` → True 時才可開始新的一步（控制台傳入准入閘門的讀數）；None＝不設閘門。"""
+        with self._cv:
+            self._admission_check = check
+            self._admission_retry_at = 0.0
+            self._cv.notify_all()
+
+    def admission_released(self) -> None:
+        with self._cv:
+            self._admission_retry_at = 0.0
+            self._cv.notify_all()
+
+    def _admission_allows(self) -> bool:
+        check = getattr(self, "_admission_check", None)
+        if check is None:
+            return True
+        try:
+            return bool(check())
+        except Exception:                                   # noqa: BLE001 - 讀不到閘門就當關閉
+            return False
+
+    def _admission_backoff(self) -> bool:
+        """閘門剛拒絕過：短暫不取隊列，避免反覆讀閘門。調用者須持有 self._cv。"""
+        return facade_global("time").monotonic() < getattr(self, "_admission_retry_at", 0.0)
+
+    def _requeue_for_admission_locked(self, d, step):
+        """閘門關閉時沒開始的一步放回隊首；狀態仍是排隊，取消時回到可續跑的「中斷」。調用者須持有 self._cv。"""
+        st = facade_global('stt').read(d) or {}
+        if not (st.get("state") == "queued" and st.get("queued_step") == step):
+            # 鏈中途（上一步剛完成）：記下要續跑的一步，再按正常排隊落盤。
+            st = facade_global('stt').update(d, last_step=step, running_step=None)
+            self._enqueue_locked(d, step, {**st, "state": "interrupted", "state_note": ADMISSION_NOTE},
+                                 plan_id=st.get("retry_plan_id"), note=ADMISSION_NOTE)
+            self._queue.remove((d.name, step))
+        else:
+            self._active.add(d.name)
+        self._queue.appendleft((d.name, step))
+        self._admission_retry_at = facade_global("time").monotonic() + ADMISSION_RETRY_S
+        self._cv.notify_all()
 
     def is_active(self, code: str) -> bool:
         with self._lock:
@@ -180,7 +226,7 @@ class FlowQueueMixin:
     def _worker(self):
         while True:
             with self._cv:
-                while not self._stopping and (self.paused or not self._queue):
+                while not self._stopping and (self.paused or not self._queue or self._admission_backoff()):
                     self._cv.wait(timeout=1.0)
                     self._maybe_auto_resume()
                 if self._stopping:
@@ -202,6 +248,17 @@ class FlowQueueMixin:
                 with self._cv:
                     run = self._running.pop(code)
                     self._active.discard(code)
+                    held = run.get("admission_held")
+                    if held and error is None:
+                        finished = False                       # 這一步沒有開始：不自動推進、不重試
+                        try:
+                            if run["cancel"]:
+                                facade_global('stt').update(d, state="cancelled", last_step=held, running_step=None,
+                                                            queued_step=None, state_note="已取消，這一步沒有開始")
+                            elif not self._stopping:           # 平台停止時保持原狀，重啟後 recover 從這一步續跑
+                                self._requeue_for_admission_locked(d, held)
+                        except Exception as exc:                # noqa: BLE001 - 落盤失敗按內部錯誤記錄
+                            error = exc
                     if finished and not run["cancel"]:          # 用戶取消的不自動推進
                         try:
                             commit = self._ai_advance_locked(d)
@@ -288,6 +345,7 @@ class FlowQueueMixin:
     def _run_chain(self, code: str, step: str):
         d = self.root / code
         while step:
+            admitted = self._admission_allows()   # 每一步（AI 呼叫、校驗回測）開始前都問閘門；不持鎖讀檔
             with self._lock:
                 run = self._running[code]
                 run["step"] = step
@@ -304,6 +362,9 @@ class FlowQueueMixin:
                     agent == self.pause_agent if self.pause_agent else provider == self.pause_provider
                 ):
                     state, note = "quota", "隊列已暫停，這一步沒有開始"
+                elif not admitted:
+                    run["admission_held"] = step              # worker 收尾時放回隊列，不改成失敗或取消
+                    return
                 else:
                     state = None
                 if state:

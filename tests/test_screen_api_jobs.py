@@ -2022,3 +2022,28 @@ def test_status_reports_tuning_summary(screen_site):
     assert [(a["status"], a["cases_done"], a["cases_total"]) for a in tune["active"]] == [
         ("running", 2, 4), ("queued", 0, 1)]
     assert tune["active"][0]["name"] == "sample"
+
+
+def test_queued_screen_job_waits_for_admission_and_starts_after_release(screen_site):
+    """2026-12-09: a job queued before the stop closed the gate must stay queued, not start."""
+    from fx.web.screen_jobs import WAITING_FOR_ADMISSION
+    from fx.web.server import _active_managed_work
+
+    server, started, release = screen_site
+    token = "g" * 32
+    server.admission_gate.close(token, timeout=1)
+    # Admitted just before the close (e.g. a dispatch racing the stop): only the queue start is left.
+    job = server.screen_jobs.submit("sample", 1, "local")
+    assert _wait(lambda: server.screen_jobs.get("sample")["message"] == WAITING_FOR_ADMISSION)
+    assert not started.wait(2.5)
+    held = server.screen_jobs.get("sample")
+    assert held["id"] == job["id"] and held["state"] == "queued"
+    # The drain waits only for running work; the durable queued job resumes after restart.
+    assert not [row for row in _active_managed_work(server) if row["kind"] == "screen"]
+    assert not server.admission_gate.status()["active"]
+    server.admission_gate.release(token)                 # no explicit wake: the queue's poll resumes it
+    assert started.wait(5)
+    assert server.screen_jobs.get("sample")["state"] == "running"
+    assert [row["state"] for row in _active_managed_work(server) if row["kind"] == "screen"] == ["running"]
+    release.set()
+    assert _wait(lambda: server.screen_jobs.get("sample")["state"] == "done")

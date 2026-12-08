@@ -1017,3 +1017,140 @@ def test_worker_non_memory_error_is_not_paused_as_resource_failure():
     from fx.web.optimize_remote import _memory_error_message
 
     assert _memory_error_message({"kind": "backtest_failed", "error": "bad request"}) is None
+
+
+# ── 控制台准入閘門：排空期間不開始下一個調優案例（2026-12-09 重啟排不空）──────────
+def _frozen_demo(tmp_path):
+    strategy = copy_demo(tmp_path / "strategies")
+    sheet_hash, code_hash = current_hashes(strategy)
+    frozen = {"version": 1, "sheet_sha256": sheet_hash, "code_sha256": code_hash}
+    (strategy / "凍結.json").write_text(json.dumps({"current": frozen}), encoding="utf-8")
+    return strategy
+
+
+def _write_case_result(app, tag):
+    out = app.runs_dir / tag
+    out.mkdir(parents=True)
+    (out / "params.json").write_text(json.dumps({
+        "cost_model": "data", "spread_pips": None, "slippage_pips": 0.0,
+        "initial_balance": 10000.0, "sizing": "risk", "risk_pct": 1.0, "lots": None,
+    }))
+    (out / "summary.json").write_text('{"n_trades":0}')
+    return tag
+
+
+def _wait_until(predicate, timeout=12.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.02)
+    return predicate()
+
+
+@pytest.mark.parametrize("worker", [None, "windows-test"], ids=["local", "remote"])
+def test_closed_gate_holds_next_case_queued_then_resumes(tmp_path, monkeypatch, worker):
+    """A batch already past admission must not start its next case while a stop drains."""
+    from fx.operations.admission import AdmissionGate
+    from fx.web import optimize_manager, optimize_remote
+    from fx.web.optimize_manager import WAITING_FOR_ADMISSION
+
+    strategy = _frozen_demo(tmp_path)
+    st = config.settings()
+    app = App(runs_dir=tmp_path / "runs", data_dir=tmp_path / "data", segments=st["segments"],
+              symbols=config.symbols(), registry={}, strategies_dir=strategy.parent)
+    app.runs_dir.mkdir(parents=True)
+    gate = AdmissionGate(tmp_path / "ops")
+    started, first_running, finish_first = [], threading.Event(), threading.Event()
+
+    def launch(tag):
+        started.append(tag)
+        if len(started) == 1:
+            first_running.set()
+            assert finish_first.wait(10)
+        return _write_case_result(app, tag)
+
+    class LocalJobs:
+        """JobManager stand-in at the subprocess boundary: one submitted job per started case."""
+        def __init__(self):
+            self.app, self.done = app, {}
+
+        def _find_run(self, _stdout, _tag):
+            return None
+
+        def submit_validated(self, _request, *, strategy_root, tag, entrypoint):
+            jid = f"{len(self.done):08x}"
+            self.done[jid] = {"status": "done", "run_id": launch(tag), "message": ""}
+            return {"id": jid}
+
+        def get(self, jid):
+            return self.done[jid]
+
+    host = SimpleNamespace(enabled=True)
+    monkeypatch.setattr(optimize_manager, "load_hosts", lambda _: {"windows-test": host})
+    monkeypatch.setattr(optimize_manager, "probe", lambda *_a, **_k: {"status": "worker_ready"})
+    monkeypatch.setattr(optimize_remote, "run_remote",
+                        lambda _h, _r, _root, _app, tag, *, cancel_event=None: launch(tag))
+    queue = Optimizer(LocalJobs(), admission=gate)
+    body = {"start": "2019-01-07", "end": "2019-01-09", "worker": worker, "values": {"fast": [11, 12]}}
+    token = "t" * 32
+    try:
+        batch = queue.submit(strategy.name, body)
+        assert first_running.wait(10)
+        # The stop closes the gate while case 01 is running; the drain must see only that case.
+        gate.close(token, timeout=2)
+        finish_first.set()
+        assert _wait_until(lambda: queue.get(strategy.name, batch["id"])["cases"][0]["status"] == "done")
+        assert _wait_until(lambda: queue.get(strategy.name, batch["id"])["message"] == WAITING_FOR_ADMISSION)
+        time.sleep(0.5)
+        held = queue.get(strategy.name, batch["id"])
+        assert len(started) == 1
+        assert held["status"] == "queued"
+        assert [c["status"] for c in held["cases"]] == ["done", "queued", "queued"]
+        assert not gate.status()["active"]
+        # Release only: the queue notices on its own poll and finishes the remaining cases.
+        gate.release(token)
+        assert _wait_until(lambda: queue.get(strategy.name, batch["id"])["status"] == "done")
+        assert len(started) == 3
+        assert [c["status"] for c in queue.get(strategy.name, batch["id"])["cases"]] == ["done"] * 3
+    finally:
+        finish_first.set()
+        queue.close()
+
+
+def test_closed_gate_does_not_spawn_queued_remote_batch(tmp_path, monkeypatch):
+    """A queued batch is not even probed (no SSH, no thread) while the gate is closed."""
+    from fx.operations.admission import AdmissionGate
+    from fx.web import optimize_manager, optimize_remote
+    from fx.web.optimize_manager import WAITING_FOR_ADMISSION
+
+    strategy = _frozen_demo(tmp_path)
+    st = config.settings()
+    app = App(runs_dir=tmp_path / "runs", data_dir=tmp_path / "data", segments=st["segments"],
+              symbols=config.symbols(), registry={}, strategies_dir=strategy.parent)
+    app.runs_dir.mkdir(parents=True)
+    gate = AdmissionGate(tmp_path / "ops")
+    probes, started = [], []
+    host = SimpleNamespace(enabled=True)
+    monkeypatch.setattr(optimize_manager, "load_hosts", lambda _: {"windows-test": host})
+    monkeypatch.setattr(optimize_manager, "probe",
+                        lambda *_a, **_k: probes.append(1) or {"status": "worker_ready"})
+    monkeypatch.setattr(optimize_remote, "run_remote",
+                        lambda _h, _r, _root, _app, tag, *, cancel_event=None:
+                        started.append(tag) or _write_case_result(app, tag))
+    queue = Optimizer(SimpleNamespace(app=app, _find_run=lambda *_: None), admission=gate)
+    token = "u" * 32
+    try:
+        gate.close(token, timeout=1)
+        batch = queue.submit(strategy.name, {"start": "2019-01-07", "end": "2019-01-09",
+                                             "worker": "windows-test", "values": {"fast": [11]}})
+        assert _wait_until(lambda: queue.get(strategy.name, batch["id"])["message"] == WAITING_FOR_ADMISSION)
+        time.sleep(0.5)
+        assert not probes and not started
+        assert queue.get(strategy.name, batch["id"])["status"] == "queued"
+        gate.release(token)
+        queue.admission_released()
+        assert _wait_until(lambda: queue.get(strategy.name, batch["id"])["status"] == "done")
+        assert len(started) == 2 and probes
+    finally:
+        queue.close()

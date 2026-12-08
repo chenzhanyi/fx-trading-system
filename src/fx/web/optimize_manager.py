@@ -1,6 +1,7 @@
 """Persistent queue for comparing a frozen strategy on the tuning segment."""
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import json
 import os
@@ -45,14 +46,19 @@ class CaseContractError(RuntimeError):
     """The case no longer matches its registered freeze, window, market data or cost basis."""
 WAITING_FOR_ACCEPTANCE = "Windows 工作站暫停接收研究任務"
 WAITING_FOR_CAPACITY = "等待工作站空出運算位置（影子運行優先）"
+# 控制台停止前排空期間不開始新的調優案例；案例保持排隊，解除後自動接續。
+WAITING_FOR_ADMISSION = "控制台維護中，暫不開始新的調優案例；維護結束後自動繼續"
 
 
 class Optimizer:
-    def __init__(self, jobs, *, worker_slots=None):
+    def __init__(self, jobs, *, worker_slots=None, admission=None):
         from .worker_slots import WorkerSlots
 
         self.jobs, self.app = jobs, jobs.app
         self.worker_slots = worker_slots if worker_slots is not None else WorkerSlots()
+        # Console admission gate (operations.admission.AdmissionGate). Every case start takes
+        # a bounded work lease; a closed gate leaves the case queued instead of starting it.
+        self.admission = admission
         self.root = self.app.runs_dir / "_optimization"
         self.lock = threading.RLock()
         self.wake = threading.Event()
@@ -644,13 +650,50 @@ class Optimizer:
             self.wake.wait(5)
             self.wake.clear()
 
+    def _admission_lease(self, owner):
+        if self.admission is None:
+            return contextlib.nullcontext()
+        return self.admission.work_lease(owner[:160])
+
+    def _admission_closed(self):
+        """Cheap pre-check so a closed gate does not spawn batch threads (or probe stations)."""
+        if self.admission is None:
+            return False
+        try:
+            return bool(self.admission.status()["closed"])
+        except RuntimeError:
+            return True                    # unreadable admission state fails closed
+
+    def admission_released(self):
+        self.wake.set()
+
+    def _hold_for_admission(self, batch):
+        """Leave the batch and its unstarted cases queued until the gate is released."""
+        with self.lock:
+            batch.update(status="queued", message=WAITING_FOR_ADMISSION)
+            for case in batch["cases"]:
+                if case["status"] == "running":
+                    case["status"] = "queued"
+            self._write(batch)
+
     def _dispatch_batches(self):
         while not self.stop.is_set():
+            closed = None                  # read the gate only when a batch could start
             with self.lock:
                 batches = sorted(self._batches(), key=lambda b: b["created"])
                 for batch in batches:
                     worker = batch["worker"]
                     if batch["status"] not in ("queued", "running") or worker in self.active:
+                        continue
+                    if closed is None:
+                        closed = self._admission_closed()
+                    if closed:
+                        if batch["status"] == "queued" and batch.get("message") != WAITING_FOR_ADMISSION:
+                            batch["message"] = WAITING_FOR_ADMISSION
+                            try:
+                                self._write(batch)
+                            except OSError:
+                                pass
                         continue
                     if not self.worker_slots.acquire(worker or "local", "optimize"):
                         # Held by another burst job, or the shadow pipelines there leave no room.
@@ -702,9 +745,17 @@ class Optimizer:
             for case in batch["cases"]:
                 if self.stop.is_set() or case["status"] in ("done", "failed"):
                     continue
-                with self.lock:
-                    case["status"] = "running"
-                    self._write(batch)
+                # Starting a case is admitted under the console gate. Once marked running the
+                # case is visible to the stop drain, which waits for it; a closed gate leaves
+                # this and every later case queued (local and remote alike).
+                try:
+                    with self._admission_lease(f"optimize-case:{batch['id']}-{case['id']}"):
+                        with self.lock:
+                            case["status"] = "running"
+                            self._write(batch)
+                except RuntimeError:       # AdmissionClosed, or unreadable gate state (fails closed)
+                    self._hold_for_admission(batch)
+                    return
                 try:
                     root = self.root / batch["id"] / "strategies"
                     snapshot = freeze_status(root / batch["strategy"])

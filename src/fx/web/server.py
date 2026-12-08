@@ -104,7 +104,7 @@ class Server(ThreadingHTTPServer):
         from ..compute_pool import ComputePool
         # 算力池：影子管道的落點與篩選／調優的派發共用同一本賬（每台工作站的記憶體預算）
         worker_slots = self.compute_pool = ComputePool(inventory=self._pool_inventory, shadow=self._pool_shadow)
-        self.optimizer = Optimizer(jobs, worker_slots=worker_slots)
+        self.optimizer = Optimizer(jobs, worker_slots=worker_slots, admission=self.admission_gate)
         # 服務啟動時生成、嵌在頁面裡的一次性令牌：策略生成的寫操作、重新計算質量統計必須帶上
         # （防跨站請求觸發本機代理運行或耗時計算）
         self.token = token or secrets.token_urlsafe(32)
@@ -117,6 +117,7 @@ class Server(ThreadingHTTPServer):
                 auto_enabled=auto_screen,
                 worker_inventory=self.screen_worker_inventory, worker_slots=worker_slots,
                 dispatch_inventory=self.screen_dispatch_inventory if workstation_checks else None,
+                admission=self.admission_gate,
                 **({"runner": screen_runner} if screen_runner is not None else {}),
             )
             self.market_prewarm = MarketPrewarm(app.data_dir, state_dir=app.runs_dir / "_screen" / "market-prewarm")
@@ -848,6 +849,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.server._quiesce_token = None
                 if self.server.screen_jobs.auto_enabled:
                     self.server._workstation_wake.set()
+                # Work held at the gate resumes on its own; wake the queues instead of waiting a poll.
+                for queue in (self.server.optimizer, self.server.screen_jobs, self.server.gen):
+                    wake = getattr(queue, "admission_released", None)
+                    if wake is not None:
+                        wake()
                 return 202, {"ok": True, "state": "released", "snapshot": result,
                              "admission": gate_result}
         if method == "POST":
@@ -1704,6 +1710,9 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
                     batch_manager=batch_manager, operations_snapshot=operations_snapshot,
                     operations_pull=operations_pull, operations_quiesce=operations_quiesce,
                     operations_release=operations_release, external_intake_root=external_intake_root)
+    if hasattr(gen, "set_admission_check"):
+        # 生成隊列的每一步（AI 呼叫、校驗回測）開始前都要過同一道准入閘門。
+        gen.set_admission_check(lambda: _admission_open(server.admission_gate))
     if inbox_opts is not None:
         from ..inbox.service import Inbox
         server.inbox = Inbox(gen, **inbox_opts)
@@ -1725,12 +1734,27 @@ def _close_ssh_masters() -> None:
         pass
 
 
+def _admission_open(gate) -> bool:
+    """Whether new work may start now; unreadable admission state fails closed."""
+    try:
+        return not gate.status()["closed"]
+    except RuntimeError:
+        return False
+
+
 def _active_managed_work(server):
-    """Return every durable queued/running unit that must finish before stop."""
+    """Return every unit that must finish before stop.
+
+    Screen jobs and optimizer cases start only through the admission gate, so while a stop
+    drains they cannot leave the queue: their queued entries are durable (jobs.json /
+    batch.json) and resume after restart, and only running ones are waited for. In-memory
+    backtest jobs are admitted at submission and do not survive a restart, so queued ones
+    still count.
+    """
     rows = []
     try:
         for job in server.screen_jobs.listing().get("jobs", []):
-            if job.get("state") in ("queued", "running"):
+            if job.get("state") == "running":
                 rows.append({"kind": "screen", "id": job.get("id"), "code": job.get("code"),
                              "state": job.get("state")})
     except Exception as exc:
@@ -1752,7 +1776,7 @@ def _active_managed_work(server):
             batches = list(optimizer._batches())
         for batch in batches:
             for case in batch.get("cases", []):
-                if case.get("status") in ("queued", "running"):
+                if case.get("status") == "running":
                     rows.append({"kind": "optimizer", "id": batch.get("id"),
                         "case_id": case.get("id"), "run_id": case.get("run_id"),
                         "strategy": batch.get("strategy"), "worker": batch.get("worker"),

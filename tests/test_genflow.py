@@ -2671,3 +2671,56 @@ def test_legacy_zero_trade_sizing_link_needs_usable_verified_original_period(env
     else:
         with pytest.raises(FlowError):
             env.flow.rerun(d.name, "verify", review_revision="0" * 64)
+
+
+# ── 控制台准入閘門：排空期間不開始新的生成步驟（2026-12-09）──────────
+def _until(predicate, timeout=15.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.05)
+    return predicate()
+
+
+def test_closed_gate_keeps_generation_queued_until_released(env, tmp_path):
+    from fx.operations.admission import AdmissionGate
+    from fx.web.server import _admission_open
+
+    gate = AdmissionGate(tmp_path / "ops")
+    env.flow.set_admission_check(lambda: _admission_open(gate))
+    token = "q" * 32
+    gate.close(token, timeout=1)
+    d = env.imp("alpha")
+    assert env.flow.start(["alpha"])["results"]["alpha"]["ok"]
+    time.sleep(1.5)
+    st = stt.read(d)
+    assert not env.calls()                                   # no AI call started
+    assert st["state"] == "queued" and st["queued_step"] == "sheet"
+    assert env.flow.list()["queue"]["queued"] == ["alpha"]
+    gate.release(token)                                      # no explicit wake: the worker retries on its own
+    assert _until(lambda: (stt.read(d) or {}).get("state") == "freezable")
+    assert [c["role"] for c in env.calls()] == ["sheet", "impl", "review"]
+
+
+def test_closed_gate_holds_next_step_of_a_running_chain(env):
+    allowed = threading.Event()
+    asked = []
+
+    def check():                         # open for the first step, then closed until released
+        asked.append(1)
+        return len(asked) == 1 or allowed.is_set()
+
+    env.flow.set_admission_check(check)
+    d = env.imp("alpha")
+    assert env.flow.start(["alpha"])["results"]["alpha"]["ok"]
+    assert _until(lambda: (stt.read(d) or {}).get("queued_step") == "impl")
+    time.sleep(0.5)
+    st = stt.read(d)
+    assert [c["role"] for c in env.calls()] == ["sheet"]
+    assert st["state"] == "queued" and st["resume_state"] == "interrupted" and st["last_step"] == "impl"
+    assert env.flow.list()["queue"]["queued"] == ["alpha"] and not env.flow.list()["queue"]["running"]
+    allowed.set()
+    env.flow.admission_released()
+    assert _until(lambda: (stt.read(d) or {}).get("state") == "freezable")
+    assert [c["role"] for c in env.calls()] == ["sheet", "impl", "review"]

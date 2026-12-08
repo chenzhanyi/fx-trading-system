@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import uuid
+from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -29,6 +30,8 @@ KEEP_FINISHED = 200
 PROGRESS_SAVE_INTERVAL = 1.0
 MAX_DIAGNOSTIC_BYTES = 256 * 1024
 _DIAGNOSTIC_TRUNCATION = b"\n...[diagnostic truncated; head and tail retained]...\n"
+# 控制台停止前排空期間不開始新的篩選；任務保持排隊，維護結束後自動開始。
+WAITING_FOR_ADMISSION = "控制台維護中，暫不開始新的篩選；維護結束後自動開始"
 
 
 def _looks_like_traceback(value):
@@ -371,8 +374,12 @@ def _run_screen(argv, env, cwd, *, on_start, on_progress):
 class ScreenJobManager:
     def __init__(self, strategies_dir: Path, data_dir: Path, *, state_dir: Path | None = None,
                  worker_inventory=None, dispatch_inventory=None, worker_slots=None, runner=_run_screen, python=sys.executable,
-                 cwd: Path | None = None, probe_interval: float | None = None, auto_enabled: bool = False):
+                 cwd: Path | None = None, probe_interval: float | None = None, auto_enabled: bool = False,
+                 admission=None):
         self.strategies_dir, self.data_dir = Path(strategies_dir), Path(data_dir)
+        # Console admission gate (operations.admission.AdmissionGate): a queued job only starts
+        # under a work lease; a closed gate leaves it queued until the gate is released.
+        self.admission = admission
         self.state_path = Path(state_dir) / "jobs.json" if state_dir is not None else None
         self.worker_inventory = worker_inventory or list
         self.dispatch_inventory = dispatch_inventory or self.worker_inventory
@@ -1246,11 +1253,26 @@ class ScreenJobManager:
         candidates, waiting = self._waiting_options(job["worker_requested"], hosts)
         return candidates, waiting, a9_workers
 
+    def admission_released(self):
+        with self._condition:
+            self._condition.notify_all()
+
     def _dispatch_jobs(self, hosts, *, include_remote=True):
+        with ExitStack() as admitted:
+            self._dispatch_admitted(hosts, include_remote, admitted)
+
+    def _dispatch_admitted(self, hosts, include_remote, admitted):
+        """Start queued jobs; the first start takes one bounded work lease for this pass."""
         waiting_changed = False
         probes = {host["id"]: host for host in hosts}
+        lease = None if self.admission is not None else True   # None: not yet asked
         for job in self._jobs.values():
             if job["state"] != "queued" or (not include_remote and job["worker_requested"] != "local"):
+                continue
+            if lease is False:
+                if job["message"] != WAITING_FOR_ADMISSION:
+                    self._change(job, message=WAITING_FOR_ADMISSION, progress=WAITING_FOR_ADMISSION)
+                    waiting_changed = True
                 continue
             candidates, waiting, a9_workers = self._dispatch_options(job, hosts)
             a9_pool_refused = False
@@ -1261,6 +1283,17 @@ class ScreenJobManager:
                         if not any(candidate_id == "local" for candidate_id, _ in candidates):
                             candidates.append(("local", "本機（A 類工作站容量不足備援）"))
                     continue
+                if lease is None:
+                    try:
+                        admitted.enter_context(self.admission.work_lease("screen-job-dispatch"))
+                        lease = True
+                    except RuntimeError:     # AdmissionClosed, or unreadable gate state (fails closed)
+                        lease = False
+                        self.worker_slots.release(wid, "screen", job_id=job["id"])
+                        if job["message"] != WAITING_FOR_ADMISSION:
+                            self._change(job, message=WAITING_FOR_ADMISSION, progress=WAITING_FOR_ADMISSION)
+                            waiting_changed = True
+                        break
                 previous, clock = copy.deepcopy(job), self._clock.get(job["id"])
                 description = (f"{label}，目前沒有可用工作站" if wid == "local"
                                and job["worker_requested"] == "auto" and not a9_pool_refused else label)

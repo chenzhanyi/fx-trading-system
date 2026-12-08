@@ -713,7 +713,8 @@ def test_quiesce_snapshot_includes_queued_generation_and_remote_optimizer_work(t
 
     class Screen:
         def listing(self):
-            return {"jobs": []}
+            return {"jobs": [{"id": "sq", "code": "SQ1", "state": "queued"},
+                             {"id": "sr", "code": "SR1", "state": "running"}]}
 
     class Jobs:
         def list(self):
@@ -742,7 +743,9 @@ def test_quiesce_snapshot_includes_queued_generation_and_remote_optimizer_work(t
     assert not [row for row in rows if row["kind"] == "generation"]
     remote = next(row for row in rows if row.get("run_id") == "remote-run")
     assert remote["kind"] == "optimizer" and remote["worker"] == "home" and remote["state"] == "running"
-    assert sum(row["kind"] == "optimizer" for row in rows) == 2
+    # 排隊的調優案例只經准入閘門開始，排空期間不會開跑且留在 batch.json，重啟後接續：不擋停止（2026-12-09）。
+    assert [row["case_id"] for row in rows if row["kind"] == "optimizer"] == ["02"]
+    assert [row["id"] for row in rows if row["kind"] == "screen"] == ["sr"]
     manager = BatchOperations(repo_root=tmp_path, state_root=tmp_path / "state",
                               reports_root=tmp_path / "reports")
     manager._manifest_rows = lambda: []
