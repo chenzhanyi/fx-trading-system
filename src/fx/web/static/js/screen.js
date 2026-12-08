@@ -427,8 +427,25 @@
     return h("span", null, button, msg);
   }
 
+  const tuningBusy = (worker) => worker.occupancy === "optimize" || (worker.tuning?.active || 0) > 0;
+  const TUNING_STATE = { queued: "排隊中", paused: "已暫停" };
+
+  // 調優那行：口徑同篩選（進行數／上限），每批列出策略、版本與已完成的組數
+  function tuningLines(worker) {
+    const tuning = worker.tuning;
+    if (!tuning?.batches?.length) return [];
+    const head = h("span.small.muted", null, `調優 ${tuning.active}/${tuning.slots}` +
+      (tuning.queued ? ` · 排隊 ${tuning.queued} 批` : ""));
+    return [head, ...tuning.batches.map((batch) => h("a.small", { href: strategyLink(batch.code),
+      "data-focus-key": `screen-worker-tune-${batch.id}` },
+      `${batch.code} v${batch.version} · 第 ${batch.done}/${batch.total} 組` +
+      (TUNING_STATE[batch.state] ? ` · ${TUNING_STATE[batch.state]}` : "") +
+      (batch.message ? ` · ${batch.message}` : "")))];
+  }
+
   function workerLimitText(worker) {
     if (lowMemory(worker) && worker.admission_text) return worker.admission_text;
+    if (tuningBusy(worker) && !(worker.active_screens > 0)) return "調優進行中，這台暫不接新的篩選";
     const blocked = worker.blocked;
     if (blocked?.reason === "shadow") return `影子管道 ${blocked.shadow_count} 條運行中，暫無篩選名額`;
     if (blocked?.reason !== "memory") return "";
@@ -447,7 +464,7 @@
       const active = worker.active_screens ?? stationJobs.length;
       const screening = active > 0 || worker.occupancy === "screen";
       const low = worker.state === "ready" && lowMemory(worker);
-      const label = screening ? "篩選中" : worker.occupancy === "optimize" ? "調優中"
+      const label = screening ? "篩選中" : tuningBusy(worker) ? "調優中"
         : worker.occupancy === "shadow" ? "影子運行占滿" : worker.occupancy === "memory" || low ? "記憶體不足" : workerState(worker);
       const limitText = workerLimitText(worker);
       const tone = screening || worker.state === "busy" ? "run" : low ? "warn" : worker.available ? "ok" : "idle";
@@ -457,6 +474,7 @@
           (worker.free_slots == null ? "" : ` · 可再接 ${worker.free_slots} 項`)) : null,
         stationJobs.map((job) => h("a.small", { href: strategyLink(job.code), "data-focus-key": `screen-worker-job-${job.id}` },
           `${job.code} v${job.version}`)),
+        tuningLines(worker),
         limitText ? h("span.small.muted", null, limitText) : null);
     }));
   }

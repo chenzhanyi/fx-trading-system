@@ -25,6 +25,13 @@ from . import cache
 
 
 VERSION = "1.0.0"
+# 「遠程更新」只換後端代碼、不換桌面客戶端，VERSION 不會變；客戶端顯示的版本要帶上
+# 後端代碼指紋（整個 src/fx），否則更新前後都是 v1.0.0；另回報控制端判「待更新」用的引擎指紋（stratgen.freeze.DEP_FILES）。
+ENGINE_FILES = ("src/fx/indicators.py", "src/fx/backtest/strategy.py", "src/fx/backtest/engine.py",
+                "src/fx/backtest/gate.py", "src/fx/backtest/costs.py", "src/fx/data/resample.py")
+_CODE_ROOT = Path(__file__).resolve().parents[3]
+_engine_cache: tuple | None = None
+_backend_cache: tuple | None = None
 HEARTBEAT_FILE = "controller-seen.json"
 LEASE_FILE = "cache-use.json"
 MIGRATION_FILE = "cache-migration.json"
@@ -713,6 +720,59 @@ def _usage_fields(root: Path, data_dir: Path, now: datetime, *, refresh: bool) -
             "cache_usage_updated_at": computed.isoformat(), "cache_usage_age_seconds": age}
 
 
+def engine_sha256(code_root: Path | None = None) -> str | None:
+    """同 stratgen.freeze.deps_sha256()['combined']；檔案缺一即 None。按 (mtime, size) 快取。"""
+    global _engine_cache
+    base = Path(code_root) if code_root is not None else _CODE_ROOT
+    try:
+        stamp = tuple((st.st_mtime_ns, st.st_size) for st in ((base / f).stat() for f in ENGINE_FILES))
+    except OSError:
+        return None
+    key = (str(base), stamp)
+    if _engine_cache is not None and _engine_cache[0] == key:
+        return _engine_cache[1]
+    import hashlib
+    try:
+        files = {f: hashlib.sha256((base / f).read_bytes()).hexdigest() for f in ENGINE_FILES}
+    except OSError:
+        return None
+    combined = hashlib.sha256("".join(f"{k}={v}\n" for k, v in files.items()).encode()).hexdigest()
+    _engine_cache = (key, combined)
+    return combined
+
+
+def backend_sha256(code_root: Path | None = None) -> str | None:
+    """整個後端 src/fx/**/*.py（相對路徑+內容）的指紋：遠程更新送的就是這些檔，任何一檔換了都會變。"""
+    global _backend_cache
+    base = Path(code_root) if code_root is not None else _CODE_ROOT
+    package = base / "src" / "fx"
+    try:
+        files = sorted(p for p in package.rglob("*.py") if "__pycache__" not in p.parts)
+        stamp = tuple((p.relative_to(base).as_posix(), p.stat().st_mtime_ns, p.stat().st_size) for p in files)
+    except OSError:
+        return None
+    if not files:
+        return None
+    key = (str(base), stamp)
+    if _backend_cache is not None and _backend_cache[0] == key:
+        return _backend_cache[1]
+    import hashlib
+    digest = hashlib.sha256()
+    try:
+        for p in files:
+            digest.update(p.relative_to(base).as_posix().encode() + b"=")
+            digest.update(hashlib.sha256(p.read_bytes()).hexdigest().encode() + b"\n")
+    except OSError:
+        return None
+    _backend_cache = (key, digest.hexdigest())
+    return _backend_cache[1]
+
+
+def version_text(code_root: Path | None = None) -> str:
+    code = backend_sha256(code_root)
+    return VERSION if code is None else f"{VERSION} · 代碼 {code[:8]}"
+
+
 def _status(root: Path, settings: dict, *, walk: bool = False, refresh: bool = True) -> dict:
     data_dir = _data_dir(root, settings)
     policy = load_policy(root)
@@ -728,7 +788,8 @@ def _status(root: Path, settings: dict, *, walk: bool = False, refresh: bool = T
             "resource_limits_enabled": policy["enabled"], "controller_last_seen": last_seen,
             "connected": connected, "active_tasks": _active_tasks(root, now), **usage,
             "migrating": (root / MIGRATION_FILE).exists(),
-            "hostname": socket.gethostname(), "version": VERSION}
+            "hostname": socket.gethostname(), "version": version_text(),
+            "engine_sha256": engine_sha256(), "backend_sha256": backend_sha256()}
 
 
 def status(root: Path) -> dict:

@@ -192,6 +192,28 @@ def admission_text(admission) -> str | None:
     return "記憶體餘量不足" + (f"（{raw[:200]}）" if isinstance(raw, str) and raw else "")
 
 
+TUNING_SLOTS = 1  # 每個執行位置同時只跑一批調優（算力池 optimize 上限），調優期間不接篩選
+
+
+def with_tuning(workers, tune_summary) -> list:
+    """把調優批次（執行中、排隊、暫停）掛到各工作站卡片上；口徑同篩選那行：進行數／上限與每批進度。"""
+    active = (tune_summary or {}).get("active") or []
+    rows = []
+    for worker in workers:
+        if worker.get("id") == "auto":
+            rows.append(worker)
+            continue
+        batches = [{"id": b.get("id"), "code": b.get("strategy"), "version": b.get("version"),
+                    "state": b.get("status"), "done": b.get("cases_done"), "total": b.get("cases_total"),
+                    "message": b.get("message") or None}
+                   for b in active if (b.get("worker") or "local") == worker.get("id")]
+        running = sum(b["state"] == "running" for b in batches)
+        rows.append({**worker, "tuning": {"active": running, "slots": TUNING_SLOTS,
+                                          "queued": sum(b["state"] == "queued" for b in batches),
+                                          "batches": batches}})
+    return rows
+
+
 def _low_memory(host):
     return f"工作站 {host['id']} 已連線但{admission_text(host['admission'])}"
 

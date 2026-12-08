@@ -1654,7 +1654,9 @@ class Handler(BaseHTTPRequestHandler):
         result["jobs"] = active + sorted(recent + history, key=lambda row: row["finished"] or "", reverse=True)[:RECENT]
         result["summary"]["done"] += len(history)
         result["summary"]["total"] += len(history)
-        return {**result, "workers": manager.workers(), "strategies": strategies,
+        from .screen_jobs import with_tuning
+        return {**result, "workers": with_tuning(manager.workers(), self.server.optimizer.summary()),
+                "strategies": strategies,
                 "auto_dispatch": self.server.auto_screen_status()}
 
     def _static(self, path: str):

@@ -165,7 +165,8 @@ class Optimizer:
             for b in rows:
                 cases = b.get("cases") or []
                 active.append({
-                    "strategy": b.get("strategy"), "name": b.get("strategy"), "status": b.get("status"),
+                    "id": b.get("id"), "strategy": b.get("strategy"), "name": b.get("strategy"),
+                    "version": b.get("version"), "status": b.get("status"),
                     "worker": b.get("worker"),
                     "cases_done": sum(c.get("status") in ("done", "failed") for c in cases),
                     "cases_total": len(cases), "message": b.get("message"),
