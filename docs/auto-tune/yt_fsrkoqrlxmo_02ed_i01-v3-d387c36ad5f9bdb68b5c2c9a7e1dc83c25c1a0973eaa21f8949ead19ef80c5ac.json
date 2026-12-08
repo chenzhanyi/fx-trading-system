@@ -1,0 +1,76 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_fsrkoqrlxmo_02ed_i01-v3-d387c36ad5f9bdb68b5c2c9a7e1dc83c25c1a0973eaa21f8949ead19ef80c5ac",
+  "strategies": [
+    {
+      "code": "yt_fsrkoqrlxmo_02ed_i01",
+      "version": 3,
+      "sheet_sha256": "8cc8435f0583261ea2c047da06e4ba9e7fec6897b793f9d3d938c1efa74589dd",
+      "code_sha256": "bb952ec0c2f44fb306aa5137106feb1aa023db87e0610394ad96784371f30eec",
+      "symbol": "EURUSD",
+      "core": {
+        "fractal_side": [
+          2,
+          3,
+          4
+        ],
+        "atr_period": [
+          10,
+          14,
+          20
+        ],
+        "atr_min": [
+          0.8,
+          1.0,
+          1.2
+        ]
+      },
+      "non_core_scan": {
+        "atr_max": [
+          1.6,
+          2.0,
+          2.4
+        ],
+        "stop_atr": [
+          0.75,
+          1.0,
+          1.25
+        ],
+        "reward_risk": [
+          0.75,
+          1.0,
+          1.5
+        ],
+        "position_fraction": [
+          0.5,
+          0.75,
+          1.0
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "fractal_side": "原文",
+        "atr_period": "原文",
+        "atr_min": "原文",
+        "atr_max": "原文",
+        "stop_atr": "原文",
+        "reward_risk": "原文",
+        "position_fraction": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "eb22258a3e0de63ff78a066e1542160868cd65db0f0ef7a8b73748e7487be7d3"
+}
