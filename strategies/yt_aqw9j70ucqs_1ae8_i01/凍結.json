@@ -1,11 +1,11 @@
 {
  "code": "yt_aqw9j70ucqs_1ae8_i01",
  "current": {
-  "version": 1,
-  "date": "2026-12-02",
-  "frozen_at": "2026-12-02T06:08:51.889337+00:00",
-  "sheet_sha256": "1d42a3d500974d69294f34c751cd04d6ef104b8b2b4f933abfd6a2c86fca7dce",
-  "code_sha256": "151b5d1289dcb598f244529c20d89393f544ee4c718730d9a41186d9c0e3a698",
+  "version": 2,
+  "date": "2026-12-08",
+  "frozen_at": "2026-12-08T16:10:12.299063+00:00",
+  "sheet_sha256": "924daa2fdbb67054283061f11df1508aab6c55be2401f361d54fa30dcaae8fbc",
+  "code_sha256": "60663ca577219f8c4474481a7f8eb26d1cee1733e3e158edf08ad5c30561b1fb",
   "rule_ids": [
    "D1",
    "D2",
@@ -24,6 +24,7 @@
    "F2",
    "F3",
    "P1",
+   "Q1",
    "S1",
    "S2",
    "S3",
@@ -31,7 +32,7 @@
    "X2",
    "X3"
   ],
-  "verify_time": "2026-12-02T06:08:51+00:00",
+  "verify_time": "2026-12-08T16:10:12+00:00",
   "deps": {
    "files": {
     "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
@@ -49,6 +50,121 @@
    "end": "2020-01-01T00:00:00+00:00",
    "warmup_from": "2016-12-02T00:00:00+00:00",
    "m1_rows": 1149782
+  },
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  },
+  "screen_v2": {
+   "family_id": "main_aqw9j70ucqs_i01_71d341b0d762",
+   "classification": "B",
+   "family_source_evidence": {
+    "references": [
+     {
+      "uri": "original-idea:strategies/yt_aqw9j70ucqs_1ae8_i01/來源/01-原始說明.md",
+      "sha256": "6d38a1922aaad5ba9416d70b1e732dad511f0ad564f56b7724b8b820cee257af"
+     }
+    ],
+    "source_type": "generated_original_idea",
+    "family_id": "main_aqw9j70ucqs_i01_71d341b0d762"
+   },
+   "source_evidence": {
+    "references": [
+     {
+      "uri": "rule-sheet:strategies/yt_aqw9j70ucqs_1ae8_i01/規則單.md",
+      "sha256": "ef65d134e488b626e10eeb67f69d79d52d76db458600b73bc2b7ed39abb195c8"
+     },
+     {
+      "uri": "strategy:strategies/yt_aqw9j70ucqs_1ae8_i01/strategy.py",
+      "sha256": "60663ca577219f8c4474481a7f8eb26d1cee1733e3e158edf08ad5c30561b1fb"
+     },
+     {
+      "uri": "generation-state:strategies/yt_aqw9j70ucqs_1ae8_i01/流程狀態.json",
+      "sha256": "bc13a1849a24282cd2e0b96eb23b86aa851bcaa232e158162c4c1e0c9e96192f"
+     },
+     {
+      "uri": "original-idea:strategies/yt_aqw9j70ucqs_1ae8_i01/來源/01-原始說明.md",
+      "sha256": "6d38a1922aaad5ba9416d70b1e732dad511f0ad564f56b7724b8b820cee257af"
+     },
+     {
+      "uri": "verify-record:strategies/yt_aqw9j70ucqs_1ae8_i01/校驗記錄.json",
+      "sha256": "e42e3a0af66b48450b3ac368dcc258e7b214a78209e61fecb3a9efd853ac4b90"
+     }
+    ],
+    "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
+    "controlled_steps": [
+     "sheet",
+     "sheet",
+     "sheet",
+     "impl",
+     "review",
+     "freeze",
+     "tunable",
+     "tunable",
+     "tunable",
+     "tunable"
+    ],
+    "tunable_parameters": true,
+    "historical_tuning": false,
+    "tunable_parameter_names": [
+     "asia_start_hour",
+     "asia_end_hour",
+     "london_start_hour",
+     "london_end_hour",
+     "swing_side_bars",
+     "h4_window",
+     "m5_structure_window",
+     "stop_buffer",
+     "size_factor"
+    ],
+    "optimizer_history": null,
+    "a_to_b_migration": {
+     "schema": "tunable_range_migration_v1",
+     "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+     "from_kind": "legacy",
+     "from_version": 1,
+     "to_version": 2,
+     "from_sheet_sha256": "1d42a3d500974d69294f34c751cd04d6ef104b8b2b4f933abfd6a2c86fca7dce",
+     "from_code_sha256": "151b5d1289dcb598f244529c20d89393f544ee4c718730d9a41186d9c0e3a698",
+     "ranges": {
+      "asia_end_hour": "0–2",
+      "asia_start_hour": "19–21",
+      "h4_window": "42–84",
+      "london_end_hour": "5–7",
+      "london_start_hour": "2–4",
+      "m5_structure_window": "12–36",
+      "size_factor": "0.5–1.0",
+      "stop_buffer": "0.1–0.5",
+      "swing_side_bars": "1–3"
+     },
+     "notes": {
+      "asia_end_hour": "讓亞盤最晚延至當日 EST 02:00，與倫敦盤最早起點銜接。",
+      "asia_start_hour": "以前一日 EST 20:00 為中心前後各一小時，所有組合均保留跨午夜的亞盤區間。",
+      "h4_window": "按每個完整交易日六根 H4 計，涵蓋七至十四個交易日的方向及未測區。",
+      "london_end_hour": "讓倫敦盤最晚延至 EST 07:00，與紐約入場時窗至少相隔一小時。",
+      "london_start_hour": "在當日 EST 02:00 至 04:00 取整點，最晚起點與最早終點仍相隔一小時。",
+      "m5_structure_window": "涵蓋清掃前一至三小時的 M5 結構，包含原定兩小時。",
+      "size_factor": "使用基礎倉位的半額至全額，符合引擎只允許按比例縮小的限制。",
+      "stop_buffer": "涵蓋 EURUSD 一至五個最小報價增量，維持區域外沿之外的初始止損。",
+      "swing_side_bars": "擺點中心兩側各比較一至三根，沿用同一套 H4 與 M5 確認算法。"
+     },
+     "date": "2026-12-08",
+     "validation_seen": false,
+     "original_screening": {
+      "screened": false,
+      "validation_seen": false
+     },
+     "counts_toward_upgrade_limit": false,
+     "sheet_sha256": "924daa2fdbb67054283061f11df1508aab6c55be2401f361d54fa30dcaae8fbc",
+     "code_sha256": "60663ca577219f8c4474481a7f8eb26d1cee1733e3e158edf08ad5c30561b1fb",
+     "trades_sha256": "d28defc1323eb89c7648aa4a8c18730ce37b3633528e7572f12a2d4737eed338",
+     "verify_range": [
+      "2017-01-01T00:00:00+00:00",
+      "2020-01-01T00:00:00+00:00"
+     ]
+    }
+   },
+   "source_evidence_sha256": "3361738304b616859f44508ffb66a3faf3be6c0e6569a0ac334896a6a2feec54"
   }
  },
  "history": [
@@ -101,6 +217,173 @@
     "end": "2020-01-01T00:00:00+00:00",
     "warmup_from": "2016-12-02T00:00:00+00:00",
     "m1_rows": 1149782
+   }
+  },
+  {
+   "version": 2,
+   "date": "2026-12-08",
+   "frozen_at": "2026-12-08T16:10:12.299063+00:00",
+   "sheet_sha256": "924daa2fdbb67054283061f11df1508aab6c55be2401f361d54fa30dcaae8fbc",
+   "code_sha256": "60663ca577219f8c4474481a7f8eb26d1cee1733e3e158edf08ad5c30561b1fb",
+   "rule_ids": [
+    "D1",
+    "D2",
+    "D3",
+    "D4",
+    "D5",
+    "D6",
+    "D7",
+    "E1",
+    "E2",
+    "E3",
+    "E4",
+    "E5",
+    "E6",
+    "F1",
+    "F2",
+    "F3",
+    "P1",
+    "Q1",
+    "S1",
+    "S2",
+    "S3",
+    "X1",
+    "X2",
+    "X3"
+   ],
+   "verify_time": "2026-12-08T16:10:12+00:00",
+   "deps": {
+    "files": {
+     "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
+     "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+     "src/fx/backtest/engine.py": "021b5d5b15d14c2dc5a5dc950d38b205818df00d5d2700ddf9ad3b590f3e4ede",
+     "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+     "src/fx/backtest/costs.py": "a942704f6200bef5b054ec5fea74a52438a36a3791d8413902a4158d499c0631",
+     "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+    },
+    "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c"
+   },
+   "trades_sha256": "d28defc1323eb89c7648aa4a8c18730ce37b3633528e7572f12a2d4737eed338",
+   "data_range": {
+    "start": "2017-01-01T00:00:00+00:00",
+    "end": "2020-01-01T00:00:00+00:00",
+    "warmup_from": "2016-12-02T00:00:00+00:00",
+    "m1_rows": 1149782
+   },
+   "verification_sizing": {
+    "mode": "risk",
+    "risk_pct": 1.0
+   },
+   "screen_v2": {
+    "family_id": "main_aqw9j70ucqs_i01_71d341b0d762",
+    "classification": "B",
+    "family_source_evidence": {
+     "references": [
+      {
+       "uri": "original-idea:strategies/yt_aqw9j70ucqs_1ae8_i01/來源/01-原始說明.md",
+       "sha256": "6d38a1922aaad5ba9416d70b1e732dad511f0ad564f56b7724b8b820cee257af"
+      }
+     ],
+     "source_type": "generated_original_idea",
+     "family_id": "main_aqw9j70ucqs_i01_71d341b0d762"
+    },
+    "source_evidence": {
+     "references": [
+      {
+       "uri": "rule-sheet:strategies/yt_aqw9j70ucqs_1ae8_i01/規則單.md",
+       "sha256": "ef65d134e488b626e10eeb67f69d79d52d76db458600b73bc2b7ed39abb195c8"
+      },
+      {
+       "uri": "strategy:strategies/yt_aqw9j70ucqs_1ae8_i01/strategy.py",
+       "sha256": "60663ca577219f8c4474481a7f8eb26d1cee1733e3e158edf08ad5c30561b1fb"
+      },
+      {
+       "uri": "generation-state:strategies/yt_aqw9j70ucqs_1ae8_i01/流程狀態.json",
+       "sha256": "bc13a1849a24282cd2e0b96eb23b86aa851bcaa232e158162c4c1e0c9e96192f"
+      },
+      {
+       "uri": "original-idea:strategies/yt_aqw9j70ucqs_1ae8_i01/來源/01-原始說明.md",
+       "sha256": "6d38a1922aaad5ba9416d70b1e732dad511f0ad564f56b7724b8b820cee257af"
+      },
+      {
+       "uri": "verify-record:strategies/yt_aqw9j70ucqs_1ae8_i01/校驗記錄.json",
+       "sha256": "e42e3a0af66b48450b3ac368dcc258e7b214a78209e61fecb3a9efd853ac4b90"
+      }
+     ],
+     "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
+     "controlled_steps": [
+      "sheet",
+      "sheet",
+      "sheet",
+      "impl",
+      "review",
+      "freeze",
+      "tunable",
+      "tunable",
+      "tunable",
+      "tunable"
+     ],
+     "tunable_parameters": true,
+     "historical_tuning": false,
+     "tunable_parameter_names": [
+      "asia_start_hour",
+      "asia_end_hour",
+      "london_start_hour",
+      "london_end_hour",
+      "swing_side_bars",
+      "h4_window",
+      "m5_structure_window",
+      "stop_buffer",
+      "size_factor"
+     ],
+     "optimizer_history": null,
+     "a_to_b_migration": {
+      "schema": "tunable_range_migration_v1",
+      "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+      "from_kind": "legacy",
+      "from_version": 1,
+      "to_version": 2,
+      "from_sheet_sha256": "1d42a3d500974d69294f34c751cd04d6ef104b8b2b4f933abfd6a2c86fca7dce",
+      "from_code_sha256": "151b5d1289dcb598f244529c20d89393f544ee4c718730d9a41186d9c0e3a698",
+      "ranges": {
+       "asia_end_hour": "0–2",
+       "asia_start_hour": "19–21",
+       "h4_window": "42–84",
+       "london_end_hour": "5–7",
+       "london_start_hour": "2–4",
+       "m5_structure_window": "12–36",
+       "size_factor": "0.5–1.0",
+       "stop_buffer": "0.1–0.5",
+       "swing_side_bars": "1–3"
+      },
+      "notes": {
+       "asia_end_hour": "讓亞盤最晚延至當日 EST 02:00，與倫敦盤最早起點銜接。",
+       "asia_start_hour": "以前一日 EST 20:00 為中心前後各一小時，所有組合均保留跨午夜的亞盤區間。",
+       "h4_window": "按每個完整交易日六根 H4 計，涵蓋七至十四個交易日的方向及未測區。",
+       "london_end_hour": "讓倫敦盤最晚延至 EST 07:00，與紐約入場時窗至少相隔一小時。",
+       "london_start_hour": "在當日 EST 02:00 至 04:00 取整點，最晚起點與最早終點仍相隔一小時。",
+       "m5_structure_window": "涵蓋清掃前一至三小時的 M5 結構，包含原定兩小時。",
+       "size_factor": "使用基礎倉位的半額至全額，符合引擎只允許按比例縮小的限制。",
+       "stop_buffer": "涵蓋 EURUSD 一至五個最小報價增量，維持區域外沿之外的初始止損。",
+       "swing_side_bars": "擺點中心兩側各比較一至三根，沿用同一套 H4 與 M5 確認算法。"
+      },
+      "date": "2026-12-08",
+      "validation_seen": false,
+      "original_screening": {
+       "screened": false,
+       "validation_seen": false
+      },
+      "counts_toward_upgrade_limit": false,
+      "sheet_sha256": "924daa2fdbb67054283061f11df1508aab6c55be2401f361d54fa30dcaae8fbc",
+      "code_sha256": "60663ca577219f8c4474481a7f8eb26d1cee1733e3e158edf08ad5c30561b1fb",
+      "trades_sha256": "d28defc1323eb89c7648aa4a8c18730ce37b3633528e7572f12a2d4737eed338",
+      "verify_range": [
+       "2017-01-01T00:00:00+00:00",
+       "2020-01-01T00:00:00+00:00"
+      ]
+     }
+    },
+    "source_evidence_sha256": "3361738304b616859f44508ffb66a3faf3be6c0e6569a0ac334896a6a2feec54"
    }
   }
  ]

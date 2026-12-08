@@ -18,8 +18,9 @@ DEFAULTS = {
     "h4_window": 60,
     "m5_structure_window": 24,
     "stop_buffer": 0.1,
-    "size_factor": 1,
+    "size_factor": 1.0,
 }
+RANGES = {'asia_start_hour': (19, 21), 'asia_end_hour': (0, 2), 'london_start_hour': (2, 4), 'london_end_hour': (5, 7), 'swing_side_bars': (1, 3), 'h4_window': (42, 84), 'm5_structure_window': (12, 36), 'stop_buffer': (0.1, 0.5), 'size_factor': (0.5, 1.0)}
 
 HOUR = np.timedelta64(1, "h")
 DAY = np.timedelta64(1, "D")
@@ -219,10 +220,22 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if type(value) not in (int, float) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 的固定值為 {DEFAULTS[name]!r}")
         self.params = DEFAULTS.copy()
+        for name, value in params.items():
+            if name not in RANGES:
+                default = DEFAULTS[name]
+                allowed_types = (bool,) if type(default) is bool else (int, float)
+                if type(value) not in allowed_types or value != default:
+                    raise ValueError(f"{name} 的固定值為 {default!r}")
+                continue
+
+            lower, upper = RANGES[name]
+            allowed_types = (int, float)
+            if type(lower) is int and type(upper) is int:
+                allowed_types = (int,)
+            if type(value) not in allowed_types or not lower <= value <= upper:
+                raise ValueError(f"{name} 的值 {value!r} 不符合 {lower}–{upper} 的型別或範圍")
+            self.params[name] = value
         self.m5_need = max(self.params["m5_structure_window"], int(H4_STEP // M5_STEP)) + 1
         self.h1_need = int(DAY // HOUR) - self.params["asia_start_hour"] + self.params["ny_end_hour"]
         self.m15_need = (self.params["ny_end_hour"] - self.params["london_start_hour"]) * int(HOUR // M15_STEP)
@@ -512,3 +525,4 @@ class Strategy:
         if body_direction(candle) == -direction:
             sequence.opposing = candle  # [D7] OB 只納入突破前的 K 線。
         return None
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c

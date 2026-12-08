@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_aqw9j70ucqs_1ae8_i01.md",
  "created": "2026-12-01T14:21:15+00:00",
- "state": "tunable_failed",
- "state_note": "AI 沒有給出允許範圍：讀取 strategies/yt_aqw9j70ucqs_1ae8_i01/規則單.md 的 shell 程序建立失敗（No such file or directory (os error 2)），無法核對凍結規則。",
- "last_step": "tunable",
+ "state": "frozen",
+ "state_note": "已轉成可調參數 v2（asia_end_hour 0–2、asia_start_hour 19–21、h4_window 42–84、london_end_hour 5–7、london_start_hour 2–4、m5_structure_window 12–36、size_factor 0.5–1.0、stop_buffer 0.1–0.5、swing_side_bars 1–3），預設值下成交與原版逐筆相同；接著自動登記調參",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -484,6 +484,77 @@
    "num_turns": null,
    "ai_seconds": 19.4,
    "denials": 0
+  },
+  {
+   "n": 11,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T16:03:11+00:00",
+   "finished": "2026-12-08T16:10:12+00:00",
+   "seconds": 421.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（asia_end_hour 0–2、asia_start_hour 19–21、h4_window 42–84、london_end_hour 5–7、london_start_hour 2–4、m5_structure_window 12–36、size_factor 0.5–1.0、stop_buffer 0.1–0.5、swing_side_bars 1–3），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "11-tunable-20261208-160311",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7033,
+     "staged_sha256": "6d38a1922aaad5ba9416d70b1e732dad511f0ad564f56b7724b8b820cee257af",
+     "archive_sha256": "facde70d79179f3db7e59e7e8c84642732565bb3654bd8aabf4003ba7b80d169",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 81542,
+      "cached_input_tokens": 62080,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3092,
+      "reasoning_output_tokens": 2134
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 72.0,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 203580,
+      "cached_input_tokens": 169984,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2721,
+      "reasoning_output_tokens": 1694
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 70.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 285122,
+    "cached_input_tokens": 232064,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 5813,
+    "reasoning_output_tokens": 3828
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 142.1,
+   "denials": 0
   }
  ],
  "lint": {
@@ -591,13 +662,86 @@
   "prepared_sha256": "6d38a1922aaad5ba9416d70b1e732dad511f0ad564f56b7724b8b820cee257af",
   "prepared_size_bytes": 7033
  },
- "updated": "2026-12-08T14:36:24+00:00",
+ "updated": "2026-12-08T16:10:12+00:00",
  "queued_step": null,
- "resume_state": "frozen",
- "resume_note": "轉調參已自動重試 2 次仍未成功，原凍結版本保留：參數 size_factor 是整數參數，範圍兩端也要寫整數",
+ "resume_state": "tunable_failed",
+ "resume_note": "AI 沒有給出允許範圍：讀取 strategies/yt_aqw9j70ucqs_1ae8_i01/規則單.md 的 shell 程序建立失敗（No such file or directory (os error 2)），無法核對凍結規則。",
  "running_step": null,
  "gap_reasons": [],
  "rerun_note": null,
  "auto_next_at": null,
- "tunable_blocked": null
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "1d42a3d500974d69294f34c751cd04d6ef104b8b2b4f933abfd6a2c86fca7dce",
+  "from_code_sha256": "151b5d1289dcb598f244529c20d89393f544ee4c718730d9a41186d9c0e3a698",
+  "ranges": {
+   "asia_end_hour": "0–2",
+   "asia_start_hour": "19–21",
+   "h4_window": "42–84",
+   "london_end_hour": "5–7",
+   "london_start_hour": "2–4",
+   "m5_structure_window": "12–36",
+   "size_factor": "0.5–1.0",
+   "stop_buffer": "0.1–0.5",
+   "swing_side_bars": "1–3"
+  },
+  "notes": {
+   "asia_end_hour": "讓亞盤最晚延至當日 EST 02:00，與倫敦盤最早起點銜接。",
+   "asia_start_hour": "以前一日 EST 20:00 為中心前後各一小時，所有組合均保留跨午夜的亞盤區間。",
+   "h4_window": "按每個完整交易日六根 H4 計，涵蓋七至十四個交易日的方向及未測區。",
+   "london_end_hour": "讓倫敦盤最晚延至 EST 07:00，與紐約入場時窗至少相隔一小時。",
+   "london_start_hour": "在當日 EST 02:00 至 04:00 取整點，最晚起點與最早終點仍相隔一小時。",
+   "m5_structure_window": "涵蓋清掃前一至三小時的 M5 結構，包含原定兩小時。",
+   "size_factor": "使用基礎倉位的半額至全額，符合引擎只允許按比例縮小的限制。",
+   "stop_buffer": "涵蓋 EURUSD 一至五個最小報價增量，維持區域外沿之外的初始止損。",
+   "swing_side_bars": "擺點中心兩側各比較一至三根，沿用同一套 H4 與 M5 確認算法。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": false,
+  "original_screening": {
+   "screened": false,
+   "validation_seen": false
+  },
+  "counts_toward_upgrade_limit": false,
+  "sheet_sha256": "924daa2fdbb67054283061f11df1508aab6c55be2401f361d54fa30dcaae8fbc",
+  "code_sha256": "60663ca577219f8c4474481a7f8eb26d1cee1733e3e158edf08ad5c30561b1fb",
+  "trades_sha256": "d28defc1323eb89c7648aa4a8c18730ce37b3633528e7572f12a2d4737eed338",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_aqw9j70ucqs_1ae8_i01",
+  "symbol": "EURUSD",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "asia_end_hour": "0–2",
+   "asia_start_hour": "19–21",
+   "h4_window": "42–84",
+   "london_end_hour": "5–7",
+   "london_start_hour": "2–4",
+   "m5_structure_window": "12–36",
+   "size_factor": "0.5–1.0",
+   "stop_buffer": "0.1–0.5",
+   "swing_side_bars": "1–3"
+  },
+  "validation_seen": false,
+  "reason_doc": null,
+  "reason_commit": null,
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_aqw9j70ucqs_1ae8_i01/20261208T160423710785Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }
