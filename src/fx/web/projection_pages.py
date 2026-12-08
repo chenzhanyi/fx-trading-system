@@ -54,7 +54,9 @@ def _task_rows(app, server=None):
                          "finished_at": None, "current_phase": None, "running_step": None,
                          "queued_step": None, "awaiting_human": False, "questions": 0, "required": 0})
             continue
-        eff_state, review_invalid, replaced = Flow.effective_state(state, directory.name, superseded_map)
+        eff_state, review_invalid, replaced = (gen.display_state(state, directory, superseded_map) if gen is not None
+                                               and hasattr(gen, "display_state")
+                                               else Flow.effective_state(state, directory.name, superseded_map))
         stored_state = state.get("state")
         state_label = generation_label(state) if stored_state == "error" else STATE_LABEL.get(stored_state, "未知")
         qs = open_questions(directory) if state.get("state") in {"awaiting_ruling", "engine_gap"} else []
@@ -82,7 +84,7 @@ def _gen_state(row, now):
     s = row["state"]
     if s == "awaiting_ruling":
         state, reason, action = "action_required", "GEN_AWAITING_HUMAN", "提交規則單裁定"
-    elif s in {"impl_blocked", "review_mismatch", "engine_gap", "freezable"}:
+    elif s in {"impl_blocked", "review_mismatch", "review_unclear", "engine_gap", "freezable"}:
         state, reason, action = "action_required", f"GEN_{s.upper()}", "檢視此生成工作並決定下一步"
     elif s in {"sheet_failed", "impl_failed", "review_failed", "error", "interrupted", "quota"}:
         state, reason, action = "fault", f"GEN_{s.upper()}", "檢視生成工作狀態與錯誤"
@@ -90,7 +92,9 @@ def _gen_state(row, now):
         state, reason, action = "waiting", "GEN_QUEUED", "等待生成隊列處理"
     elif s == "running":
         state, reason, action = "normal", "GEN_RUNNING", "生成工作正在執行"
-    elif s in {"frozen", "cancelled", "skipped"}:
+    elif s == "ai_pending":
+        state, reason, action = "normal", "GEN_AI_PENDING", "AI 補完模式自動處理中，不需要你處理"
+    elif s in {"frozen", "cancelled", "skipped", "eliminated"}:
         state, reason, action = "normal", f"GEN_{s.upper()}", "檢視生成工作"
     else:
         state, reason, action = ("fault", "GEN_STATE_MISSING", "檢查生成工作流程狀態檔") if s == "state_corrupt" else ("unknown", "GEN_STATE_UNKNOWN", "確認生成工作狀態")
@@ -117,7 +121,7 @@ def _gen(app, now, server=None):
     states = [row["state"] for row in current_rows]
     return {"cards": cards, "summary": {"total": len(rows), "running": states.count("running"),
             "queued": states.count("queued"), "awaiting_human": sum(row["awaiting_human"] for row in current_rows),
-            "needs_you": sum(s in {"awaiting_ruling", "impl_blocked", "review_mismatch", "engine_gap", "freezable"} for s in states),
+            "needs_you": sum(s in {"awaiting_ruling", "impl_blocked", "review_mismatch", "review_unclear", "engine_gap", "freezable"} for s in states),
             "freezable": states.count("freezable"), "failed": sum(s in {"sheet_failed", "impl_failed", "review_failed", "error", "interrupted", "quota"} for s in states),
             "frozen": states.count("frozen"), "historical": sum(card.get("state") == "stale" for card in cards)}, "tasks": rows}
 

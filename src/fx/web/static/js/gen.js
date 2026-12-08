@@ -6,17 +6,18 @@
   const STEP = { sheet: "寫規則單", ruling: "併入裁定", impl: "寫實現", verify: "重新校驗", review: "抽查", freeze: "凍結" };
   const PROVIDER = { claude: "Claude Code CLI", codex: "Codex CLI" };
   const OUTCOME = { ok: "完成", error: "出錯", timeout: "超時", too_big: "輸出過大", cancelled: "已取消", quota: "額度用盡", no_start: "沒有啟動" };
-  const BAD = new Set(["sheet_failed", "engine_gap", "impl_blocked", "impl_failed", "review_mismatch", "review_failed", "interrupted", "cancelled", "quota", "error"]);
+  const BAD = new Set(["sheet_failed", "engine_gap", "impl_blocked", "impl_failed", "review_mismatch", "review_unclear", "review_failed", "interrupted", "cancelled", "quota", "error"]);
   const GOOD = new Set(["freezable", "frozen"]);
   const TFS = ["", "M1", "M5", "M15", "H1", "H4", "D1"];
   // 狀態分頁（控制台計劃 P1-5）：「需要你處理」與側欄徽章同一口徑（awaiting_ruling + 後端 GEN_NEEDS_YOU）
-  const NEEDS = new Set(["awaiting_ruling", "impl_blocked", "review_mismatch", "engine_gap", "freezable"]);
+  const NEEDS = new Set(["awaiting_ruling", "impl_blocked", "review_mismatch", "review_unclear", "engine_gap", "freezable"]);
   const FAILED = new Set(["sheet_failed", "impl_failed", "review_failed", "error", "interrupted", "quota"]);
   const TABS = [
     ["needs", "需要你處理", (r) => NEEDS.has(r.state) || r.sizing_review_candidate],
     ["failed", "失敗或中斷", (r) => FAILED.has(r.state)],
     ["regen", "可重新生成", (r) => /可重新生成/.test(r.state_label || "")],
     ["frozen", "已凍結", (r) => r.state === "frozen"],
+    ["eliminated", "已淘汰", (r) => r.state === "eliminated"],
     ["all", "全部", (r) => r.state !== "superseded"],
   ];
   // 已被取代的舊版本保留記錄（證明修訂先於成績），預設隱藏；打開開關才與當前分頁一起列出
@@ -723,7 +724,7 @@
       submit.disabled = !ta.value.trim();
       supplementStatus.textContent = submit.disabled ? "請輸入非空白補充內容後提交。" : "內容已填寫，可以提交補充裁定。";
     });
-    return h("div.group", { "data-user-editing": "true", "data-sizing-supplement": "true" }, h("h3", null, d.state === "impl_blocked" ? "寫實現時停下來的問題" : "補充裁定"),
+    return h("div.group", { "data-user-editing": "true", "data-sizing-supplement": "true" }, h("h3", null, d.state === "impl_blocked" ? "寫實現時停下來的問題" : d.state === "review_unclear" ? "抽查發現規則含糊" : "補充裁定"),
       issues.length ? h("ol", null, issues.map((x) => h("li", null, x))) : null,
       d.state === "engine_gap" ? h("p.small.muted", null, "有要求引擎目前做不到：" + (d.gap_questions || []).join("、") + "。如果改主意（例如去掉這條要求），在這裡寫明。") : null,
       ta, supplementStatus, h("div.toolbar", null, submit));
@@ -743,12 +744,18 @@
   function reviewBlock(d) {
     const r = d.review;
     const V = { 符合: "pos", 不符合: "neg", 算不出來: "muted" };
+    // 「算不出來」的原因：規則含糊（條款＋建議補完）或證據不足（缺什麼）
+    const rows = (r.verdicts || []).map((v) => Object.assign({}, v, { cause_text: v.cause === "規則含糊"
+      ? `規則含糊：${v.clause || ""}；建議補完：${v.suggestion || ""}`
+      : v.cause ? `${v.cause}${v.missing ? "：" + v.missing : ""}` : "" }));
+    const hasCause = rows.some((v) => v.cause_text);
     return h("div.group", { "data-sizing-review-evidence": "true" }, h("h3", null, "抽查"), r.overall ? h("p", null, r.overall) : null,
-      (r.verdicts || []).length ? FX.sortableTable([
+      rows.length ? FX.sortableTable([
         { key: "trade", label: "成交" },
         { key: "verdict", label: "結論", fmt: (v) => h("span." + (V[v] || "muted"), null, v) },
         { key: "reason", label: "理由" },
-      ], r.verdicts) : null,
+        ...(hasCause ? [{ key: "cause_text", label: "算不出來的原因" }] : []),
+      ], rows) : null,
       d.report ? h("details", { "data-refresh-key": "gen-review-report" }, h("summary", null, "抽查報告全文"), FX.md(d.report)) : null);
   }
   function timeline(steps) {

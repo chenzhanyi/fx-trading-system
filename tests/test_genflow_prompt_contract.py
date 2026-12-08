@@ -69,3 +69,23 @@ def test_review_deliveries_apply_filter_direction_and_only_ask_for_verdicts_in_r
         assert ("### 抽查結論交付" in instructions) is needs_report
         if not needs_report:
             assert "只交付核算腳本" in instructions and "不得產生 verdict" in delivered_task
+
+
+def test_review_prompts_explain_initial_row_direction_and_unknown_causes():
+    """實測：AI 腳本把 balance_timeline 的 initial 當成交而報錯；反手規則缺方向；算不出來沒有歸因。"""
+    prepare = review_calc.prepare_task("alpha", "sample.md")
+    conclusion = review_calc.evidence_task("alpha", "sample.md", "report.md", "", "", 0)
+    claude_task = prompts.task_review("alpha", "sample.md", "report.md")
+    system = prompts.system_prompt("review")
+    for text in (prepare, conclusion, claude_task, system):
+        assert '`type="initial"`' in text and "`trade_id=0`" in text and "不是成交" in text
+        assert "`direction`" in text and "`exit_reason`" in text and "trade_entries_columns" in text
+    for text in (conclusion, claude_task, system):
+        assert "`cause`" in text and "`\"規則含糊\"`" in text and "`\"證據不足\"`" in text
+        assert "`clause`" in text and "`suggestion`" in text and "`missing`" in text
+        assert "能判「符合」或「不符合」就不要標「算不出來」" in text
+        assert '"cause": "規則含糊"' in text and '"cause": "證據不足"' in text
+    assert "`suggestion`" not in prepare                    # 準備階段只寫腳本、不下結論
+    # Codex 準備階段的說明截到「抽查結論交付」之前：語義說明要在前面，歸因規則在後面
+    head, _, tail = system.partition("\n### 抽查結論交付\n")
+    assert '`type="initial"`' in head and "`suggestion`" in tail and "`suggestion`" not in head

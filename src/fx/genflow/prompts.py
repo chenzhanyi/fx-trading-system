@@ -188,7 +188,7 @@ def task_ruling(code: str, ruling_file: str, extra: str | None = None, ai_fill: 
 
 def task_ai_fill(code: str, ruling_file: str, extra: str | None, today: str) -> str:
     """AI 補完模式下規則單寫完仍有未決問題（或寫實現時停下來）：後端再調一次，讓它按批量授權補完。"""
-    more = f"\n寫實現的人提出的問題（JSON 字串，逐項對照原文）\n{json.dumps(extra, ensure_ascii=False)}\n" if extra else ""
+    more = f"\n前一步（寫實現停下來或抽查發現規則含糊）提出的問題（JSON 字串，逐項對照原文）\n{json.dumps(extra, ensure_ascii=False)}\n" if extra else ""
     return f"""# 任務：把用戶的批量授權併入規則單（策略代號 {code}）
 
 {_COMMON}
@@ -198,8 +198,9 @@ def task_ai_fill(code: str, ruling_file: str, extra: str | None, today: str) -> 
 `strategies/{code}/規則單.md` 裡還有沒補完的含糊處。用戶沒有逐題作答，而是批量授權由 AI 補完，授權說明在
 `strategies/{code}/來源/{ruling_file}`。請在 `strategies/{code}/規則單.md` 上：
 
-1. 把「未決問題」裡剩下的每一題按批量授權補完：選一個最貼近原文、最通行的做法改進規則，出處標〔AI補完〕，
-   在「AI 補完記錄」裡寫明原話、你的選擇和理由；補完後把這一題從「未決問題」刪掉（不移到裁定記錄，因為用戶沒有逐題裁定）。
+1. 把「未決問題」裡剩下的每一題，以及授權說明裡列出的每一處含糊條款（寫實現停下來報告的、或抽查發現算不出來的），按批量授權補完：
+   選一個最貼近原文、最通行的做法改寫相應規則，出處標〔AI補完〕，在「AI 補完記錄」裡寫明原話、你的選擇和理由；
+   抽查附有建議補完的，符合原文與引擎統一行為就採用，不符合就另選並寫明理由。補完後把相應題目從「未決問題」刪掉（不移到裁定記錄，因為用戶沒有逐題裁定）。
 2. 「未決問題」清空後寫「無」；「裁定記錄」照批量授權模式寫（第一行「無。」，第二行「用戶 {today} 批量授權 AI 補完，未逐題裁定。」，不寫成列表項）。
 3. 缺少原文明確要求的必要資料且無等價來源時，按第一部分的 `data_gap` 證據格式交付。其他不可表達的功能留待人工處理。單純基礎倉位不同時填「校驗基礎倉位」並繼續。
 4. 運行（逐字照寫）：`python -m fx strategy lint {code}`，改到零錯誤。
@@ -235,6 +236,34 @@ def task_impl(code: str, start: str, end: str, rerun_note: str | None = None) ->
 """
 
 
+# 抽查附件裡平台倉位上下文的語義（寫核算腳本與下結論都要看；與系統 prompt 第三部分同一口徑）
+REVIEW_EVIDENCE_NOTE = (
+    "附件 manifest 的 `platform_context`：`balance_timeline` 第一行 `type=\"initial\"`、`trade_id=0`、`seq=0` 是起始餘額，"
+    "不是成交、也不是結算，`trade_id=0` 只是佔位；逐筆結算或按成交分組時跳過它，不要當成未知結算類型報錯。"
+    "`partial` 是該成交的部分平倉結算，`final` 是該成交全部平倉時的剩餘結算，`balance_after` 已含該事件。"
+    "`trade_entries` 是截止前全部實際成交的入場索引，按 `trade_entries_columns` 的欄名取值、不要按位置假設："
+    "新樣本含 `direction`（`long`/`short`）與 `exit_reason`（在截止後才出場為 null），舊樣本只有 "
+    "`trade_id`、`entry_time_ns`、`balance_before_entry` 三欄。核對反手、下一筆或上一筆方向這類規則時用 `direction`。"
+    "兩張表太大時搬進同一份 npz（看各自的 `arrays`；字串陣列中空字串代表 null）。"
+)
+
+REVIEW_UNKNOWN_CAUSES = ("規則含糊", "證據不足")
+
+REVIEW_UNKNOWN_RULES = """判「算不出來」之前，先用完附件的全部證據自行核實：規則單、抽樣成交與前後 K 線、manifest 與 npz（含 `trade_entries` 的方向與出場原因欄、`balance_timeline`）、核算輸出與首差證據。能判「符合」或「不符合」就不要標「算不出來」。
+每一筆「算不出來」都要在結論 JSON 的該筆加 `cause`，只能是下面兩者之一：
+- `"規則含糊"`：規則單沒寫清楚，不同理解會得出不同判定。必須同時給 `clause`（規則編號與規則單原句，例如「E2：價格回到均線附近時入場」）和 `suggestion`（一句可直接寫進規則單的具體補完，符合引擎統一行為與原材料本意，例如「E2 改為：收盤價與 EMA20 的距離不超過 0.5 倍 ATR14 時入場」）。
+- `"證據不足"`：規則清楚，但附件缺少判定所需的數據。必須給 `missing`（缺的是哪個附件欄位或哪段數據）。
+"""
+
+REVIEW_RESULT_EXAMPLE = (
+    '{"trades": [{"trade": "成交編號", "verdict": "符合", "reason": "一句話"}, '
+    '{"trade": "成交編號", "verdict": "算不出來", "reason": "一句話", "cause": "規則含糊", '
+    '"clause": "規則編號：規則單原句", "suggestion": "可直接寫進規則單的一句補完"}, '
+    '{"trade": "成交編號", "verdict": "算不出來", "reason": "一句話", "cause": "證據不足", '
+    '"missing": "缺的附件欄位或數據"}], "overall": "總評一兩句"}'
+)
+
+
 def task_review(code: str, sample_file: str, report_file: str) -> str:
     return f"""# 任務：抽查（策略代號 {code}）
 
@@ -245,17 +274,19 @@ def task_review(code: str, sample_file: str, report_file: str) -> str:
 - 抽查邊界：manifest 的 `warmup_start` 是請求的暖機下界，不保證等於附件實際首根 M1；按 `timeframe_bounds` 讀取每週期實際首末開盤/收盤與行數。M1 只收開盤時間 `< cutoff_exclusive` 的來源列，來源缺口保留；高週期由可用 M1 直接重採樣，首根可在 warmup_start 前開盤、其後收盤，上游 verify.py 已按 warmup_start 剪裁 M1 來源列，因此首個高週期 bar 可能是跨越邊界的 partial bar。所有時間為 UTC；平台 M5/M15/H1 按 UTC 分桶，H4/D1 用 `America/New_York` 17:00 交易日界及 DST 換算；策略自身日界只依規則單判讀，不能假設等於平台分桶日界。歷史 bar 只在 `close_time <= decision_time` 時可用；引擎決策 bar 還必須 `open_time >= tuning_start` 且 `close_time <= end_exclusive`，決策發生於收盤，因此跨越 tuning_start 的高週期 bar 僅供歷史，不是決策 bar。附件截止及最後一根 M1 例外依 manifest `cutoff_contract`。
 - 需要計算時，可以把 Python 腳本寫在 `calc/` 目錄下，然後運行 `python calc/腳本名.py`（只有標準庫和 numpy；運行環境不能聯網，只讀當前工作目錄提供的材料及標準庫/numpy，只能寫 `calc/`）。
   工作目錄提供規則單、成交抽樣、引擎統一行為；若 sample 工具產出同 stem 的 `.json` manifest 和 `.npz` 原始行情附件，也一併提供。不得讀取工作目錄以外的文件。
+- {REVIEW_EVIDENCE_NOTE}
 - 產出：抽查報告 `strategies/{code}/抽查/{report_file}`（Markdown）。逐筆寫結論與理由，不符合的寫明哪一條規則、你算出來的數和記錄裡的數；
-  算不出來的指出規則單哪一句不夠明確。
-- 若獨立重放的成交序列與記錄首次分歧，輸出首差前後必要的可複核證據：兩側候選時間/週期與 bar index、UTC 開收盤、適用日界（明列時區/offset）、warmup/startup 狀態、入場條件、持倉/掛單及狀態消耗原因；不得只列成交 ordinal/時間或以序列計數差直接歸責平台/策略。不能釐清時如實標「算不出來」，不放寬核對條件。
+  算不出來的寫明原因屬「規則含糊」還是「證據不足」（見下）。
+- 若獨立重放的成交序列與記錄首次分歧，輸出首差前後必要的可複核證據：兩側候選時間/週期與 bar index、UTC 開收盤、適用日界（明列時區/offset）、warmup/startup 狀態、入場條件、持倉/掛單及狀態消耗原因；不得只列成交 ordinal/時間或以序列計數差直接歸責平台/策略。先用首差證據自行判定是哪一方不符；確實不能釐清時才標「算不出來」，不放寬核對條件。
 
+{REVIEW_UNKNOWN_RULES}
 交付：報告末尾和你最後的回覆末尾都附同一個機器可讀的結論代碼塊，語言標記寫 `{RESULT_FENCE}`，內容是 JSON：
 
 ```{RESULT_FENCE}
-{{"trades": [{{"trade": "成交編號", "verdict": "符合", "reason": "一句話"}}], "overall": "總評一兩句"}}
+{REVIEW_RESULT_EXAMPLE}
 ```
 
-`verdict` 只能是「符合」「不符合」「算不出來」三者之一；抽查文件裡的每一筆都要有一項。
+`verdict` 只能是「符合」「不符合」「算不出來」三者之一；抽查文件裡的每一筆都要有一項。`cause`／`clause`／`suggestion`／`missing` 只在「算不出來」時寫。
 """
 
 

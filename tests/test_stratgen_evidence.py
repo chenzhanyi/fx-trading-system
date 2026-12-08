@@ -207,7 +207,7 @@ def test_platform_sizing_context_rebuilds_balance_and_base_lots_with_partial_exi
          "partial_exits": [{"time": "2020-01-01T00:02Z", "pnl_usd": 20.0}]},
         {"trade_id": 2, "entry_time": "2020-01-01T00:04Z", "exit_time": "2020-01-01T00:05Z",
          "entry_price": 105.0, "initial_stop": 104.5, "size_factor": 0.5, "lots": 0.1,
-         "pnl_usd": -10.0},
+         "pnl_usd": -10.0, "direction": "short", "exit_reason": "stop"},
     ]
     context = build_platform_sizing_context(
         trades, trades, spec=spec, cost=CostModel("data", None, 0.2),
@@ -223,7 +223,8 @@ def test_platform_sizing_context_rebuilds_balance_and_base_lots_with_partial_exi
     assert context["cost_model"] == {"mode": "data", "spread_pips": None, "slippage_pips": 0.2}
     assert all("lots" not in row and "pnl" not in row for row in context["sampled_entries"])
     assert [row[3] for row in context["balance_timeline"]] == ["initial", "partial", "final", "final"]
-    assert context["trade_entries"][1] == [2, pd.Timestamp("2020-01-01T00:04Z").value, 10_050.0]
+    assert context["trade_entries"][1] == [2, pd.Timestamp("2020-01-01T00:04Z").value, 10_050.0, "short", "stop"]
+    assert context["trade_entries"][0][3:] == [None, None]          # 引擎記錄沒有方向／出場原因時留 null
     # Event at the candidate's M1 open is intrabar/current-bar and unavailable to its opening sizing.
     t_ns = pd.Timestamp("2020-01-01T00:03Z").value
     prior_events = [e for e in context["balance_timeline"] if e[0] < t_ns]
@@ -388,3 +389,54 @@ def test_scalper_scale_sizing_tables_move_into_npz_and_manifest_stays_small(tmp_
         assert len(z["sizing_entries_trade_id"]) == 20000
         assert len(z["sizing_timeline_type"]) == len(context["balance_timeline"])
         assert z["sizing_entries_balance"][-1] == context["trade_entries"][-1][2]
+
+
+def test_trade_entries_carry_direction_exit_reason_and_initial_row_is_explained():
+    """反手規則要核下一筆方向；balance_timeline 第一行 initial 不是成交（實測 AI 腳本當成交報錯）。"""
+    spec = {"quote_currency": "USD", "pip_size": 0.01, "contract_size": 1000, "min_lot": 0.1, "lot_step": 0.1, "digits": 2}
+    trades = [
+        {"trade_id": 1, "entry_time": "2020-01-01T00:01Z", "exit_time": "2020-01-01T00:03Z", "entry_price": 100.0,
+         "initial_stop": 99.5, "pnl_usd": 5.0, "direction": "long", "exit_reason": "signal_close"},
+        {"trade_id": 2, "entry_time": "2020-01-01T00:03Z", "exit_time": "2020-01-01T00:09Z", "entry_price": 100.0,
+         "initial_stop": 100.5, "pnl_usd": 5.0, "direction": "short", "exit_reason": "target"},
+    ]
+    context = build_platform_sizing_context(
+        trades, trades[:1], spec=spec, cost=CostModel(), sizing=Sizing(), initial_balance=10_000.0,
+        start_time="2020-01-01T00:00Z", cutoff_time="2020-01-01T00:05Z")
+    cols = context["trade_entries_columns"]
+    assert cols == ["trade_id", "entry_time_ns", "balance_before_entry", "direction", "exit_reason"]
+    rows = [dict(zip(cols, r)) for r in context["trade_entries"]]
+    assert [r["direction"] for r in rows] == ["long", "short"]
+    # 第二筆在截止後才出場：出場原因與餘額時間線同一口徑，不提前透露
+    assert rows[0]["exit_reason"] == "signal_close" and rows[1]["exit_reason"] is None
+    first = context["balance_timeline"][0]
+    assert first[1:4] == [0, 0, "initial"]
+    sem = context["balance_timeline_semantics"]
+    assert set(sem) == {"initial", "partial", "final"} and "NOT a trade" in sem["initial"]
+    assert "direction" in context["trade_entries_semantics"] and "legacy" in context["trade_entries_semantics"]
+
+
+def test_legacy_three_column_entries_still_move_into_npz(tmp_path):
+    """舊樣本的 trade_entries 只有三欄：搬進 npz 時照實際欄位，不因缺方向欄報錯。"""
+    from fx.stratgen import evidence as ev
+    base = pd.Timestamp("2020-01-01T00:00Z").value
+    entries = [[i, base + i * 60_000_000_000, 10_000.0] for i in range(1, 12001)]
+    timeline = [[base, 0, 0, "initial", 10_000.0]] + [[base + i, i, i, "final", 10_000.0] for i in range(1, 12001)]
+    legacy = {"trade_entries_columns": ["trade_id", "entry_time_ns", "balance_before_entry"],
+              "trade_entries": entries, "balance_timeline": timeline}
+    arrays = {}
+    out = ev._move_large_sizing_tables(legacy, arrays, "s.npz")
+    assert out["trade_entries"]["arrays"] == ["sizing_entries_trade_id", "sizing_entries_time_ns", "sizing_entries_balance"]
+    assert "sizing_entries_direction" not in arrays and len(arrays["sizing_entries_trade_id"]) == 12000
+    assert "not a trade" in out["balance_timeline"]["note"]
+    # 新格式：方向與出場原因也搬進去，null 存成空字串
+    new = dict(legacy, trade_entries_columns=list(ev.TRADE_ENTRIES_COLUMNS),
+               trade_entries=[r + (["long", None] if r[0] % 2 else ["short", "stop"]) for r in entries])
+    arrays = {}
+    out = ev._move_large_sizing_tables(new, arrays, "s.npz")
+    assert out["trade_entries"]["arrays"][-2:] == ["sizing_entries_direction", "sizing_entries_exit_reason"]
+    assert list(arrays["sizing_entries_direction"][:2]) == ["long", "short"]
+    assert list(arrays["sizing_entries_exit_reason"][:2]) == ["", "stop"]
+    np.savez_compressed(tmp_path / "s.npz", **arrays)
+    with np.load(tmp_path / "s.npz", allow_pickle=False) as z:
+        assert z["sizing_entries_direction"][1] == "short"

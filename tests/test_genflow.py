@@ -106,8 +106,9 @@ class Env:
         self.bin.chmod(0o755)
         self.plan(OK)
         self.tools = FakeTools()
+        # AI 補完模式的自動推進預設關掉：這裡的用例驗的是各步驟本身停在哪；自動推進見 test_genflow_autopilot.py
         c = dict(claude_bin=str(self.bin), max_parallel=2, timeout_minutes=1, log_dir=str(tmp / "logs"),
-                 os_sandbox=sandbox.available(), git_commit=True, model="opus", effort="medium")
+                 os_sandbox=sandbox.available(), git_commit=True, model="opus", effort="medium", ai_autopilot=False)
         c.update(cfg)
         self.cfg = GenConfig(**c)
         self.flow = None
@@ -151,6 +152,14 @@ class Env:
 @pytest.fixture
 def env(tmp_path):
     e = Env(tmp_path)
+    yield e
+    e.flow.shutdown()
+
+
+@pytest.fixture
+def ai_env(tmp_path):
+    """打開 AI 補完模式自動推進（出錯重試不等待）。"""
+    e = Env(tmp_path, ai_autopilot=True, ai_retry_backoff_s=[0])
     yield e
     e.flow.shutdown()
 
@@ -808,6 +817,100 @@ def test_review_without_conclusion(env):
     env.plan({**OK, "review": [{"result": "我看完了，但忘了寫結論。"}]})
     env.imp("iota")
     assert env.run("iota")["state"] == "review_failed"
+
+
+# ── 抽查「算不出來」的原因：規則含糊 → 補規則重新生成；證據不足 → 照舊停在 review_failed ──
+def _review_result(rows):
+    return {"result": "```結論JSON\n" + json.dumps({"trades": rows, "overall": "done"}, ensure_ascii=False) + "\n```"}
+
+
+_OK_ROW = {"trade": "101", "verdict": "符合", "reason": "逐條核對"}
+_CLAUSE = "E1：快線上穿慢線時做多"
+_SUGGEST = "E1 改為：判定週期收盤時快線由下往上穿過慢線則做多"
+_UNCLEAR = _review_result([_OK_ROW] + [
+    {"trade": t, "verdict": "算不出來", "reason": "上穿用哪個價沒寫", "cause": "規則含糊",
+     "clause": _CLAUSE, "suggestion": _SUGGEST} for t in ("102", "103")])
+_ALL_OK = _review_result([dict(_OK_ROW, trade=t) for t in ("101", "102", "103")])
+
+
+def test_ai_mode_unclear_rule_fills_sheet_and_regenerates(ai_env):
+    ai_env.plan({**OK, "review": [_UNCLEAR, _ALL_OK]})
+    d = ai_env.imp("unclear_ai", ruling_mode="ai")
+    st = ai_env.run(d.name)
+    assert st["state"] == "freezable", st["state_note"]
+    assert [x["step"] for x in st["steps"]] == ["sheet", "impl", "review", "ruling", "impl", "review"]
+    assert st["rule_fill_rounds"] == 1 and "因規則含糊" in st["steps"][2]["message"]
+    ruling = (d / "來源" / st["pending_ruling"]).read_text(encoding="utf-8")
+    assert "<!-- 批量授權 AI 補完 -->" in ruling
+    assert f"規則 {_CLAUSE}；抽查建議補完：{_SUGGEST}（成交 #102、#103）" in ruling   # 同一條款合併成一項
+    task = ai_env.calls("ruling")[0]["argv"][ai_env.calls("ruling")[0]["argv"].index("-p") + 1]
+    assert "批量授權" in task and _CLAUSE in task
+    assert st["steps"][3]["superseded"]["files"][0] == "strategy.py"           # 舊實現封存後重寫
+
+
+def test_ai_mode_unclear_rule_is_eliminated_after_fill_budget(ai_env):
+    ai_env.plan({**OK, "review": [_UNCLEAR]})
+    d = ai_env.imp("unclear_cap", ruling_mode="ai")
+    st = ai_env.run(d.name)
+    assert [x["step"] for x in st["steps"]] == ["sheet", "impl", "review"] + ["ruling", "impl", "review"] * 3
+    assert st["state"] == "eliminated" and st["rule_fill_rounds"] == 3
+    assert "AI 補規則已用 3 輪" in st["state_note"] and _CLAUSE in st["state_note"]
+    assert st["eliminated"]["stage"] == "review_unclear"
+    assert len(ai_env.calls("ruling")) == 3
+    assert ai_env.flow.actions(st)["freeze"] is False and stt.label(st) == "已淘汰"
+
+
+def test_manual_mode_unclear_rule_waits_for_supplement(env):
+    env.plan({**OK, "review": [_UNCLEAR, _ALL_OK]})
+    d = env.imp("unclear_manual")
+    st = env.run(d.name)
+    assert st["state"] == "review_unclear" and stt.label(st) == "抽查發現規則含糊"
+    assert _CLAUSE in st["state_note"] and st["blocked_issues"] and _SUGGEST in st["blocked_issues"][0]
+    assert env.calls("ruling") == [] and "rule_fill_rounds" not in st
+    acts = env.flow.actions(st)
+    assert acts["supplement"] and acts["start"] is None and not acts["freeze"]
+    assert stt.review_freeze_issue(st)
+    env.flow.submit_ruling(d.name, {"supplement": "上穿按收盤價判定。"})
+    assert env.flow.wait_idle(60)
+    st = stt.read(d)
+    assert st["state"] == "freezable" and [x["step"] for x in st["steps"]][-3:] == ["ruling", "impl", "review"]
+    ruling = sorted((d / "來源").glob("裁定-*.md"))[-1].read_text(encoding="utf-8")
+    assert "抽查發現的含糊條款" in ruling and _CLAUSE in ruling and "> 上穿按收盤價判定。" in ruling
+
+
+@pytest.mark.parametrize("row", [
+    {"trade": "103", "verdict": "算不出來", "reason": "缺方向", "cause": "證據不足", "missing": "下一筆成交的方向"},
+    {"trade": "103", "verdict": "算不出來", "reason": "舊格式沒有原因"},
+    {"trade": "103", "verdict": "算不出來", "reason": "沒給建議", "cause": "規則含糊", "clause": _CLAUSE},
+])
+def test_evidence_gap_or_legacy_unknown_keeps_review_failed(env, row):
+    # 證據不足走「出錯重試」：預設退避 120 秒，這裡只看抽查這一步的落點
+    env.plan({**OK, "review": [_review_result([_OK_ROW, dict(_OK_ROW, trade="102"), row])]})
+    d = env.imp("unknown_evidence", ruling_mode="ai")
+    st = env.run(d.name)
+    assert st["state"] == "review_failed" and st["state_note"] == "1 筆成交算不出來，需完成核實後才能凍結"
+    assert env.calls("ruling") == [] and [x["step"] for x in st["steps"]] == ["sheet", "impl", "review"]
+    unknown = st["review"]["verdicts"][2]
+    assert unknown["cause"] == "證據不足" and "clause" not in unknown
+    assert unknown.get("missing") == row.get("missing")
+
+
+def test_mismatch_takes_priority_over_unclear_rule(ai_env):
+    rows = json.loads(_UNCLEAR["result"].split("\n", 1)[1].rsplit("\n```", 1)[0])["trades"]
+    rows[0] = {"trade": "101", "verdict": "不符合", "reason": "止損價不對"}
+    ai_env.plan({**OK, "review": [_review_result(rows)]})
+    d = ai_env.imp("unclear_and_bad", ruling_mode="ai")
+    st = ai_env.run(d.name)
+    # 第一次抽查落在 review_mismatch（不符合優先），自動推進先重寫實現，不是先補規則
+    assert st["steps"][2]["message"] == "1 筆不符合規則單" and st["steps"][3]["step"] == "impl"
+    # 一直不符：重寫實現 2 輪 → 補規則 3 輪（不符理由當條款）→ 淘汰
+    assert [x["step"] for x in st["steps"]] == (["sheet", "impl", "review"] + ["impl", "review"] * 2
+                                                + ["ruling", "impl", "review"] * 3)
+    assert st["state"] == "eliminated" and st["mismatch_rounds"] == 2 and st["rule_fill_rounds"] == 3
+    ruling = sorted((d / "來源").glob("裁定-*.md"))[0].read_text(encoding="utf-8")
+    assert "抽查判為不符合規則單的成交" in ruling and "成交 #101：止損價不對" in ruling
+    impl_task = ai_env.calls("impl")[1]["argv"][ai_env.calls("impl")[1]["argv"].index("-p") + 1]
+    assert "止損價不對" in impl_task                        # 重寫實現帶上不符理由
 
 
 @pytest.mark.parametrize("trades,expected_note", [

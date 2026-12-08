@@ -473,7 +473,9 @@ def test_sample_touch_exit_with_m1_decision_timeframe(d, m1, tmp_path):
     sizing = manifest["platform_context"]
     assert sizing["cost_model"]["mode"] and sizing["sizing"]["mode"]
     assert sizing["instrument_spec"]["contract_size"]
-    assert sizing["trade_entries_columns"] == ["trade_id", "entry_time_ns", "balance_before_entry"]
+    assert sizing["trade_entries_columns"] == ["trade_id", "entry_time_ns", "balance_before_entry", "direction", "exit_reason"]
+    assert all(row[3] in ("long", "short") for row in sizing["trade_entries"])
+    assert sizing["balance_timeline"][0][3] == "initial" and "NOT a trade" in sizing["balance_timeline_semantics"]["initial"]
     assert sizing["balance_timeline_columns"] == ["event_time_ns", "seq", "trade_id", "type", "balance_after"]
     assert {"balance_before_entry", "sizing_entry_price", "initial_stop", "base_lots", "size_factor"} <= \
         set(sizing["sampled_entries"][0])

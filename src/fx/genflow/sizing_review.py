@@ -47,7 +47,7 @@ def candidate(st: dict) -> bool:
     steps = st.get("steps") or []
     last = steps[-1] if isinstance(steps, list) and steps and isinstance(steps[-1], dict) else {}
     sizing_block = st.get("state") == "impl_blocked" and last.get("failure_kind") == "verification_sizing"
-    if st.get("state") not in ("review_mismatch", "review_failed") and not sizing_block:
+    if st.get("state") not in ("review_mismatch", "review_unclear", "review_failed") and not sizing_block:
         return False
     return _prior_range(st.get("verify")) is not None
 

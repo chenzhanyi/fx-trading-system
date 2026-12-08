@@ -17,7 +17,7 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from ..data.config import ROOT
@@ -42,6 +42,18 @@ PROVIDERS = {"claude": "Claude Code CLI", "codex": "Codex CLI"}
 # 自動重試一次（把失敗原因附進下一次的任務說明，沿用 lint_errors / rerun_note 機制）只對這些狀態；
 # 抽查不符、等裁定、實現受阻等要人看的狀態不自動重試。
 AUTO_RETRY_STATES = {"sheet_failed", "impl_failed", "review_failed"}
+# ── AI 補完模式（ruling_mode=="ai"）的自動推進：大浪淘沙，流程不停下等用戶（用戶 2026-12-08 裁定）──
+# 三份預算都只在自動流程裡往上加，只有用戶手動「重新…」才歸零（見 flow_queue.rerun），因此任何路徑都有限步內停在
+# frozen / freezable / skipped / eliminated 之一。
+RULE_FILL_MAX_ROUNDS = 3        # AI 補規則總預算：寫實現受阻、抽查規則含糊、抽查不符的後備、遺留的未決問題共用
+MISMATCH_REIMPL_MAX = 2         # 抽查不符：帶不符理由自動重寫實現的輪數
+FAIL_RETRY_MAX = 2              # 出錯／沒結論：自動重試同一步的次數（沿用 auto_retries 計數，不另計）
+AI_FILL_STATES = {"impl_blocked": "寫實現受阻", "review_unclear": "抽查發現規則含糊", "awaiting_ruling": "規則單仍有未決問題"}
+AI_FAIL_STATES = {"review_failed", "sheet_failed", "impl_failed", "zero_trades", "error"}
+AI_AUTO_STATES = set(AI_FILL_STATES) | AI_FAIL_STATES | {"review_mismatch", "engine_gap"}
+AI_BUDGET_RESET = {"rule_fill_rounds": 0, "mismatch_rounds": 0, "auto_retries": 0, "ai_fill_rounds": 0,
+                   "auto_next_at": None, "eliminated": None}
+SUPPLEMENT_STATES = ("impl_blocked", "review_mismatch", "review_unclear", "engine_gap", "impl_failed", "zero_trades")
 
 
 def _manual_cot_gate(*views):
@@ -106,6 +118,9 @@ class GenConfig:
     env_passthrough: list = field(default_factory=list)
     os_sandbox: bool = True
     git_commit: bool = True
+    ai_autopilot: bool = True                  # AI 補完模式的任務停下時自動推進（補規則／重寫／重試／淘汰）
+    ai_retry_backoff_s: list = field(default_factory=lambda: [120, 900])   # 第 1、2 次出錯重試前的等待
+    ai_scan_interval_s: float = 60             # 掃描停住的 AI 任務的間隔（啟動時先掃一次）
 
     def __post_init__(self):
         v = self.verify_timeout_minutes
@@ -224,6 +239,10 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         if start_workers:
             for i in range(max(1, int(self.cfg.max_parallel))):
                 t = threading.Thread(target=self._worker, daemon=True, name=f"genflow-{i}")
+                t.start()
+                self._threads.append(t)
+            if self.cfg.ai_autopilot:
+                t = threading.Thread(target=self._ai_scanner, daemon=True, name="genflow-ai-scan")
                 t.start()
                 self._threads.append(t)
 
@@ -515,12 +534,13 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
             raise FlowError(400, "請求格式不對")
         supplement = body.get("supplement")
         if supplement is not None:
-            if s not in ("impl_blocked", "review_mismatch", "engine_gap", "impl_failed", "zero_trades"):
+            if s not in SUPPLEMENT_STATES:
                 raise FlowError(400, "現在不需要補充裁定")
             if not isinstance(supplement, str) or not supplement.strip() or len(supplement) > qs.MAX_TEXT:
                 raise FlowError(400, f"補充說明不能是空的，也不能超過 {qs.MAX_TEXT} 字")
-            issues = st.get("blocked_issues") if s == "impl_blocked" else None
-            text = qs.ruling_markdown([], {}, extra_issues=issues)
+            issues = st.get("blocked_issues") if s in ("impl_blocked", "review_unclear") else None
+            heading = "抽查發現的含糊條款（供參考）" if s == "review_unclear" else None
+            text = qs.ruling_markdown([], {}, extra_issues=issues, issues_heading=heading)
             text += "\n## 用戶補充說明\n\n" + "\n".join("> " + x for x in supplement.split("\n")) + "\n"
             f = qs.write_ruling(d, text)
             stt.update(d, pending_ruling=f.name, pending_extra="\n".join(f"- {x}" for x in (issues or [])) or None)
@@ -1032,7 +1052,8 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                     rec["fix_only"] = True
                 note = "生成工具未成功讀取本步來源或未能完成工具操作，請查看步驟日誌。"
                 extra = {}
-                if fix_only and status != "tool_blocked" and st_now.get("resume_state") == "sheet_failed":
+                if fix_only and status != "tool_blocked" and st_now.get("resume_state") == "sheet_failed" \
+                        and st_now.get("ruling_mode") != "ai":
                     # 修錯重跑只是被「沒讀材料」的偵測判成受阻，不算用掉那唯一一次自動重試。
                     try:
                         used = int(st_now.get("auto_retries") or 0)
@@ -1285,13 +1306,6 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
             if block.get("status") == "blocked":
                 issues = [str(x)[:2000] for x in (block.get("issues") or []) if str(x).strip()][:30] or \
                     ["寫實現的代理說規則單有歧義，但沒有列出具體問題"]
-                if st.get("ruling_mode") == "ai" and not st.get("impl_fill_used"):
-                    f = qs.write_ruling(d, prompts_ai_fill_doc(len(issues), issues))
-                    self._finish_step(d, rec, state="running", note=f"規則單有 {len(issues)} 處需要澄清；AI 補完模式，自動按批量授權補完一次",
-                                      blocked_issues=issues, last_step="ruling", running_step="ruling", rerun_note=None,
-                                      pending_ruling=f.name, pending_extra="\n".join(f"- {x}" for x in issues),
-                                      impl_fill_used=True)
-                    return "ruling"
                 self._finish_step(d, rec, state="impl_blocked", note=f"規則單有 {len(issues)} 處需要澄清",
                                   blocked_issues=issues, last_step="impl", rerun_note=None)
                 return None
@@ -1674,8 +1688,7 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
             if isinstance(raw_verdicts, list):
                 for t in raw_verdicts:
                     if isinstance(t, dict):
-                        verdicts.append({"trade": str(t.get("trade", ""))[:40], "verdict": str(t.get("verdict", ""))[:10],
-                                         "reason": str(t.get("reason", ""))[:1000]})
+                        verdicts.append(_review_verdict(t))
             info = {"report": report if got else None, "sample": sample.name, "verdicts": verdicts,
                     "overall": str((block or {}).get("overall", ""))[:2000]}
             if calculation is not None:
@@ -1704,6 +1717,9 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                 return None
             unk = sum(1 for v in verdicts if v["verdict"] == "算不出來")
             if unk:
+                unclear = [v for v in verdicts if v["verdict"] == "算不出來" and v.get("cause") == "規則含糊"]
+                if unclear:
+                    return self._review_unclear(d, rec, info, unk, unclear)
                 self._finish_step(d, rec, state="review_failed",
                                   note=f"{unk} 筆成交算不出來，需完成核實後才能凍結",
                                   review=info, last_step="review")
@@ -1711,6 +1727,171 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
             return self._after_review(d, rec, info, f"{len(verdicts)} 筆抽查均符合規則單")
         finally:
             self._cleanup(base)
+
+    def _review_unclear(self, d: Path, rec: dict, info: dict, unk: int, unclear: list[dict]):
+        """抽查有成交因規則含糊算不出來：停在 review_unclear 並列出條款。
+        AI 補完模式由自動推進接手（共用補規則預算），人工模式等用戶補充裁定。"""
+        issues = _review_unclear_issues(unclear)
+        self._finish_step(d, rec, state="review_unclear",
+                          note=(f"{unk} 筆成交算不出來，其中 {len(unclear)} 筆因規則含糊：" + "；".join(issues))[:6000],
+                          review=info, last_step="review", blocked_issues=issues)
+        return None
+
+    # ── AI 補完模式的自動推進 ─────────────────────────────
+    def ai_autopilot_on(self, st: dict) -> bool:
+        cfg = getattr(self, "cfg", None)
+        return bool(getattr(cfg, "ai_autopilot", False)) and isinstance(st, dict) and st.get("ruling_mode") == "ai"
+
+    def _ai_hold(self, d: Path, st: dict) -> bool:
+        """舊倉位要用戶逐條確認的任務不自動推進（那是安全閘，不是小問題）。"""
+        from . import sizing_review
+        if sizing_review.manual_retry_range(st):
+            return True
+        steps = st.get("steps") or []
+        last = steps[-1] if isinstance(steps, list) and steps and isinstance(steps[-1], dict) else {}
+        if last.get("failure_kind") == "verification_sizing":
+            return True
+        ver = st.get("verify")
+        return bool(isinstance(ver, dict) and ver.get("passed") and self._verification_sizing_issue(d, st))
+
+    def ai_will_advance(self, st: dict, d: Path | None = None) -> bool:
+        """這份任務停著，但自動推進會接手（給收件計劃等顯示「AI 自動處理中」）。"""
+        if not self.ai_autopilot_on(st) or st.get("state") not in AI_AUTO_STATES:
+            return False
+        try:
+            d = d or self.code_dir(st.get("code"))
+        except FlowError:
+            return False
+        return not self._ai_hold(d, st)
+
+    def _ai_decide(self, d: Path, st: dict, now: datetime | None = None, *, may_enqueue: bool = True):
+        """停住的 AI 任務下一步：("enqueue", step, 欄位, 說明) / ("wait", None, 欄位, "") / ("eliminate", None, 欄位, 原因) / None。
+        只讀狀態並產生決定；補規則時會先寫好裁定文件（來源只增不改）。may_enqueue=False（隊列已滿）時只做淘汰與等待。"""
+        now = now or datetime.now(timezone.utc)
+        s = st.get("state")
+        if s not in AI_AUTO_STATES or self._ai_hold(d, st):
+            return None
+        fill = _count(st.get("rule_fill_rounds"))
+
+        def fill_or_eliminate(issues, source, why):
+            if fill >= RULE_FILL_MAX_ROUNDS:
+                return self._ai_eliminate(st, f"{why}；AI 補規則已用 {fill} 輪（上限 {RULE_FILL_MAX_ROUNDS}）仍未解決", issues)
+            if not may_enqueue:
+                return None
+            k = fill + 1
+            issues = issues or [why]
+            f = qs.write_ruling(d, prompts_ai_fill_doc(len(issues), issues, source=source))
+            return ("enqueue", "ruling",
+                    {"pending_ruling": f.name, "pending_extra": "\n".join(f"- {x}" for x in issues),
+                     "rule_fill_rounds": k, "blocked_issues": issues, "auto_next_at": None},
+                    f"{why}，AI 補完後重新生成（補規則第 {k} 次，上限 {RULE_FILL_MAX_ROUNDS}）")
+
+        if s in AI_FILL_STATES:
+            issues = [str(x) for x in (st.get("blocked_issues") or []) if str(x).strip()][:30]
+            if s == "awaiting_ruling" and not issues:
+                issues = [str(q) for q in ((st.get("lint") or {}).get("open_questions") or [])][:30]
+            source = {"impl_blocked": "impl", "review_unclear": "review"}.get(s, "questions")
+            return fill_or_eliminate(issues, source, AI_FILL_STATES[s])
+        if s == "review_mismatch":
+            m = _count(st.get("mismatch_rounds"))
+            if m < MISMATCH_REIMPL_MAX:
+                if not may_enqueue:
+                    return None
+                return ("enqueue", "impl", {"mismatch_rounds": m + 1, "auto_next_at": None},
+                        f"抽查不符，帶不符理由自動重寫實現（第 {m + 1} 次，上限 {MISMATCH_REIMPL_MAX}）")
+            bad = [v for v in ((st.get("review") or {}).get("verdicts") or [])
+                   if isinstance(v, dict) and v.get("verdict") == "不符合"]
+            issues = [f"抽查判不符合：成交 #{v.get('trade')}：{v.get('reason')}" for v in bad][:30]
+            return fill_or_eliminate(issues, "mismatch", f"抽查不符，重寫實現 {m} 輪仍不符")
+        if s == "engine_gap":
+            return self._ai_eliminate(st, "引擎做不到規則單的要求（AI 補完模式不等人工裁定）", st.get("gap_reasons"))
+        # 出錯／沒結論：重試同一步，有退避
+        tries = _count(st.get("auto_retries"))
+        step = self.next_step(st)
+        if tries >= FAIL_RETRY_MAX or not step:
+            return self._ai_eliminate(st, f"{stt.label(st)}，已自動重試 {tries} 次（上限 {FAIL_RETRY_MAX}）仍未通過")
+        backoff = list(self.cfg.ai_retry_backoff_s or [])
+        wait_s = float(backoff[min(tries, len(backoff) - 1)]) if backoff else 0.0
+        due = _parse_time(st.get("auto_next_at"))
+        if wait_s > 0 and due is None:
+            return ("wait", None, {"auto_next_at": (now + timedelta(seconds=wait_s)).isoformat(timespec="seconds")}, "")
+        if (due is not None and now < due) or not may_enqueue:
+            return None
+        return ("enqueue", step, {"auto_next_at": None, "_retry": True},
+                f"自動重試第 {tries + 1} 次（上限 {FAIL_RETRY_MAX}；上次：{(st.get('state_note') or stt.label(st))[:300]}）")
+
+    @staticmethod
+    def _ai_eliminate(st: dict, why: str, issues=None):
+        last = str(st.get("state_note") or "")[:500]
+        stage = stt.label(st)
+        listed = [str(x)[:300] for x in (issues or []) if str(x).strip()][:10]
+        note = f"已淘汰（停在「{stage}」）：{why}" + (f"。相關條款：{'；'.join(listed)}" if listed else "") + \
+               (f"。最後的訊息：{last[:300]}" if last else "")
+        return ("eliminate", None, {"state": "eliminated", "state_note": note[:3000], "auto_next_at": None,
+                                    "running_step": None, "queued_step": None,
+                                    "eliminated": {"stage": st.get("state"), "stage_label": stage, "reason": why,
+                                                   "issues": listed, "last_note": last, "at": stt.now_iso()}}, note)
+
+    def _ai_advance_locked(self, d: Path, st: dict | None = None, *, may_enqueue: bool = True) -> str | None:
+        """持有 self._cv 時調用：按 _ai_decide 落地（排隊或改狀態）。回傳要提交的說明（調用者放鎖後 commit），或 None。"""
+        if self._stopping or self.paused or d.name in self._active:
+            return None
+        st = st if st is not None else (stt.read(d) or {})
+        if not self.ai_autopilot_on(st) or st.get("state") not in AI_AUTO_STATES:
+            return None
+        decision = self._ai_decide(d, st, may_enqueue=may_enqueue)
+        if decision is None:
+            return None
+        kind, step, fields, note = decision
+        if kind == "enqueue":
+            retry = bool(fields.pop("_retry", False))
+            st = stt.update(d, **fields)
+            self._enqueue_locked(d, step, st, retry=retry, note=note)
+            return None
+        if kind == "wait":
+            stt.update(d, **fields)
+            return None
+        stt.update(d, **fields)
+        return "已淘汰"
+
+    def ai_scan(self) -> list[str]:
+        """掃描停住的 AI 任務並推進（啟動時與定期）。併發約束：隊列裡已有 max_parallel 項就不再排新的。"""
+        if not self.cfg.ai_autopilot:
+            return []
+        gone = set(superseded())
+        cands = []
+        for d in stt.list_dirs(self.root):
+            st = stt.read(d) or {}
+            if d.name not in gone and self.ai_autopilot_on(st) and st.get("state") in AI_AUTO_STATES:
+                cands.append(d)
+        touched = []
+        for d in cands:
+            with self._cv:
+                if self._stopping or self.paused:
+                    break
+                room = len(self._queue) < max(1, int(self.cfg.max_parallel))
+                before = stt.read(d) or {}
+                commit = self._ai_advance_locked(d, before, may_enqueue=room)
+                if d.name in self._active or commit or (stt.read(d) or {}) != before:
+                    touched.append(d.name)
+            if commit:
+                self._commit(d, commit)
+        return touched
+
+    def _ai_scanner(self):
+        first = True
+        while True:
+            with self._cv:
+                if not first:
+                    self._cv.wait(timeout=max(1.0, float(self.cfg.ai_scan_interval_s)))
+                if self._stopping:
+                    return
+            first = False
+            try:
+                self.ai_scan()
+            except Exception:                                       # noqa: BLE001 - 掃描失敗不影響隊列
+                import logging
+                logging.getLogger(__name__).exception("AI 任務自動推進掃描失敗")
 
     def _after_review(self, d: Path, rec: dict, info: dict, note: str):
         st = stt.read(d) or {}
@@ -1749,16 +1930,72 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
 AI_FILL_MARK = "<!-- 批量授權 AI 補完 -->"
 
 
-def prompts_ai_fill_doc(n: int, issues: list[str] | None = None) -> str:
-    """AI 補完模式的「裁定文件」：不是用戶逐題的答案，而是記下批量授權本身（寫進來源，只增不改）。"""
+AI_FILL_SOURCE_HEAD = {
+    "impl": "寫實現受阻時停下來報告的問題：",
+    "review": "抽查發現規則含糊、成交算不出來的條款（抽查的建議補完僅供參考，須符合原文本意與引擎統一行為）：",
+    "mismatch": "抽查判為不符合規則單的成交（重寫實現後仍不符，可能源於規則含糊；按原文本意把相關規則寫清楚，不要遷就現有實現）：",
+    "questions": "規則單仍未補完的未決問題：",
+}
+
+
+def prompts_ai_fill_doc(n: int, issues: list[str] | None = None, source: str = "impl") -> str:
+    """AI 補完模式的「裁定文件」：不是用戶逐題的答案，而是記下批量授權本身（寫進來源，只增不改）。
+
+    source：問題來自哪一關（impl 寫實現受阻、review 抽查規則含糊、mismatch 抽查不符、questions 未決問題）。
+    """
     today = _today()
     L = [f"# 批量授權 AI 補完（{today}）", "", AI_FILL_MARK, "",
          f"用戶已在收件庫批量轉換時授權由 AI 自行補完含糊處，未逐題裁定（{today}）。",
          f"規則單裡還有 {n} 處沒補完：按 `docs/策略生成/系統prompt.md` 第一部分「批量授權模式」逐一補完，標〔AI補完〕。", ""]
     if issues:
-        L += ["寫實現的人停下來報告的問題：", ""] + [f"- {x}" for x in issues] + [""]
+        L += [AI_FILL_SOURCE_HEAD.get(source, AI_FILL_SOURCE_HEAD["impl"]), ""] + [f"- {x}" for x in issues] + [""]
     L.append("這份文件由平台自動生成，不是用戶的原話。")
     return "\n".join(L) + "\n"
+
+
+def _count(value) -> int:
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError):
+        return 10 ** 6                   # 壞值當作已用完，寧可淘汰也不無限重跑
+
+
+def _parse_time(value):
+    if not value:
+        return None
+    try:
+        t = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def _review_verdict(t: dict) -> dict:
+    """抽查結論的一筆。「算不出來」帶 cause：規則含糊（須有 clause＋suggestion）或證據不足；
+    舊格式沒有 cause、或規則含糊卻缺條款／建議的，一律當證據不足（不讓結果無效，也不拿空條款去補規則）。"""
+    v = {"trade": str(t.get("trade", ""))[:40], "verdict": str(t.get("verdict", ""))[:10],
+         "reason": str(t.get("reason", ""))[:1000]}
+    if v["verdict"] != "算不出來":
+        return v
+    clause = str(t.get("clause") or "").strip()[:500]
+    suggestion = str(t.get("suggestion") or "").strip()[:1000]
+    if str(t.get("cause") or "").strip() == "規則含糊" and clause and suggestion:
+        v.update(cause="規則含糊", clause=clause, suggestion=suggestion)
+    else:
+        v["cause"] = "證據不足"
+        missing = str(t.get("missing") or "").strip()[:500]
+        if missing:
+            v["missing"] = missing
+    return v
+
+
+def _review_unclear_issues(unclear: list[dict]) -> list[str]:
+    """同一條款合併成一項：「規則 X：原句；抽查建議補完：…（成交 #N、#M）」。最多 30 項。"""
+    grouped: dict[tuple[str, str], list[str]] = {}
+    for v in unclear:
+        grouped.setdefault((v["clause"], v["suggestion"]), []).append(v["trade"])
+    return [f"規則 {clause}；抽查建議補完：{suggestion}（成交 {'、'.join('#' + t for t in trades)}）"
+            for (clause, suggestion), trades in grouped.items()][:30]
 
 
 def _verify_rerun_note(who: str, ver: dict, bad: list[str], tool_note: str) -> str:

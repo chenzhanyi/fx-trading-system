@@ -41,7 +41,7 @@ VALIDATION_COLS = ["time", "strategy", "version", "sheet_sha256", "code_sha256",
                    "end", "result"]
 
 # 生成任務狀態分組（總覽的隊列卡片與「需要你處理」）
-GEN_NEEDS_YOU = {"impl_blocked", "review_mismatch", "engine_gap", "freezable"}
+GEN_NEEDS_YOU = {"impl_blocked", "review_mismatch", "review_unclear", "engine_gap", "freezable"}
 GEN_FAILED = {"sheet_failed", "impl_failed", "review_failed", "error", "interrupted", "quota"}
 
 LIFECYCLE = {
@@ -1075,9 +1075,9 @@ def attention(rows: list, gen: dict, road: dict, data: dict, usage: dict, qs: di
         st = gen.get("by_state") or {}
         if st.get("freezable"):
             add("warn", f"{st['freezable']} 個策略可以凍結", "#/gen", "抽查全過，等你決定是否凍結")
-        nb = sum(st.get(s, 0) for s in ("impl_blocked", "review_mismatch", "engine_gap"))
+        nb = sum(st.get(s, 0) for s in ("impl_blocked", "review_mismatch", "review_unclear", "engine_gap"))
         if nb:
-            add("warn", f"{nb} 條生成任務停下來等你補充裁定", "#/gen", "實現受阻、抽查不符或引擎做不到")
+            add("warn", f"{nb} 條生成任務停下來等你補充裁定", "#/gen", "實現受阻、抽查不符、抽查發現規則含糊或引擎做不到")
         if gen["failed"]:
             add("warn", f"{gen['failed']} 條生成任務失敗或中斷", "#/gen", "可在詳情頁重跑那一步")
     for r in rows:

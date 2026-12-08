@@ -17,8 +17,9 @@ class FlowQueueMixin:
         with self._lock:
             return code in self._active
 
-    def _enqueue_locked(self, d, step, st, *, plan_id=None, retry=False, manual_verify_range=None):
+    def _enqueue_locked(self, d, step, st, *, plan_id=None, retry=False, manual_verify_range=None, note=None):
         """Persist the dispatch before making it visible to another worker."""
+        auto_note = note
         note = st.get("state_note") or ""
         fields = {}
         if manual_verify_range is not None:
@@ -31,7 +32,8 @@ class FlowQueueMixin:
             fields["auto_retries"] = int(st.get("auto_retries") or 0) + 1
         facade_global('stt').update(
             d, state="queued", queued_step=step, resume_state=st.get("state"), resume_note=note,
-            state_note=f"自動重試一次（上次：{note or facade_global('stt').label(st)}）" if retry else "", **fields)
+            state_note=auto_note if auto_note else
+            f"自動重試一次（上次：{note or facade_global('stt').label(st)}）" if retry else "", **fields)
         self._active.add(d.name)
         self._queue.append((d.name, step))
         self._cv.notify_all()
@@ -91,6 +93,9 @@ class FlowQueueMixin:
             raise _flow_error()(400, "現在不能重跑這一步")
         if step == "sheet" and self._cot_now_available(st):
             self._resource_cot_task(d, st)
+        if st.get("ruling_mode") == "ai":
+            # 用戶手動重跑＝想精調這一份：AI 自動推進的各項預算只在這裡歸零（自動流程裡從不清零）
+            facade_global('stt').update(d, **facade_global("AI_BUDGET_RESET"))
         self._enqueue(d, step)
         return {"ok": True, "step": step}
 
@@ -187,6 +192,7 @@ class FlowQueueMixin:
             d = self.root / code
             error = None
             finished = False
+            commit = None
             try:
                 self._run_chain(code, step)
                 finished = True
@@ -196,9 +202,11 @@ class FlowQueueMixin:
                 with self._cv:
                     run = self._running.pop(code)
                     self._active.discard(code)
-                    if finished and not run["cancel"]:
+                    if finished and not run["cancel"]:          # 用戶取消的不自動推進
                         try:
-                            self._retry_locked(d, plan_id=None)
+                            commit = self._ai_advance_locked(d)
+                            if commit is None and not (d.name in self._active):
+                                self._retry_locked(d, plan_id=None)
                         except Exception as exc:                    # retry persistence can fail too
                             error = exc
                     if error is not None:
@@ -208,10 +216,17 @@ class FlowQueueMixin:
                         except Exception:
                             logging.getLogger(__name__).exception("無法記錄 %s 的生成錯誤 %s", code, error)
                     self._cv.notify_all()
+            if commit and error is None:
+                try:
+                    self._commit(d, commit)
+                except Exception:                                   # noqa: BLE001 - 提交失敗不影響狀態
+                    logging.getLogger(__name__).exception("無法提交 %s 的淘汰狀態", code)
 
     def can_auto_retry(self, st: dict) -> bool:
         if not st.get("auto_retry") or st.get("state") not in facade_global("AUTO_RETRY_STATES"):
             return False
+        if self.ai_autopilot_on(st):
+            return False         # AI 補完模式的重試由自動推進統一計數（同一個 auto_retries），不重複排
         verified = st.get("verify")
         if isinstance(verified, dict) and verified.get("passed"):
             try:

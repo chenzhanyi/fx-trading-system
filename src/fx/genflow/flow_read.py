@@ -42,6 +42,13 @@ class FlowReadMixin:
             state = "superseded"
         return state, review_invalid, replaced
 
+    def display_state(self, st: dict, d: pathlib.Path, superseded_map: dict | None = None):
+        """effective_state 再加一層：AI 補完模式停住、自動推進會接手的任務顯示為 ai_pending（不算等你處理或失敗）。"""
+        state, review_invalid, replaced = self.effective_state(st, d.name, superseded_map)
+        if not replaced and not review_invalid and state == st.get("state") and self.ai_will_advance(st, d):
+            state = "ai_pending"
+        return state, review_invalid, replaced
+
     @staticmethod
     def _question_counts(d: pathlib.Path) -> tuple[int, int]:
         questions = facade_global("qs").open_questions(d)
@@ -56,7 +63,9 @@ class FlowReadMixin:
         last = (st.get("steps") or [None])[-1] or {}
         lbl = facade_global("stt").label(st)
         note = st.get("state_note") or ""
-        effective_state, review_invalid, replaced = self.effective_state(st, d.name, superseded_map)
+        effective_state, review_invalid, replaced = self.display_state(st, d, superseded_map)
+        if effective_state == "ai_pending":
+            lbl = f"AI 自動處理中（{lbl}）"
         if review_invalid:
             lbl = "抽查待核實"
             note = "抽查含未核實或無效結論，請重新抽查；不能凍結"
@@ -139,7 +148,7 @@ class FlowReadMixin:
         tasks = []
         for directory in stt.list_dirs(self.root):
             state = stt.read(directory) or {}
-            effective, _, _ = self.effective_state(state, directory.name, superseded_map)
+            effective, _, _ = self.display_state(state, directory, superseded_map)
             row = {"state": effective}
             if effective == "awaiting_ruling":
                 row["questions"], row["required"] = self._question_counts(directory)
@@ -162,7 +171,7 @@ class FlowReadMixin:
                 "cancel": s in facade_global("stt").ACTIVE,
                 "rule": s in ("awaiting_ruling", "engine_gap") or (s == "sheet_failed" and bool((st.get("lint") or {}).get("ok"))
                                                                    and bool((st.get("lint") or {}).get("open_questions"))),
-                "supplement": s in ("impl_blocked", "review_mismatch", "engine_gap", "impl_failed", "zero_trades"),
+                "supplement": s in facade_global("SUPPLEMENT_STATES"),
                 "freeze": can_freeze,
                 "rerun": self.rerun_steps(st),
                 "screen_hint": f"python -m fx screen {st.get('code')}" if s == "frozen" else None}
@@ -205,12 +214,19 @@ class FlowReadMixin:
             return []
         if s == "skipped":
             return ["sheet"]
+        if s == "eliminated":           # 已淘汰：用戶想精調時可從任一步重跑（重跑會把自動推進的預算歸零）
+            out = ["sheet"]
+            if (st.get("lint") or {}).get("ok") or st.get("verify") or st.get("review"):
+                out.append("impl")
+            if (st.get("verify") or {}).get("passed"):
+                out.append("review")
+            return out
         out = []
         if (st.get("steps") or []):
             out.append("sheet")
-        if s in ("review_mismatch", "freezable", "impl_blocked", "zero_trades", "review_failed", "impl_failed"):
+        if s in ("review_mismatch", "review_unclear", "freezable", "impl_blocked", "zero_trades", "review_failed", "impl_failed"):
             out.append("impl")
-        if s in ("review_mismatch", "freezable"):
+        if s in ("review_mismatch", "review_unclear", "freezable"):
             out.append("review")
         return out
 

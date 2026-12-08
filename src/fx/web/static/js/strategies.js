@@ -52,7 +52,7 @@
   }
   function genCell(g) {
     if (!g) return h("span.muted", null, "—");
-    const lv = g.state === "running" ? ".run" : ["awaiting_ruling", "freezable", "impl_blocked", "review_mismatch", "engine_gap"].includes(g.state) ? ".warn"
+    const lv = g.state === "running" || g.state === "ai_pending" ? ".run" : ["awaiting_ruling", "freezable", "impl_blocked", "review_mismatch", "review_unclear", "engine_gap"].includes(g.state) ? ".warn"
       : g.state === "frozen" ? ".ok" : "";
     return h("span.badge" + lv, { title: g.label }, g.label);
   }
@@ -328,7 +328,7 @@
           if (!d.has_code && !d.builtin) reasons.push("尚無策略實現。");
           if (d.lint && !d.lint.ok) reasons.push("格式檢查未通過。");
           if (d.verify && (!d.verify.passed || !d.verify.current)) reasons.push(d.verify.current ? "實現校驗未通過。" : "目前校驗記錄已過期，需重新校驗。");
-          if (d.gen?.state === "review_failed" || d.gen?.state === "review_mismatch") reasons.push("抽查尚未通過，請到生成流程重新抽查。");
+          if (d.gen?.state === "review_failed" || d.gen?.state === "review_mismatch" || d.gen?.state === "review_unclear") reasons.push("抽查尚未通過，請到生成流程重新抽查。");
           if (d.gen?.state === "engine_gap") reasons.push("目前有未支援的引擎能力。");
           if (d.gen?.state === "impl_blocked") reasons.push("實現校驗未通過。");
           if (d.gen?.state === "freezable") reasons.push("抽查或凍結條件尚未完成。");

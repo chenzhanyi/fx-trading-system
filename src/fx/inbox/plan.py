@@ -32,7 +32,7 @@ from .lineage import family_id_for_key
 TERMINAL = {"done", "failed", "skipped", "cancelled", "waiting"}
 ITEM_LABEL = {"pending": "已排隊", "running": "轉換中", "done": "完成", "failed": "失敗", "skipped": "跳過",
               "cancelled": "已取消", "waiting": "停下等你處理"}
-WAITING_STATES = {"awaiting_ruling", "engine_gap", "impl_blocked", "review_mismatch", "zero_trades"}
+WAITING_STATES = {"awaiting_ruling", "engine_gap", "impl_blocked", "review_mismatch", "review_unclear", "zero_trades"}
 FAILED_STATES = {"sheet_failed", "impl_failed", "review_failed", "error"}
 RESTART_STATES = {"quota", "interrupted", "imported"}
 MAX_BACKOFF_H = 12
@@ -458,8 +458,11 @@ class PlanManager:
                     self.store.add_screen(it["code"])
             elif s == "freezable":
                 new, note = "waiting", f"可凍結（自動凍結沒成功：{state_note}）"
-            elif s == "skipped":
+            elif s in ("skipped", "eliminated"):
                 new, note = "skipped", state_note or lab
+            elif self.flow.ai_will_advance(st):
+                # AI 補完模式停住的任務由生成流程自動推進（補規則／重寫／重試），不算等你處理或失敗
+                new, note = "running", "AI 自動處理中：" + lab + ("：" + state_note if state_note else "")
             elif s in WAITING_STATES:
                 new, note = "waiting", lab + ("：" + state_note if state_note else "")
             elif s in FAILED_STATES:

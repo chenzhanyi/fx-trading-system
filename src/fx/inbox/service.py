@@ -16,7 +16,7 @@ from .store import KEY_RE, MARKS, STORE_NAME, Store
 
 # 生成任務狀態 → 轉換結果。其餘未列出的狀態（含未知）一律視為進行中，不會被誤判成「失敗」或「完成」。
 DONE_STATES = {"frozen"}
-FAILED_STATES = {"sheet_failed", "impl_failed", "impl_blocked", "engine_gap", "review_failed", "review_mismatch",
+FAILED_STATES = {"sheet_failed", "impl_failed", "impl_blocked", "engine_gap", "review_failed", "review_mismatch", "review_unclear",
                  "skipped", "zero_trades", "interrupted", "cancelled", "error"}
 
 
@@ -28,8 +28,12 @@ def conversion_of(st):
     label = gstate.label(st)
     if state == "freezable" and gstate.review_freeze_issue(st):
         state, label = "review_failed", "抽查待核實"
-    outcome = "done" if state in DONE_STATES else "failed" if state in FAILED_STATES else "running"
-    return {"state": state, "label": label, "outcome": outcome}
+    outcome = ("done" if state in DONE_STATES else "eliminated" if state == "eliminated"
+               else "failed" if state in FAILED_STATES else "running")
+    out = {"state": state, "label": label, "outcome": outcome}
+    if state == "eliminated":
+        out["note"] = str(st.get("state_note") or "")[:600]
+    return out
 
 
 class Inbox:

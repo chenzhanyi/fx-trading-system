@@ -113,14 +113,14 @@ def gap_unresolved(questions: list[dict], answers: dict) -> list[str]:
 
 
 def ruling_markdown(questions: list[dict], answers: dict, when: datetime | None = None,
-                    extra_issues: list[str] | None = None) -> str:
+                    extra_issues: list[str] | None = None, issues_heading: str | None = None) -> str:
     when = when or datetime.now(timezone.utc)
     by_id = {q["id"]: q for q in questions}
     L = [f"# 用戶裁定（{when:%Y-%m-%d %H:%M} UTC）", "",
          "由分析平台「策略生成」頁收集。每題的「用戶原話」是用戶在頁面上填寫的文字，逐字保存、未經改寫；"
          "「選擇」是用戶在頁面上點選的選項，選項文字照抄自規則單當時的未決問題。", ""]
     if extra_issues:
-        L += ["## 實現時停下來報告的問題（供參考）", ""] + [f"- {x}" for x in extra_issues] + [""]
+        L += [f"## {issues_heading or '實現時停下來報告的問題（供參考）'}", ""] + [f"- {x}" for x in extra_issues] + [""]
     for qid, a in answers.items():
         q = by_id.get(qid, {"text": "", "options": [], "current": ""})
         L.append(f"## {qid}　{q['text']}")

@@ -7,14 +7,14 @@
     failed: "失敗", skipped: "跳過", cancelled: "已取消" };
 
   const CONVERSION = { incomplete: "未完成轉換（未轉換＋失敗）", none: "未轉換", failed: "轉換失敗",
-    running: "轉換中", done: "已轉換成功", all: "全部" };
+    running: "轉換中", done: "已轉換成功", all: "全部" };   // 已淘汰的想法只在「全部」裡顯示（安靜分組）
   const CONVERSION_KEY = "fx.inbox.conversion";
 
   // 想法的轉換類別：none＝沒送去生成，或生成任務已不存在；其餘取後端給的 conversion.outcome
   function stage(idea) {
     if (!idea.code) return "none";
     const outcome = idea.conversion && idea.conversion.outcome;
-    return outcome === "done" || outcome === "failed" || outcome === "running" ? outcome : "none";
+    return ["done", "failed", "running", "eliminated"].includes(outcome) ? outcome : "none";
   }
   function conversionMatch(value, idea) {
     const st = stage(idea);
@@ -26,12 +26,14 @@
     if (c.outcome === "done") return h("span.badge.frozen", null, "已凍結（在策略庫）");
     if (c.outcome === "failed") return h("span.badge.warn", null, `轉換失敗：${c.label}`);
     if (c.outcome === "running") return h("span.badge.run", null, `轉換中：${c.label}`);
+    if (c.outcome === "eliminated") return h("span.badge", { title: c.note || "" }, "已淘汰（要精調請到策略生成頁重跑）");
     return h("span.badge", null, "生成任務已不存在");
   }
   function lockReason(idea) {
     const st = stage(idea);
     return idea.blocked ? (idea.dependency?.label || "需外部數據（COT），暫不可生成")
       : st === "done" ? "已凍結在策略庫，不需要再轉換" : st === "running" ? "正在轉換中"
+      : st === "eliminated" ? "已淘汰；要精調請到策略生成頁手動重跑"
       : "";
   }
   // 轉換失敗的想法可勾選來標記（例如「不做」），但不能批量轉換（請到策略生成頁重跑）

@@ -24,10 +24,10 @@ STATE_LABEL = {
     "imported": "已導入", "queued": "排隊中", "running": "運行中",
     "sheet_failed": "規則單未通過", "awaiting_ruling": "等裁定", "engine_gap": "引擎做不到",
     "impl_blocked": "實現受阻", "impl_failed": "實現未通過", "zero_trades": "待優化",
-    "review_mismatch": "抽查不符", "review_failed": "抽查沒有結論",
+    "review_mismatch": "抽查不符", "review_failed": "抽查沒有結論", "review_unclear": "抽查發現規則含糊",
     "freezable": "可凍結", "frozen": "已凍結",
     "interrupted": "中斷", "cancelled": "已取消", "quota": "額度用盡，可稍後重試", "error": "出錯",
-    "skipped": "跳過（引擎做不到）",
+    "skipped": "跳過（引擎做不到）", "eliminated": "已淘汰",
 }
 # 未決問題怎麼處理：manual 等用戶逐題裁定（原有行為）；ai 用戶已批量授權 AI 補完（收件庫導入的默認）
 RULING_MODES = {"manual": "等我裁定", "ai": "AI 補完"}
@@ -66,7 +66,9 @@ def review_freeze_issue(st: dict | None) -> str | None:
     if not isinstance(st, dict):
         return None
     state = st.get("state")
-    if state in ("review_failed", "review_mismatch"):
+    if state == "eliminated":
+        return "已淘汰，不能凍結；要精調請手動重跑"
+    if state in ("review_failed", "review_mismatch", "review_unclear"):
         return "抽查尚未通過，不能凍結"
     review = st.get("review")
     if not isinstance(review, dict):

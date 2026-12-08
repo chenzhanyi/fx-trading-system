@@ -61,6 +61,34 @@ def _base_lots(sizing, spec: dict, balance: float, entry: float, stop: float) ->
 # 交易很多的策略（例如剝頭皮）逐筆資金表會撐破 manifest 上限：超過這個量就改存進同一份 npz（不刪任何一筆）。
 SIZING_TABLES_INLINE_MAX_BYTES = 256 * 1024
 
+# 截止前全部實際成交的入場索引。舊樣本只有前三欄：讀的人一律按 trade_entries_columns 的欄名取值，不按位置猜。
+TRADE_ENTRIES_COLUMNS = ("trade_id", "entry_time_ns", "balance_before_entry", "direction", "exit_reason")
+TRADE_ENTRIES_SEMANTICS = {
+    "row": "One row per actual platform trade whose entry_time < cutoff_exclusive, sorted by entry time then trade_id.",
+    "direction": "Trade direction from the engine trade record: \"long\" or \"short\" (null only if the record has none). "
+                 "Use it to check rules that depend on the next/previous trade's direction, e.g. stop-and-reverse.",
+    "exit_reason": "Engine exit reason of that trade (e.g. stop, both_stop, target, signal_close, end_of_data); "
+                   "null when the trade exits at or after cutoff_exclusive.",
+    "legacy": "Older samples only have trade_id, entry_time_ns, balance_before_entry; read columns by name via trade_entries_columns.",
+}
+BALANCE_TIMELINE_SEMANTICS = {
+    "initial": "Row 0 only: type \"initial\", seq 0, trade_id 0, event_time_ns = tuning start, balance_after = initial balance. "
+               "It is the starting balance, NOT a trade and NOT a settlement; trade_id 0 is a placeholder. "
+               "Skip it when iterating settlements or grouping by trade.",
+    "partial": "A partial-close settlement of trade_id; balance_after includes it.",
+    "final": "The final (residual) settlement of trade_id when it fully closes; balance_after includes it.",
+}
+
+
+# trade_entries 各欄在 npz 裡的陣列名與型別；舊樣本只有前三欄，照 trade_entries_columns 的實際欄位搬。
+_ENTRY_ARRAYS = {
+    "trade_id": ("sizing_entries_trade_id", np.int64),
+    "entry_time_ns": ("sizing_entries_time_ns", np.int64),
+    "balance_before_entry": ("sizing_entries_balance", np.float64),
+    "direction": ("sizing_entries_direction", str),
+    "exit_reason": ("sizing_entries_exit_reason", str),
+}
+
 
 def _move_large_sizing_tables(platform_context, arrays, npz_name):
     """trade_entries／balance_timeline 太大時搬進 npz 陣列，manifest 只留欄位與陣列名；小的維持內嵌（舊格式不變）。"""
@@ -74,9 +102,15 @@ def _move_large_sizing_tables(platform_context, arrays, npz_name):
     if size <= SIZING_TABLES_INLINE_MAX_BYTES:
         return platform_context
     out = dict(platform_context)
-    arrays["sizing_entries_trade_id"] = np.asarray([r[0] for r in entries], dtype=np.int64)
-    arrays["sizing_entries_time_ns"] = np.asarray([r[1] for r in entries], dtype=np.int64)
-    arrays["sizing_entries_balance"] = np.asarray([r[2] for r in entries], dtype=np.float64)
+    columns = list(platform_context.get("trade_entries_columns") or ["trade_id", "entry_time_ns", "balance_before_entry"])
+    entry_arrays = []
+    for ix, col in enumerate(columns):
+        name, dtype = _ENTRY_ARRAYS[col]
+        values = [r[ix] for r in entries]
+        if dtype is str:
+            values = ["" if v is None else str(v) for v in values]
+        arrays[name] = np.asarray(values, dtype=dtype)
+        entry_arrays.append(name)
     arrays["sizing_timeline_time_ns"] = np.asarray([r[0] for r in timeline], dtype=np.int64)
     arrays["sizing_timeline_seq"] = np.asarray([r[1] for r in timeline], dtype=np.int64)
     arrays["sizing_timeline_trade_id"] = np.asarray([-1 if r[2] is None else r[2] for r in timeline], dtype=np.int64)
@@ -84,15 +118,16 @@ def _move_large_sizing_tables(platform_context, arrays, npz_name):
     arrays["sizing_timeline_balance"] = np.asarray([r[4] for r in timeline], dtype=np.float64)
     out["trade_entries"] = {
         "stored_in_npz": npz_name, "rows": len(entries),
-        "arrays": ["sizing_entries_trade_id", "sizing_entries_time_ns", "sizing_entries_balance"],
-        "note": "Too many trades to inline; the same rows (same column order as trade_entries_columns) are in the npz.",
+        "arrays": entry_arrays,
+        "note": "Too many trades to inline; the same rows (same column order as trade_entries_columns) are in the npz. "
+                "In the string arrays an empty string means null (value unknown or not available before cutoff_exclusive).",
     }
     out["balance_timeline"] = {
         "stored_in_npz": npz_name, "rows": len(timeline),
         "arrays": ["sizing_timeline_time_ns", "sizing_timeline_seq", "sizing_timeline_trade_id",
                    "sizing_timeline_type", "sizing_timeline_balance"],
-        "note": "Too many events to inline; same rows and column order as balance_timeline_columns; "
-                "trade_id -1 means no trade (initial balance).",
+        "note": "Too many events to inline; same rows and column order as balance_timeline_columns. "
+                "Row 0 (type initial, trade_id 0, seq 0) is the starting balance, not a trade.",
     }
     return out
 
@@ -152,7 +187,12 @@ def build_platform_sizing_context(
         # settlements strictly earlier than the fill timestamp are available.
         settled = bisect_left(event_times, entry_time.value)
         entry_balance = balances_after[settled]
-        all_entries.append([trade_id, entry_time.value, entry_balance])
+        direction = trade.get("direction")
+        # 出場原因只在出場早於截止時給出，與餘額時間線同一口徑（截止後的結算不出現在附件裡）。
+        exit_reason = trade.get("exit_reason") if _as_utc(trade["exit_time"]).value < cutoff_ns else None
+        all_entries.append([trade_id, entry_time.value, entry_balance,
+                            None if direction is None else str(direction),
+                            None if exit_reason is None else str(exit_reason)])
         balance_by_trade[trade_id] = entry_balance
 
     records = []
@@ -195,14 +235,16 @@ def build_platform_sizing_context(
             "floor((balance_before_entry*risk_pct/100)/(abs(sizing_entry_price-initial_stop)*contract_size)/lot_step + 1e-9)*lot_step"
         ),
         "time_encoding": "UTC epoch nanoseconds, int64",
-        "trade_entries_columns": ["trade_id", "entry_time_ns", "balance_before_entry"],
+        "trade_entries_columns": list(TRADE_ENTRIES_COLUMNS),
+        "trade_entries_semantics": TRADE_ENTRIES_SEMANTICS,
         "balance_timeline_columns": ["event_time_ns", "seq", "trade_id", "type", "balance_after"],
+        "balance_timeline_semantics": BALANCE_TIMELINE_SEMANTICS,
         "trade_entries": all_entries,
         "balance_timeline": timeline,
         "cutoff_exclusive": cutoff_ns,
         "balance_lookup_rule": "For a candidate fill at M1 open T, use the latest balance event with event_time_ns < T. The fill happens before scanning that M1 bar, so no same-bar intrabar settlement is available.",
         "sampled_entries": records,
-        "settlement_note": "Initial balance is active before the first decision. Events are ordered by UTC event_time_ns, then trade_id, then within-trade settlement order; seq is the resulting global order. Partial events precede the final settlement for the same trade and timestamp. Each balance_after applies that event. The balance series can be differenced; no cashflow/P&L field or performance statistics are exported.",
+        "settlement_note": "Initial balance (row 0, type initial, trade_id 0 placeholder) is active before the first decision and is not a trade. Events are ordered by UTC event_time_ns, then trade_id, then within-trade settlement order; seq is the resulting global order. Partial events precede the final settlement for the same trade and timestamp. Each balance_after applies that event. The balance series can be differenced; no cashflow/P&L field or performance statistics are exported.",
     }
     # 舊 cost_model 只列非零選填成本。新證據另列實際值，舊物件未提供就無從證實。
     through = getattr(cost, "trade_through_pips", None)
