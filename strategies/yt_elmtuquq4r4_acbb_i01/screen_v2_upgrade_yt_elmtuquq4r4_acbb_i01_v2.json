@@ -1,0 +1,58 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T18:04:43.962384+00:00",
+  "development_only": true,
+  "family_id": "main_elmtuquq4r4_i01_00f5f9f3cb10",
+  "from_code_sha256": "024f96a32856f7c01f6f4537151dfe61875a1aae3962a82eba0e9f6e8f4e297f",
+  "from_frozen_at": "2026-12-06T05:04:44.745140+00:00",
+  "from_sheet_sha256": "e301b377338d1bea03bac9c2e40bb0b8f593e7f66b6d0e20956736a1e0746605",
+  "from_strategy_code": "yt_elmtuquq4r4_acbb_i01",
+  "from_version": 1,
+  "from_version_id": "yt_elmtuquq4r4_acbb_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "024f96a32856f7c01f6f4537151dfe61875a1aae3962a82eba0e9f6e8f4e297f",
+    "from_kind": "A",
+    "from_sheet_sha256": "e301b377338d1bea03bac9c2e40bb0b8f593e7f66b6d0e20956736a1e0746605",
+    "from_version": 1,
+    "notes": {
+      "final_target_r": "以原例的 3R 為預設，並使備用最終目標在所有允許組合中都比第一目標遠。",
+      "first_exit_fraction": "首批平掉五至七成，對 0.02 手持倉的理論平倉量為 0.010 至 0.014 手，向下或就近對齊 0.01 手步長時均可拆為兩筆各 0.01 手。",
+      "first_target_r": "以原文所述的 1.4R 為預設，允許在初始風險的 1.2 至 1.8 倍觸發首批出場。",
+      "reaction_run": "以原例的 3 根為中心，各增減 1 根 H4，保留連續同色、反向測試、反包的次序。",
+      "stop_buffer": "0.1 至 2.0 點換算為 0.001 至 0.020 的價格距離，讓止損始終位於 H4 結構極值外側。",
+      "swing_side": "每側 1 至 3 根對應 3 至 7 根的局部擺點窗口，仍須等右側末根收盤確認。",
+      "target_days": "以 60 根已收盤 D1 為基準，允許在約 8 至 18 個交易週的窗口查找同一類日線結構目標。",
+      "wick_ratio": "影線至少為實體的 1.5 至 3 倍，可調整拒絕訊號的門檻，同時維持影線長於實體。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "7b6835cca3dcbf05e61e91f9cd43a9d5d1dccf910e28c0b4cb9596046e292d33",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "final_target_r": "2.5–4.0",
+      "first_exit_fraction": "0.5–0.7",
+      "first_target_r": "1.2–1.8",
+      "reaction_run": "2–4",
+      "stop_buffer": "0.1–2.0",
+      "swing_side": "1–3",
+      "target_days": "40–90",
+      "wick_ratio": "1.5–3.0"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "XAUUSD",
+  "target_version_id": "yt_elmtuquq4r4_acbb_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：final_target_r=2.5–4.0、first_exit_fraction=0.5–0.7、first_target_r=1.2–1.8、reaction_run=2–4、stop_buffer=0.1–2.0、swing_side=1–3、target_days=40–90、wick_ratio=1.5–3.0；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（final_target_r 3.0、wick_ratio 2.0，數值不變）"
+}
