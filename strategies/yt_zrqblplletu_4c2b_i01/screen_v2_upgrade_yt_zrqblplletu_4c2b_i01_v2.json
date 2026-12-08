@@ -1,0 +1,54 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T12:19:33.128875+00:00",
+  "development_only": true,
+  "family_id": "main_zrqblplletu_i01_5cd0fcb96f17",
+  "from_code_sha256": "d30f6a9afe83c2e13c07df653ada0bf663b3fb11a214398acec9fb157d8bcce7",
+  "from_frozen_at": "2026-12-05T14:18:11.238268+00:00",
+  "from_sheet_sha256": "85faf2c1595d7227d22d3e9a6ca352bf1d65d66a16e7b89f023da01393dc8ae5",
+  "from_strategy_code": "yt_zrqblplletu_4c2b_i01",
+  "from_version": 1,
+  "from_version_id": "yt_zrqblplletu_4c2b_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "d30f6a9afe83c2e13c07df653ada0bf663b3fb11a214398acec9fb157d8bcce7",
+    "from_kind": "A",
+    "from_sheet_sha256": "85faf2c1595d7227d22d3e9a6ca352bf1d65d66a16e7b89f023da01393dc8ae5",
+    "from_version": 1,
+    "notes": {
+      "atr_mult": "以一倍 ATR 為預設，允許縮小或擴大緩衝，且維持止損緩衝為正倍數。",
+      "atr_period": "以 14 根為預設，在 10 至 20 根 H4 之間調整波動估計的反應速度。",
+      "rsi_lower": "在原值 30 上下各放寬 5，所有取值仍低於 RSI 中位 50，保留低檔向下越界的做多預警。",
+      "rsi_period": "以 14 根為預設，容許測試較快與較慢的 H4 RSI 平滑反應。",
+      "rsi_upper": "在原值 70 上下各放寬 5，所有取值仍高於 RSI 中位 50，保留高檔向上越界的做空預警。",
+      "swing_span": "每側至少比較 8 根 H4，保留原有雙側確認方式，並涵蓋材料提到的 10 根與 15 根。"
+    },
+    "original_screening": {
+      "nine_year_window": false,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "2973e257129d5adb26d6b84d2cef2cb87e2dc2140ed7590fe68ea681a3826922",
+      "screened": true,
+      "validation_seen": false
+    },
+    "ranges": {
+      "atr_mult": "0.75–1.5",
+      "atr_period": "10–20",
+      "rsi_lower": "25–35",
+      "rsi_period": "10–20",
+      "rsi_upper": "65–75",
+      "swing_span": "8–15"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": false
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_zrqblplletu_4c2b_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：atr_mult=0.75–1.5、atr_period=10–20、rsi_lower=25–35、rsi_period=10–20、rsi_upper=65–75、swing_span=8–15；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）"
+}
