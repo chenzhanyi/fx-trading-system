@@ -52,9 +52,11 @@ class Conversion:
     close: Price
 
 
-def mid_prices(bars, field):
+def mid_prices(bars, field, start=0):
     # [D1]
-    return (bars[f"bid_{field}"].to_numpy() + bars[f"ask_{field}"].to_numpy()) / 2
+    bid = bars[f"bid_{field}"].to_numpy()[start:]
+    ask = bars[f"ask_{field}"].to_numpy()[start:]
+    return (bid + ask) / 2
 
 
 def price_pair(ctx, value):
@@ -264,17 +266,17 @@ class Strategy:
 
     def collect_new(self, ctx, bars, times, first):
         # [D1] [D3] [D4]
-        highs = mid_prices(bars, "high")
-        lows = mid_prices(bars, "low")
-        closes = mid_prices(bars, "close")
-        for index in range(first, len(times)):
-            high = price_pair(ctx, highs[index])
-            low = price_pair(ctx, lows[index])
-            close = price_pair(ctx, closes[index])
-            atr_value = self.advance_atr(high.raw, low.raw, close.raw, times[index])
+        highs = mid_prices(bars, "high", first)
+        lows = mid_prices(bars, "low", first)
+        closes = mid_prices(bars, "close", first)
+        for close_time, high_raw, low_raw, close_raw in zip(times[first:], highs, lows, closes):
+            high = price_pair(ctx, high_raw)
+            low = price_pair(ctx, low_raw)
+            close = price_pair(ctx, close_raw)
+            atr_value = self.advance_atr(high.raw, low.raw, close.raw, close_time)
             if len(self.recent_bars) == 2:
                 self.advance_swings(self.recent_bars.pop(0))
-            self.recent_bars.append(Bar(times[index], high, low, close, atr_value))
+            self.recent_bars.append(Bar(close_time, high, low, close, atr_value))
             self.history_count += 1
         self.last_close_time = times[-1]
 
@@ -296,7 +298,7 @@ class Strategy:
         if signal.atr is None:
             return None  # [D3]
 
-        opening = mid_prices(bars, "open")
+        opening = mid_prices(bars, "open", -2)
         signal_open = price_pair(ctx, opening[-1])
         previous_open = price_pair(ctx, opening[-2])
         direction = engulfing_direction(signal, previous, signal_open, previous_open)
@@ -308,7 +310,7 @@ class Strategy:
         if len(history) < self.minimum_history:
             return None  # [D1]
         p = self.params
-        closes = mid_prices(history, "close")
+        closes = mid_prices(history, "close", -max(p["slow"], p["fast"] + 1))
         slow = price_pair(ctx, sma(closes[-p["slow"]:], p["slow"])[-1])
         if slow.rounded is None:
             return None  # [D1]
@@ -342,12 +344,16 @@ class Strategy:
         # [S1] [S2] [X2] 用原值計算極值、保護價及風險距離。
         buffer = p["atr_buffer"] * signal.atr
         if direction == "long":
+            if signal.low.rounded is None or previous.low.rounded is None:
+                return None  # [D1] [S2]
             pullback_extreme = min(signal.low.raw, previous.low.raw)
             stop = min(level.raw, pullback_extreme) - buffer
             entry_reference = float(bars["ask_close"].to_numpy()[-1])
             risk_distance = entry_reference - stop
             target = entry_reference + p["reward_multiple"] * risk_distance  # [X1]
         else:
+            if signal.high.rounded is None or previous.high.rounded is None:
+                return None  # [D1] [S2]
             pullback_extreme = max(signal.high.raw, previous.high.raw)
             stop = max(level.raw, pullback_extreme) + buffer
             entry_reference = float(bars["bid_close"].to_numpy()[-1])
