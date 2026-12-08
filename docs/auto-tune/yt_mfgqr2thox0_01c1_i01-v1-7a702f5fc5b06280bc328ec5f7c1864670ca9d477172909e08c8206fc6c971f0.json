@@ -1,0 +1,93 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_mfgqr2thox0_01c1_i01-v1-7a702f5fc5b06280bc328ec5f7c1864670ca9d477172909e08c8206fc6c971f0",
+  "strategies": [
+    {
+      "code": "yt_mfgqr2thox0_01c1_i01",
+      "version": 1,
+      "sheet_sha256": "77f5d2c237a096459f7498de2e19da9410934665484f816d28263cc016f79649",
+      "code_sha256": "4267ddb72961b86dcc2288be4e33e8d39eb0b91c01b2e22dfd8bc8273662cab4",
+      "symbol": "EURUSD",
+      "core": {
+        "fast": [
+          10,
+          12,
+          14
+        ],
+        "slow": [
+          22,
+          26,
+          30
+        ],
+        "signal": [
+          7,
+          9,
+          11
+        ]
+      },
+      "non_core_scan": {
+        "ema_short": [
+          7,
+          9,
+          11
+        ],
+        "ema_mid": [
+          16,
+          20,
+          24
+        ],
+        "max_pullbacks": [
+          1,
+          2
+        ],
+        "pb_bars": [
+          5,
+          10,
+          20
+        ],
+        "move_lookback": [
+          120,
+          240,
+          480
+        ],
+        "sl_dist": [
+          0.0008,
+          0.0012,
+          0.002
+        ],
+        "tp_dist": [
+          0.0004,
+          0.0008,
+          0.0012
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "fast": "轉述",
+        "slow": "轉述",
+        "signal": "轉述",
+        "ema_short": "轉述",
+        "ema_mid": "轉述",
+        "max_pullbacks": "轉述",
+        "pb_bars": "AI補完",
+        "move_lookback": "AI補完",
+        "sl_dist": "AI補完",
+        "tp_dist": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "57252a09edc441e79158b9eb25b23d5006003ac91b6820f81e060ccdefbeb6d5"
+}
