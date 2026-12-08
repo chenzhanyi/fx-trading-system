@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_ewste5irxba_e3c8_i01.md",
  "created": "2026-12-01T14:40:48+00:00",
- "state": "cancelled",
- "state_note": "已取消，子程序已停止並回收；可從這一步重跑\n校驗已取消：停在「第一次完整回測」（full_run_1）階段，該階段已進行約 290 秒。\n已完成階段耗時：格式檢查（lint）0.0 秒；準備數據（prepare）0.2 秒；參數檢查（parameter_checks）0.0 秒。\n輸出尾段：\ncancelled：子程序已停止並回收；輸出尾段如下\nPROGRESS phase=verify stage=lint event=start\nPROGRESS phase=verify stage=lint event=end elapsed_seconds=0.000\nPROGRESS phase=verify stage=prepare event=start\nPROGRESS phase=verify stage=prepare event=end elapsed_seconds=0.238\n校驗 yt_ewste5irxba_e3c8_i01：XAUUSD M1，2017-01-01 ~ 2020-01-01（不含）\nPROGRESS phase=verify stage=parameter_checks event=start\n  通過：參數表每個參數取允許範圍兩端都能構造策略——全部 3 個參數、3 種取值都正常\n  通過：超出允許範圍的參數在構造時被拒絕——全部被拒\nPROGRESS phase=verify stage=parameter_checks event=end elapsed_seconds=0.000\nPROGRESS phase=verify stage=full_run_1 event=start",
- "last_step": "impl",
+ "state": "running",
+ "state_note": "格式檢查、校驗通過，740 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -360,6 +360,58 @@
     "verify_record_sha256": "041f2b36520da8c1a412f731a19b368f60294bb0366c81c2e646464f01dc50ce",
     "result_sha256": "9bcdb6ae9ddf030a095b0d593e762d668a4e02b162492770b2f05a49932186a9"
    }
+  },
+  {
+   "n": 7,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-08T07:38:06+00:00",
+   "finished": "2026-12-08T08:12:19+00:00",
+   "seconds": 2053.0,
+   "outcome": "ok",
+   "message": "格式檢查、校驗通過，740 筆成交",
+   "log": "07-impl-20261208-073806",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 597111,
+      "cached_input_tokens": 533248,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 9773,
+      "reasoning_output_tokens": 6377
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 217.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 597111,
+    "cached_input_tokens": 533248,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 9773,
+    "reasoning_output_tokens": 6377
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 217.8,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "74930ef5d44a99fa37d19d6cbdff84b0b59b83f6ce097c8041ed258e5b2c71ca",
+    "code_sha256": "54bff8619378851f0e50f4948e8f9006d8c6b0d196c865668fec7ae9686f858a",
+    "params_sha256": "10451da4e49da27875383f00f5d3289fa0f020b5b6a2e1f4562bd0c957282a26",
+    "verify_record_sha256": "237430b8bf56680531da0e4a5d15e1768872f12aeb8536e3b7657994b16df427",
+    "result_sha256": "a58bcc1d5b6adab3f1e0c65469ed1ce86cc37403639651874f2dd20dbff8c95d"
+   }
   }
  ],
  "lint": {
@@ -375,73 +427,49 @@
   "version": 1
  },
  "verify": {
-  "passed": false,
-  "n_trades": null,
+  "passed": true,
+  "n_trades": 740,
   "zero_trades": false,
-  "text": "校驗已取消：停在「第一次完整回測」（full_run_1）階段，該階段已進行約 290 秒。\n已完成階段耗時：格式檢查（lint）0.0 秒；準備數據（prepare）0.2 秒；參數檢查（parameter_checks）0.0 秒。\n輸出尾段：\ncancelled：子程序已停止並回收；輸出尾段如下\nPROGRESS phase=verify stage=lint event=start\nPROGRESS phase=verify stage=lint event=end elapsed_seconds=0.000\nPROGRESS phase=verify stage=prepare event=start\nPROGRESS phase=verify stage=prepare event=end elapsed_seconds=0.238\n校驗 yt_ewste5irxba_e3c8_i01：XAUUSD M1，2017-01-01 ~ 2020-01-01（不含）\nPROGRESS phase=verify stage=parameter_checks event=start\n  通過：參數表每個參數取允許範圍兩端都能構造策略——全部 3 個參數、3 種取值都正常\n  通過：超出允許範圍的參數在構造時被拒絕——全部被拒\nPROGRESS phase=verify stage=parameter_checks event=end elapsed_seconds=0.000\nPROGRESS phase=verify stage=full_run_1 event=start",
-  "checks": [],
-  "outcome": "cancelled",
-  "stage_timings": {
-   "completed": {
-    "lint": 0.0,
-    "prepare": 0.238,
-    "parameter_checks": 0.0
-   },
-   "running": "full_run_1",
-   "running_seconds": 289.6505934590362
-  }
- },
- "blocked_issues": [],
- "review": {
-  "report": "抽查報告-20261202-084508.md",
-  "sample": "抽查-v1-20261202-084446.md",
-  "verdicts": [
+  "text": "PROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T10:17:00+00:00 event=end elapsed_seconds=62.306 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T18:43:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T18:43:00+00:00 event=end elapsed_seconds=88.184 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-05-01T07:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-05-01T07:01:00+00:00 event=end elapsed_seconds=115.287 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T03:03:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T03:03:00+00:00 event=end elapsed_seconds=177.069 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T23:45:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T23:45:00+00:00 event=end elapsed_seconds=181.752 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T09:28:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T09:28:00+00:00 event=end elapsed_seconds=222.044 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-09-12T16:19:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-09-12T16:19:00+00:00 event=end elapsed_seconds=190.084 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-19T21:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-19T21:04:00+00:00 event=end elapsed_seconds=183.598 passed=true\n  通過：截斷測試——！！沒有一個截斷點切在持倉中，持倉中的狀態沒被驗到。11 個截斷點全部一致（其中 0 個切在持倉中、1 個切在入場信號已出而尚未成交時、5 個切在掛單掛著尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=1298.955\n  通過：試跑成交數——740 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.001\n校驗基礎倉位為每筆風險 1.0%（平台預設）。\n！！截斷測試沒有一個截斷點切在持倉中：持倉中的狀態沒被驗到。\n結論：全部通過。共 740 筆成交（多 373、空 367），出場原因：同根止損止盈都碰到（按止損）、止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_ewste5irxba_e3c8_i01/校驗記錄.json",
+  "outcome": "completed",
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  },
+  "checks": [
    {
-    "trade": "1",
-    "verdict": "不符合",
-    "reason": "E6 逐筆重放可重現本單，但區間首筆重放成交是 2017-01-03 03:28 的空單 1157.36，樣本首筆是 2017-01-04 20:49 的多單 1163.9795。"
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 3 個參數、3 種取值都正常"
    },
    {
-    "trade": "2",
-    "verdict": "符合",
-    "reason": "做多信號、觸區、首觸入場和手數核對一致，成交根按 1172.9495 止損。"
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
    },
    {
-    "trade": "22",
-    "verdict": "符合",
-    "reason": "做多所需條件齊備，前 304 根未觸限價，首觸入場後同根按 1210.3875 止損。"
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 740 筆成交、1195 條被拒指令"
    },
    {
-    "trade": "163",
-    "verdict": "符合",
-    "reason": "做空所需條件齊備，開盤觸價按限價 1281.5555 成交並在同根按 1281.7855 止損。"
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "！！沒有一個截斷點切在持倉中，持倉中的狀態沒被驗到。11 個截斷點全部一致（其中 0 個切在持倉中、1 個切在入場信號已出而尚未成交時、5 個切在掛單掛著尚未成交時）"
    },
    {
-    "trade": "172",
-    "verdict": "符合",
-    "reason": "做多所需條件齊備，逐根重放首次在 12:44 觸發固定止盈 1264.3005。"
-   },
-   {
-    "trade": "236",
-    "verdict": "符合",
-    "reason": "做空所需條件齊備，新掛單替換舊單，成交後次根按固定止盈 1273.454 出場。"
-   },
-   {
-    "trade": "704",
-    "verdict": "符合",
-    "reason": "做多所需條件齊備，13:40 同根觸及止損與止盈，按引擎規約以 1317.2105 止損。"
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "740 筆成交"
    }
   ],
-  "overall": "7 筆中 6 筆符合、1 筆不符合。第 1 筆的下單和出場可重現，差異在 E6 的區間首筆成交順序。",
-  "calculation": {
-   "state": "ok",
-   "sha256": "d8abc53b8248b2d1f1e2118b563c11c6f1eefb83153761616a082e9b4c0b7366",
-   "returncode": 0,
-   "duration_s": 7.256,
-   "stdout_sha256": "214454ffee908d8faa144715013ce28b8c50e6e6bd09a841b0b5dd508c17f601",
-   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-  }
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
  },
+ "blocked_issues": [],
+ "review": null,
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -491,12 +519,12 @@
   "prepared_sha256": "f0acfb73222fc7db2e41df1bd034ed0903dbf4c7cb4f2ee370011367abd2ff48",
   "prepared_size_bytes": 6802
  },
- "updated": "2026-12-08T06:18:38+00:00",
+ "updated": "2026-12-08T08:12:19+00:00",
  "queued_step": null,
- "resume_state": "review_mismatch",
- "resume_note": "1 筆不符合規則單",
- "running_step": null,
- "rerun_note": "上次交付的 strategy.py校驗沒有通過：\n- 校驗已取消：停在「第一次完整回測」（full_run_1）階段，該階段已進行約 290 秒。\n已完成階段耗時：格式檢查（lint）0.0 秒；準備數據（prepare）0.2 秒；參數檢查（parameter_checks）0.0 秒。\n輸出尾段：\ncancelled：子程序已停止並回收；輸出尾段如下\nPROGRESS phase=verify stage=lint event=start\nPROGRESS phase=verify stage=lint event=end elapsed_seconds=0.000\nPROGRESS phase=verify stage=prepare event=start\nPROGRESS phase=verify stage=prepare event=end elapsed_seconds=0.238\n校驗 yt_ewste5irxba_e3c8_i01：XAUUSD M1，2017-01-01 ~ 2020-01-01（不含）\nPROGRESS phase=verify stage=parameter_checks event=start\n  通過：參數表每個參數取允許範圍兩端都能構造策略——全部 3 個參數、3 種取值都正常\n  通過：超出允許範圍的參數在構造時被拒絕——全部被拒\nPROGRESS phase=verify stage=parameter_checks event=end elapsed_seconds=0.000\nPROGRESS phase=verify stage=full_run_1 event=start",
+ "resume_state": "cancelled",
+ "resume_note": "已取消，子程序已停止並回收；可從這一步重跑\n校驗已取消：停在「第一次完整回測」（full_run_1）階段，該階段已進行約 290 秒。\n已完成階段耗時：格式檢查（lint）0.0 秒；準備數據（prepare）0.2 秒；參數檢查（parameter_checks）0.0 秒。\n輸出尾段：\ncancelled：子程序已停止並回收；輸出尾段如下\nPROGRESS phase=verify stage=lint event=start\nPROGRESS phase=verify stage=lint event=end elapsed_seconds=0.000\nPROGRESS phase=verify stage=prepare event=start\nPROGRESS phase=verify stage=prepare event=end elapsed_seconds=0.238\n校驗 yt_ewste5irxba_e3c8_i01：XAUUSD M1，2017-01-01 ~ 2020-01-01（不含）\nPROGRESS phase=verify stage=parameter_checks event=start\n  通過：參數表每個參數取允許範圍兩端都能構造策略——全部 3 個參數、3 種取值都正常\n  通過：超出允許範圍的參數在構造時被拒絕——全部被拒\nPROGRESS phase=verify stage=parameter_checks event=end elapsed_seconds=0.000\nPROGRESS phase=verify stage=full_run_1 event=start",
+ "running_step": "review",
+ "rerun_note": null,
  "mismatch_rounds": 1,
  "auto_next_at": null
 }

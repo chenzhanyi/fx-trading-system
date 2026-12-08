@@ -9,6 +9,8 @@ from fx.backtest.strategy import PlaceOrder
 DEFAULTS = {"fractal_side": 2, "stop_buffer": 0.1, "position_fraction": 1}
 RANGES = {"fractal_side": (2, 2), "stop_buffer": (0.1, 0.1), "position_fraction": (1, 1)}
 POINT_PRICE = 0.01
+MINUTE_NS = int(np.timedelta64(1, "m") / np.timedelta64(1, "ns"))
+HOUR_NS = int(np.timedelta64(1, "h") / np.timedelta64(1, "ns"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -261,6 +263,7 @@ class Touch:
     bar: Bar
     previous: Bar
     h1_bar: Bar
+    h1_previous: Bar
 
 
 class Candidate:
@@ -274,34 +277,31 @@ class Candidate:
         self.touch = None
 
 
-def collect_bars(ctx, timeframe, structure):
+def collect_bars(ctx, timeframe, count, last):
     # [D5] 只轉換及處理本次新可讀的價格列，時刻用 UTC 納秒對齊。
-    data = ctx.bars(timeframe, structure.window_size)
-    if len(data) == 0:
-        return []
-    times = data["close_time"].to_numpy(dtype="datetime64[ns]").view("int64")
+    data = ctx.bars(timeframe, count)
+    if not len(data):
+        return ()
+    times = data["close_time"].to_numpy(dtype="datetime64[ns]", copy=False).view("int64")
     start = 0
-    if structure.last is not None:
-        last_time = structure.last.close_time
-        if times[-1] <= last_time:
-            return []
-        if len(times) == 1 or times[-2] <= last_time:
-            start = len(times) - 1
-        else:
-            start = times.searchsorted(last_time, side="right")
-    opens = data["open_time"].to_numpy(dtype="datetime64[ns]").view("int64")[start:]
+    if last is not None:
+        if times[-1] <= last.close_time:
+            return ()
+        if len(times) > 1:
+            start = times.searchsorted(last.close_time, side="right")
+    rows = slice(start, None)
+    opens = data["open_time"].to_numpy(dtype="datetime64[ns]", copy=False).view("int64")[rows]
     # [D1] 每欄分別取買賣兩側的平均，留存原值供報價和快照使用。
-    bid_close = data["bid_close"].to_numpy()[start:]
-    ask_close = data["ask_close"].to_numpy()[start:]
+    bid_close = data["bid_close"].to_numpy()[rows]
+    ask_close = data["ask_close"].to_numpy()[rows]
     mid_close = (bid_close + ask_close) * 0.5
-    mid_open, mid_high, mid_low = (
-        (data[f"bid_{field}"].to_numpy()[start:] + data[f"ask_{field}"].to_numpy()[start:]) * 0.5
-        for field in ("open", "high", "low")
-    )
+    mid_open = (data["bid_open"].to_numpy()[rows] + data["ask_open"].to_numpy()[rows]) * 0.5
+    mid_high = (data["bid_high"].to_numpy()[rows] + data["ask_high"].to_numpy()[rows]) * 0.5
+    mid_low = (data["bid_low"].to_numpy()[rows] + data["ask_low"].to_numpy()[rows]) * 0.5
     bars = []
     round_price = ctx.round_price
     for t_open, t_close, opening, high, low, close, bid, ask in zip(
-        opens, times[start:], mid_open, mid_high, mid_low, mid_close, bid_close, ask_close
+        opens, times[rows], mid_open, mid_high, mid_low, mid_close, bid_close, ask_close
     ):
         opening, high, low, close = float(opening), float(high), float(low), float(close)
         bars.append(Bar(int(t_open), int(t_close), opening, high, low, close,
@@ -388,14 +388,19 @@ class Strategy:
         # [F1] 空單只觸供應區。
         # [F2] 多單只觸需求區。
         side = -candidate.direction
-        lower, upper = (bar.low_r, bar.high_r) if side == 1 else (-bar.high_r, -bar.low_r)
-        zone = find_touch(self.h1.zones[side], upper, lower, bar.open_time)
-        if zone is None:
+        zones = self.h1.zones[side]
+        if zones is None:
             return
         # [F3] 只須保存遠界最外的觸區：它與其餘已觸區同時或更晚失效。
         old_touch = candidate.touch
+        if old_touch is not None and old_touch.zone.active and old_touch.zone.far >= zones.farthest.far:
+            return
+        lower, upper = (bar.low_r, bar.high_r) if side == 1 else (-bar.high_r, -bar.low_r)
+        zone = find_touch(zones, upper, lower, bar.open_time)
+        if zone is None:
+            return
         if old_touch is None or not old_touch.zone.active or zone.far > old_touch.zone.far:
-            candidate.touch = Touch(zone, bar, previous, self.h1.last)
+            candidate.touch = Touch(zone, bar, previous, self.h1.last, self.h1.window[-2])
 
     def make_order(self, ctx, candidate, bar, previous, secondary):
         touch = candidate.touch
@@ -432,7 +437,7 @@ class Strategy:
         else:
             stop = entry + distance  # [S1]
 
-        snapshot = {}
+        snapshot = {"fractal_method": "strict_both_sides", "fractal_side": self.m1.side}
         snapshot_candle(snapshot, "", bar)
         snapshot_candle(snapshot, "", previous, "_prev")
         snapshot_candle(snapshot, "bos_", candidate.bos)
@@ -447,8 +452,13 @@ class Strategy:
         snapshot_price(snapshot, "touch_high_prev", touch.previous.high, touch.previous.high_r)
         snapshot["h1_close_time_at_touch"] = time_text(touch.h1_bar.close_time)
         snapshot["h1_close_time_at_signal"] = time_text(self.h1.last.close_time)
+        h1_previous = self.h1.window[-2]
+        snapshot["h1_close_time_at_touch_prev"] = time_text(touch.h1_previous.close_time)
+        snapshot["h1_close_time_at_signal_prev"] = time_text(h1_previous.close_time)
         snapshot_price(snapshot, "h1_close_at_touch", touch.h1_bar.close, touch.h1_bar.close_r)
         snapshot_price(snapshot, "h1_close_at_signal", self.h1.last.close, self.h1.last.close_r)
+        snapshot_price(snapshot, "h1_close_at_touch_prev", touch.h1_previous.close, touch.h1_previous.close_r)
+        snapshot_price(snapshot, "h1_close_at_signal_prev", h1_previous.close, h1_previous.close_r)
         snapshot_zone(snapshot, "h1_zone_", touch.zone)
         snapshot_zone(snapshot, "secondary_", secondary)
         snapshot_zone(snapshot, "target_zone_", target_zone)
@@ -487,18 +497,36 @@ class Strategy:
 
     def on_bar(self, ctx):
         # [D5] 初次有資料便按收盤順序更新。同時收盤的 H1 先於 M1。
-        hours = collect_bars(ctx, "H1", self.h1)
-        minutes = collect_bars(ctx, "M1", self.m1)
-        decisions = [(bar.close_time, 0, bar) for bar in hours]
-        decisions.extend((bar.close_time, 1, bar) for bar in minutes)
+        now_ns = ctx.now.value
+        last_hour = self.h1.last
+        hours = ()
+        # H1 重採樣的相鄰收盤邊界間隔一小時。遇休市缺根就繼續等第一根新收盤。
+        if last_hour is None or now_ns >= last_hour.close_time + HOUR_NS:
+            hours = collect_bars(ctx, "H1", self.h1.window_size, last_hour)
+
+        last_minute = self.m1.last
+        minute_count = self.m1.window_size
+        if last_minute is not None and now_ns == last_minute.close_time + MINUTE_NS:
+            # 先前處理過的根已在分形窗口內，只需取這次剛收盤的一根。
+            minute_count = 1
+        minutes = collect_bars(ctx, "M1", minute_count, last_minute)
+
+        if not hours and len(minutes) == 1:
+            return self.advance_minute(ctx, minutes[0])
+
+        hour_index = 0
         order = None
-        for _, timeframe_order, bar in sorted(decisions):
-            if timeframe_order == 0:
-                self.h1.advance(bar)
-                self.h1.record_candle(bar)
-            else:
-                decision = self.advance_minute(ctx, bar)
-                if decision is not None:
-                    order = decision
+        for minute in minutes:
+            while hour_index < len(hours) and hours[hour_index].close_time <= minute.close_time:
+                hour = hours[hour_index]
+                self.h1.advance(hour)
+                self.h1.record_candle(hour)
+                hour_index += 1
+            decision = self.advance_minute(ctx, minute)
+            if decision is not None:
+                order = decision
+        for hour in hours[hour_index:]:
+            self.h1.advance(hour)
+            self.h1.record_candle(hour)
         return order
 # fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
