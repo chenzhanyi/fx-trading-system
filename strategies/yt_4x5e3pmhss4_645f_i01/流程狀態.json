@@ -412,6 +412,60 @@
    "num_turns": null,
    "ai_seconds": 63.3,
    "denials": 0
+  },
+  {
+   "n": 9,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T11:46:58+00:00",
+   "finished": "2026-12-08T11:47:47+00:00",
+   "seconds": 49.0,
+   "outcome": "ok",
+   "message": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
+   "log": "09-tunable-20261208-114658",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7202,
+     "staged_sha256": "6e05e03027825fdf0b15447c71f644a80c3bc2f07aa9145867e54c4ebc08b434",
+     "archive_sha256": "f72b671ee508fe574ee42fd33b0a6d8cc47cb0912f9e28de253ddcaacca5e154",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 53336,
+      "cached_input_tokens": 35072,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2024,
+      "reasoning_output_tokens": 1309
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 49.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 53336,
+    "cached_input_tokens": 35072,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 2024,
+    "reasoning_output_tokens": 1309
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 49.6,
+   "denials": 0
   }
  ],
  "lint": {
@@ -553,7 +607,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -589,7 +643,7 @@
   "prepared_sha256": "6e05e03027825fdf0b15447c71f644a80c3bc2f07aa9145867e54c4ebc08b434",
   "prepared_size_bytes": 7202
  },
- "updated": "2026-12-08T11:29:35+00:00",
+ "updated": "2026-12-08T11:47:47+00:00",
  "queued_step": null,
  "resume_state": "tunable_failed",
  "resume_note": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
