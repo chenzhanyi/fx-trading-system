@@ -767,6 +767,67 @@
    "num_turns": null,
    "ai_seconds": 33.5,
    "denials": 0
+  },
+  {
+   "n": 15,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T11:40:24+00:00",
+   "finished": "2026-12-08T11:41:00+00:00",
+   "seconds": 36.0,
+   "outcome": "ok",
+   "message": "參數 body_atr_multiple 是整數參數，範圍兩端也要寫整數",
+   "log": "15-tunable-20261208-114024",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 5794,
+     "staged_sha256": "e48439f07c9e646ded52b044990382a725de8758050e84da6e159f79d7833db8",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-043553.md",
+     "staged_size_bytes": 946,
+     "staged_sha256": "b9214bd87bd6cac5071c00d7885018631dc1c19f20085f32bc23d5b2870053ff",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 82684,
+      "cached_input_tokens": 61056,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1250,
+      "reasoning_output_tokens": 677
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 35.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 82684,
+    "cached_input_tokens": 61056,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1250,
+    "reasoning_output_tokens": 677
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 35.6,
+   "denials": 0
   }
  ],
  "lint": {
@@ -879,7 +940,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -889,7 +950,7 @@
   "plan": "p20261116-063416-037343",
   "title": "4H 历史高点突破与 ATR 动态防守策略"
  },
- "updated": "2026-12-08T11:24:45+00:00",
+ "updated": "2026-12-08T11:41:00+00:00",
  "queued_step": null,
  "resume_state": "tunable_failed",
  "resume_note": "參數 body_atr_multiple 是整數參數，範圍兩端也要寫整數",
