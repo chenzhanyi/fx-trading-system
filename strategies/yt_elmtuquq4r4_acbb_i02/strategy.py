@@ -11,27 +11,16 @@ DEFAULTS = {
     "swing_span": 2,
     "daily_lookback": 750,
     "signal_lookback": 60,
-    "wick_body_ratio": 2,
+    "wick_body_ratio": 2.0,
     "stop_buffer": 5,
     "max_stop_dist": 30,
     "min_room_r": 1.8,
     "first_target_r": 1.4,
     "first_close_frac": 0.5,
-    "base_size_frac": 1,
+    "base_size_frac": 1.0,
 }
 
-RANGES = {
-    "swing_span": (2, 2),
-    "daily_lookback": (750, 750),
-    "signal_lookback": (60, 60),
-    "wick_body_ratio": (2, 2),
-    "stop_buffer": (5, 5),
-    "max_stop_dist": (30, 30),
-    "min_room_r": (1.8, 1.8),
-    "first_target_r": (1.4, 1.4),
-    "first_close_frac": (0.5, 0.5),
-    "base_size_frac": (1, 1),
-}
+RANGES = {'swing_span': (1, 4), 'daily_lookback': (500, 1000), 'signal_lookback': (36, 84), 'wick_body_ratio': (1.5, 3.0), 'stop_buffer': (2, 8), 'max_stop_dist': (20, 40), 'min_room_r': (1.8, 2.2), 'first_target_r': (1.2, 1.6), 'first_close_frac': (0.35, 0.65), 'base_size_frac': (0.5, 1.0)}
 
 PIP_SIZE = 0.0001
 
@@ -164,15 +153,30 @@ def wick_lengths(ctx, candle, ratio):
 
 class Strategy:
     def __init__(self, **params):
-        unknown = set(params) - set(RANGES)
+        unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
         values = {**DEFAULTS, **params}
-        for name, (lower, upper) in RANGES.items():
+        for name, default in DEFAULTS.items():
             value = values[name]
-            if type(value) not in (int, float) or not lower <= value <= upper:
-                raise ValueError(f"{name} 固定為 {lower}，收到 {value!r}")
-            values[name] = type(lower)(value)
+            if name not in RANGES:
+                if type(value) is not type(default) or value != default:
+                    raise ValueError(f"{name} 固定為 {default!r}，收到 {value!r}")
+                continue
+
+            lower, upper = RANGES[name]
+            if type(default) is bool:
+                allowed_types = (bool,)
+            elif type(lower) is int and type(upper) is int:
+                allowed_types = (int,)
+            else:
+                allowed_types = (int, float)
+            if type(value) not in allowed_types:
+                raise ValueError(f"{name} 的參數型別不符，收到 {value!r}")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 和 {upper}，收到 {value!r}")
+            if allowed_types == (int, float):
+                values[name] = float(value)
 
         self.params = values
         self.last_decision = None

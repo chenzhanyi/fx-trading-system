@@ -1,11 +1,11 @@
 {
  "code": "yt_elmtuquq4r4_acbb_i02",
  "current": {
-  "version": 1,
+  "version": 2,
   "date": "2026-12-08",
-  "frozen_at": "2026-12-08T07:41:52.921017+00:00",
-  "sheet_sha256": "c885104ba29185e5102d35ec42ba149f0cc050144ae578bee6e3a7ae884cc024",
-  "code_sha256": "2900da91fd7c768372a5e8f49a119cac114d9f4e241fa16da378503815172ac1",
+  "frozen_at": "2026-12-08T18:11:09.895705+00:00",
+  "sheet_sha256": "d5adbf1d64abb948997d5a91d0f30e32e2159b91f29f193c24cdc3ac2f078c37",
+  "code_sha256": "6d96f0b38430c8d1056c531fcba2b104175bd30a686d2f7d8b17c061e41d531c",
   "rule_ids": [
    "D1",
    "D2",
@@ -21,6 +21,7 @@
    "F1",
    "F2",
    "P1",
+   "Q1",
    "S1",
    "S2",
    "X1",
@@ -30,7 +31,7 @@
    "X5",
    "X6"
   ],
-  "verify_time": "2026-12-08T07:41:51+00:00",
+  "verify_time": "2026-12-08T18:11:09+00:00",
   "deps": {
    "files": {
     "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
@@ -52,6 +53,122 @@
   "verification_sizing": {
    "mode": "risk",
    "risk_pct": 1.0
+  },
+  "screen_v2": {
+   "family_id": "main_elmtuquq4r4_i02_7f64b9ddfc16",
+   "classification": "B",
+   "family_source_evidence": {
+    "references": [
+     {
+      "uri": "original-idea:strategies/yt_elmtuquq4r4_acbb_i02/來源/01-原始說明.md",
+      "sha256": "07d29596df7c2a4260cc2f21cf4dee9e24be7ba8c12d3587a7770726bdc82f9a"
+     }
+    ],
+    "source_type": "generated_original_idea",
+    "family_id": "main_elmtuquq4r4_i02_7f64b9ddfc16"
+   },
+   "source_evidence": {
+    "references": [
+     {
+      "uri": "rule-sheet:strategies/yt_elmtuquq4r4_acbb_i02/規則單.md",
+      "sha256": "920b4a4987b872d3a805e160f6bd540c9c5f3ede58468ca43219787eb999d905"
+     },
+     {
+      "uri": "strategy:strategies/yt_elmtuquq4r4_acbb_i02/strategy.py",
+      "sha256": "6d96f0b38430c8d1056c531fcba2b104175bd30a686d2f7d8b17c061e41d531c"
+     },
+     {
+      "uri": "generation-state:strategies/yt_elmtuquq4r4_acbb_i02/流程狀態.json",
+      "sha256": "3fee7fa7ce27e266643a40f6c2f9ab4e523dcf933bf5325e5b162a0f312a831a"
+     },
+     {
+      "uri": "original-idea:strategies/yt_elmtuquq4r4_acbb_i02/來源/01-原始說明.md",
+      "sha256": "07d29596df7c2a4260cc2f21cf4dee9e24be7ba8c12d3587a7770726bdc82f9a"
+     },
+     {
+      "uri": "verify-record:strategies/yt_elmtuquq4r4_acbb_i02/校驗記錄.json",
+      "sha256": "206d3d84803c76a988ac2dfc36630684bff2d8e7ebab5c9faf47c6097a65c15a"
+     }
+    ],
+    "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
+    "controlled_steps": [
+     "sheet",
+     "impl",
+     "ruling",
+     "impl",
+     "ruling",
+     "impl",
+     "impl",
+     "review",
+     "freeze",
+     "tunable",
+     "tunable",
+     "tunable"
+    ],
+    "tunable_parameters": true,
+    "historical_tuning": false,
+    "tunable_parameter_names": [
+     "swing_span",
+     "daily_lookback",
+     "signal_lookback",
+     "wick_body_ratio",
+     "stop_buffer",
+     "max_stop_dist",
+     "min_room_r",
+     "first_target_r",
+     "first_close_frac",
+     "base_size_frac"
+    ],
+    "optimizer_history": null,
+    "a_to_b_migration": {
+     "schema": "tunable_range_migration_v1",
+     "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+     "from_kind": "legacy",
+     "from_version": 1,
+     "to_version": 2,
+     "from_sheet_sha256": "c885104ba29185e5102d35ec42ba149f0cc050144ae578bee6e3a7ae884cc024",
+     "from_code_sha256": "2900da91fd7c768372a5e8f49a119cac114d9f4e241fa16da378503815172ac1",
+     "ranges": {
+      "base_size_frac": "0.5–1.0",
+      "daily_lookback": "500–1000",
+      "first_close_frac": "0.35–0.65",
+      "first_target_r": "1.2–1.6",
+      "max_stop_dist": "20–40",
+      "min_room_r": "1.8–2.2",
+      "signal_lookback": "36–84",
+      "stop_buffer": "2–8",
+      "swing_span": "1–4",
+      "wick_body_ratio": "1.5–3.0"
+     },
+     "notes": {
+      "base_size_frac": "允許使用基礎倉位的半倉至全倉，範圍含引擎允許的全倉上限。",
+      "daily_lookback": "以 750 根為中心，調整日線搜尋深度，整段範圍仍可搜尋跨年度歷史區。",
+      "first_close_frac": "以半倉為中心調整，首段與餘倉各占分批前手數的 35% 至 65%。",
+      "first_target_r": "圍繞作者約 1.4 倍初始風險的首目標調整，上限低於入場空間倍數下限。",
+      "max_stop_dist": "以來源示例的 30 點為中心調整 H4 入場風險上限，20 至 40 點在 EURUSD 等於 0.0020 至 0.0040。",
+      "min_room_r": "保留作者示例的 1.8 倍下限，並涵蓋 2 倍及略高的入場空間門檻。",
+      "signal_lookback": "以 60 根為中心調整 H4 形態回看窗，雙頂雙底仍只採觸區後的擺點。",
+      "stop_buffer": "以 5 點為中心保留正緩衝，2 至 8 點在 EURUSD 等於 0.0002 至 0.0008。",
+      "swing_span": "每側確認 1 至 4 根，涵蓋不同擺點確認速度，沿用 D1 與 H4 的雙側確認。",
+      "wick_body_ratio": "從實體的 1.5 倍到 3 倍調整長影線門檻，方向影線仍須長於對側影線。"
+     },
+     "date": "2026-12-08",
+     "validation_seen": false,
+     "original_screening": {
+      "screened": false,
+      "validation_seen": false
+     },
+     "counts_toward_upgrade_limit": false,
+     "sheet_sha256": "d5adbf1d64abb948997d5a91d0f30e32e2159b91f29f193c24cdc3ac2f078c37",
+     "code_sha256": "6d96f0b38430c8d1056c531fcba2b104175bd30a686d2f7d8b17c061e41d531c",
+     "trades_sha256": "d28defc1323eb89c7648aa4a8c18730ce37b3633528e7572f12a2d4737eed338",
+     "verify_range": [
+      "2017-01-01T00:00:00+00:00",
+      "2020-01-01T00:00:00+00:00"
+     ]
+    }
+   },
+   "source_evidence_sha256": "78516229a685e6cb22d8bd35343c8ea772fa18f6bb5c2e220f60ad5ad3f60284"
   }
  },
  "history": [
@@ -107,6 +224,177 @@
    "verification_sizing": {
     "mode": "risk",
     "risk_pct": 1.0
+   }
+  },
+  {
+   "version": 2,
+   "date": "2026-12-08",
+   "frozen_at": "2026-12-08T18:11:09.895705+00:00",
+   "sheet_sha256": "d5adbf1d64abb948997d5a91d0f30e32e2159b91f29f193c24cdc3ac2f078c37",
+   "code_sha256": "6d96f0b38430c8d1056c531fcba2b104175bd30a686d2f7d8b17c061e41d531c",
+   "rule_ids": [
+    "D1",
+    "D2",
+    "D3",
+    "D4",
+    "D5",
+    "D6",
+    "D7",
+    "D8",
+    "E1",
+    "E2",
+    "E3",
+    "F1",
+    "F2",
+    "P1",
+    "Q1",
+    "S1",
+    "S2",
+    "X1",
+    "X2",
+    "X3",
+    "X4",
+    "X5",
+    "X6"
+   ],
+   "verify_time": "2026-12-08T18:11:09+00:00",
+   "deps": {
+    "files": {
+     "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
+     "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+     "src/fx/backtest/engine.py": "021b5d5b15d14c2dc5a5dc950d38b205818df00d5d2700ddf9ad3b590f3e4ede",
+     "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+     "src/fx/backtest/costs.py": "a942704f6200bef5b054ec5fea74a52438a36a3791d8413902a4158d499c0631",
+     "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+    },
+    "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c"
+   },
+   "trades_sha256": "d28defc1323eb89c7648aa4a8c18730ce37b3633528e7572f12a2d4737eed338",
+   "data_range": {
+    "start": "2017-01-01T00:00:00+00:00",
+    "end": "2020-01-01T00:00:00+00:00",
+    "warmup_from": "2016-12-02T00:00:00+00:00",
+    "m1_rows": 1149782
+   },
+   "verification_sizing": {
+    "mode": "risk",
+    "risk_pct": 1.0
+   },
+   "screen_v2": {
+    "family_id": "main_elmtuquq4r4_i02_7f64b9ddfc16",
+    "classification": "B",
+    "family_source_evidence": {
+     "references": [
+      {
+       "uri": "original-idea:strategies/yt_elmtuquq4r4_acbb_i02/來源/01-原始說明.md",
+       "sha256": "07d29596df7c2a4260cc2f21cf4dee9e24be7ba8c12d3587a7770726bdc82f9a"
+      }
+     ],
+     "source_type": "generated_original_idea",
+     "family_id": "main_elmtuquq4r4_i02_7f64b9ddfc16"
+    },
+    "source_evidence": {
+     "references": [
+      {
+       "uri": "rule-sheet:strategies/yt_elmtuquq4r4_acbb_i02/規則單.md",
+       "sha256": "920b4a4987b872d3a805e160f6bd540c9c5f3ede58468ca43219787eb999d905"
+      },
+      {
+       "uri": "strategy:strategies/yt_elmtuquq4r4_acbb_i02/strategy.py",
+       "sha256": "6d96f0b38430c8d1056c531fcba2b104175bd30a686d2f7d8b17c061e41d531c"
+      },
+      {
+       "uri": "generation-state:strategies/yt_elmtuquq4r4_acbb_i02/流程狀態.json",
+       "sha256": "3fee7fa7ce27e266643a40f6c2f9ab4e523dcf933bf5325e5b162a0f312a831a"
+      },
+      {
+       "uri": "original-idea:strategies/yt_elmtuquq4r4_acbb_i02/來源/01-原始說明.md",
+       "sha256": "07d29596df7c2a4260cc2f21cf4dee9e24be7ba8c12d3587a7770726bdc82f9a"
+      },
+      {
+       "uri": "verify-record:strategies/yt_elmtuquq4r4_acbb_i02/校驗記錄.json",
+       "sha256": "206d3d84803c76a988ac2dfc36630684bff2d8e7ebab5c9faf47c6097a65c15a"
+      }
+     ],
+     "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
+     "controlled_steps": [
+      "sheet",
+      "impl",
+      "ruling",
+      "impl",
+      "ruling",
+      "impl",
+      "impl",
+      "review",
+      "freeze",
+      "tunable",
+      "tunable",
+      "tunable"
+     ],
+     "tunable_parameters": true,
+     "historical_tuning": false,
+     "tunable_parameter_names": [
+      "swing_span",
+      "daily_lookback",
+      "signal_lookback",
+      "wick_body_ratio",
+      "stop_buffer",
+      "max_stop_dist",
+      "min_room_r",
+      "first_target_r",
+      "first_close_frac",
+      "base_size_frac"
+     ],
+     "optimizer_history": null,
+     "a_to_b_migration": {
+      "schema": "tunable_range_migration_v1",
+      "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+      "from_kind": "legacy",
+      "from_version": 1,
+      "to_version": 2,
+      "from_sheet_sha256": "c885104ba29185e5102d35ec42ba149f0cc050144ae578bee6e3a7ae884cc024",
+      "from_code_sha256": "2900da91fd7c768372a5e8f49a119cac114d9f4e241fa16da378503815172ac1",
+      "ranges": {
+       "base_size_frac": "0.5–1.0",
+       "daily_lookback": "500–1000",
+       "first_close_frac": "0.35–0.65",
+       "first_target_r": "1.2–1.6",
+       "max_stop_dist": "20–40",
+       "min_room_r": "1.8–2.2",
+       "signal_lookback": "36–84",
+       "stop_buffer": "2–8",
+       "swing_span": "1–4",
+       "wick_body_ratio": "1.5–3.0"
+      },
+      "notes": {
+       "base_size_frac": "允許使用基礎倉位的半倉至全倉，範圍含引擎允許的全倉上限。",
+       "daily_lookback": "以 750 根為中心，調整日線搜尋深度，整段範圍仍可搜尋跨年度歷史區。",
+       "first_close_frac": "以半倉為中心調整，首段與餘倉各占分批前手數的 35% 至 65%。",
+       "first_target_r": "圍繞作者約 1.4 倍初始風險的首目標調整，上限低於入場空間倍數下限。",
+       "max_stop_dist": "以來源示例的 30 點為中心調整 H4 入場風險上限，20 至 40 點在 EURUSD 等於 0.0020 至 0.0040。",
+       "min_room_r": "保留作者示例的 1.8 倍下限，並涵蓋 2 倍及略高的入場空間門檻。",
+       "signal_lookback": "以 60 根為中心調整 H4 形態回看窗，雙頂雙底仍只採觸區後的擺點。",
+       "stop_buffer": "以 5 點為中心保留正緩衝，2 至 8 點在 EURUSD 等於 0.0002 至 0.0008。",
+       "swing_span": "每側確認 1 至 4 根，涵蓋不同擺點確認速度，沿用 D1 與 H4 的雙側確認。",
+       "wick_body_ratio": "從實體的 1.5 倍到 3 倍調整長影線門檻，方向影線仍須長於對側影線。"
+      },
+      "date": "2026-12-08",
+      "validation_seen": false,
+      "original_screening": {
+       "screened": false,
+       "validation_seen": false
+      },
+      "counts_toward_upgrade_limit": false,
+      "sheet_sha256": "d5adbf1d64abb948997d5a91d0f30e32e2159b91f29f193c24cdc3ac2f078c37",
+      "code_sha256": "6d96f0b38430c8d1056c531fcba2b104175bd30a686d2f7d8b17c061e41d531c",
+      "trades_sha256": "d28defc1323eb89c7648aa4a8c18730ce37b3633528e7572f12a2d4737eed338",
+      "verify_range": [
+       "2017-01-01T00:00:00+00:00",
+       "2020-01-01T00:00:00+00:00"
+      ]
+     }
+    },
+    "source_evidence_sha256": "78516229a685e6cb22d8bd35343c8ea772fa18f6bb5c2e220f60ad5ad3f60284"
    }
   }
  ]
