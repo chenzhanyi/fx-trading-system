@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_kpcoixl_cae_48c7_i01.md",
  "created": "2026-12-06T01:00:06+00:00",
- "state": "review_failed",
- "state_note": "平台計算失敗：計算程序失敗",
+ "state": "cancelled",
+ "state_note": "已取消，子程序已停止並回收；可從這一步重跑\n抽樣失敗：抽樣子程序\ncancelled：子程序已停止並回收；輸出尾段如下",
  "last_step": "review",
  "steps": [
   {
@@ -624,6 +624,27 @@
     "verify_record_sha256": "176ac7b13a80a77a5d19666255286dada7d667123d04ddeb291cb60c84e41460",
     "result_sha256": "e1bee68467fc034720f359d5faa37091a9d85806b7a4e6f8d2c2cb84f3cee9c7"
    }
+  },
+  {
+   "n": 11,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-08T06:18:44+00:00",
+   "finished": "2026-12-08T06:18:45+00:00",
+   "seconds": 1.0,
+   "outcome": null,
+   "message": "已取消，子程序已停止並回收；可從這一步重跑\n抽樣失敗：抽樣子程序\ncancelled：子程序已停止並回收；輸出尾段如下",
+   "log": "11-review-20261208-061844",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "artifact_fingerprints": {
+    "sheet_sha256": "61fe5dd887bb4609ade66dba94cf5589d86b3be069c0404831053efd8fa1f1d7",
+    "code_sha256": "e2e355831da7fec614508957a4347c66bc48667a5e0615fbf66a94f8f5f30539",
+    "params_sha256": "d169e9e9767a221a61c9499c30534e2a310ccc143485675276fd05d367546fe0",
+    "verify_record_sha256": "176ac7b13a80a77a5d19666255286dada7d667123d04ddeb291cb60c84e41460"
+   }
   }
  ],
  "lint": {
@@ -722,7 +743,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 1,
  "origin": {
   "kind": "收件庫",
@@ -758,10 +779,10 @@
   "prepared_sha256": "054e06bba76f881068a0e3f72561115d671eab31c5ca9af71cfd40a5335b362a",
   "prepared_size_bytes": 5751
  },
- "updated": "2026-12-08T00:05:12+00:00",
+ "updated": "2026-12-08T06:18:45+00:00",
  "queued_step": null,
  "resume_state": "review_failed",
- "resume_note": "2 筆成交算不出來，需完成核實後才能凍結",
+ "resume_note": "平台計算失敗：計算程序失敗",
  "retry_plan_id": null,
  "running_step": null,
  "data_gap": null,
@@ -771,5 +792,6 @@
  "pending_extra": null,
  "repair_pending_verify": false,
  "repair_pending_impl": false,
- "repair_verify_range": null
+ "repair_verify_range": null,
+ "auto_next_at": null
 }
