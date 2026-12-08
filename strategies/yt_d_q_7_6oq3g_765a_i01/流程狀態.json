@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_d_q_7_6oq3g_765a_i01.md",
  "created": "2026-11-15T13:43:06+00:00",
- "state": "running",
- "state_note": "規則單通過，沒有未決問題",
+ "state": "impl_blocked",
+ "state_note": "規則單有 1 處需要澄清",
  "last_step": "impl",
  "steps": [
   {
@@ -788,6 +788,57 @@
     "params_sha256": "90771a6a2967f0e3b875565801a7c0fe626705043891d8f3f096e29b3fd054a0",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 14,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-08T07:35:11+00:00",
+   "finished": "2026-12-08T07:38:06+00:00",
+   "seconds": 175.0,
+   "outcome": "ok",
+   "message": "規則單有 1 處需要澄清",
+   "log": "14-impl-20261208-073511",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 284510,
+      "cached_input_tokens": 233984,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 7979,
+      "reasoning_output_tokens": 6993
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 174.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 284510,
+    "cached_input_tokens": 233984,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 7979,
+    "reasoning_output_tokens": 6993
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 174.1,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "4beb14658cbd66a169d49d36cad84ebb14d207296089f16cc4258993f73cf0fb",
+    "code_sha256": null,
+    "params_sha256": "90771a6a2967f0e3b875565801a7c0fe626705043891d8f3f096e29b3fd054a0",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -802,7 +853,7 @@
  },
  "verify": null,
  "blocked_issues": [
-  "verify 第一次完整回測就因 CotContextError 中止：COT eur_legacy_futures_only_noncommercial 的報告序列不連續，不能滿足連續 2 份要求（調參段 2017-01-01~2020-01-01，EUR 契約 099741）。問題一：調參段的 EUR COT 資料或發布時間綁定是否缺了某份報告？若是資料缺口，需補資料或讓 COT 預熱段涵蓋到調參段起點。問題二：規則單 F2 寫「可用報告少於 2 份……條件不成立」，但引擎對『不連續』直接拋錯而非返回不足；是否接受把『不連續』也視為條件不成立，或要求先修資料？策略內不能用 try/except 吞掉例外。lint 已通過（0 錯誤，2 警告：來源/ 為空、POINT_SIZE=0.0001 字面數字）。"
+  "D5「低乙不早於 D3 周線小 M 低乙所在周組起點」未指定用低乙所在日 K 線的開盤時間或收盤時間。D1 只明訂收盤時間用於周組和月組歸組。若日 K 線在 UTC 週一 00:00 前開盤、恰於該週起點收盤，用開盤時間會排除該 W，用收盤時間則符合 D5 的時間條件。"
  ],
  "review": null,
  "ruling_mode": "ai",
@@ -858,11 +909,11 @@
    "suffix": ".docx"
   }
  },
- "updated": "2026-12-08T07:35:11+00:00",
+ "updated": "2026-12-08T07:38:06+00:00",
  "queued_step": null,
  "resume_state": "cancelled",
  "resume_note": "已取消",
- "running_step": "impl",
+ "running_step": null,
  "gap_reasons": [],
  "source_capture": {
   "kind": "inbox",
