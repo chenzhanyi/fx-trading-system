@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_8nioongozu8_fe1e_i02.md",
  "created": "2026-12-03T10:29:10+00:00",
- "state": "frozen",
- "state_note": "已凍結 v1",
- "last_step": null,
+ "state": "tunable_failed",
+ "state_note": "參數 equal_tolerance 是整數參數，範圍兩端也要寫整數",
+ "last_step": "tunable",
  "steps": [
   {
    "n": 1,
@@ -149,6 +149,60 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "04-freeze-20261203-104620"
+  },
+  {
+   "n": 5,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T11:30:16+00:00",
+   "finished": "2026-12-08T11:30:59+00:00",
+   "seconds": 43.0,
+   "outcome": "ok",
+   "message": "參數 equal_tolerance 是整數參數，範圍兩端也要寫整數",
+   "log": "05-tunable-20261208-113016",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 10846,
+     "staged_sha256": "9f071f7ea5cd5c03e9b8d629920023a0d3b498adf598c14b58af33e7158f47ce",
+     "archive_sha256": "6396e201255d54d107fc23d2270aa21c70d19ab5f4ff944b404729fde5af474d",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 86771,
+      "cached_input_tokens": 58240,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1610,
+      "reasoning_output_tokens": 877
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 43.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 86771,
+    "cached_input_tokens": 58240,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1610,
+    "reasoning_output_tokens": 877
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 43.1,
+   "denials": 0
   }
  ],
  "lint": {
@@ -256,11 +310,13 @@
   "prepared_sha256": "9f071f7ea5cd5c03e9b8d629920023a0d3b498adf598c14b58af33e7158f47ce",
   "prepared_size_bytes": 10846
  },
- "updated": "2026-12-03T10:46:20+00:00",
+ "updated": "2026-12-08T11:30:59+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "retry_plan_id": "p20261202-235351-886543",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
+ "retry_plan_id": null,
  "running_step": null,
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null
 }

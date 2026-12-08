@@ -1,0 +1,59 @@
+{
+  "code": "yt_8nioongozu8_fe1e_i02",
+  "history": [
+    {
+      "action": "defer",
+      "at": "2026-12-04T11:16:51.575442+00:00",
+      "basis": "1c52676a3ba9391c1bd9948e9410eb72fe7f9df8fd0ada88f8659c937e268572",
+      "category": "zero_trades",
+      "classification": null,
+      "code": "yt_8nioongozu8_fe1e_i02",
+      "code_sha256": "7d5838d295f060c8741b739f6c9302b7732b928898ec6dd08d91f030ca42a865",
+      "evidence": {
+        "family_id": "main_8nioongozu8_i02_51d327e8b5f3",
+        "files": {
+          "strategy.py": "7d5838d295f060c8741b739f6c9302b7732b928898ec6dd08d91f030ca42a865",
+          "來源/01-原始說明.md": "9f071f7ea5cd5c03e9b8d629920023a0d3b498adf598c14b58af33e7158f47ce",
+          "凍結.json": "fc223cc52cc03174d37e7c0000f85ddd10350e1cebad954990c9909eeb61b781",
+          "校驗記錄.json": "f379fca5a6e5feb57e29e12ec7fa3b1562b3a27fc69eec9571046680791c6e96",
+          "流程狀態.json": "18a3c0f29b44da54b73d69ce991585b36523117f0037c4a84bf9082b117bcd2b",
+          "規則單.md": "301f55e60d59a52c8d4d684a70525f96c7b1f58501be1c77bf7a740d53873105"
+        },
+        "historical": {
+          "anchor_reference": null,
+          "archive_available": true,
+          "archived_record": null,
+          "current_record": null,
+          "fixed_anchor": false,
+          "holdout_uses": [],
+          "issues": [],
+          "validation_pending": false,
+          "validation_uses": []
+        },
+        "source_fingerprint": "4d3058b46b4e983a8f83bec805d332de5b0842b8eaa445efdacd9dfbd66d6de2",
+        "source_key": "8nIoOnGOZU8:I02",
+        "source_packet_sha256": "6396e201255d54d107fc23d2270aa21c70d19ab5f4ff944b404729fde5af474d",
+        "source_plan": "p20261202-235351-886543",
+        "trade_count": 0,
+        "trades_sha256": "d28defc1323eb89c7648aa4a8c18730ce37b3633528e7572f12a2d4737eed338",
+        "validation_used": false,
+        "verify_end": "2020-01-01T00:00:00+00:00",
+        "verify_passed": true,
+        "verify_start": "2017-01-01T00:00:00+00:00",
+        "verify_time": "2026-12-03T10:46:19+00:00"
+      },
+      "family_id": "main_8nioongozu8_i02_51d327e8b5f3",
+      "note": "原凍結策略在本頁所列校驗期間零成交，暫緩本版首輪並保留原規則。",
+      "previous": null,
+      "reason": "原版於校驗區間 2017-01-01 至 2020-01-01（不含終點）零成交，缺少可抽查成交",
+      "revision": "b5a291585df8f6de0dd5e9efb53cf2351c25fe00c8a528c4721ad439e47f24d9",
+      "sha256": "4affefc4f57c073f3409102586303a332f01eb2998d2dedc1aad8ac0153d61e0",
+      "sheet_sha256": "0dc9dca06a36ee1200f3d27d049993dcee4cd5b0152269fe528d6fb937f164ec",
+      "source_fingerprint": "4d3058b46b4e983a8f83bec805d332de5b0842b8eaa445efdacd9dfbd66d6de2",
+      "source_key": "8nIoOnGOZU8:I02",
+      "status": "deferred",
+      "version": 1
+    }
+  ],
+  "schema": 1
+}
