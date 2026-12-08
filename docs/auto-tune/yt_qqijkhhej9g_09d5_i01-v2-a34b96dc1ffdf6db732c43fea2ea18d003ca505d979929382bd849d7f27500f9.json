@@ -1,0 +1,88 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_qqijkhhej9g_09d5_i01-v2-a34b96dc1ffdf6db732c43fea2ea18d003ca505d979929382bd849d7f27500f9",
+  "strategies": [
+    {
+      "code": "yt_qqijkhhej9g_09d5_i01",
+      "version": 2,
+      "sheet_sha256": "b7d7e8e4e9a2377c7b1e6fbc037f62680dfcf32734984b2f277a3dc24035ab13",
+      "code_sha256": "0bf91b84ceb780ec7165dfe3573079c9f978e69dcacbdcd675b2f342a1eaf893",
+      "symbol": "EURUSD",
+      "core": {
+        "range_bars": [
+          14,
+          20,
+          28
+        ],
+        "atr_period": [
+          10,
+          14,
+          20
+        ],
+        "range_atr_mult": [
+          1.5,
+          2.0,
+          3.0
+        ]
+      },
+      "non_core_scan": {
+        "trend_bars": [
+          6,
+          10,
+          14
+        ],
+        "trend_atr_mult": [
+          1.5,
+          2.0,
+          3.0
+        ],
+        "swing_bars": [
+          2,
+          3,
+          5
+        ],
+        "target_lookback": [
+          72,
+          120,
+          168
+        ],
+        "stop_offset": [
+          0.1,
+          0.3,
+          0.5
+        ],
+        "base_size_factor": [
+          0.5,
+          0.75,
+          1.0
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "range_bars": "AI補完",
+        "atr_period": "AI補完",
+        "range_atr_mult": "AI補完",
+        "trend_bars": "AI補完",
+        "trend_atr_mult": "AI補完",
+        "swing_bars": "AI補完",
+        "target_lookback": "AI補完",
+        "stop_offset": "AI補完",
+        "base_size_factor": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "8385441b92b6fb63a2a4cf90bcbb6ba0a2ea9e43d88631b67407ae35bbae6c9f"
+}
