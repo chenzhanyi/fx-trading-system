@@ -1,0 +1,31 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_v74utb_zcvk_c000_i01-v1-0bd589f8e190fc04eef7b977fc6c411ac91b45342604f07ad5282a3c3270eece",
+  "strategies": [
+    {
+      "code": "yt_v74utb_zcvk_c000_i01",
+      "version": 1,
+      "sheet_sha256": "26404077ae4b74005dd5cf455d8422b820e388849b8d44071d6dc7fdd5d6d050",
+      "code_sha256": "25104288bfe131c042ca9b580693af3029b4bf1c120d30fc5a34c3ae2dcabaff",
+      "symbol": "EURUSD",
+      "core": {},
+      "non_core_scan": {},
+      "constraints": [],
+      "range_source": {}
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "凍結版本無可調數值參數，只在調參段跑凍結預設值一次；基準筆數達下限且每筆期望大於 0 即照原版送篩，否則第一批不合格。",
+  "manifest_sha256": "35efc6b3030fb8960df16a88618b3a1cf99d6dd30a88fe7347138e7b02e642ca"
+}
