@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_dspoxf3ll3m_f99a_i01.md",
  "created": "2026-12-02T02:22:35+00:00",
- "state": "tunable_failed",
- "state_note": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
- "last_step": "tunable",
+ "state": "frozen",
+ "state_note": "已轉成可調參數 v2（fib_primary 0.36–0.41、fib_secondary 0.47–0.53、pivot_side 1–4、size_factor 0.5–1.0、stop_buffer 0.1–10.0、structure_bars 72–120），預設值下成交與原版逐筆相同；接著自動登記調參",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -466,6 +466,77 @@
    "num_turns": null,
    "ai_seconds": 42.6,
    "denials": 0
+  },
+  {
+   "n": 10,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T17:28:02+00:00",
+   "finished": "2026-12-08T17:37:51+00:00",
+   "seconds": 589.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（fib_primary 0.36–0.41、fib_secondary 0.47–0.53、pivot_side 1–4、size_factor 0.5–1.0、stop_buffer 0.1–10.0、structure_bars 72–120），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "10-tunable-20261208-172802",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7273,
+     "staged_sha256": "d7c47a84001f2131129f9512a24771d20c99e87fa7d17087d5bfba4667988066",
+     "archive_sha256": "5c50f17475a87b4a7d798e87ab4f04876133dc4665e25a835f3b473a5b2a76b7",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 111925,
+      "cached_input_tokens": 91904,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1940,
+      "reasoning_output_tokens": 1304
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 50.1,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 125373,
+      "cached_input_tokens": 100864,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2770,
+      "reasoning_output_tokens": 1860
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 68.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 237298,
+    "cached_input_tokens": 192768,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4710,
+    "reasoning_output_tokens": 3164
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 118.6,
+   "denials": 0
   }
  ],
  "lint": {
@@ -585,7 +656,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 2,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -621,13 +692,81 @@
   "prepared_sha256": "d7c47a84001f2131129f9512a24771d20c99e87fa7d17087d5bfba4667988066",
   "prepared_size_bytes": 7273
  },
- "updated": "2026-12-08T12:13:09+00:00",
+ "updated": "2026-12-08T17:37:51+00:00",
  "queued_step": null,
- "resume_state": "tunable_failed",
- "resume_note": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
+ "resume_state": "frozen",
+ "resume_note": "轉調參已自動重試 2 次仍未成功，原凍結版本保留：參數 size_factor 是整數參數，範圍兩端也要寫整數",
  "retry_plan_id": null,
  "running_step": null,
  "rerun_note": null,
  "auto_next_at": null,
- "tunable_blocked": null
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "e03b18493f8bc2b938f6201e46a7afd6401590b39f0e348b56c2b3ed130a5d52",
+  "from_code_sha256": "2fb59a3e83c67a136c12b0008c16b5a53d33d5bc6aea8285ca86d55f059a83b5",
+  "ranges": {
+   "fib_primary": "0.36–0.41",
+   "fib_secondary": "0.47–0.53",
+   "pivot_side": "1–4",
+   "size_factor": "0.5–1.0",
+   "stop_buffer": "0.1–10.0",
+   "structure_bars": "72–120"
+  },
+  "notes": {
+   "fib_primary": "在原始 38.2% 附近微調，保留淺回撤與支阻區重合的判定。",
+   "fib_secondary": "在原始 50% 附近微調，且全段高於優先回撤比例的上限。",
+   "pivot_side": "每側比較 1 至 4 根 M15，讓擺動點在中心根收盤後等待 15 至 60 分鐘的 K 線確認。",
+   "size_factor": "允許使用平台基礎倉位的 50% 至 100%，上限保留原預設的全額基礎倉位。",
+   "stop_buffer": "按 XAUUSD 每點等於 0.01 美元報價差換算，區域外緩衝為 0.001 至 0.10 美元報價差。",
+   "structure_bars": "以 96 根為中心，讓 M15 結構窗口涵蓋名義上 18 至 30 小時。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": true,
+  "original_screening": {
+   "screened": true,
+   "validation_seen": true,
+   "nine_year_window": true,
+   "record_ruleset": "two_round_v2",
+   "record_sha256": "2cde9d85f41e16291f372e16cd9a52364d44cc369da2ecfd10fb8dc74c01d0a3"
+  },
+  "counts_toward_upgrade_limit": false,
+  "reason_doc": "strategies/yt_dspoxf3ll3m_f99a_i01/screen_v2_upgrade_yt_dspoxf3ll3m_f99a_i01_v2.json",
+  "sheet_sha256": "ac90f0b3539a827040e77adf19c496026c48419d631eb406e7fe5f041aa5b97f",
+  "code_sha256": "3d4ed48b2691c595267116a3b384441184b1949e78b215e48c8c468c4725c70b",
+  "trades_sha256": "2cab0b9848fab3aaf045dfa65a23e44d8943c2818053e0e9b97faa25a4ddc778",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_dspoxf3ll3m_f99a_i01",
+  "symbol": "XAUUSD",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "fib_primary": "0.36–0.41",
+   "fib_secondary": "0.47–0.53",
+   "pivot_side": "1–4",
+   "size_factor": "0.5–1.0",
+   "stop_buffer": "0.1–10.0",
+   "structure_bars": "72–120"
+  },
+  "validation_seen": true,
+  "reason_doc": "strategies/yt_dspoxf3ll3m_f99a_i01/screen_v2_upgrade_yt_dspoxf3ll3m_f99a_i01_v2.json",
+  "reason_commit": "33f587eae5250403e8e4dd60d99e109871e72c73",
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_dspoxf3ll3m_f99a_i01/20261208T172853279759Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }

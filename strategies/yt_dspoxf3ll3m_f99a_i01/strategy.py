@@ -12,8 +12,9 @@ DEFAULTS = {
     "fib_primary": 0.382,
     "fib_secondary": 0.50,
     "stop_buffer": 0.1,
-    "size_factor": 1,
+    "size_factor": 1.0,
 }
+RANGES = {'structure_bars': (72, 120), 'pivot_side': (1, 4), 'fib_primary': (0.36, 0.41), 'fib_secondary': (0.47, 0.53), 'stop_buffer': (0.1, 10.0), 'size_factor': (0.5, 1.0)}
 
 # [S1] 規則單基本信息所列的每點美元報價差。
 POINT_VALUE = float("0.01")
@@ -80,13 +81,31 @@ def record_pivot(snapshot, name, region):
 
 class Strategy:
     def __init__(self, **params):
+        self.params = DEFAULTS.copy()
         for name, value in params.items():
             if name not in DEFAULTS:
                 raise ValueError(f"未知參數 {name}")
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}，收到 {value!r}")
 
-        self.params = DEFAULTS.copy()
+            default = DEFAULTS[name]
+            if isinstance(default, bool):
+                valid_type = isinstance(value, bool)
+            else:
+                valid_type = isinstance(value, (int, float)) and not isinstance(value, bool)
+            if not valid_type:
+                raise ValueError(f"{name} 的參數型別不正確，收到 {value!r}")
+
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}，收到 {value!r}")
+                continue
+
+            lower, upper = RANGES[name]
+            if isinstance(lower, int) and isinstance(upper, int) and not isinstance(value, int):
+                raise ValueError(f"{name} 必須為整數，收到 {value!r}")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 和 {upper} 之間，收到 {value!r}")
+            self.params[name] = value
+
         self.last_m15_close = None
         self.m15_index = -1
         self.pivot_window = []
@@ -339,3 +358,4 @@ class Strategy:
             snapshot[f"{key}_center_close_time"] = candidate.close_time
             record_price(snapshot, key, candidate.pivot)
         return snapshot
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
