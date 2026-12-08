@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_d_q_7_6oq3g_765a_i01.md",
  "created": "2026-11-15T13:43:06+00:00",
- "state": "sheet_failed",
- "state_note": "規則單有 4 個錯誤",
+ "state": "cancelled",
+ "state_note": "已取消",
  "last_step": "sheet",
  "steps": [
   {
@@ -652,6 +652,68 @@
     "params_sha256": "d552d9b042d3be0317959650ef2c98987b67c055014785991641d1befa00b89c",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 12,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-08T06:18:40+00:00",
+   "finished": "2026-12-08T06:18:42+00:00",
+   "seconds": 2.0,
+   "outcome": "cancelled",
+   "message": "已取消",
+   "log": "12-sheet-20261208-061840",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 14789,
+     "staged_sha256": "eb07f64d87cefa0e0723647506b120a169cd30b121f329d960ee0baf95e9595d",
+     "archive_sha256": "ebc48051c704259335062bb6a782bde3340e298a21df0bbb292261dc0ac8b08c",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261122-191033.md",
+     "staged_size_bytes": 1293,
+     "staged_sha256": "98ca1000541c215538927139374bbccbdc873d95629d3bbcf62b084c6c551a28",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-053354.md",
+     "staged_size_bytes": 1190,
+     "staged_sha256": "c52ba8d390b813ef137cc160112208b3770e8de644c4b72c854d546413953923",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "cancelled",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 0.5,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 0.5,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "576e1ae4deb713f0f7868f499e2f26f2683fd66435a752f776ddc5b89407fbde",
+    "code_sha256": null,
+    "params_sha256": "d552d9b042d3be0317959650ef2c98987b67c055014785991641d1befa00b89c",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -677,7 +739,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": false,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -727,10 +789,10 @@
    "suffix": ".docx"
   }
  },
- "updated": "2026-12-08T05:49:04+00:00",
+ "updated": "2026-12-08T06:18:42+00:00",
  "queued_step": null,
- "resume_state": "impl_blocked",
- "resume_note": "規則單有 1 處需要澄清",
+ "resume_state": "sheet_failed",
+ "resume_note": "規則單有 4 個錯誤",
  "running_step": null,
  "gap_reasons": [
   "策略要求以已發布的 EUR COT 加空減多確認方向，引擎未提供 COT 持倉歷史及發布時刻，沒有保留原意的合理替代。"
