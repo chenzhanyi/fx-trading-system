@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_7cuvqskqzoa_170b_i01.md",
  "created": "2026-12-05T19:14:08+00:00",
- "state": "frozen",
- "state_note": "已凍結 v1",
- "last_step": null,
+ "state": "tunable_failed",
+ "state_note": "參數 stop_atr_multiplier 是整數參數，範圍兩端也要寫整數",
+ "last_step": "tunable",
  "steps": [
   {
    "n": 1,
@@ -313,6 +313,60 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "06-freeze-20261208-054617"
+  },
+  {
+   "n": 7,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T11:27:57+00:00",
+   "finished": "2026-12-08T11:28:31+00:00",
+   "seconds": 34.0,
+   "outcome": "ok",
+   "message": "參數 stop_atr_multiplier 是整數參數，範圍兩端也要寫整數",
+   "log": "07-tunable-20261208-112757",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 5477,
+     "staged_sha256": "7cdf7fd82a18c6782c71f2f16aa0f584eaa6b7b16cc72b70fe40783284fa3187",
+     "archive_sha256": "5f5565c67984611da8ade2537e6b30492df22a51bfc438ca89c121a69f3d6362",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 52171,
+      "cached_input_tokens": 23936,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1126,
+      "reasoning_output_tokens": 620
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 34.2,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 52171,
+    "cached_input_tokens": 23936,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1126,
+    "reasoning_output_tokens": 620
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 34.2,
+   "denials": 0
   }
  ],
  "lint": {
@@ -455,7 +509,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 2,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -491,14 +545,15 @@
   "prepared_sha256": "7cdf7fd82a18c6782c71f2f16aa0f584eaa6b7b16cc72b70fe40783284fa3187",
   "prepared_size_bytes": 5477
  },
- "updated": "2026-12-08T05:46:18+00:00",
+ "updated": "2026-12-08T11:28:31+00:00",
  "queued_step": null,
- "resume_state": "review_failed",
- "resume_note": "平台計算失敗：計算程序失敗",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "retry_plan_id": null,
  "running_step": null,
  "data_gap": null,
  "gap_reasons": [],
  "rerun_note": null,
- "auto_next_at": null
+ "auto_next_at": null,
+ "tunable_blocked": null
 }
