@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_fsrkoqrlxmo_02ed_i01.md",
  "created": "2026-11-16T13:24:38+00:00",
- "state": "frozen",
- "state_note": "已凍結 v1",
- "last_step": null,
+ "state": "tunable_failed",
+ "state_note": "參數 atr_min 是整數參數，範圍兩端也要寫整數",
+ "last_step": "tunable",
  "steps": [
   {
    "n": 1,
@@ -172,6 +172,60 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "04-freeze-20261116-140409"
+  },
+  {
+   "n": 5,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T12:22:32+00:00",
+   "finished": "2026-12-08T12:23:12+00:00",
+   "seconds": 40.0,
+   "outcome": "ok",
+   "message": "參數 atr_min 是整數參數，範圍兩端也要寫整數",
+   "log": "05-tunable-20261208-122232",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 15684,
+     "staged_sha256": "086460fc7c5fc03c56aa50f61fb83b6dc3d6ceec5221343747bfc97c2eac573c",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 52789,
+      "cached_input_tokens": 45568,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1594,
+      "reasoning_output_tokens": 947
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 40.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 52789,
+    "cached_input_tokens": 45568,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1594,
+    "reasoning_output_tokens": 947
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 40.4,
+   "denials": 0
   }
  ],
  "lint": {
@@ -306,10 +360,12 @@
   "plan": "p20261116-063416-037343",
   "title": "5K分型摆动高低点假突破叠加1至2倍ATR(14)振幅过滤逆向回归策略"
  },
- "updated": "2026-11-16T14:04:09+00:00",
+ "updated": "2026-12-08T12:23:12+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "running_step": null,
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null
 }
