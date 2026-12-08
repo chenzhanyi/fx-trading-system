@@ -1,0 +1,56 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T21:44:13.577105+00:00",
+  "development_only": true,
+  "family_id": "main_rbxan6pt1ly_i01_2efd7f8aa8aa",
+  "from_code_sha256": "32651c5eb986a3958e13f9b1148264b4a697c5cbf5a96e3d15c2dc36203fa8c5",
+  "from_frozen_at": "2026-12-06T01:41:35.492774+00:00",
+  "from_sheet_sha256": "aeac7e9affe7e8326d92d39011b37b97ec668619db3f54b6eb4e64583227bf5a",
+  "from_strategy_code": "yt_rbxan6pt1ly_92ae_i01",
+  "from_version": 1,
+  "from_version_id": "yt_rbxan6pt1ly_92ae_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "32651c5eb986a3958e13f9b1148264b4a697c5cbf5a96e3d15c2dc36203fa8c5",
+    "from_kind": "A",
+    "from_sheet_sha256": "aeac7e9affe7e8326d92d39011b37b97ec668619db3f54b6eb4e64583227bf5a",
+    "from_version": 1,
+    "notes": {
+      "htf_lookback": "按 30 分鐘根數換算為 8 至 18 小時的候選窗口，圍繞預設的 12 小時調整高週期支撐、阻力及趨勢線的搜尋深度。",
+      "ltf_lookback": "按 M5 根數換算為 2 至 6 小時的候選窗口，圍繞預設的 4 小時調整近期掃掠位與目標的搜尋深度。",
+      "pivot_span": "每側比較 1 至 4 根，涵蓋 3 至 9 根的局部波段形態，並保留右側收盤確認。",
+      "stop_buffer": "依 1 點等於 0.01 美元報價換算，極值外的止損偏移為 0.001 至 0.010 美元報價，相當於 1 至 10 格最小報價變動。",
+      "sweep_max": "以 R03 示例的 5 根為基準，將連續位外收盤上限調至 4 至 7 根，保留短段越位後收回的型態。",
+      "sweep_min": "以 E004 的至少兩根為下限，允許把多根分支的最低連續位外收盤要求提高到 3 或 4 根。",
+      "wick_share": "以全幅一半為基準，在 45% 至 70% 之間調整單根掃掠的影線門檻。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "631337ef344f1f24cddb03c6e180f7cac8001eabe86e60c34585a0f1670f9eb4",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "htf_lookback": "16–36",
+      "ltf_lookback": "24–72",
+      "pivot_span": "1–4",
+      "stop_buffer": "0.1–1.0",
+      "sweep_max": "4–7",
+      "sweep_min": "2–4",
+      "wick_share": "0.45–0.7"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "XAUUSD",
+  "target_version_id": "yt_rbxan6pt1ly_92ae_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：htf_lookback=16–36、ltf_lookback=24–72、pivot_span=1–4、stop_buffer=0.1–1.0、sweep_max=4–7、sweep_min=2–4、wick_share=0.45–0.7；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）"
+}
