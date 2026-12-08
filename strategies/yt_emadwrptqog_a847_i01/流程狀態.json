@@ -401,6 +401,17 @@
    "outcome": null,
    "message": "轉換申報沒有登記：此版本已存在不同升級理由文件，理由不可覆寫",
    "log": "09-tunable-20261208-183055"
+  },
+  {
+   "n": 10,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T18:53:56+00:00",
+   "finished": "2026-12-08T18:53:56+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "轉換申報沒有登記：此版本已存在不同升級理由文件，理由不可覆寫",
+   "log": "10-tunable-20261208-185356"
   }
  ],
  "lint": {
@@ -517,7 +528,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -553,7 +564,7 @@
   "prepared_sha256": "057b05fc3672c2feb1cd0157277a4d95557c26ae9fcbef942e97fad35ed5c060",
   "prepared_size_bytes": 6363
  },
- "updated": "2026-12-08T18:30:55+00:00",
+ "updated": "2026-12-08T18:53:56+00:00",
  "queued_step": null,
  "resume_state": "tunable_failed",
  "resume_note": "轉換申報沒有登記：此版本已存在不同升級理由文件，理由不可覆寫",
