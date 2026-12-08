@@ -21,6 +21,7 @@ DEFAULTS = {
     "stop_margin": 0.1,
     "size_fraction": 1.0,
 }
+RANGES = {'structure_window': (80, 180), 'swing_width': (1, 4), 'macd_fast': (9, 15), 'macd_slow': (22, 32), 'macd_signal': (6, 12), 'ema_warmup_multiple': (4, 7), 'stop_margin': (0.1, 1.0), 'size_fraction': (0.5, 1.0)}
 
 POINT_PRICE = float("0.0001")  # [D1] 基本信息指定的 EURUSD 一點價格。
 
@@ -116,11 +117,33 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}，收到 {value!r}")
 
         self.params = DEFAULTS.copy()
+        for name, value in params.items():
+            default = DEFAULTS[name]
+            if name not in RANGES:
+                if isinstance(default, bool):
+                    valid = value is default
+                else:
+                    valid = (isinstance(value, (int, float)) and not isinstance(value, bool)
+                             and value == default)
+                if not valid:
+                    raise ValueError(f"{name} 固定為 {default}，收到 {value!r}")
+                continue
+
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 須為布林值，收到 {value!r}")
+            else:
+                lower, upper = RANGES[name]
+                integer_only = isinstance(lower, int) and isinstance(upper, int)
+                allowed_type = int if integer_only else (int, float)
+                if isinstance(value, bool) or not isinstance(value, allowed_type) or not lower <= value <= upper:
+                    expected = "整數" if integer_only else "數值"
+                    raise ValueError(f"{name} 須為 {lower}–{upper} 之間的{expected}，收到 {value!r}")
+
+            self.params[name] = value
+
         length = self.params["structure_window"]
         width = self.params["swing_width"]
         slowest = max(self.params["macd_fast"], self.params["macd_slow"])
@@ -370,3 +393,4 @@ class Strategy:
         return PlaceOrder(kind="limit", direction="long" if is_long else "short", price=entry.raw,
                           stop=stop.raw, target=target.price.raw, size_factor=p["size_fraction"],
                           indicators=snapshot)
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
