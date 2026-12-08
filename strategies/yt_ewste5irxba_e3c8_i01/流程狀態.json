@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_ewste5irxba_e3c8_i01.md",
  "created": "2026-12-01T14:40:48+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，740 筆成交",
+ "state": "interrupted",
+ "state_note": "平台關閉，這一步可以繼續",
  "last_step": "review",
  "steps": [
   {
@@ -711,6 +711,45 @@
     "verify_record_sha256": "3ac9432b9241538e838845a9abf4e70869d697d827c01fcb360657239db17aeb",
     "result_sha256": "7888434ca29d9e86e14369da8f6e74f156b44dbeb1ba6570dfba318440acd233"
    }
+  },
+  {
+   "n": 13,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-08T12:45:22+00:00",
+   "finished": "2026-12-08T12:53:54+00:00",
+   "seconds": 512.0,
+   "outcome": "cancelled",
+   "message": "平台關閉，這一步可以繼續",
+   "log": "13-review-20261208-124522",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "cancelled",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 233.4,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 233.4,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "50f1729b508796e2bc6a08eb0bf9437a5c8e44f957e474136a8a50fdda13726d",
+    "code_sha256": "f61f4c15bc246bf8e8d8ab36ffae16edc70b004cc449b9d0dd5dbaaac2aa2a5e",
+    "params_sha256": "eb09377b7eb6892301e7242abe1df592d210b0beb546554197c80435e5c9f538",
+    "verify_record_sha256": "3ac9432b9241538e838845a9abf4e70869d697d827c01fcb360657239db17aeb"
+   }
   }
  ],
  "lint": {
@@ -818,11 +857,11 @@
   "prepared_sha256": "f0acfb73222fc7db2e41df1bd034ed0903dbf4c7cb4f2ee370011367abd2ff48",
   "prepared_size_bytes": 6802
  },
- "updated": "2026-12-08T12:45:22+00:00",
+ "updated": "2026-12-08T12:53:54+00:00",
  "queued_step": null,
  "resume_state": "impl_blocked",
  "resume_note": "規則單有 1 處需要澄清",
- "running_step": "review",
+ "running_step": null,
  "rerun_note": null,
  "mismatch_rounds": 2,
  "auto_next_at": null,
