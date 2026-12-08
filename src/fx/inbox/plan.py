@@ -245,6 +245,11 @@ class PlanManager:
             "window_limit": int_in("window_limit", 1, 1000, None),
             "window_hours": int_in("window_hours", 1, 48, int(self.d.get("window_hours", 5))),
         }
+        mode = s.get("symbol_mode") or "original"
+        known = sorted(getattr(self.flow, "symbols", None) or {})
+        if not isinstance(mode, str) or mode not in ("original", "all", *known):
+            raise PlanError(400, "試跑品種只能是按原意、系統已接入的品種或全部品種各一份")
+        out["symbol_mode"] = mode
         if not isinstance(out["ruling_mode"], str) or out["ruling_mode"] not in gst.RULING_MODES:
             raise PlanError(400, "未決問題處理方式只能是「等我裁定」或「AI 補完」")
         try:
@@ -318,7 +323,7 @@ class PlanManager:
             now = self.clock()
             plan = {"id": "p" + now.strftime("%Y%m%d-%H%M%S-%f"), "created": _iso(now), "state": "running", "settings": s,
                     "items": [], "starts": [], "quota": None, "finished": None, "note": "", "last_error": None}
-            self._append_items(plan, keys[: s["max_items"]])
+            self._append_items(plan, keys[: s["max_items"]], self._symbols_for(s))
             for it in plan["items"]:
                 if it["status"] == "pending" and it["key"] in source_errors:
                     self._dispatch_failed(it, source_errors[it["key"]])
@@ -368,18 +373,42 @@ class PlanManager:
         self.tick()
         return {"added": added, "blocked": blocked, "plan": plan_id, "created": created}
 
-    def _append_items(self, plan, keys):
+    def _symbols_for(self, settings) -> list:
+        """試跑品種設定 → 每個想法要生成的品種清單；None＝按想法原意的品種。"""
+        mode = (settings or {}).get("symbol_mode") or "original"
+        if mode == "original":
+            return [None]
+        if mode == "all":
+            return sorted(getattr(self.flow, "symbols", None) or {}) or [None]
+        return [mode]
+
+    def _existing_code(self, rec, sym):
+        """這個想法在 sym（None＝原意品種）上已分配的代號：原代號的任務正是這個品種也算。"""
+        if sym is None:
+            return rec.get("code")
+        code = self.store.variant(rec, sym).get("code")
+        if code:
+            return code
+        primary = rec.get("code")
+        if primary and (self._flow_state(primary) or {}).get("symbol") == sym:
+            return primary
+        return None
+
+    def _append_items(self, plan, keys, symbols=(None,)):
         rec = self.store.read()["ideas"]
-        have = {it["key"] for it in plan["items"]}
+        have = {(it["key"], it.get("symbol")) for it in plan["items"]}
         for k in keys:
-            if k in have:
-                continue
-            code = (rec.get(k) or {}).get("code")
-            item = {"key": k, "code": None, "status": "pending", "note": "", "added": _iso(self.clock()),
-                    "started": None, "finished": None}
-            if code and (self.flow.root / code / gst.STATE_NAME).is_file():
-                item.update(code=code, status="skipped", note=f"已經轉換過（代號 {code}），沒有重複導入")
-            plan["items"].append(item)
+            for sym in symbols:
+                if (k, sym) in have:
+                    continue
+                code = self._existing_code(rec.get(k) or {}, sym)
+                item = {"key": k, "code": None, "status": "pending", "note": "", "added": _iso(self.clock()),
+                        "started": None, "finished": None}
+                if sym:
+                    item["symbol"] = sym
+                if code and (self.flow.root / code / gst.STATE_NAME).is_file():
+                    item.update(code=code, status="skipped", note=f"已經轉換過（代號 {code}），沒有重複導入")
+                plan["items"].append(item)
 
     def pause(self, *, expected_id: str | None = None) -> dict:
         with self._lock:
@@ -655,7 +684,11 @@ class PlanManager:
         if src is None:
             return False
         saved = self.store.read()["ideas"].get(key) or {}
-        code = saved.get("code")
+        want = it.get("symbol") or src.get("symbol")
+        variant = want if it.get("symbol") and it["symbol"] != src.get("symbol") else None
+        code = self._existing_code(saved, want) if it.get("symbol") else saved.get("code")
+        if variant is None and it.get("symbol") and not code:
+            code = saved.get("code")
         existing_state = self._flow_state(code)
         if not existing_state:
             if not src.get("symbol") or not src.get("fingerprint"):
@@ -666,7 +699,7 @@ class PlanManager:
             if not code:
                 existing = {x.name for x in self.flow.root.iterdir()} if self.flow.root.is_dir() else set()
                 try:
-                    code = self.store.assign_code(key, existing | set(self.flow.reserved))
+                    code = self.store.assign_code(key, existing | set(self.flow.reserved), symbol=variant)
                 except ValueError as exc:
                     return self._dispatch_failed(it, f"分配策略代號失敗：{exc}")
             it["code"] = code
@@ -679,6 +712,9 @@ class PlanManager:
                 "origin": {"kind": "收件庫", "key": key, "path": src.get("path"), "fingerprint": src["fingerprint"],
                            "plan": p["id"], "title": str(src.get("title") or "")[:300]}
             }
+            if variant:
+                import_item["symbol"] = variant
+                import_item["origin"]["symbol_from"] = src.get("symbol")
             family_id = (s.get("origin_family_ids") or {}).get(key)
             if family_id:
                 import_item["origin"]["family_id"] = family_id
@@ -687,6 +723,8 @@ class PlanManager:
             # that have no resolver; it cannot bypass the native authority path.
             if callable(getattr(self.flow, "inbox_source_resolver", None)):
                 import_item["source_ref"] = {"key": key, "fingerprint": src["fingerprint"]}
+                if variant:
+                    import_item["source_ref"]["symbol"] = variant
             else:
                 import_item["text"] = src.get("text")
                 # This standalone callback has no authoritative inbox identity;
@@ -701,15 +739,18 @@ class PlanManager:
             if not res.get("ok"):
                 return self._dispatch_failed(it, "導入失敗：" + str(res.get("error")))
             self.store.record_import(key, code=code, fingerprint=src["fingerprint"], plan=p["id"],
-                                     source_path=src.get("path") or "")
+                                     source_path=src.get("path") or "", symbol=variant)
         else:
             it["code"] = code
             origin = existing_state.get("origin")
-            if not isinstance(origin, dict) or origin.get("key") != key:
+            if (not isinstance(origin, dict) or origin.get("key") != key
+                    or (it.get("symbol") and existing_state.get("symbol") != want)):
                 return self._dispatch_failed(it, f"策略代號 {code} 已被其他任務使用")
-            if not saved.get("imported_at"):
+            done = self.store.variant(saved, variant) if variant else saved
+            if not done.get("imported_at"):
                 self.store.record_import(key, code=code, fingerprint=origin.get("fingerprint"),
-                                         plan=origin.get("plan"), source_path=origin.get("path") or "")
+                                         plan=origin.get("plan"), source_path=origin.get("path") or "",
+                                         symbol=variant)
 
         # 先保存啟動時間和代號。此後即使在入隊前後退出，也由續跑分支使用同一筆記錄。
         previous = it.copy()

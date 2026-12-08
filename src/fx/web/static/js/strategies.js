@@ -146,6 +146,18 @@
       const start = h("input", { type: "date", value: tune[0], min: tune[0], max: tune[1] });
       const end = h("input", { type: "date", value: tune[1], min: tune[0], max: tune[1] });
       const tf = h("select", null, tfs.map((x) => h("option", { value: x, selected: x === d.timeframe }, x)));
+      // 品種可換：選策略本身以外的品種只是研究用試跑，照所選品種的規格執行，不寫篩選記錄、不改策略進度
+      const symbols = Object.keys(meta.symbols || {});
+      if (d.symbol && !symbols.includes(d.symbol)) symbols.unshift(d.symbol);
+      const sym = h("select", null, symbols.map((x) => h("option", { value: x, selected: x === d.symbol }, x)));
+      const symNote = h("p.small.warn");
+      const syncSym = () => {
+        const other = sym.value && d.symbol && sym.value !== d.symbol;
+        symNote.hidden = !other;
+        symNote.textContent = other ? `研究用試跑：策略本身是 ${d.symbol}，在 ${sym.value} 上跑一次只供參考，不算篩選，也不改變策略進度。策略裡按 ${d.symbol} 價位設定的距離不會跟著換算，結果可能失真。` : "";
+      };
+      sym.addEventListener("change", syncSym);
+      syncSym();
       const msg = h("div");
       const go = h("button.btn.primary", { type: "submit" }, "開始回測");
       const panel = h("section.panel.quick-run", { style: { marginBottom: "16px", padding: "12px 16px" } },
@@ -158,7 +170,7 @@
           if (end.value > tune[1] || start.value < tune[0]) { msg.appendChild(FX.errorBox(`只能在調參段內：${tune[0]} 至 ${tune[1]}`)); return; }
           go.disabled = true;
           try {
-            const created = await FX.post("/api/jobs", { strategy: d.code, symbol: d.symbol, tf: tf.value, start: start.value, end: end.value,
+            const created = await FX.post("/api/jobs", { strategy: d.code, symbol: sym.value || d.symbol, tf: tf.value, start: start.value, end: end.value,
               cost: "data", slippage: 0, sizing: "risk", risk: 1, balance: 10000, params: {} });
             msg.appendChild(h("p.ok", null, created.deduplicated ? "此要求已受理，已沿用既有任務。 " : "已提交回測。 ",
               h("a", { href: created.run_id ? "#/run/" + encodeURIComponent(created.run_id) : "#/runs?job=" + encodeURIComponent(created.id || created.job_id) },
@@ -167,11 +179,11 @@
           } catch (err) { msg.appendChild(FX.errorBox(err.message)); }
           finally { go.disabled = false; }
         } },
-          h("label.field", null, h("span", null, "品種"), h("input", { value: d.symbol || "", disabled: true })),
+          h("label.field", null, h("span", null, "品種"), sym),
           h("label.field", null, h("span", null, "判定週期"), tf),
           h("label.field", null, h("span", null, "起始日期（UTC，含）"), start),
           h("label.field", null, h("span", null, "結束日期（UTC，不含）"), end),
-          h("div.toolbar", null, go)), msg);
+          symNote, h("div.toolbar", null, go)), msg);
       box.prepend(panel);
     }
     function renderDetail(d) {

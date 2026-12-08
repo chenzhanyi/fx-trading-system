@@ -66,6 +66,8 @@ class Inbox:
         fields = ("key", "title", "name", "type", "symbol", "instrument", "score", "tags",
                   "complete", "n_questions", "elements", "dependency", "blocked", "generation_eligible")
         row = {key: idea[key] for key in fields}
+        row.update(variants={sym: v["code"] for sym, v in (record.get("variants") or {}).items()
+                             if isinstance(v, dict) and v.get("code") and v.get("imported_at")})
         row.update(mark=record.get("mark"), code=record.get("code") if record.get("imported_at") else None,
                    changed=bool(record.get("fingerprint") and record["fingerprint"] != idea["fingerprint"]),
                    sampling_eligible=bool(idea.get("generation_eligible", not idea.get("blocked"))
@@ -120,6 +122,7 @@ class Inbox:
         return {"scanned_at": index.get("scanned_at"), "counts": counts,
                 "ideas": rows,
                 "marks": MARKS, "max_parallel": self.flow.cfg.max_parallel,
+                "symbols": sorted(getattr(self.flow, "symbols", None) or {}),
                 "screen_list": saved["screen_list"]}
 
     def summary(self):
@@ -225,6 +228,12 @@ class Inbox:
             raise PlanError(404, "收件庫來源 key 不存在；請重新掃描") from None
         if not isinstance(expected, str) or expected != row.get("fingerprint"):
             raise PlanError(409, "收件庫來源 fingerprint 已變更；請重新掃描並確認想法")
+        # 試跑品種：轉換計劃可指定在別的已接入品種上生成（2026-12-08 用戶：K 線驅動的想法可手動選品種試跑）。
+        trial = source_ref.get("symbol")
+        if trial in (None, "", row.get("symbol")):
+            trial = None
+        elif not isinstance(trial, str) or trial not in (getattr(self.flow, "symbols", None) or {}):
+            raise PlanError(400, "試跑品種不是系統已接入的品種")
         group, idea_id = key.rsplit(":", 1)
         file_row = next((f for f in index.get("files", [])
                          if f.get("rel") == row.get("path") and f.get("role") == "rep"
@@ -307,7 +316,8 @@ class Inbox:
         from .claims import scrub
         timeframe = row.get("timeframe")
         timeframe_hint = timeframe if timeframe in {"M1", "M5", "M15", "H1", "H4", "D1"} else None
-        return {"text": scrub(source_text), "symbol": row["symbol"], "tf_hint": timeframe_hint,
+        return {"text": scrub(source_text), "symbol": trial or row["symbol"], "source_symbol": row["symbol"],
+                "tf_hint": timeframe_hint,
                 "fingerprint": expected, "path": row.get("path"), "title": row.get("name") or row["title"],
                 "archive": receipt, "raw_sha256": receipt["sha256"],
                 "normalized_sha256": normalized_sha, "version": row.get("version"), "cot": cot,

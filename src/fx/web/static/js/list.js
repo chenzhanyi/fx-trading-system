@@ -147,7 +147,9 @@
             "data-focus-key": "run:" + r.run_id, onclick: (e) => e.stopPropagation() },
             h("span.strategy-list-name", null, name), identity ? h("span.strategy-list-code", { title: identity }, identity) : null);
         } },
-        { key: "symbol", label: "品種" },
+        { key: "symbol", label: "品種", fmt: (v, r) => (r.cross_symbol
+          ? h("span", { title: `研究用試跑：策略本身是 ${r.declared_symbol || "另一個品種"}，不算篩選` }, v, h("span.muted.small", null, "（試跑）"))
+          : (v === null || v === undefined ? "—" : String(v))) },
         { key: "timeframe", label: "週期" },
         { key: "segment", label: "段", get: (r) => (r.holdout ? "~" : "") + (r.segment && r.segment.label), fmt: (_, r) => FX.segBadge(r.segment, r.holdout) },
         { key: "n_trades", label: "筆數", num: true, fmt: (v) => FX.num(v, 0) },

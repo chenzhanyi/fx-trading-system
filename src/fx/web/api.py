@@ -264,6 +264,8 @@ def _run_row(app: App, d: Path) -> dict | None:
         "run_id": d.name, "strategy_key": key, "strategy_title": info["title"],
         "recorded_strategy_key": params.get("strategy_key"),
         "symbol": params.get("symbol"), "timeframe": params.get("timeframe"),
+        "cross_symbol": params.get("cross_symbol") is True,
+        "declared_symbol": params.get("declared_symbol") if params.get("cross_symbol") is True else None,
         "start": params.get("start"), "end": params.get("end"),
         "segment": app.segment_of(params), "holdout": bool(params.get("holdout")),
         "n_trades": summary.get("n_trades"), "win_rate": summary.get("win_rate"),

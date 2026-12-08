@@ -257,6 +257,11 @@ def cmd_backtest(args):
     }
     if rerun_audit is not None:
         extra_params["rerun_audit"] = rerun_audit
+    declared_symbol = _declared_symbol(args.strategy, BUILTIN)
+    if declared_symbol and declared_symbol != args.symbol:
+        # 研究用跨品種試跑：照請求品種的規格執行，只在記錄上標明，策略本身的篩選／凍結狀態不受影響
+        extra_params["cross_symbol"] = True
+        extra_params["declared_symbol"] = declared_symbol
     if floor is not None:
         extra_params["spread_floor_pips"] = floor
     if data_fingerprint is not None:
@@ -284,6 +289,20 @@ def _freeze_status(key: str, builtin: dict) -> dict:
     from .stratgen.freeze import freeze_status
     from .strategies import loader
     return freeze_status(loader.STRATEGIES_DIR / key)
+
+
+def _declared_symbol(key: str, builtin: dict) -> str | None:
+    """策略規則單宣告的品種；內置示例或讀不到規則單 ⟹ None（不標跨品種）。"""
+    if key in builtin:
+        return None
+    from .strategies import loader
+    sheet_path = loader.STRATEGIES_DIR / key / "規則單.md"
+    try:
+        from .stratgen.sheet import parse
+        value = parse(sheet_path).info_value("品種")
+    except Exception:                                  # 只用於標記；讀不到不影響回測本身
+        return None
+    return value.strip() if isinstance(value, str) and value.strip() else None
 
 
 def _strategy_dir(code: str):

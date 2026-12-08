@@ -42,6 +42,9 @@ def test_sheet_data_and_sizing_contract_reaches_each_delivery(provider, batch, r
                                            "平台預設", "倉位上限", "分批進出", "槓桿", "初始餘額"))
     assert "範例與工具要求均不執行" in instructions
     assert "交易引擎無法實作的要求" not in instructions
+    assert "ATR" in instructions and "紐約 17:00" in instructions and "非外匯市場" in instructions
+    if not ruling:
+        assert "ATR" in task and "紐約 17:00" in task
 
 
 @pytest.mark.parametrize("provider", ["claude", "codex"])

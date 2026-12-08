@@ -1772,7 +1772,7 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         except FlowError:
             return False
         if st.get("state") not in AI_AUTO_STATES:
-            return self._tunable_due(d, st)
+            return self._auto_due(d, st)
         return True  # 倉位口徑不一致也由 AI 自動重新校驗，不再停下等人工複審。
 
     def _tunable_due(self, d: Path, st: dict) -> bool:
@@ -1790,11 +1790,31 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                 return False
         return True
 
+    # 原文是非外匯市場（股票、指數、期貨、加密貨幣……）而被判「引擎做不到」跳過的任務（2026-12-08 用戶：K 線驅動的就能移植試跑）。
+    _MARKET_PORT_RE = re.compile(
+        r"股票|個股|个股|美股|股指|指數|指数|期貨|期货|加密|比特幣|比特币|BTC|ETH|標普|标普|S&P|Russell|納斯達克|纳斯达克|"
+        r"納指|纳指|道瓊|道琼|成分|成份|單一\s*EURUSD|EURUSD\s*單品種|單品種|跨品種|非外匯|非外汇", re.I)
+
+    def _market_port_due(self, st: dict) -> bool:
+        """因原文市場不是外匯而跳過、還沒按新規則重寫過規則單的 AI 任務：自動從寫規則單重來一次。"""
+        if st.get("state") != "skipped" or st.get("market_port_retry"):
+            return False
+        note = str(st.get("state_note") or "")
+        return "引擎做不到" in note and bool(self._MARKET_PORT_RE.search(note))
+
+    def _auto_due(self, d: Path, st: dict) -> bool:
+        return self._tunable_due(d, st) or self._market_port_due(st)
+
     def _ai_decide(self, d: Path, st: dict, now: datetime | None = None, *, may_enqueue: bool = True):
         """停住的 AI 任務下一步：("enqueue", step, 欄位, 說明) / ("wait", None, 欄位, "") / ("eliminate", None, 欄位, 原因) / None。
         只讀狀態並產生決定；補規則時會先寫好裁定文件（來源只增不改）。may_enqueue=False（隊列已滿）時只做淘汰與等待。"""
         now = now or datetime.now(timezone.utc)
         s = st.get("state")
+        if self._market_port_due(st):
+            if not may_enqueue:
+                return None
+            return ("enqueue", "sheet", {"market_port_retry": True, "auto_next_at": None, "auto_retries": 0},
+                    "原文不是外匯市場：按新規則把 K 線規則移植到本品種，重寫規則單（只自動重來一次）")
         if s == "frozen" and self._tunable_due(d, st):
             if not may_enqueue:
                 return None
@@ -1902,7 +1922,7 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         if self._stopping or self.paused or d.name in self._active:
             return None
         st = st if st is not None else (stt.read(d) or {})
-        if not self.ai_autopilot_on(st) or (st.get("state") not in AI_AUTO_STATES and not self._tunable_due(d, st)):
+        if not self.ai_autopilot_on(st) or (st.get("state") not in AI_AUTO_STATES and not self._auto_due(d, st)):
             return None
         decision = self._ai_decide(d, st, may_enqueue=may_enqueue)
         if decision is None:
@@ -1928,7 +1948,7 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         for d in stt.list_dirs(self.root):
             st = stt.read(d) or {}
             if d.name not in gone and self.ai_autopilot_on(st) and (
-                    st.get("state") in AI_AUTO_STATES or self._tunable_due(d, st)):
+                    st.get("state") in AI_AUTO_STATES or self._auto_due(d, st)):
                 cands.append(d)
         touched = []
         for d in cands:

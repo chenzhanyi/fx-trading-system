@@ -359,6 +359,10 @@
       const limit = h("input", { type: "number", min: "1", max: "1000", placeholder: "不限" });
       const windowHours = h("input", { type: "number", min: "1", max: "48", value: "5", required: true });
       const ruling = options({ ai: "AI 補完", manual: "由我裁定" }, "ai", "未決問題");
+      const syms = data.symbols || [];
+      const symbolMode = options({ original: "按原意（外匯、黃金照原文，其他用 EURUSD）",
+        ...Object.fromEntries(syms.map((s) => [s, `全部用 ${s}`])),
+        ...(syms.length > 1 ? { all: `${syms.join("、")} 各生成一份` } : {}) }, "original", "試跑品種");
       const autoFreeze = h("input", { type: "checkbox", checked: true });
       const autoResume = h("input", { type: "checkbox", checked: true });
       const form = h("form.inbox-settings", { onsubmit: (event) => {
@@ -370,6 +374,7 @@
             parallel: parallel.valueAsNumber, hours: hours.value.trim() || null,
             window_limit: limit.value ? limit.valueAsNumber : null, window_hours: windowHours.valueAsNumber,
             ruling_mode: ruling.value, auto_freeze: autoFreeze.checked, auto_resume: autoResume.checked,
+            symbol_mode: symbolMode.value,
           } });
           selected.clear();
           FX.clear(settingsBox);
@@ -379,6 +384,7 @@
         });
       } },
       h("div.inbox-fields", null, h("label", null, "同時轉換數", parallel), h("label", null, "未決問題", ruling),
+        h("label", null, "試跑品種", symbolMode),
         h("label", null, "允許啟動時段（本機時間）", hours), h("label", null, "每窗口啟動上限", limit),
         h("label", null, "窗口時長（小時）", windowHours)),
       toolPicker(),
@@ -415,7 +421,8 @@
       const quota = active && current.quota?.active ? h("div.warn", null, current.quota.reason,
         current.settings.auto_resume && current.state === "running" && !current.quota.suspended && current.quota.resume_at
           ? ` · 預計 ${FX.fmtTime(current.quota.resume_at)} 恢復` : null) : null;
-      const rows = current.items.map((item) => h("tr", null, h("td", null, byKey.get(item.key) || item.key),
+      const rows = current.items.map((item) => h("tr", null, h("td", null, byKey.get(item.key) || item.key,
+          item.symbol ? h("span.small.muted", null, ` · ${item.symbol}`) : null),
         h("td", null, item.step_label || item.status_label),
         h("td", null, flowLink(item.code, item.flow_available, item.flow_missing_reason)),
         h("td", null, item.strategy_label || "—"), h("td.small.muted", null, item.note)));

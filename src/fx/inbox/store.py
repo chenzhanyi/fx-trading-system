@@ -104,6 +104,10 @@ class Store:
     def taken_codes(self, d: dict | None = None) -> dict[str, str]:
         d = d or self.read()
         taken = {r["code"]: k for k, r in d["ideas"].items() if isinstance(r, dict) and r.get("code")}
+        for k, r in d["ideas"].items():                  # 另一品種的試跑版本也佔代號
+            for v in ((r.get("variants") or {}).values() if isinstance(r, dict) else ()):
+                if isinstance(v, dict) and v.get("code"):
+                    taken.setdefault(v["code"], k)
         # 退回未生成的想法，舊代號仍算佔用：重新生成時換新代號，不與已封存的歷史混在一起
         for k, r in d["ideas"].items():
             for old in (r.get("released") or []) if isinstance(r, dict) else []:
@@ -128,25 +132,48 @@ class Store:
             return code
         return self.update(f)
 
-    def assign_code(self, key: str, existing_dirs: set[str]) -> str:
-        """給鍵分配（或取回已分配的）代號並記下映射。"""
+    @staticmethod
+    def variant(rec: dict, symbol: str) -> dict:
+        """想法在「非原意品種」上的試跑版本記錄（沒有就是空 dict）。"""
+        v = ((rec or {}).get("variants") or {}).get(symbol)
+        return v if isinstance(v, dict) else {}
+
+    def assign_code(self, key: str, existing_dirs: set[str], *, symbol: str | None = None) -> str:
+        """給鍵分配（或取回已分配的）代號並記下映射。
+
+        symbol：在不是想法原意品種上試跑時傳入，代號＝原代號規則加品種後綴（例如 `…_i01_xau`），記在 variants 下；
+        同一想法、同一品種永遠得到同一個代號，各自獨立生成、調參、篩選。
+        """
         def f(d):
             rec = d["ideas"].setdefault(key, {})
-            if rec.get("code"):
-                return rec["code"]
             taken = self.taken_codes(d)
             for name in existing_dirs:
                 taken.setdefault(name, "")
+            if symbol:
+                v = rec.setdefault("variants", {}).setdefault(symbol, {})
+                if v.get("code"):
+                    return v["code"]
+                suffix = "_" + re.sub(r"[^a-z0-9]", "", symbol.lower())[:3]
+                base = rec.get("code") or code_for(key, taken)
+                code = base[:48 - len(suffix)] + suffix
+                if code in taken and taken[code] != key or code in existing_dirs:
+                    raise ValueError(f"{key} 的 {symbol} 試跑代號 {code} 已被佔用")
+                v["code"] = code
+                return code
+            if rec.get("code"):
+                return rec["code"]
             code = code_for(key, taken)
             rec["code"] = code
             return code
         return self.update(f)
 
-    def record_import(self, key: str, *, code: str, fingerprint: str, plan: str | None, source_path: str) -> None:
+    def record_import(self, key: str, *, code: str, fingerprint: str, plan: str | None, source_path: str,
+                      symbol: str | None = None) -> None:
         def f(d):
             rec = d["ideas"].setdefault(key, {})
-            rec.update({"code": code, "imported_at": now_iso(), "fingerprint": fingerprint, "plan": plan,
-                        "source_file": source_path})
+            target = rec.setdefault("variants", {}).setdefault(symbol, {}) if symbol else rec
+            target.update({"code": code, "imported_at": now_iso(), "fingerprint": fingerprint, "plan": plan,
+                           "source_file": source_path})
         self.update(f)
 
     def add_screen(self, code: str) -> None:
