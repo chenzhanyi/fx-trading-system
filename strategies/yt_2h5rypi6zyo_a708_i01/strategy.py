@@ -1,10 +1,7 @@
 """高週期主擺動位回踩與雙底雙頂策略。"""
-from __future__ import annotations
 
+from dataclasses import dataclass
 from math import isfinite
-from typing import NamedTuple
-
-import numpy as np
 
 from fx.backtest.strategy import Open
 
@@ -17,487 +14,485 @@ DEFAULTS = {
     "merge_atr_mult": 0.1,
     "target_pivot_side": 1,
 }
-
-# [D2] [D3] 各回測以判定週期決定唯一的高週期。
+RANGES = {}
+TUNING_TIMEFRAMES = ("H1", "H4")  # [D2] [D3]
 STRUCTURE_TIMEFRAMES = {"H1": "H4", "H4": "D1"}
-TUNING_TIMEFRAMES = ("H1", "H4")
+MISSING_PRICE = float("nan")
 
 
-class Price(NamedTuple):
+@dataclass(frozen=True)
+class Price:
     raw: float
     rounded: float
 
 
-class Bar(NamedTuple):
-    close_time: np.datetime64
+@dataclass(frozen=True)
+class Bar:
+    end: object
     high: Price | None
     low: Price | None
     close: Price | None
-    open_px: Price | None = None
-    open_time: np.datetime64 | None = None
-    bid_close: float | None = None
-    ask_close: float | None = None
-
-    @property
-    def valid_hlc(self):
-        return self.high is not None and self.low is not None and self.close is not None
 
 
-class Pivot(NamedTuple):
-    bar: Bar
-    price: Price
-    neighbors: tuple[Price, ...]
+@dataclass(frozen=True)
+class DecisionBar(Bar):
+    start: object
+    open_px: Price | None
+    bid_close: float
+    ask_close: float
 
 
-def midpoint_columns(frame, start, fields):
-    # [D1] 每個欄位先取出買賣價數組，再計算新收盤根的中間價。
-    return tuple(
-        (frame[f"bid_{field}"].to_numpy()[start:] + frame[f"ask_{field}"].to_numpy()[start:]) / 2
-        for field in fields
-    )
+@dataclass(frozen=True)
+class Pivot:
+    center: Bar
+    neighbors: tuple[Bar, ...]
 
 
-def quoted_price(round_price, value):
-    # [D1] 原值供指標與指令計價，取整值供比較。
+def price(round_price, value):
+    # [D1] 比較使用取整值，原值留給公式、價位指令及快照。
+    value = float(value)
     if isfinite(value):
-        raw = float(value)
-        return Price(raw, round_price(raw))
+        return Price(value, round_price(value))
     return None
 
 
-def beyond(price, level, direction):
-    # [D1] direction 為 1 時比較高於，為 -1 時比較低於。
-    return direction * price.rounded > direction * level.rounded
+def midpoint(bars, rows, field):
+    # [D1]
+    bid = bars[f"bid_{field}"].to_numpy(dtype=float, na_value=MISSING_PRICE)[rows]
+    ask = bars[f"ask_{field}"].to_numpy(dtype=float, na_value=MISSING_PRICE)[rows]
+    return (bid + ask) / 2
 
 
-def keep_extreme(earlier, later, direction):
-    # [D1] 同價保留先出現的原值。
-    if earlier is None or beyond(later, earlier, direction):
-        return later
-    return earlier
+def new_rows(bars, last_end, now):
+    # [D1] [D3] 時鐘閘口的時間欄轉為 UTC 的 NumPy 時間。
+    ends = bars["close_time"].to_numpy(dtype="datetime64[ns]")
+    first = 0 if last_end is None else ends.searchsorted(last_end, side="right")
+    past = ends.searchsorted(now, side="right")
+    return slice(first, past), ends[first:past]
 
 
-def overlaps(bar, low, high):
-    # [D1] [E1] [E2] 含端點的區間交集。
-    return bar.low.rounded <= high.rounded and bar.high.rounded >= low.rounded
+def more_extreme(candidate, reference, direction):
+    # [D1] 等價時保留先出現的原值。
+    return direction * candidate.rounded > direction * reference.rounded
+
+
+def intersects(bar, lower, upper):
+    # [D1] [E1]
+    return bar.low.rounded <= upper.rounded and bar.high.rounded >= lower.rounded
+
+
+def record_price(snapshot, name, value):
+    if value is not None:
+        snapshot[name] = value.raw
+        snapshot[f"{name}_r"] = value.rounded
+
+
+def record_bar(snapshot, prefix, bar, suffix=""):
+    if bar is not None:
+        snapshot[f"{prefix}close_time{suffix}"] = str(bar.end)
+        record_price(snapshot, f"{prefix}high{suffix}", bar.high)
+        record_price(snapshot, f"{prefix}low{suffix}", bar.low)
+        record_price(snapshot, f"{prefix}close{suffix}", bar.close)
+
+
+def record_decision_bar(snapshot, prefix, bar, suffix=""):
+    if bar is not None:
+        record_bar(snapshot, prefix, bar, suffix)
+        snapshot[f"{prefix}open_time{suffix}"] = str(bar.start)
+        record_price(snapshot, f"{prefix}open{suffix}", bar.open_px)
 
 
 class WilderATR:
     def __init__(self, period):
         self.period = period
-        self.previous_close = None
-        self.seed_total = 0.0
-        self.seed_count = 0
+        self.close = None
+        self.total = 0.0
+        self.count = 0
         self.value = None
+        self.previous_value = None
 
-    def advance(self, bar, valid):
-        # [D5] 累計首根有效 K 線後的 TR。缺值時由下一根有效 K 線重新起算。
+    def step(self, bar, valid):
+        # [D5] 首有效根只提供前收盤，後續 n 個 TR 的均值才是種子。
+        self.previous_value = self.value
         if not valid:
-            self.previous_close = None
-            self.seed_total = 0.0
-            self.seed_count = 0
+            self.close = None
+            self.total = 0.0
+            self.count = 0
             self.value = None
             return
-        previous_close = self.previous_close
-        self.previous_close = bar.close.raw
-        if previous_close is None:
-            return
-        high, low = bar.high.raw, bar.low.raw
-        true_span = max(high - low, abs(high - previous_close), abs(low - previous_close))
-        if self.value is None:
-            self.seed_total += true_span
-            self.seed_count += 1
-            if self.seed_count == self.period:
-                self.value = self.seed_total / self.period
-        else:
-            self.value = (self.value * (self.period - 1) + true_span) / self.period
 
-
-class Pattern:
-    def __init__(self, bar, direction):
-        # [E2] 按方向取實體邊與影線外沿，建立首底或首頂候選。
-        self.first_bar = bar
-        self.edge = bar.low if direction == 1 else bar.high
-        self.body = keep_extreme(bar.open_px, bar.close, -direction)
-        self.extreme = self.edge
-        self.departure = None
-        self.departure_prev_close = None
-        self.test = None
-
-
-def record_prices(snapshot, **prices):
-    for name, price in prices.items():
-        if price is not None:
-            snapshot[name] = price.raw
-            snapshot[f"{name}_r"] = price.rounded
-
-
-def record_bar(snapshot, prefix, bar, suffix=""):
-    if bar is None:
-        return
-    snapshot[f"{prefix}close_time{suffix}"] = str(bar.close_time)
-    if bar.open_time is not None:
-        snapshot[f"{prefix}open_time{suffix}"] = str(bar.open_time)
-    record_prices(snapshot, **{
-        f"{prefix}open_px{suffix}": bar.open_px,
-        f"{prefix}high{suffix}": bar.high,
-        f"{prefix}low{suffix}": bar.low,
-        f"{prefix}close{suffix}": bar.close,
-    })
+        if self.close is not None:
+            high, low = bar.high.raw, bar.low.raw
+            tr = max(high - low, abs(high - self.close), abs(low - self.close))
+            if self.value is None:
+                self.total += tr
+                self.count += 1
+                if self.count == self.period:
+                    self.value = self.total / self.period
+            else:
+                self.value = (self.value * (self.period - 1) + tr) / self.period
+        self.close = bar.close.raw
 
 
 class Strategy:
+    title = "高週期主擺動位回踩與雙底雙頂策略"
+
     def __init__(self, **params):
         unknown = params.keys() - DEFAULTS.keys()
         if unknown:
-            raise ValueError(f"未知策略參數 {sorted(unknown)}")
+            raise ValueError(f"未知參數 {sorted(unknown)}")
         for name, value in params.items():
-            if (isinstance(value, (bool, np.bool_))
-                    or not isinstance(value, (int, float, np.integer, np.floating))
-                    or value != DEFAULTS[name]):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != DEFAULTS[name]:
                 raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
-
         self.params = DEFAULTS.copy()
-        self.signal_lookback = self.params["atr_period"] + 1
-        self.pivot_window_size = self.params["target_pivot_side"] * 2 + 1
-        self.high_lookback = max(self.signal_lookback, self.pivot_window_size)
-        self.high_atr = WilderATR(self.params["atr_period"])
-        self.signal_atr = WilderATR(self.params["atr_period"])
-        self.high_bar = None
-        self.high_bar_prev = None
-        self.high_atr_prev = None
-        self.signal_bar = None
+
+        self.decision_atr = WilderATR(self.params["atr_period"])
+        self.structure_atr = WilderATR(self.params["atr_period"])
+        self.last_decision = None
+        self.last_structure = None
+        self.previous_structure = None
+        self.structure_comparisons = {}
 
         self.direction = 0
-        self.upper = None
-        self.lower = None
+        self.ever_tradeable = False
+        self.range_low = None
+        self.range_high = None
         self.defense = None
-        self.advance_price = None
-        self.advance_time = None
-        self.correction_extreme = None
-        self.correction_count = 0
-        self.locked = False
-        self.has_confirmed_level = False
+        self.impulse = None
+        self.impulse_time = None
+        self.reaction = None
+        self.pullback_count = 0
+        self.pullback_locked = False
 
-        self.area_time = None
-        self.area_low = None
-        self.area_high = None
-        self.previous_level = None
-        self.previous_level_direction = 0
-        self.pattern = None
+        self.breakout_time = None
+        self.major = None
+        self.zone_low = None
+        self.zone_high = None
+        self.zone_comparisons = {}
         self.pivot_window = []
-        self.eligible_pivots = []
+        self.target_pivots = []
 
-    def begin_advance(self, direction, price, close_time):
-        # [D6] [D7] [D8] 由突破根或新推進極值重新起算。
-        self.direction = direction
-        self.advance_price = price
-        self.advance_time = close_time
-        self.correction_extreme = None
-        self.correction_count = 0
-        self.locked = False
-
-    def publish_level(self, round_price, level, close_time, high_checks):
-        # [D9] 同方向且未經盤整的相鄰突破才可能合併。
-        self.area_time = close_time
-        self.area_low = level
-        self.area_high = level
-        self.pattern = None
-        self.eligible_pivots.clear()
-        atr = self.high_atr.value
-        previous = self.previous_level
-        if atr is not None and previous is not None and self.previous_level_direction == self.direction:
-            distance = quoted_price(round_price, abs(level.raw - previous.raw))
-            limit = quoted_price(round_price, atr * self.params["merge_atr_mult"])
-            high_checks.update(level=level, prior_level=previous, area_distance=distance, area_limit=limit)
-            if distance.rounded <= limit.rounded:
-                self.area_low = keep_extreme(previous, level, -1)
-                self.area_high = keep_extreme(previous, level, 1)
-        self.previous_level = level
-        self.previous_level_direction = self.direction
-
-    def update_structure(self, round_price, bar, previous, high_checks):
-        # [D5] 無效根不更新價格結構，僅中斷未鎖定的連續計數。
-        if not bar.valid_hlc:
-            if not self.locked:
-                self.correction_count = 0
-            return
-
-        if self.direction == 0:
-            # [D6] [D8] 種子與盤整都由後續收盤嚴格越過固定邊界解除。
-            if self.upper is None:
-                if self.high_atr.value is not None:
-                    self.upper, self.lower = bar.high, bar.low
-                return
-            high_checks.update(upper=self.upper, lower=self.lower)
-            if beyond(bar.close, self.upper, 1):
-                direction, level, defense, advance = 1, self.upper, self.lower, bar.high
-            elif beyond(bar.close, self.lower, -1):
-                direction, level, defense, advance = -1, self.lower, self.upper, bar.low
-            else:
-                return
-            self.defense = defense
-            self.begin_advance(direction, advance, bar.close_time)
-            if self.has_confirmed_level:
-                self.publish_level(round_price, level, bar.close_time, high_checks)
-            return
-
-        direction = self.direction
-        advance = bar.high if direction == 1 else bar.low
-        counter_extreme = bar.low if direction == 1 else bar.high
-        high_checks.update(defense=self.defense, advance=self.advance_price,
-                           correction_extreme=self.correction_extreme)
-
-        # [D8] 防守位先於推進極值判定。失效根只計入反向極值。
-        if beyond(bar.close, self.defense, -direction):
-            boundary = keep_extreme(self.correction_extreme, counter_extreme, -direction)
-            if direction == 1:
-                self.upper, self.lower = self.advance_price, boundary
-            else:
-                self.upper, self.lower = boundary, self.advance_price
-            self.direction = 0
-            self.locked = False
-            self.area_time = None
-            self.area_low = None
-            self.area_high = None
-            self.previous_level = None
-            self.previous_level_direction = 0
-            self.pattern = None
-            self.eligible_pivots.clear()
-            return
-
-        # [D4] [D7] 鎖定後先判斷收盤突破，突破根不計入已確認的回調極值。
-        if self.locked:
-            if beyond(bar.close, self.advance_price, direction):
-                self.defense = self.correction_extreme
-                self.has_confirmed_level = True
-                self.publish_level(round_price, self.advance_price, bar.close_time, high_checks)
-                self.begin_advance(direction, advance, bar.close_time)
-            else:
-                self.correction_extreme = keep_extreme(self.correction_extreme, counter_extreme, -direction)
-            return
-        if beyond(advance, self.advance_price, direction):
-            self.begin_advance(direction, advance, bar.close_time)
-            return
-
-        # [D4] [D7] 追蹤推進極值之後的反向極值，另計相鄰有效根的連續回調。
-        self.correction_extreme = keep_extreme(self.correction_extreme, counter_extreme, -direction)
-        if previous is not None and previous.valid_hlc and beyond(bar.close, previous.close, -direction):
-            self.correction_count += 1
-        else:
-            self.correction_count = 0
-        atr = self.high_atr.value
-        if self.correction_count >= self.params["pullback_bars"] and atr is not None:
-            depth = quoted_price(round_price, direction * (self.advance_price.raw - self.correction_extreme.raw))
-            minimum = quoted_price(round_price, atr * self.params["pullback_atr_mult"])
-            high_checks.update(pullback_depth=depth, pullback_minimum=minimum)
-            self.locked = depth.rounded >= minimum.rounded
-
-    def update_pivots(self, bar, high_checks):
-        # [X3] 等完整左右窗口收盤。每個主位只保留最近兩個合格局部極值，供排除推進根。
-        window = self.pivot_window
-        window.append(bar)
-        if len(window) > self.pivot_window_size:
-            window.pop(0)
-        if self.area_time is None or len(window) < self.pivot_window_size:
-            return
-        center_index = self.params["target_pivot_side"]
-        center = window[center_index]
-        if center.close_time < self.area_time:
-            return
-        direction = self.direction
-        if direction == 1:
-            price = center.high
-            neighbors = tuple(item.high for index, item in enumerate(window) if index != center_index)
-            boundary = self.area_high
-        else:
-            price = center.low
-            neighbors = tuple(item.low for index, item in enumerate(window) if index != center_index)
-            boundary = self.area_low
-        high_checks.update(pivot_center=price, pivot_boundary=boundary)
-        for index, neighbor in enumerate(neighbors):
-            high_checks[f"pivot_neighbor_{index}"] = neighbor
-        if (price is not None and beyond(price, boundary, direction)
-                and all(neighbor is not None and beyond(price, neighbor, direction) for neighbor in neighbors)):
-            pivots = self.eligible_pivots
-            pivots.append(Pivot(center, price, neighbors))
-            if len(pivots) > 2:
-                pivots.pop(0)
-
-    def scan_structure(self, ctx, round_price, timeframe, high_checks):
-        # [D1] [D3] 閘口只交出已收盤 K 線，從上次處理時間向後逐根推進。
-        frame = ctx.bars(timeframe, self.high_lookback)
-        if len(frame) == 0:
-            return
-        times = frame["close_time"].to_numpy(dtype="datetime64[ns]")
-        start = 0 if self.high_bar is None else times.searchsorted(self.high_bar.close_time, side="right")
-        if start == len(times):
-            return
-        highs, lows, closes = midpoint_columns(frame, start, ("high", "low", "close"))
-        for close_time, high, low, close in zip(times[start:], highs, lows, closes):
-            bar = Bar(close_time, quoted_price(round_price, high), quoted_price(round_price, low),
-                      quoted_price(round_price, close))
-            previous = self.high_bar
-            self.high_bar_prev = previous
-            self.high_bar = bar
-            self.high_atr_prev = self.high_atr.value
-            self.high_atr.advance(bar, bar.valid_hlc)  # [D5]
-            high_checks.clear()
-            self.update_structure(round_price, bar, previous, high_checks)
-            self.update_pivots(bar, high_checks)
-
-    def start_pattern(self, bar):
-        # [E1] [E2] 突破收盤後開出的判定根才可登記首次回踩。
-        if bar.open_time >= self.area_time and overlaps(bar, self.area_low, self.area_high):
-            self.pattern = Pattern(bar, self.direction)
-
-    def update_pattern(self, bar, previous):
-        # [F1] [F2] 沒有已啟用的回踩區時，兩個方向都暫停入場。
-        if self.direction == 0 or self.area_time is None:
-            return None
-        pattern = self.pattern
-        if pattern is None:
-            self.start_pattern(bar)
-            return None
-
-        direction = self.direction
-        wick = bar.low if direction == 1 else bar.high
-        if pattern.departure is None:
-            # [E2] 離區前更新候選。獨立離區根需整根脫離且收盤順轉。
-            if beyond(wick, pattern.edge, -direction):
-                self.pattern = Pattern(bar, direction)
-            elif (beyond(wick, pattern.body, direction) and previous is not None
-                  and beyond(bar.close, previous.close, direction)):
-                pattern.departure = bar
-                pattern.departure_prev_close = previous.close
-            return None
-
-        # [E1] [E3] [E4] [E5] 固定首底或首頂後逐根檢查收盤，越界根可重新候選。
-        if beyond(bar.close, pattern.edge, -direction):
-            self.pattern = None
-            self.start_pattern(bar)
-            return None
-
-        prior_extreme = pattern.extreme
-        pattern.extreme = keep_extreme(prior_extreme, wick, -direction)
-        if pattern.test is None:
-            low, high = (pattern.edge, pattern.body) if direction == 1 else (pattern.body, pattern.edge)
-            if overlaps(bar, low, high):  # [E3] [E4] 第一根重新觸及終止區。
-                pattern.test = bar
-            return None
-        if beyond(bar.close, bar.open_px, direction):  # [E3] [E4] 測試根之後才可確認。
-            self.pattern = None  # [E5] 首次確認消耗型態，與是否能發單無關。
-            return pattern, prior_extreme
-        return None
-
-    def select_target(self, round_price):
-        # [X1] [X2] [X3] 先取推進極值，從最近的合格局部頂底排除推進根。
-        base = self.advance_price
-        for pivot in reversed(self.eligible_pivots):
-            if pivot.bar.close_time == self.advance_time:
-                continue
-            distance = quoted_price(round_price, abs(pivot.price.raw - base.raw))
-            limit = quoted_price(round_price, self.high_atr.value * self.params["merge_atr_mult"])
-            target = base
-            if distance.rounded <= limit.rounded:
-                if pivot.bar.close_time < self.advance_time:
-                    target = keep_extreme(pivot.price, base, -self.direction)
-                else:
-                    target = keep_extreme(base, pivot.price, -self.direction)
-            return target, pivot, distance, limit
-        return base, None, None, None
-
-    def make_entry(self, ctx, round_price, bar, previous, previous_atr, confirmation, high_checks):
-        # [D5] [E5] [F3] 任一 ATR 不可用、有持倉或有掛單時不發入場指令。
-        atr = self.signal_atr.value
-        high_atr = self.high_atr.value
-        if atr is None or high_atr is None or ctx.position is not None or ctx.order is not None:
-            return None
-        direction = self.direction
-        pattern, prior_extreme = confirmation
-        # [S1] [S2] 未取整的型態極值及 ATR 決定初始止損原值。
-        stop = quoted_price(round_price, pattern.extreme.raw - direction * atr * self.params["stop_atr_mult"])
-        target, pivot, distance, limit = self.select_target(round_price)
-        executable_close = quoted_price(round_price, bar.ask_close if direction == 1 else bar.bid_close)
-        # [F3] 多單用賣價收盤，空單用買價收盤。兩端都須嚴格夾住確認根的報價。
-        if (stop is None or executable_close is None or not beyond(executable_close, stop, direction)
-                or not beyond(target, executable_close, direction)):
-            return None
-
-        snapshot = {
-            "atr_method": "wilder",
-            "atr_seed": "mean_of_first_n_tr_with_previous_close",
-            "atr": atr,
-            "atr_prev": previous_atr,
-            "structure_atr": high_atr,
-            "structure_atr_prev": self.high_atr_prev,
-            "area_time": str(self.area_time),
-            "target_base_time": str(self.advance_time),
-        }
-        record_bar(snapshot, "", bar)
-        record_bar(snapshot, "", previous, "_prev")
-        record_bar(snapshot, "structure_", self.high_bar)
-        record_bar(snapshot, "structure_", self.high_bar_prev, "_prev")
-        record_bar(snapshot, "first_", pattern.first_bar)
-        record_bar(snapshot, "departure_", pattern.departure)
-        record_bar(snapshot, "test_", pattern.test)
-        record_prices(snapshot, stop=stop, target=target, executable_close=executable_close,
-                      area_low=self.area_low, area_high=self.area_high, first_edge=pattern.edge,
-                      first_body=pattern.body, departure_close_prev=pattern.departure_prev_close,
-                      pattern_extreme=pattern.extreme, pattern_extreme_prev=prior_extreme,
-                      target_base=self.advance_price, target_distance=distance, target_merge_limit=limit)
-        if previous is not None:
-            prev_quote = previous.ask_close if direction == 1 else previous.bid_close
-            record_prices(snapshot, executable_close_prev=quoted_price(round_price, prev_quote))
-        if pivot is not None:
-            record_bar(snapshot, "target_pivot_", pivot.bar)
-            record_prices(snapshot, target_pivot=pivot.price)
-            for index, neighbor in enumerate(pivot.neighbors):
-                record_prices(snapshot, **{f"target_pivot_neighbor_{index}": neighbor})
-        record_prices(snapshot, **{f"structure_checked_{name}": price for name, price in high_checks.items()})
-
-        # [X4] 固定止損和止盈由引擎執行出場。[P1] 使用全額基礎倉位。
-        return Open("long" if direction == 1 else "short", stop=stop.raw, target=target.raw,
-                    indicators=snapshot, size_factor=1.0)
+        self.candidate = None
+        self.body_edge = None
+        self.pattern_extreme = None
+        self.departure = None
+        self.departure_prev_close = None
+        self.retest = None
 
     def on_bar(self, ctx):
-        # [D2] [D3] 同時收盤時先更新高週期，再處理當前判定根。
+        # [D2] [D3] 同時到期時，結構與可交易方向先完成更新。
         timeframe = ctx.timeframe
-        structure_timeframe = STRUCTURE_TIMEFRAMES.get(timeframe)
-        if structure_timeframe is None:
+        if timeframe not in STRUCTURE_TIMEFRAMES:
             raise ValueError(f"不支援判定週期 {timeframe}")
+        now = ctx.now.to_datetime64()
         round_price = ctx.round_price
-        high_checks = {}
-        self.scan_structure(ctx, round_price, structure_timeframe, high_checks)
+        atr_bars = self.params["atr_period"] + 1
+        pivot_bars = 2 * self.params["target_pivot_side"] + 1
+        structure = ctx.bars(STRUCTURE_TIMEFRAMES[timeframe], max(atr_bars, pivot_bars))
+        self.advance_structure_bars(structure, now, round_price)
 
-        frame = ctx.bars(timeframe, self.signal_lookback)
-        if len(frame) == 0:
+        decision = ctx.bars(timeframe, atr_bars)
+        if not len(decision):
             return None
-        times = frame["close_time"].to_numpy(dtype="datetime64[ns]")
-        start = 0 if self.signal_bar is None else times.searchsorted(self.signal_bar.close_time, side="right")
-        if start == len(times):
+        last_end = None if self.last_decision is None else self.last_decision.end
+        rows, ends = new_rows(decision, last_end, now)
+        if not len(ends):
             return None
-        open_times = frame["open_time"].to_numpy(dtype="datetime64[ns]")[start:]
-        bid_closes = frame["bid_close"].to_numpy()[start:]
-        ask_closes = frame["ask_close"].to_numpy()[start:]
-        opens, highs, lows = midpoint_columns(frame, start, ("open", "high", "low"))
-        closes = (bid_closes + ask_closes) / 2
-        for close_time, open_time, open_px, high, low, close, bid, ask in zip(
-                times[start:], open_times, opens, highs, lows, closes, bid_closes, ask_closes):
-            bar = Bar(close_time, quoted_price(round_price, high), quoted_price(round_price, low),
-                      quoted_price(round_price, close), quoted_price(round_price, open_px), open_time,
-                      float(bid), float(ask))
-            previous = self.signal_bar
-            previous_atr = self.signal_atr.value
-            self.signal_bar = bar
-            valid = bar.valid_hlc and bar.open_px is not None
-            self.signal_atr.advance(bar, valid)  # [D5] 回看根用於初始化，型態只在當前根判定。
+        starts = decision["open_time"].to_numpy(dtype="datetime64[ns]")[rows]
+        bid = decision["bid_close"].to_numpy(dtype=float, na_value=MISSING_PRICE)[rows]
+        ask = decision["ask_close"].to_numpy(dtype=float, na_value=MISSING_PRICE)[rows]
+        highs, lows, opens = (midpoint(decision, rows, field) for field in ("high", "low", "open"))
+        closes = (bid + ask) / 2  # [D1]
+        for end, start, h, l, o, c, bid_close, ask_close in zip(ends, starts, highs, lows, opens, closes, bid, ask):
+            previous = self.last_decision
+            bar = DecisionBar(end, price(round_price, h), price(round_price, l), price(round_price, c),
+                              start, price(round_price, o), bid_close, ask_close)
+            valid = all(value is not None for value in (bar.high, bar.low, bar.close, bar.open_px))
+            self.decision_atr.step(bar, valid)  # [D5]
+            self.last_decision = bar
             if not valid:
-                self.pattern = None  # [E5] 無效根清空所有型態進度。
-        if not valid:
+                self.clear_pattern()  # [E5]
+            elif end == now:
+                return self.advance_pattern(ctx, bar, previous)
+        return None
+
+    def advance_structure_bars(self, bars, now, round_price):
+        if not len(bars):
+            return
+        last_end = None if self.last_structure is None else self.last_structure.end
+        rows, ends = new_rows(bars, last_end, now)
+        if not len(ends):
+            return
+        highs, lows, closes = (midpoint(bars, rows, field) for field in ("high", "low", "close"))
+        for end, h, l, c in zip(ends, highs, lows, closes):
+            self.previous_structure = self.last_structure
+            self.last_structure = bar = Bar(end, price(round_price, h), price(round_price, l), price(round_price, c))
+            valid = all(value is not None for value in (bar.high, bar.low, bar.close))
+            previous_close = self.structure_atr.close
+            self.structure_atr.step(bar, valid)  # [D5]
+            self.structure_comparisons = {}
+            if valid:
+                prev = self.previous_structure.close if previous_close is not None else None
+                self.advance_structure(bar, prev, round_price)
+            elif not self.pullback_locked:
+                self.pullback_count = 0  # [D5] 無效根斷開連續計數。
+            self.advance_pivots(bar)
+
+    def begin_impulse(self, direction, defense, bar):
+        # [D6] [D7] [D8]
+        self.direction = direction
+        self.defense = defense
+        self.impulse = bar.high if direction == 1 else bar.low
+        self.impulse_time = bar.end
+        self.reaction = None
+        self.pullback_count = 0
+        self.pullback_locked = False
+
+    def advance_structure(self, bar, previous_close, round_price):
+        direction = self.direction
+        comparisons = self.structure_comparisons
+        if direction == 0:
+            # [D6] [D8] [F2] 種子與盤整邊界都須由收盤嚴格突破。
+            if self.range_low is None:
+                if self.structure_atr.value is not None:
+                    self.range_low, self.range_high = bar.low, bar.high
+                return
+            comparisons.update(range_low=self.range_low, range_high=self.range_high)
+            if bar.close.rounded > self.range_high.rounded:
+                self.begin_impulse(1, self.range_low, bar)
+                if self.ever_tradeable:
+                    self.set_zone(self.range_high, bar.end, round_price)
+            elif bar.close.rounded < self.range_low.rounded:
+                self.begin_impulse(-1, self.range_high, bar)
+                if self.ever_tradeable:
+                    self.set_zone(self.range_low, bar.end, round_price)
+            return
+
+        forward, backward = (bar.high, bar.low) if direction == 1 else (bar.low, bar.high)
+        comparisons.update(defense=self.defense, impulse=self.impulse, reaction=self.reaction)
+        if more_extreme(bar.close, self.defense, -direction):  # [D8] [F2]
+            reaction = self.reaction
+            if reaction is None or more_extreme(backward, reaction, -direction):
+                reaction = backward
+            if direction == 1:
+                self.range_low, self.range_high = reaction, self.impulse
+            else:
+                self.range_low, self.range_high = self.impulse, reaction
+            self.direction = 0
+            self.pullback_locked = False
+            self.major = self.breakout_time = None
+            self.zone_low = self.zone_high = None
+            self.zone_comparisons = {}
+            self.target_pivots.clear()
+            self.clear_pattern()
+            return
+
+        if self.pullback_locked and more_extreme(bar.close, self.impulse, direction):  # [D4] [D7]
+            major, defense = self.impulse, self.reaction
+            self.begin_impulse(direction, defense, bar)
+            self.ever_tradeable = True
+            self.set_zone(major, bar.end, round_price)
+            return
+
+        if not self.pullback_locked and more_extreme(forward, self.impulse, direction):  # [D7]
+            self.begin_impulse(direction, self.defense, bar)
+            return
+        if self.reaction is None or more_extreme(backward, self.reaction, -direction):  # [D7]
+            self.reaction = backward
+        if self.pullback_locked:
+            return
+        if previous_close is not None and more_extreme(bar.close, previous_close, -direction):
+            self.pullback_count += 1  # [D4] [D7]
+        else:
+            self.pullback_count = 0
+        atr = self.structure_atr.value
+        if self.pullback_count >= self.params["pullback_bars"] and atr is not None:
+            depth = price(round_price, direction * (self.impulse.raw - self.reaction.raw))
+            minimum = price(round_price, atr * self.params["pullback_atr_mult"])
+            comparisons.update(pullback_depth=depth, pullback_minimum=minimum)
+            self.pullback_locked = depth.rounded >= minimum.rounded  # [D7]
+
+    def set_zone(self, major, end, round_price):
+        # [D9] 進入盤整即清除前主位，因此只比較同方向的連續突破。
+        previous = self.major
+        atr = self.structure_atr.value
+        self.zone_comparisons = {}
+        self.zone_low = self.zone_high = major
+        if previous is not None and atr is not None:
+            gap = price(round_price, abs(major.raw - previous.raw))
+            limit = price(round_price, atr * self.params["merge_atr_mult"])
+            self.zone_comparisons.update(major_prev=previous, zone_gap=gap, zone_gap_limit=limit)
+            if gap.rounded <= limit.rounded:
+                self.zone_low = major if major.rounded < previous.rounded else previous
+                self.zone_high = major if major.rounded > previous.rounded else previous
+        self.major = major
+        self.breakout_time = end
+        self.target_pivots.clear()
+        self.clear_pattern()
+
+    def advance_pivots(self, bar):
+        # [X3] 視窗含相鄰實際收盤根。局部頂只比較 H，局部底只比較 L。
+        side = self.params["target_pivot_side"]
+        window = self.pivot_window
+        window.append(bar)
+        if len(window) > 2 * side + 1:
+            window.pop(0)
+        if len(window) < 2 * side + 1 or self.breakout_time is None:
+            return
+        center = window[side]
+        if center.end < self.breakout_time:
+            return
+        direction = self.direction
+        level, edge = (center.high, self.zone_high) if direction == 1 else (center.low, self.zone_low)
+        if level is None or not more_extreme(level, edge, direction):
+            return
+        neighbors = tuple(window[:side] + window[side + 1:])
+        for neighbor in neighbors:
+            other = neighbor.high if direction == 1 else neighbor.low
+            if other is None or not more_extreme(level, other, direction):
+                return
+        # [X3] 按收盤順序，只需保留最新兩個以排除當前推進根。
+        self.target_pivots.append(Pivot(center, neighbors))
+        if len(self.target_pivots) > 2:
+            self.target_pivots.pop(0)
+
+    def clear_pattern(self):
+        # [D8] [D9] [E5]
+        self.candidate = None
+        self.body_edge = None
+        self.pattern_extreme = None
+        self.departure = None
+        self.departure_prev_close = None
+        self.retest = None
+
+    def set_candidate(self, bar, extreme, direction):
+        # [E2] 開盤先於收盤，兩者取整相等時保留開盤原值。
+        self.candidate = bar
+        self.pattern_extreme = extreme
+        self.body_edge = bar.close if more_extreme(bar.close, bar.open_px, -direction) else bar.open_px
+
+    def advance_pattern(self, ctx, bar, previous):
+        direction = self.direction
+        if direction == 0 or self.breakout_time is None:  # [F1] [F2]
             return None
-        confirmation = self.update_pattern(bar, previous)
-        if confirmation is None:
+        extreme = bar.low if direction == 1 else bar.high
+        previous_close = None if previous is None else previous.close
+        if self.departure is not None:
+            first_extreme = self.candidate.low if direction == 1 else self.candidate.high
+            if more_extreme(bar.close, first_extreme, -direction):  # [E3] [E4] [E5]
+                self.clear_pattern()
+
+        if self.candidate is None:
+            if bar.start >= self.breakout_time and intersects(bar, self.zone_low, self.zone_high):  # [E1] [E2] [E5]
+                self.set_candidate(bar, extreme, direction)
             return None
-        return self.make_entry(ctx, round_price, bar, previous, previous_atr, confirmation, high_checks)
+
+        if self.departure is None:
+            if more_extreme(extreme, self.pattern_extreme, -direction):  # [E2]
+                self.set_candidate(bar, extreme, direction)
+            elif (more_extreme(extreme, self.body_edge, direction) and previous_close is not None
+                  and more_extreme(bar.close, previous_close, direction)):
+                self.departure = bar
+                self.departure_prev_close = previous_close
+            return None
+
+        previous_extreme = self.pattern_extreme
+        if more_extreme(extreme, previous_extreme, -direction):  # [E3] [E4]
+            self.pattern_extreme = extreme
+        if self.retest is None:
+            lower, upper = ((self.candidate.low, self.body_edge) if direction == 1
+                            else (self.body_edge, self.candidate.high))
+            if intersects(bar, lower, upper):  # [E1] [E3] [E4]
+                self.retest = bar
+            return None
+
+        if not more_extreme(bar.close, bar.open_px, direction):  # [E1] [E3] [E4]
+            return None
+        entry = self.make_entry(ctx, bar, previous, previous_extreme)
+        self.clear_pattern()  # [E5] 首次確認消耗型態，即使當次無法發單。
+        return entry
+
+    def select_target(self, round_price):
+        # [X1] [X2] [X3]
+        target = self.impulse
+        for pivot in reversed(self.target_pivots):
+            center = pivot.center
+            if center.end == self.impulse_time:
+                continue
+            direction = self.direction
+            level = center.high if direction == 1 else center.low
+            gap = price(round_price, abs(level.raw - target.raw))
+            limit = price(round_price, self.structure_atr.value * self.params["merge_atr_mult"])
+            if gap.rounded <= limit.rounded:
+                if more_extreme(level, target, -direction) or (
+                    level.rounded == target.rounded and center.end < self.impulse_time
+                ):
+                    target = level
+            return target, pivot, gap, limit
+        return target, None, None, None
+
+    def make_entry(self, ctx, bar, previous, previous_extreme):
+        if self.decision_atr.value is None or self.structure_atr.value is None:  # [D5] [E5]
+            return None
+        if ctx.position is not None or ctx.order is not None:  # [F3]
+            return None
+
+        direction = self.direction  # [F1] 高週期先更新，方向即為本型態方向。
+        round_price = ctx.round_price
+        distance = self.params["stop_atr_mult"] * self.decision_atr.value
+        stop = price(round_price, self.pattern_extreme.raw - direction * distance)  # [S1] [S2]
+        target, pivot, gap, limit = self.select_target(round_price)  # [X1] [X2] [X3]
+        execution_close = price(round_price, bar.ask_close if direction == 1 else bar.bid_close)
+        if stop is None or target is None or execution_close is None:  # [F3]
+            return None
+        if not (more_extreme(execution_close, stop, direction) and more_extreme(target, execution_close, direction)):
+            return None  # [F3] 嚴格位於止損與止盈之間。
+
+        name = "long" if direction == 1 else "short"
+        snapshot = self.entry_snapshot(round_price, bar, previous, previous_extreme, execution_close,
+                                       stop, target, pivot, gap, limit, name)
+        # [E5] [F3] [X4] [P1] 原值提交，由平台執行市價入場與固定止損止盈。
+        return Open(name, stop=stop.raw, target=target.raw, indicators=snapshot, size_factor=1)
+
+    def entry_snapshot(self, round_price, bar, previous, previous_extreme, execution_close,
+                       stop, target, pivot, gap, limit, direction):
+        snapshot = {
+            "structure_direction": direction,
+            "breakout_time": str(self.breakout_time),
+            "impulse_time": str(self.impulse_time),
+            "atr_method": "wilder",
+            "atr_seed": "sma_tr_after_first_close",
+        }
+        record_decision_bar(snapshot, "", bar)
+        record_decision_bar(snapshot, "", previous, "_prev")
+        record_bar(snapshot, "structure_", self.last_structure)
+        record_bar(snapshot, "structure_", self.previous_structure, "_prev")
+        record_decision_bar(snapshot, "candidate_", self.candidate)
+        record_decision_bar(snapshot, "departure_", self.departure)
+        record_decision_bar(snapshot, "retest_", self.retest)
+        compared = {
+            "execution_close": execution_close,
+            "stop": stop, "target": target, "target_base": self.impulse,
+            "target_gap": gap, "target_gap_limit": limit,
+            "major": self.major, "zone_low": self.zone_low, "zone_high": self.zone_high,
+            "body_edge": self.body_edge, "pattern_extreme": self.pattern_extreme,
+            "pattern_extreme_prev": previous_extreme,
+            "departure_close_prev": self.departure_prev_close,
+        }
+        if previous is not None:
+            previous_quote = previous.ask_close if direction == "long" else previous.bid_close
+            compared["execution_close_prev"] = price(round_price, previous_quote)
+        compared.update(self.zone_comparisons)
+        compared.update({f"structure_{key}_before": value for key, value in self.structure_comparisons.items()})
+        for key, value in compared.items():
+            record_price(snapshot, key, value)
+        for prefix, atr in (("atr", self.decision_atr), ("structure_atr", self.structure_atr)):
+            for suffix, value in (("", atr.value), ("_prev", atr.previous_value)):
+                if value is not None:
+                    record_price(snapshot, f"{prefix}{suffix}", price(round_price, value))
+        if pivot is not None:
+            record_bar(snapshot, "pivot_", pivot.center)
+            for index, neighbor in enumerate(pivot.neighbors):
+                record_bar(snapshot, f"pivot_neighbor_{index}_", neighbor)
+        return snapshot
 # fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
