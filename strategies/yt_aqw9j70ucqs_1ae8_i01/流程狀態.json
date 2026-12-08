@@ -7,7 +7,7 @@
  "source_file": "yt_aqw9j70ucqs_1ae8_i01.md",
  "created": "2026-12-01T14:21:15+00:00",
  "state": "tunable_failed",
- "state_note": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
+ "state_note": "AI 沒有給出允許範圍：讀取 strategies/yt_aqw9j70ucqs_1ae8_i01/規則單.md 的 shell 程序建立失敗（No such file or directory (os error 2)），無法核對凍結規則。",
  "last_step": "tunable",
  "steps": [
   {
@@ -430,6 +430,60 @@
    "num_turns": null,
    "ai_seconds": 85.6,
    "denials": 0
+  },
+  {
+   "n": 10,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T14:36:04+00:00",
+   "finished": "2026-12-08T14:36:24+00:00",
+   "seconds": 20.0,
+   "outcome": "ok",
+   "message": "AI 沒有給出允許範圍：讀取 strategies/yt_aqw9j70ucqs_1ae8_i01/規則單.md 的 shell 程序建立失敗（No such file or directory (os error 2)），無法核對凍結規則。",
+   "log": "10-tunable-20261208-143604",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7033,
+     "staged_sha256": "6d38a1922aaad5ba9416d70b1e732dad511f0ad564f56b7724b8b820cee257af",
+     "archive_sha256": "facde70d79179f3db7e59e7e8c84642732565bb3654bd8aabf4003ba7b80d169",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 49000,
+      "cached_input_tokens": 28928,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 447,
+      "reasoning_output_tokens": 133
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 19.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 49000,
+    "cached_input_tokens": 28928,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 447,
+    "reasoning_output_tokens": 133
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 19.4,
+   "denials": 0
   }
  ],
  "lint": {
@@ -501,7 +555,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 2,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -537,10 +591,10 @@
   "prepared_sha256": "6d38a1922aaad5ba9416d70b1e732dad511f0ad564f56b7724b8b820cee257af",
   "prepared_size_bytes": 7033
  },
- "updated": "2026-12-08T11:54:22+00:00",
+ "updated": "2026-12-08T14:36:24+00:00",
  "queued_step": null,
- "resume_state": "tunable_failed",
- "resume_note": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
+ "resume_state": "frozen",
+ "resume_note": "轉調參已自動重試 2 次仍未成功，原凍結版本保留：參數 size_factor 是整數參數，範圍兩端也要寫整數",
  "running_step": null,
  "gap_reasons": [],
  "rerun_note": null,
