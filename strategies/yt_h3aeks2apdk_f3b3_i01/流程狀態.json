@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_h3aeks2apdk_f3b3_i01.md",
  "created": "2026-12-01T14:49:09+00:00",
- "state": "eliminated",
- "state_note": "已淘汰（停在「抽查沒有結論」）：抽查沒有結論，已自動重試 2 次（上限 2）仍未通過。最後的訊息：平台計算失敗：計算程序失敗；已取消排隊",
- "last_step": "review",
+ "state": "running",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -513,6 +513,75 @@
     "verify_record_sha256": "a6f6f357fee78fa58736b21872e0a1b2b5b46196ce0b2f1abedfaa7799adb24b",
     "result_sha256": "a50ef3252417298a29c8ed9c25dd7733198decd6d85f62ca5ebc004911823b6c"
    }
+  },
+  {
+   "n": 10,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-08T09:29:33+00:00",
+   "finished": "2026-12-08T09:47:42+00:00",
+   "seconds": 1089.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "10-review-20261208-092933",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 2215575,
+      "cached_input_tokens": 2100736,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 37854,
+      "reasoning_output_tokens": 9354
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 796.6,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 716055,
+      "cached_input_tokens": 653440,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 11754,
+      "reasoning_output_tokens": 2652
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 262.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2931630,
+    "cached_input_tokens": 2754176,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 49608,
+    "reasoning_output_tokens": 12006
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1059.0,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "54092e5d80707d5d357dcf0f3a3cbff74484eb5ab968c27b03249f6163b72702",
+    "code_sha256": "b453a324621ad7c11e0dc34e03cc9da82258ea80eaed4d0b1325d163b27aec68",
+    "params_sha256": "2655a5f220bcc87ebcf3391cf93f096c797e6711a9feef3f1d431baa0c7300bd",
+    "verify_record_sha256": "a6f6f357fee78fa58736b21872e0a1b2b5b46196ce0b2f1abedfaa7799adb24b",
+    "result_sha256": "d8ff6296fbd99ea75ec0d7f01c12beb5b2a36baf8b4979a4306f15ff7359a190"
+   }
   }
  ],
  "lint": {
@@ -565,17 +634,53 @@
  },
  "blocked_issues": [],
  "review": {
-  "sample": "抽查-v1-20261204-154840.md",
-  "verdicts": [],
-  "overall": "平台計算未成功，無法形成抽查結論",
+  "report": "抽查報告-20261208-093002.md",
+  "sample": "抽查-v1-20261208-092943.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "上升波段的看漲吞沒觸及回撤線，0.15 手入場及首觸止盈均相符。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "新終點登記後的晨星觸及回撤線，0.12 手入場及首觸止盈均相符。"
+   },
+   {
+    "trade": "37",
+    "verdict": "符合",
+    "reason": "上升波段的晨星觸及回撤線，0.17 手入場，首次觸及止損時按原止損價成交。"
+   },
+   {
+    "trade": "41",
+    "verdict": "符合",
+    "reason": "波段在信號收盤時確認，晨星於終點後觸及回撤線，0.61 手入場及止損均相符。"
+   },
+   {
+    "trade": "64",
+    "verdict": "符合",
+    "reason": "看跌吞沒上緣相等且下緣超出，回撤觸價、0.44 手入場與止盈均相符。"
+   },
+   {
+    "trade": "107",
+    "verdict": "符合",
+    "reason": "下降波段的看跌吞沒觸及回撤線，0.58 手入場，首次觸及止損時按原止損價成交。"
+   },
+   {
+    "trade": "352",
+    "verdict": "符合",
+    "reason": "上升波段保留有效錨點，晨星觸及回撤線，0.95 手入場及附件末根 M1 的止盈均相符。"
+   }
+  ],
+  "overall": "7 筆樣本均符合規則，涵蓋多空方向及止損、止盈四種組合。",
   "calculation": {
-   "state": "error",
-   "sha256": "5f6dbad52387ed2571a828877b1a820ce238420addf075deb6a872eb290413c6",
-   "returncode": 1,
-   "duration_s": 0.405,
-   "error": "計算程序失敗",
-   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-   "stderr_sha256": "0a905a04bd2a4e6e5dc773a85b247065bcebd1a132af12a69d733c67a22a415b"
+   "state": "ok",
+   "sha256": "570995c0629459f2720b81c37aff53f52d4993f4c5da958fb6aef0f92cfa6fa1",
+   "returncode": 0,
+   "duration_s": 1.285,
+   "stdout_sha256": "48741092f9c4621c615681cc888a0d2141a8aa6f29184d091d11691529e43a4d",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
  },
  "ruling_mode": "ai",
@@ -591,7 +696,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 2,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -627,19 +732,14 @@
   "prepared_sha256": "572c83b95a841e2b766b60d9ed6860f600c04fad345cdaa7e0026f3d9f4f9774",
   "prepared_size_bytes": 6076
  },
- "updated": "2026-12-08T06:18:44+00:00",
+ "updated": "2026-12-08T09:47:42+00:00",
  "queued_step": null,
- "resume_state": "review_failed",
- "resume_note": "平台計算失敗：計算程序失敗",
- "running_step": null,
+ "resume_state": "eliminated",
+ "resume_note": "已淘汰（停在「抽查沒有結論」）：抽查沒有結論，已自動重試 2 次（上限 2）仍未通過。最後的訊息：平台計算失敗：計算程序失敗；已取消排隊",
+ "running_step": "freeze",
  "rerun_note": null,
  "auto_next_at": null,
- "eliminated": {
-  "stage": "review_failed",
-  "stage_label": "抽查沒有結論",
-  "reason": "抽查沒有結論，已自動重試 2 次（上限 2）仍未通過",
-  "issues": [],
-  "last_note": "平台計算失敗：計算程序失敗；已取消排隊",
-  "at": "2026-12-08T06:18:44+00:00"
- }
+ "eliminated": null,
+ "rule_fill_rounds": 0,
+ "mismatch_rounds": 0
 }
