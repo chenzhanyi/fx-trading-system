@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_elmtuquq4r4_acbb_i01.md",
  "created": "2026-12-06T00:24:20+00:00",
- "state": "tunable_failed",
- "state_note": "參數 wick_ratio 是整數參數，範圍兩端也要寫整數",
- "last_step": "tunable",
+ "state": "frozen",
+ "state_note": "已轉成可調參數 v2（final_target_r 2.5–4.0、first_exit_fraction 0.5–0.7、first_target_r 1.2–1.8、reaction_run 2–4、stop_buffer 0.1–2.0、swing_side 1–3、target_days 40–90、wick_ratio 1.5–3.0），預設值下成交與原版逐筆相同；接著自動登記調參",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -432,6 +432,77 @@
    "num_turns": null,
    "ai_seconds": 61.9,
    "denials": 0
+  },
+  {
+   "n": 9,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T18:03:23+00:00",
+   "finished": "2026-12-08T18:08:04+00:00",
+   "seconds": 281.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（final_target_r 2.5–4.0、first_exit_fraction 0.5–0.7、first_target_r 1.2–1.8、reaction_run 2–4、stop_buffer 0.1–2.0、swing_side 1–3、target_days 40–90、wick_ratio 1.5–3.0），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "09-tunable-20261208-180323",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 15669,
+     "staged_sha256": "e72fbd0f178fd2494ab4d748c4587801708226c3b125baf0027b019a7ed9724b",
+     "archive_sha256": "8068d552b3b7d9f906563589ea624fe8ff1110f877ff1de84084a3a5f4368269",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 84684,
+      "cached_input_tokens": 50688,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3465,
+      "reasoning_output_tokens": 2632
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 80.5,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 243941,
+      "cached_input_tokens": 208256,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3922,
+      "reasoning_output_tokens": 2580
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 94.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 328625,
+    "cached_input_tokens": 258944,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 7387,
+    "reasoning_output_tokens": 5212
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 174.5,
+   "denials": 0
   }
  ],
  "lint": {
@@ -556,7 +627,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 2,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -592,15 +663,89 @@
   "prepared_sha256": "e72fbd0f178fd2494ab4d748c4587801708226c3b125baf0027b019a7ed9724b",
   "prepared_size_bytes": 15669
  },
- "updated": "2026-12-08T12:18:21+00:00",
+ "updated": "2026-12-08T18:08:04+00:00",
  "queued_step": null,
- "resume_state": "tunable_failed",
- "resume_note": "參數 wick_ratio 是整數參數，範圍兩端也要寫整數",
+ "resume_state": "frozen",
+ "resume_note": "轉調參已自動重試 2 次仍未成功，原凍結版本保留：參數 wick_ratio 是整數參數，範圍兩端也要寫整數",
  "retry_plan_id": null,
  "running_step": null,
  "data_gap": null,
  "gap_reasons": [],
  "rerun_note": null,
  "auto_next_at": null,
- "tunable_blocked": null
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "e301b377338d1bea03bac9c2e40bb0b8f593e7f66b6d0e20956736a1e0746605",
+  "from_code_sha256": "024f96a32856f7c01f6f4537151dfe61875a1aae3962a82eba0e9f6e8f4e297f",
+  "ranges": {
+   "final_target_r": "2.5–4.0",
+   "first_exit_fraction": "0.5–0.7",
+   "first_target_r": "1.2–1.8",
+   "reaction_run": "2–4",
+   "stop_buffer": "0.1–2.0",
+   "swing_side": "1–3",
+   "target_days": "40–90",
+   "wick_ratio": "1.5–3.0"
+  },
+  "notes": {
+   "final_target_r": "以原例的 3R 為預設，並使備用最終目標在所有允許組合中都比第一目標遠。",
+   "first_exit_fraction": "首批平掉五至七成，對 0.02 手持倉的理論平倉量為 0.010 至 0.014 手，向下或就近對齊 0.01 手步長時均可拆為兩筆各 0.01 手。",
+   "first_target_r": "以原文所述的 1.4R 為預設，允許在初始風險的 1.2 至 1.8 倍觸發首批出場。",
+   "reaction_run": "以原例的 3 根為中心，各增減 1 根 H4，保留連續同色、反向測試、反包的次序。",
+   "stop_buffer": "0.1 至 2.0 點換算為 0.001 至 0.020 的價格距離，讓止損始終位於 H4 結構極值外側。",
+   "swing_side": "每側 1 至 3 根對應 3 至 7 根的局部擺點窗口，仍須等右側末根收盤確認。",
+   "target_days": "以 60 根已收盤 D1 為基準，允許在約 8 至 18 個交易週的窗口查找同一類日線結構目標。",
+   "wick_ratio": "影線至少為實體的 1.5 至 3 倍，可調整拒絕訊號的門檻，同時維持影線長於實體。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": true,
+  "original_screening": {
+   "screened": true,
+   "validation_seen": true,
+   "nine_year_window": true,
+   "record_ruleset": "two_round_v2",
+   "record_sha256": "7b6835cca3dcbf05e61e91f9cd43a9d5d1dccf910e28c0b4cb9596046e292d33"
+  },
+  "counts_toward_upgrade_limit": false,
+  "reason_doc": "strategies/yt_elmtuquq4r4_acbb_i01/screen_v2_upgrade_yt_elmtuquq4r4_acbb_i01_v2.json",
+  "sheet_sha256": "5cde176ff9f0fc9701d573de93791ee29e773792694a9b5930891f0850887404",
+  "code_sha256": "390dc04c30a07105c649d9c54ba398ae3c6eb5a8e381a4f2536b6050ab668c10",
+  "trades_sha256": "70d0d250631cb22a2c607606d43f199d59946ce6340f7e813ef14c9f58657fea",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_elmtuquq4r4_acbb_i01",
+  "symbol": "XAUUSD",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "final_target_r": "2.5–4.0",
+   "first_exit_fraction": "0.5–0.7",
+   "first_target_r": "1.2–1.8",
+   "reaction_run": "2–4",
+   "stop_buffer": "0.1–2.0",
+   "swing_side": "1–3",
+   "target_days": "40–90",
+   "wick_ratio": "1.5–3.0"
+  },
+  "validation_seen": true,
+  "reason_doc": "strategies/yt_elmtuquq4r4_acbb_i01/screen_v2_upgrade_yt_elmtuquq4r4_acbb_i01_v2.json",
+  "reason_commit": "7fc92abe00b18772d73ea12c7372a4e3c3489008",
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_elmtuquq4r4_acbb_i01/20261208T180443913209Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }

@@ -9,27 +9,17 @@ from fx.backtest.strategy import Close, Open
 
 DEFAULTS = {
     "swing_side": 2,
-    "wick_ratio": 2,
+    "wick_ratio": 2.0,
     "reaction_run": 3,
     "stop_buffer": 0.1,
     "first_target_r": 1.4,
     "target_days": 60,
-    "final_target_r": 3,
+    "final_target_r": 3.0,
     "first_exit_fraction": 0.5,
     "min_split_lots": 0.02,
 }
 
-RANGES = {
-    "swing_side": (2, 2),
-    "wick_ratio": (2, 2),
-    "reaction_run": (3, 3),
-    "stop_buffer": (0.1, 0.1),
-    "first_target_r": (1.4, 1.4),
-    "target_days": (60, 60),
-    "final_target_r": (3, 3),
-    "first_exit_fraction": (0.5, 0.5),
-    "min_split_lots": (0.02, 0.02),
-}
+RANGES = {'swing_side': (1, 3), 'wick_ratio': (1.5, 3.0), 'reaction_run': (2, 4), 'stop_buffer': (0.1, 2.0), 'first_target_r': (1.2, 1.8), 'target_days': (40, 90), 'final_target_r': (2.5, 4.0), 'first_exit_fraction': (0.5, 0.7), 'min_split_lots': (0.02, 0.02)}
 
 POINT_PRICE = float("0.01")  # [S2] XAUUSD 的點值
 THREE_SWINGS = 2 + 1
@@ -181,11 +171,30 @@ class Strategy:
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
         values = {**DEFAULTS, **params}
-        for name, (lower, upper) in RANGES.items():
+        for name, default in DEFAULTS.items():
             value = values[name]
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not lower <= value <= upper:
-                raise ValueError(f"{name} 的固定值為 {lower}")
-            values[name] = type(lower)(value)
+            bounds = RANGES.get(name)
+            if bounds is None or bounds[0] == bounds[1]:
+                if (not isinstance(value, type(default))
+                        or isinstance(value, bool) != isinstance(default, bool)
+                        or value != default):
+                    raise ValueError(f"{name} 的固定值為 {default}")
+                values[name] = default
+                continue
+
+            lower, upper = bounds
+            if isinstance(default, bool):
+                param_type, allowed_types = bool, (bool,)
+            elif type(lower) is int and type(upper) is int:
+                param_type, allowed_types = int, (int,)
+            else:
+                param_type, allowed_types = float, (int, float)
+            if (not isinstance(value, allowed_types)
+                    or (param_type is not bool and isinstance(value, bool))):
+                raise ValueError(f"{name} 的參數型別不符")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須在 {lower} 到 {upper} 之間")
+            values[name] = param_type(value)
 
         self.params = values
         self.side = values["swing_side"]
