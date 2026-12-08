@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_dspoxf3ll3m_f99a_i01.md",
  "created": "2026-12-02T02:22:35+00:00",
- "state": "frozen",
- "state_note": "已凍結 v1",
- "last_step": null,
+ "state": "tunable_failed",
+ "state_note": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
+ "last_step": "tunable",
  "steps": [
   {
    "n": 1,
@@ -304,6 +304,60 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "06-freeze-20261202-150838"
+  },
+  {
+   "n": 7,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T11:45:30+00:00",
+   "finished": "2026-12-08T11:46:11+00:00",
+   "seconds": 41.0,
+   "outcome": "ok",
+   "message": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
+   "log": "07-tunable-20261208-114530",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7273,
+     "staged_sha256": "d7c47a84001f2131129f9512a24771d20c99e87fa7d17087d5bfba4667988066",
+     "archive_sha256": "5c50f17475a87b4a7d798e87ab4f04876133dc4665e25a835f3b473a5b2a76b7",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 82652,
+      "cached_input_tokens": 63104,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1535,
+      "reasoning_output_tokens": 978
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 41.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 82652,
+    "cached_input_tokens": 63104,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1535,
+    "reasoning_output_tokens": 978
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 41.6,
+   "denials": 0
   }
  ],
  "lint": {
@@ -423,7 +477,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -459,11 +513,13 @@
   "prepared_sha256": "d7c47a84001f2131129f9512a24771d20c99e87fa7d17087d5bfba4667988066",
   "prepared_size_bytes": 7273
  },
- "updated": "2026-12-02T15:08:38+00:00",
+ "updated": "2026-12-08T11:46:11+00:00",
  "queued_step": null,
- "resume_state": "review_failed",
- "resume_note": "平台計算失敗：計算程序失敗",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "retry_plan_id": null,
  "running_step": null,
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null
 }
