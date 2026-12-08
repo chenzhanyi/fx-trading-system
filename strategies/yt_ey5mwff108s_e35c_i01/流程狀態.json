@@ -7,7 +7,7 @@
  "source_file": "yt_ey5mwff108s_e35c_i01.md",
  "created": "2026-11-16T08:45:06+00:00",
  "state": "tunable_failed",
- "state_note": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
+ "state_note": "lint 有錯誤：size_factor 的預設值是整數，允許範圍兩端也要寫整數",
  "last_step": "tunable",
  "steps": [
   {
@@ -341,6 +341,77 @@
    "num_turns": null,
    "ai_seconds": 40.3,
    "denials": 0
+  },
+  {
+   "n": 8,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T12:56:10+00:00",
+   "finished": "2026-12-08T12:57:59+00:00",
+   "seconds": 109.0,
+   "outcome": "ok",
+   "message": "lint 有錯誤：size_factor 的預設值是整數，允許範圍兩端也要寫整數",
+   "log": "08-tunable-20261208-125610",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7041,
+     "staged_sha256": "461471c07c10e0ed348982e943857764497edb4aba59614ac8b85bbcaf478e4e",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 108835,
+      "cached_input_tokens": 101376,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1776,
+      "reasoning_output_tokens": 1104
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 46.9,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 136460,
+      "cached_input_tokens": 115840,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2151,
+      "reasoning_output_tokens": 1108
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 62.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 245295,
+    "cached_input_tokens": 217216,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3927,
+    "reasoning_output_tokens": 2212
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 108.9,
+   "denials": 0
   }
  ],
  "lint": {
@@ -435,7 +506,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -445,12 +516,13 @@
   "plan": "p20261116-063416-037343",
   "title": "15/25/50 SMA 交叉与确认K线顺势波段策略"
  },
- "updated": "2026-12-08T12:09:52+00:00",
+ "updated": "2026-12-08T12:57:59+00:00",
  "queued_step": null,
  "resume_state": "tunable_failed",
  "resume_note": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
  "running_step": null,
  "rerun_note": null,
  "auto_next_at": null,
- "tunable_blocked": null
+ "tunable_blocked": null,
+ "tunable_migration": null
 }
