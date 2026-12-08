@@ -14,8 +14,9 @@ DEFAULTS = {
     "trend_swings": 2,
     "stop_buffer": 0.001,
     "reward_risk": 2,
-    "size_fraction": 1,
+    "size_fraction": 1.0,
 }
+RANGES = {'swing_radius': (1, 4), 'stop_buffer': (0.001, 0.005), 'reward_risk': (2, 3), 'size_fraction': (0.5, 1.0)}
 
 
 @dataclass(frozen=True)
@@ -100,13 +101,29 @@ def record_price(snapshot, name, value):
 
 class Strategy:
     def __init__(self, **params):
+        self.params = DEFAULTS.copy()
         for name, value in params.items():
             if name not in DEFAULTS:
                 raise ValueError(f"未知參數 {name}")
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
+            if name not in RANGES:
+                default = DEFAULTS[name]
+                if isinstance(default, bool):
+                    valid_type = isinstance(value, bool)
+                else:
+                    valid_type = isinstance(value, (int, float)) and not isinstance(value, bool)
+                if not valid_type or value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
 
-        self.params = DEFAULTS.copy()
+            lower, upper = RANGES[name]
+            integer_range = isinstance(lower, int) and isinstance(upper, int)
+            allowed_type = int if integer_range else (int, float)
+            if isinstance(value, bool) or not isinstance(value, allowed_type):
+                raise ValueError(f"{name} 的參數型別不符")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須在 {lower} 至 {upper} 之間")
+            self.params[name] = value
+
         self.swing_window = 2 * self.params["swing_radius"] + 1
         self.m5_window = max(self.swing_window, self.params["engulf_bars"])
         self.last_decision = None
@@ -286,3 +303,4 @@ class Strategy:
 
         self.last_decision = now
         return instruction  # [S3] [X2] 持倉的初始止損止盈由引擎執行。
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
