@@ -1221,17 +1221,36 @@ def _status_with_failure(specs, root, message):
             "failures": [], "dependencies": _deps()}
 
 
+QUIESCE_DRAIN_DEFAULT_S = 90
+QUIESCE_DRAIN_MAX_S = 3600
+
+
+def _quiesce_drain_seconds():
+    """How long a restart waits for running work to finish (gate closed, nothing terminated).
+
+    Default 90s. Remote tuning cases take ~10 min each and the workstations run them back to
+    back, so a 90s window may never see a gap; FX_QUIESCE_DRAIN_S lets an operator wait longer.
+    """
+    raw = os.environ.get("FX_QUIESCE_DRAIN_S", "").strip()
+    try:
+        value = int(raw) if raw else QUIESCE_DRAIN_DEFAULT_S
+    except ValueError:
+        return QUIESCE_DRAIN_DEFAULT_S
+    return max(30, min(QUIESCE_DRAIN_MAX_S, value))
+
+
 def _request_quiesce(selected, root=ROOT):
     prior_owner = _gate_owner_token(root)
     owned = _managed_admission_token(root)
     if prior_owner and owned != prior_owner:
         raise RuntimeError("admission gate 已由其他 owner 關閉")
     token = owned or secrets.token_urlsafe(32)
+    drain = _quiesce_drain_seconds()
     try:
         result = _http_api("POST", "/api/operations/quiesce",
                            {"reason": "service-manager", "services": selected,
-                            "timeout_seconds": 90, "token": token},
-                           timeout=195)
+                            "timeout_seconds": drain, "token": token},
+                           timeout=drain + 105)
     except ConsoleApiError as exc:
         returned_token = exc.payload.get("token")
         if returned_token == token:

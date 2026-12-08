@@ -1486,3 +1486,33 @@ def test_start_all_pulls_mt4_order_only_in_headless(monkeypatch, tmp_path, mode)
     sm.manage("start", "all", tmp_path)
     assert "order-gateway" in started
     assert ("mt4-order-demo" in started) is (mode == "headless")
+
+
+def test_quiesce_drain_seconds_env(monkeypatch):
+    monkeypatch.delenv("FX_QUIESCE_DRAIN_S", raising=False)
+    assert sm._quiesce_drain_seconds() == 90
+    monkeypatch.setenv("FX_QUIESCE_DRAIN_S", "1800")
+    assert sm._quiesce_drain_seconds() == 1800
+    monkeypatch.setenv("FX_QUIESCE_DRAIN_S", "99999")
+    assert sm._quiesce_drain_seconds() == 3600
+    monkeypatch.setenv("FX_QUIESCE_DRAIN_S", "5")
+    assert sm._quiesce_drain_seconds() == 30
+    monkeypatch.setenv("FX_QUIESCE_DRAIN_S", "abc")
+    assert sm._quiesce_drain_seconds() == 90
+
+
+def test_request_quiesce_sends_drain_window(monkeypatch, tmp_path):
+    monkeypatch.setenv("FX_QUIESCE_DRAIN_S", "1200")
+    seen = {}
+
+    def fake_api(method, path, body, timeout):
+        seen.update(body=body, timeout=timeout)
+        return {"ok": True, "token": body["token"]}
+
+    monkeypatch.setattr(sm, "_http_api", fake_api)
+    monkeypatch.setattr(sm, "_gate_owner_token", lambda root: None)
+    monkeypatch.setattr(sm, "_managed_admission_token", lambda root: None)
+    monkeypatch.setattr(sm, "_remember_admission_token", lambda *a, **k: None)
+    sm._request_quiesce(["console"], tmp_path)
+    assert seen["body"]["timeout_seconds"] == 1200
+    assert seen["timeout"] > 1200
