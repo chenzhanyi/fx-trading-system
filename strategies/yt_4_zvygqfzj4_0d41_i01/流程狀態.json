@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_4_zvygqfzj4_0d41_i01.md",
  "created": "2026-11-19T12:03:38+00:00",
- "state": "impl_failed",
- "state_note": "  File \"/Users/mac/Projects/外匯交易系統/src/fx/cli.py\", line 316, in cmd_strategy_verify\n    rec = verify(d, args.start, args.end, lint_report=rep)\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/stratgen/verify.py\", line 278, in verify\n    res_a = run_backtest(rs.m1, strategy_a, **rs.kwargs)\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 732, in run_backtest\n    snapshots=snapshots, segments=segments, holdout=holdout).run()\n                                                             ~~~^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 175, in run\n    self._process(self.decisions, self.snap_times)\n    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 167, in _process\n    self._decide(_ts(ns))\n    ~~~~~~~~~~~~^^^^^^^^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 224, in _decide\n    ins = self.strategy.on_bar(ctx)\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/strategies/loader.py\", line 347, in on_bar\n    return self._cot_delegate.on_bar(ctx)\n           ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/data/cot_context.py\", line 682, in on_bar\n    result = self._strategy.on_bar(_ContextProxy(ctx, bound))\n  File \"/Users/mac/Projects/外匯交易系統/strategies/yt_4_zvygqfzj4_0d41_i01/strategy.py\", line 217, in on_bar\n    reports = ctx.cot.history(requirement[\"id\"], lookback_reports=requirement[\"minimum_history_reports\"])\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/data/cot_context.py\", line 611, in history\n    raise CotContextError(f\"COT {requirement_id} 的報告序列不連續，不能滿足連續 {minimum} 份要求\")\nfx.data.cot_context.CotContextError: COT eur_legacy_futures_only_noncommercial 的報告序列不連續，不能滿足連續 2 份要求",
+ "state": "eliminated",
+ "state_note": "已淘汰（停在「實現未通過」）：實現未通過，已自動重試 2 次（上限 2）仍未通過。最後的訊息：  File \"/Users/mac/Projects/外匯交易系統/src/fx/cli.py\", line 316, in cmd_strategy_verify\n    rec = verify(d, args.start, args.end, lint_report=rep)\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/stratgen/verify.py\", line 278, in verify\n    res_a = run_backtest(rs.m1, strategy_a, **rs.kwargs)\n  File \"/Users/ma",
  "last_step": "impl",
  "steps": [
   {
@@ -990,7 +990,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -1036,10 +1036,10 @@
    "suffix": ".docx"
   }
  },
- "updated": "2026-12-08T05:46:41+00:00",
+ "updated": "2026-12-08T06:18:38+00:00",
  "queued_step": null,
- "resume_state": "impl_blocked",
- "resume_note": "規則單有 1 處需要澄清",
+ "resume_state": "impl_failed",
+ "resume_note": "  File \"/Users/mac/Projects/外匯交易系統/src/fx/cli.py\", line 316, in cmd_strategy_verify\n    rec = verify(d, args.start, args.end, lint_report=rep)\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/stratgen/verify.py\", line 278, in verify\n    res_a = run_backtest(rs.m1, strategy_a, **rs.kwargs)\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 732, in run_backtest\n    snapshots=snapshots, segments=segments, holdout=holdout).run()\n                                                             ~~~^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 175, in run\n    self._process(self.decisions, self.snap_times)\n    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 167, in _process\n    self._decide(_ts(ns))\n    ~~~~~~~~~~~~^^^^^^^^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 224, in _decide\n    ins = self.strategy.on_bar(ctx)\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/strategies/loader.py\", line 347, in on_bar\n    return self._cot_delegate.on_bar(ctx)\n           ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/data/cot_context.py\", line 682, in on_bar\n    result = self._strategy.on_bar(_ContextProxy(ctx, bound))\n  File \"/Users/mac/Projects/外匯交易系統/strategies/yt_4_zvygqfzj4_0d41_i01/strategy.py\", line 217, in on_bar\n    reports = ctx.cot.history(requirement[\"id\"], lookback_reports=requirement[\"minimum_history_reports\"])\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/data/cot_context.py\", line 611, in history\n    raise CotContextError(f\"COT {requirement_id} 的報告序列不連續，不能滿足連續 {minimum} 份要求\")\nfx.data.cot_context.CotContextError: COT eur_legacy_futures_only_noncommercial 的報告序列不連續，不能滿足連續 2 份要求",
  "running_step": null,
  "gap_reasons": [],
  "source_capture": {
@@ -1096,5 +1096,13 @@
  "data_gap": null,
  "repair_pending_verify": false,
  "repair_pending_impl": false,
- "repair_verify_range": null
+ "repair_verify_range": null,
+ "eliminated": {
+  "stage": "impl_failed",
+  "stage_label": "實現未通過",
+  "reason": "實現未通過，已自動重試 2 次（上限 2）仍未通過",
+  "issues": [],
+  "last_note": "  File \"/Users/mac/Projects/外匯交易系統/src/fx/cli.py\", line 316, in cmd_strategy_verify\n    rec = verify(d, args.start, args.end, lint_report=rep)\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/stratgen/verify.py\", line 278, in verify\n    res_a = run_backtest(rs.m1, strategy_a, **rs.kwargs)\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 732, in run_backtest\n    snapshots=snapshots, segments=segments, holdout=holdout).run()\n                                                             ",
+  "at": "2026-12-08T06:18:38+00:00"
+ }
 }
