@@ -7,7 +7,7 @@
  "source_file": "yt_bitfkmuc490_08cc_i01.md",
  "created": "2026-12-02T20:22:41+00:00",
  "state": "tunable_failed",
- "state_note": "參數 reward_risk 是整數參數，範圍兩端也要寫整數",
+ "state_note": "參數 size_ratio 是整數參數，範圍兩端也要寫整數",
  "last_step": "tunable",
  "steps": [
   {
@@ -407,6 +407,60 @@
    "num_turns": null,
    "ai_seconds": 26.9,
    "denials": 0
+  },
+  {
+   "n": 9,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T11:57:35+00:00",
+   "finished": "2026-12-08T11:58:04+00:00",
+   "seconds": 29.0,
+   "outcome": "ok",
+   "message": "參數 size_ratio 是整數參數，範圍兩端也要寫整數",
+   "log": "09-tunable-20261208-115735",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7408,
+     "staged_sha256": "bdc05aa76afd1b24ab9a500398f9f2cdef1a3c2517e183db5cd42b03870842b2",
+     "archive_sha256": "9a3d21bcff73761785a5a85296f08afc3c7cd1d37e8c06468f77e59212e62c6e",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 52562,
+      "cached_input_tokens": 45312,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 910,
+      "reasoning_output_tokens": 516
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 28.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 52562,
+    "cached_input_tokens": 45312,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 910,
+    "reasoning_output_tokens": 516
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 28.5,
+   "denials": 0
   }
  ],
  "lint": {
@@ -525,7 +579,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -561,10 +615,10 @@
   "prepared_sha256": "bdc05aa76afd1b24ab9a500398f9f2cdef1a3c2517e183db5cd42b03870842b2",
   "prepared_size_bytes": 7408
  },
- "updated": "2026-12-08T11:40:12+00:00",
+ "updated": "2026-12-08T11:58:04+00:00",
  "queued_step": null,
  "resume_state": "tunable_failed",
- "resume_note": "參數 size_ratio 是整數參數，範圍兩端也要寫整數",
+ "resume_note": "參數 reward_risk 是整數參數，範圍兩端也要寫整數",
  "retry_plan_id": null,
  "running_step": null,
  "rerun_note": null,
