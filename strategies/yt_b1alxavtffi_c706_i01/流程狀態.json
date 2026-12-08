@@ -589,6 +589,67 @@
    "num_turns": null,
    "ai_seconds": 55.5,
    "denials": 0
+  },
+  {
+   "n": 12,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T11:54:50+00:00",
+   "finished": "2026-12-08T11:55:42+00:00",
+   "seconds": 52.0,
+   "outcome": "ok",
+   "message": "參數 bin_width 是整數參數，範圍兩端也要寫整數",
+   "log": "12-tunable-20261208-115450",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7455,
+     "staged_sha256": "9e4ad9e86a306e36c8ec157ccc209cd2ad41356f12e1ee7fe35c25c961771a37",
+     "archive_sha256": "7866d416b108732334669226aa9addefd374a82deff726274febaa4d0067329b",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261203-034833.md",
+     "staged_size_bytes": 947,
+     "staged_sha256": "2ccb4e724c38bf44b773e3e0fc5d1d2becd592f0a279e704bf9c260c2ad165e7",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 87337,
+      "cached_input_tokens": 65152,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2054,
+      "reasoning_output_tokens": 1318
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 51.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 87337,
+    "cached_input_tokens": 65152,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 2054,
+    "reasoning_output_tokens": 1318
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 51.8,
+   "denials": 0
   }
  ],
  "lint": {
@@ -711,7 +772,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -747,7 +808,7 @@
   "prepared_sha256": "9e4ad9e86a306e36c8ec157ccc209cd2ad41356f12e1ee7fe35c25c961771a37",
   "prepared_size_bytes": 7455
  },
- "updated": "2026-12-08T11:38:35+00:00",
+ "updated": "2026-12-08T11:55:42+00:00",
  "queued_step": null,
  "resume_state": "tunable_failed",
  "resume_note": "參數 bin_width 是整數參數，範圍兩端也要寫整數",
