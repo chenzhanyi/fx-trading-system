@@ -14,8 +14,9 @@ DEFAULTS = {
     "min_body_fraction": 0.5,
     "max_gap_points": 0,
     "stop_buffer_points": 2,
-    "size_factor": 1,
+    "size_factor": 1.0,
 }
+RANGES = {'swing_span': (1, 4), 'structure_lookback': (120, 280), 'ob_search': (12, 32), 'break_wait': (12, 28), 'min_body_fraction': (0.5, 0.75), 'max_gap_points': (0, 2), 'stop_buffer_points': (1, 4), 'size_factor': (0.5, 1.0)}
 # [D1] 基本信息中固定的點值，並非可調參數。
 POINT = 0.0001
 FIELDS = ("open", "high", "low", "close")
@@ -28,12 +29,27 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數：{sorted(unknown)}")
-        for name, value in params.items():
-            default = DEFAULTS[name]
-            if (isinstance(value, bool) or not isinstance(value, (int, float))
-                    or value != default):
-                raise ValueError(f"{name} 固定為 {default}")
         self.params = dict(DEFAULTS)
+        self.params.update(params)
+        for name, value in self.params.items():
+            default = DEFAULTS[name]
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須為布林值")
+            elif isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{name} 必須為數值")
+
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            lower, upper = RANGES[name]
+            if (isinstance(lower, int) and isinstance(upper, int)
+                    and not isinstance(value, int)):
+                raise ValueError(f"{name} 必須為整數")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 與 {upper} 之間")
         # [D4] [D6] 同方向、同中心時間 OB 在本次運行永久耗用。
         self.used_obs = set()
         self.candidate = None
@@ -261,3 +277,4 @@ class Strategy:
             "snapshot": {"sweep": sweep_snap},
         }
         return None
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c

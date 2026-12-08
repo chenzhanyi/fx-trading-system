@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_7ju3m9bzasm_7662_i01.md",
  "created": "2026-11-15T13:39:17+00:00",
- "state": "tunable_failed",
- "state_note": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
- "last_step": "tunable",
+ "state": "frozen",
+ "state_note": "已轉成可調參數 v3（break_wait 12–28、max_gap_points 0–2、min_body_fraction 0.5–0.75、ob_search 12–32、size_factor 0.5–1.0、stop_buffer_points 1–4、structure_lookback 120–280、swing_span 1–4），預設值下成交與原版逐筆相同；接著自動登記調參",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -379,6 +379,77 @@
    "num_turns": null,
    "ai_seconds": 68.2,
    "denials": 0
+  },
+  {
+   "n": 9,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T13:55:58+00:00",
+   "finished": "2026-12-08T14:36:03+00:00",
+   "seconds": 2405.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v3（break_wait 12–28、max_gap_points 0–2、min_body_fraction 0.5–0.75、ob_search 12–32、size_factor 0.5–1.0、stop_buffer_points 1–4、structure_lookback 120–280、swing_span 1–4），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "09-tunable-20261208-135558",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7304,
+     "staged_sha256": "62bf3daf015161007b40ed6dea4f6a429b58fdf89d9c8fe66d7e4c22b5e77895",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 86339,
+      "cached_input_tokens": 65152,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2295,
+      "reasoning_output_tokens": 1480
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 57.6,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 179531,
+      "cached_input_tokens": 145024,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2336,
+      "reasoning_output_tokens": 1426
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 63.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 265870,
+    "cached_input_tokens": 210176,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4631,
+    "reasoning_output_tokens": 2906
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 121.4,
+   "denials": 0
   }
  ],
  "lint": {
@@ -491,7 +562,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": false,
- "auto_retries": 2,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -501,12 +572,86 @@
   "plan": "p20261115-133917-184769",
   "title": "失效订单块(OB)反转为破位块(Breaker Block)的SMC过滤策略"
  },
- "updated": "2026-12-08T11:52:56+00:00",
+ "updated": "2026-12-08T14:36:03+00:00",
  "queued_step": null,
- "resume_state": "tunable_failed",
- "resume_note": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
+ "resume_state": "frozen",
+ "resume_note": "轉調參已自動重試 2 次仍未成功，原凍結版本保留：參數 size_factor 是整數參數，範圍兩端也要寫整數",
  "running_step": null,
  "rerun_note": null,
  "auto_next_at": null,
- "tunable_blocked": null
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "A",
+  "from_version": 2,
+  "to_version": 3,
+  "from_sheet_sha256": "60b72e09be4d1e9cd7a0241f4a3e5baf834be1e92f798662a2f29201467a6bce",
+  "from_code_sha256": "c95b58b5be8b90328d1872f98da263b477cdbaea8aa7bde16cae62f65b33e589",
+  "ranges": {
+   "break_wait": "12–28",
+   "max_gap_points": "0–2",
+   "min_body_fraction": "0.5–0.75",
+   "ob_search": "12–32",
+   "size_factor": "0.5–1.0",
+   "stop_buffer_points": "1–4",
+   "structure_lookback": "120–280",
+   "swing_span": "1–4"
+  },
+  "notes": {
+   "break_wait": "允許清掃後等待 3 至 7 小時的 M15 K 線，保留候選的有限有效期和末根突破資格。",
+   "max_gap_points": "從相交或相接延伸至最多 2 點的間距，仍要求 OB 與同次突破的 FVG 緊鄰。",
+   "min_body_fraction": "實體至少占全幅一半，可提高門檻至四分之三以調整突破要求。",
+   "ob_search": "將清掃前的 OB 搜尋窗口設為 3 至 8 小時的 M15 K 線，沿用最後一根反色線的取法。",
+   "size_factor": "允許使用平台基礎倉位的五成至全額，符合引擎的倉位比例上限。",
+   "stop_buffer_points": "1 至 4 點保留 FVG 外側的小幅止損緩衝，並維持正距離。",
+   "structure_lookback": "120 至 280 根 M15 涵蓋 30 至 70 小時的 K 線，讓清掃參考點與止盈目標可在近期結構內搜尋。",
+   "swing_span": "每側取 1 至 4 根 M15，可調整局部極值的確認尺度。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": true,
+  "original_screening": {
+   "screened": true,
+   "validation_seen": true,
+   "nine_year_window": true,
+   "record_ruleset": "two_round_v2",
+   "record_sha256": "8fa6dd3257e0ce6a4d01fbc1b0e83e304c3f8fa6376dcec7d24d34bb1ff544c3"
+  },
+  "counts_toward_upgrade_limit": false,
+  "reason_doc": "strategies/yt_7ju3m9bzasm_7662_i01/screen_v2_upgrade_yt_7ju3m9bzasm_7662_i01_v3.json",
+  "sheet_sha256": "59f14408bd618dc453df8d44f415d80acf8e538f579006def46fb0ac5afee9f7",
+  "code_sha256": "7f001b4e473a45ef25d532f4546a8250db0a1d2225f9134981f005158b8bee2b",
+  "trades_sha256": "94a4da0770030f7ac87034f77d5b6da0076df7a9494a778685d9807c5458002e",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_7ju3m9bzasm_7662_i01",
+  "symbol": "EURUSD",
+  "from_kind": "A",
+  "from_version": 2,
+  "to_version": 3,
+  "ranges": {
+   "break_wait": "12–28",
+   "max_gap_points": "0–2",
+   "min_body_fraction": "0.5–0.75",
+   "ob_search": "12–32",
+   "size_factor": "0.5–1.0",
+   "stop_buffer_points": "1–4",
+   "structure_lookback": "120–280",
+   "swing_span": "1–4"
+  },
+  "validation_seen": true,
+  "reason_doc": "strategies/yt_7ju3m9bzasm_7662_i01/screen_v2_upgrade_yt_7ju3m9bzasm_7662_i01_v3.json",
+  "reason_commit": "574319cbfa00c00ca9cdae1d12a8a2e3f8114792",
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_7ju3m9bzasm_7662_i01/20261208T135656710526Z-v2",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }
