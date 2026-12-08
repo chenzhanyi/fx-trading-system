@@ -7,7 +7,7 @@
  "source_file": "yt_macxr4jojjq_8023_i01.md",
  "created": "2026-11-12T11:05:27+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v2（atr_period 10–20、ema_fast 35–65、ema_slow 160–240、history_bars 1000–1200、reward_risk 1.2–2.0、stop_atr 1.5–2.5），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -378,6 +378,84 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "10-freeze-20261202-094606"
+  },
+  {
+   "n": 11,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T14:26:50+00:00",
+   "finished": "2026-12-08T14:58:09+00:00",
+   "seconds": 1879.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（atr_period 10–20、ema_fast 35–65、ema_slow 160–240、history_bars 1000–1200、reward_risk 1.2–2.0、stop_atr 1.5–2.5），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "11-tunable-20261208-142650",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7097,
+     "staged_sha256": "115434884cec1d0d33c80c53db436823d3f4c6bcf68121d60c76c4fed397f8c3",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261202-090227.md",
+     "staged_size_bytes": 700,
+     "staged_sha256": "e73bb5bb87a1df6f618ea16b933f16656e5ea8368d1fd21be18057f1b08b59df",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 52257,
+      "cached_input_tokens": 28672,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1999,
+      "reasoning_output_tokens": 1455
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 48.9,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 184932,
+      "cached_input_tokens": 152064,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3187,
+      "reasoning_output_tokens": 2013
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 80.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 237189,
+    "cached_input_tokens": 180736,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 5186,
+    "reasoning_output_tokens": 3468
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 129.5,
+   "denials": 0
   }
  ],
  "lint": {
@@ -487,7 +565,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -497,10 +575,10 @@
   "plan": "p20261112-105922-627391",
   "title": "50/200 EMA 顺势回踩 1分钟剥头皮策略"
  },
- "updated": "2026-12-02T09:46:06+00:00",
+ "updated": "2026-12-08T14:58:09+00:00",
  "queued_step": null,
- "resume_state": "impl_failed",
- "resume_note": "校驗沒有通過",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261202-090227.md",
@@ -508,5 +586,75 @@
  "impl_fill_used": true,
  "repair_pending_verify": false,
  "repair_pending_impl": false,
- "repair_verify_range": null
+ "repair_verify_range": null,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "73953f5835dc3791ba721dd6f679cb256e0a5b96dd2b9133bab00bc98a3e7233",
+  "from_code_sha256": "7f6378aac7f6fbd91d399c49a4eb14335d542fe867ee35a11e148a50f626ae00",
+  "ranges": {
+   "atr_period": "10–20",
+   "ema_fast": "35–65",
+   "ema_slow": "160–240",
+   "history_bars": "1000–1200",
+   "reward_risk": "1.2–2.0",
+   "stop_atr": "1.5–2.5"
+  },
+  "notes": {
+   "atr_period": "以 14 根為預設，在相近的 M1 時間尺度調整 ATR 平滑程度。",
+   "ema_fast": "以 50 根為中心調整 M1 回踩參考線的反應速度。",
+   "ema_slow": "以 200 根為中心調整 M1 趨勢窗口，下限仍高於快線上限。",
+   "history_bars": "以凍結版的 1000 根為下限，最多增加 200 根以檢查指標初始化對窗口長度的敏感度。",
+   "reward_risk": "涵蓋預設的 1.5 倍，所有取值都維持目標止盈距離大於初始止損距離。",
+   "stop_atr": "在預設的 2 倍 ATR 兩側各放寬半倍，測試初始止損距離。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": true,
+  "original_screening": {
+   "screened": true,
+   "validation_seen": true,
+   "nine_year_window": true,
+   "record_ruleset": "two_round_v2",
+   "record_sha256": "ff91bfc2bdc8ccc30b1309c76a1ae0d2df380a37093e42a141f6348dac024057"
+  },
+  "counts_toward_upgrade_limit": false,
+  "reason_doc": "strategies/yt_macxr4jojjq_8023_i01/screen_v2_upgrade_yt_macxr4jojjq_8023_i01_v2.json",
+  "sheet_sha256": "f8bab32066e5fefccaefe081273b1cd45c6f4af3c6be31d36ddc6151ac08892b",
+  "code_sha256": "a2ea24ff0eb620b7c20a47006fe15efa0fa6c1e4ac07dfc14ad4ac0c2c4aa1cd",
+  "trades_sha256": "f27437743cd6dc7f652b2566c0773a223231152cceabfac8186f64cc91a18ac6",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_macxr4jojjq_8023_i01",
+  "symbol": "EURUSD",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "atr_period": "10–20",
+   "ema_fast": "35–65",
+   "ema_slow": "160–240",
+   "history_bars": "1000–1200",
+   "reward_risk": "1.2–2.0",
+   "stop_atr": "1.5–2.5"
+  },
+  "validation_seen": true,
+  "reason_doc": "strategies/yt_macxr4jojjq_8023_i01/screen_v2_upgrade_yt_macxr4jojjq_8023_i01_v2.json",
+  "reason_commit": "a853dd946771a814c46247f6d1dd1b1814c8abeb",
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_macxr4jojjq_8023_i01/20261208T142739778167Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }

@@ -13,10 +13,11 @@ DEFAULTS = {
     "ema_fast": 50,
     "ema_slow": 200,
     "atr_period": 14,
-    "stop_atr": 2,
+    "stop_atr": 2.0,
     "reward_risk": 1.5,
     "history_bars": 1000,
 }
+RANGES = {'ema_fast': (35, 65), 'ema_slow': (160, 240), 'atr_period': (10, 20), 'stop_atr': (1.5, 2.5), 'reward_risk': (1.2, 2.0), 'history_bars': (1000, 1200)}
 
 PRECEDING = -2 - 1
 
@@ -39,18 +40,39 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知策略參數：{sorted(unknown)}")
+        values = DEFAULTS.copy()
         for name, value in params.items():
-            if (isinstance(value, bool)
-                    or not isinstance(value, (int, float, np.integer, np.floating))
-                    or value != DEFAULTS[name]):
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}，收到 {value!r}")
+            default = DEFAULTS[name]
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須是布林值，收到 {value!r}")
+            elif (isinstance(value, (bool, np.bool_, np.timedelta64, np.datetime64))
+                    or not isinstance(value, (int, float, np.integer, np.floating))):
+                raise ValueError(f"{name} 必須是數值，收到 {value!r}")
 
-        self.history_bars = DEFAULTS["history_bars"]
-        self.ema_fast = DEFAULTS["ema_fast"]
-        self.ema_slow = DEFAULTS["ema_slow"]
-        self.atr_period = DEFAULTS["atr_period"]
-        self.stop_atr = DEFAULTS["stop_atr"]
-        self.reward_risk = DEFAULTS["reward_risk"]
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}，收到 {value!r}")
+                continue
+
+            lower, upper = RANGES[name]
+            if (isinstance(lower, int) and isinstance(upper, int)
+                    and not isinstance(value, (int, np.integer))):
+                raise ValueError(f"{name} 必須是整數，收到 {value!r}")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須在 {lower} 至 {upper} 之間，收到 {value!r}")
+            if isinstance(value, np.integer):
+                value = int(value)
+            elif isinstance(value, np.floating):
+                value = float(value)
+            values[name] = value
+
+        self.history_bars = values["history_bars"]
+        self.ema_fast = values["ema_fast"]
+        self.ema_slow = values["ema_slow"]
+        self.atr_period = values["atr_period"]
+        self.stop_atr = values["stop_atr"]
+        self.reward_risk = values["reward_risk"]
         # [D1] 種子差在傳到前置線時已衰減這麼多次。
         self.fast_alpha = 2 / (self.ema_fast + 1)
         self.fast_decay = 1 - self.fast_alpha
@@ -206,3 +228,4 @@ class Strategy:
         # [E2] [P1] 市價開倉使用完整基礎倉位，提交未取整保護價。
         return Open("long" if side == 1 else "short", stop=stop, target=target,
                     indicators=indicators, size_factor=1)
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
