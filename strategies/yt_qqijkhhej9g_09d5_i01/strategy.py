@@ -12,14 +12,15 @@ from fx.indicators import atr, donchian
 DEFAULTS = {
     "range_bars": 20,
     "atr_period": 14,
-    "range_atr_mult": 2,
+    "range_atr_mult": 2.0,
     "trend_bars": 10,
-    "trend_atr_mult": 2,
+    "trend_atr_mult": 2.0,
     "swing_bars": 3,
     "target_lookback": 120,
     "stop_offset": 0.1,
-    "base_size_factor": 1,
+    "base_size_factor": 1.0,
 }
+RANGES = {'range_bars': (14, 28), 'atr_period': (10, 20), 'range_atr_mult': (1.5, 3.0), 'trend_bars': (6, 14), 'trend_atr_mult': (1.5, 3.0), 'swing_bars': (2, 5), 'target_lookback': (72, 168), 'stop_offset': (0.1, 0.5), 'base_size_factor': (0.5, 1.0)}
 
 # [S3] 基本信息定義的點價值。
 POINT_IN_PRICE = float("0.0001")
@@ -50,11 +51,26 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}，收到 {value!r}")
 
         self.params = DEFAULTS.copy()
+        for name, value in params.items():
+            default = DEFAULTS[name]
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須是布林值，收到 {value!r}")
+            elif isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{name} 必須是數值，收到 {value!r}")
+
+            if name in RANGES:
+                lower, upper = RANGES[name]
+                if isinstance(lower, int) and isinstance(upper, int) and not isinstance(value, int):
+                    raise ValueError(f"{name} 必須是整數，收到 {value!r}")
+                if not lower <= value <= upper:
+                    raise ValueError(f"{name} 必須介於 {lower} 與 {upper}，收到 {value!r}")
+            elif value != default:
+                raise ValueError(f"{name} 固定為 {default}，收到 {value!r}")
+            self.params[name] = value
+
         # 當根與前一根各可突破。最早需要箱體之前的基準根及 ATR 的前收盤。
         self.lookback = max(
             self.params["range_bars"] + max(self.params["atr_period"], self.params["trend_bars"]) + 2 + 1,
@@ -241,3 +257,4 @@ class Strategy:
         # [P1] 倉位由引擎的基礎設定乘上指定比例。
         return Open(direction, stop=float(stop), target=float(target.price),
                     size_factor=self.params["base_size_factor"], indicators=snapshot)
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c

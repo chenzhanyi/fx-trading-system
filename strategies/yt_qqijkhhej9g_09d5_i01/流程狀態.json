@@ -7,7 +7,7 @@
  "source_file": "yt_qqijkhhej9g_09d5_i01.md",
  "created": "2026-12-02T16:32:52+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v2（atr_period 10–20、base_size_factor 0.5–1.0、range_atr_mult 1.5–3.0、range_bars 14–28、stop_offset 0.1–0.5、swing_bars 2–5、target_lookback 72–168、trend_atr_mult 1.5–3.0、trend_bars 6–14），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -200,6 +200,77 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "04-freeze-20261202-165818"
+  },
+  {
+   "n": 5,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T21:01:41+00:00",
+   "finished": "2026-12-08T21:05:18+00:00",
+   "seconds": 217.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（atr_period 10–20、base_size_factor 0.5–1.0、range_atr_mult 1.5–3.0、range_bars 14–28、stop_offset 0.1–0.5、swing_bars 2–5、target_lookback 72–168、trend_atr_mult 1.5–3.0、trend_bars 6–14），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "05-tunable-20261208-210141",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 6119,
+     "staged_sha256": "f95fa2a4ad6c88d7d17b4773d2d6dfad37835f5c86b0887a7dad6446e2bb20b2",
+     "archive_sha256": "c521275b5b974507e2037b68ffe85ce7a85421d653a83e13a440a008217bb6c7",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 83447,
+      "cached_input_tokens": 52992,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2286,
+      "reasoning_output_tokens": 1382
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 56.5,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 166879,
+      "cached_input_tokens": 126464,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2344,
+      "reasoning_output_tokens": 1302
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 59.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 250326,
+    "cached_input_tokens": 179456,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4630,
+    "reasoning_output_tokens": 2684
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 116.0,
+   "denials": 0
   }
  ],
  "lint": {
@@ -352,11 +423,90 @@
   "prepared_sha256": "f95fa2a4ad6c88d7d17b4773d2d6dfad37835f5c86b0887a7dad6446e2bb20b2",
   "prepared_size_bytes": 6119
  },
- "updated": "2026-12-02T16:58:18+00:00",
+ "updated": "2026-12-08T21:05:18+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "retry_plan_id": "p20261201-235735-745919",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
+ "retry_plan_id": null,
  "running_step": null,
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "e80005e65c1b7f60243a832768dac27c8be31c44cbf6aaddbc148a9a8db07531",
+  "from_code_sha256": "f6e24637eb70c9c2be00bca09ab701ce1603949ff09e135122908e82951a791b",
+  "ranges": {
+   "atr_period": "10–20",
+   "base_size_factor": "0.5–1.0",
+   "range_atr_mult": "1.5–3.0",
+   "range_bars": "14–28",
+   "stop_offset": "0.1–0.5",
+   "swing_bars": "2–5",
+   "target_lookback": "72–168",
+   "trend_atr_mult": "1.5–3.0",
+   "trend_bars": "6–14"
+  },
+  "notes": {
+   "atr_period": "以 14 根 H1 為基準，在箱體前的真實振幅均值上調整平滑程度。",
+   "base_size_factor": "從平台基礎倉位的一半到全額，保留有意義的縮倉幅度及引擎允許的上限。",
+   "range_atr_mult": "圍繞 2 倍 ATR 調整箱寬上限，保留相對於箱體前波動的整理條件。",
+   "range_bars": "以 20 根 H1 為基準，涵蓋半日到略多於一日的箱體窗口。",
+   "stop_offset": "從突破根對應報價極值向外移 EURUSD 報價末位的 1 至 5 格，維持初始止損位於極值外側。",
+   "swing_bars": "每側取 2 至 5 根 H1，讓止盈水準可從不同尺度的已確認局部極值中選取。",
+   "target_lookback": "涵蓋約 3 至 7 個外匯交易日的 H1 根數，以原本約一週的窗口為基準調整搜尋深度。",
+   "trend_atr_mult": "圍繞 2 倍 ATR 調整前段淨位移門檻，仍要求價格沿指定方向有明確位移。",
+   "trend_bars": "以 10 根 H1 間隔為基準，調整箱體前一段價格位移的觀察長度。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": true,
+  "original_screening": {
+   "screened": true,
+   "validation_seen": true,
+   "nine_year_window": true,
+   "record_ruleset": "two_round_v2",
+   "record_sha256": "72da2dc68304ea63da250aa0425eabfc35fe01a8a8b848a185a9f6f63b867610"
+  },
+  "counts_toward_upgrade_limit": false,
+  "reason_doc": "strategies/yt_qqijkhhej9g_09d5_i01/screen_v2_upgrade_yt_qqijkhhej9g_09d5_i01_v2.json",
+  "sheet_sha256": "b7d7e8e4e9a2377c7b1e6fbc037f62680dfcf32734984b2f277a3dc24035ab13",
+  "code_sha256": "0bf91b84ceb780ec7165dfe3573079c9f978e69dcacbdcd675b2f342a1eaf893",
+  "trades_sha256": "090622a0600379f23a81ae06bc08b785cae7aac3b444f4fec6c95088758dca9a",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_qqijkhhej9g_09d5_i01",
+  "symbol": "EURUSD",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "atr_period": "10–20",
+   "base_size_factor": "0.5–1.0",
+   "range_atr_mult": "1.5–3.0",
+   "range_bars": "14–28",
+   "stop_offset": "0.1–0.5",
+   "swing_bars": "2–5",
+   "target_lookback": "72–168",
+   "trend_atr_mult": "1.5–3.0",
+   "trend_bars": "6–14"
+  },
+  "validation_seen": true,
+  "reason_doc": "strategies/yt_qqijkhhej9g_09d5_i01/screen_v2_upgrade_yt_qqijkhhej9g_09d5_i01_v2.json",
+  "reason_commit": "a40e530c89877d1aa3e799b733121898d1d26381",
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_qqijkhhej9g_09d5_i01/20261208T210238591109Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }
