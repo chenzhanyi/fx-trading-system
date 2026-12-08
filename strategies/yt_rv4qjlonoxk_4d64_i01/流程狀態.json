@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_rv4qjlonoxk_4d64_i01.md",
  "created": "2026-12-01T14:24:36+00:00",
- "state": "sheet_failed",
- "state_note": "規則單有 1 個錯誤；舊實現（strategy.py、校驗記錄.json、抽查）是按舊規則單寫的，已封存到 .versions/superseded/09-ruling-20261208-104357，接下來重新寫實現",
+ "state": "interrupted",
+ "state_note": "平台關閉，這一步可以繼續",
  "last_step": "sheet",
  "steps": [
   {
@@ -543,6 +543,61 @@
     "params_sha256": "80db082e0313654bf23673932693f8ec0d30fa7c02337b356e5c81dd33ebec42",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 10,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-08T21:59:27+00:00",
+   "finished": "2026-12-08T21:59:40+00:00",
+   "seconds": 13.0,
+   "outcome": "cancelled",
+   "message": "平台關閉，這一步可以繼續",
+   "log": "10-sheet-20261208-215927",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 5944,
+     "staged_sha256": "fbeea5989c753f5ab995d7c59a5be87961d311f547100a811f6b44277eba21fe",
+     "archive_sha256": "7cae2d90bf6b004876af6cf5fba2409a943ff76c1a3030c78c6ffddacfc232e1",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261208-091004.md",
+     "staged_size_bytes": 754,
+     "staged_sha256": "6f402ef5f7e6a7ab75d7e3e4d73416d39176de13c5c7eee1449458cd4532bf3e",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "cancelled",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 12.9,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 12.9,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "39db071bf88ec679e263f295137e4a500a0c96b0a9a674aae8ecda90d72df2c1",
+    "code_sha256": null,
+    "params_sha256": "80db082e0313654bf23673932693f8ec0d30fa7c02337b356e5c81dd33ebec42",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -575,7 +630,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -611,10 +666,10 @@
   "prepared_sha256": "fbeea5989c753f5ab995d7c59a5be87961d311f547100a811f6b44277eba21fe",
   "prepared_size_bytes": 5944
  },
- "updated": "2026-12-08T10:48:50+00:00",
+ "updated": "2026-12-08T21:59:40+00:00",
  "queued_step": null,
- "resume_state": "review_mismatch",
- "resume_note": "1 筆不符合規則單",
+ "resume_state": "sheet_failed",
+ "resume_note": "規則單有 1 個錯誤；舊實現（strategy.py、校驗記錄.json、抽查）是按舊規則單寫的，已封存到 .versions/superseded/09-ruling-20261208-104357，接下來重新寫實現",
  "running_step": null,
  "rerun_note": null,
  "mismatch_rounds": 2,
