@@ -1,8 +1,7 @@
 """H4 通道突破與 ATR 追蹤止損，依規則單編號實現。"""
 
-import numpy as np
-
 from fx.backtest.strategy import Modify, Open
+from fx.indicators import donchian, true_range
 
 
 DEFAULTS = {
@@ -13,6 +12,14 @@ DEFAULTS = {
     "stop_atr_multiple": 2,
     "size_factor": 1,
 }
+RANGES = {}
+
+
+def midpoint(bars, bid_column, ask_column):
+    # [D1] 先以浮點數組取買賣價，再算各 OHLC 欄的算術平均。
+    bid = bars[bid_column].to_numpy(dtype=float)
+    ask = bars[ask_column].to_numpy(dtype=float)
+    return (bid + ask) / 2
 
 
 class Strategy:
@@ -34,90 +41,95 @@ class Strategy:
             p[name] = expected
 
         self.params = p
+        # [F3] 回看初始化窗口；其後只取遞推與突破核對所需的 H4。
+        self.initial_window_size = max(
+            p["ema_period"], p["breakout_period"] + 1, p["atr_period"] + 1
+        )
+        self.entry_window_size = p["breakout_period"] + 2
+        self.ema_alpha = 2 / (p["ema_period"] + 1)  # [D2]
         self.last_close_time = None
         self.last_close = None
         self.ema_value = None
         self.atr_value = None
+        self.initial_window_first_close_time = None
+        self.initial_window_last_close_time = None
         self.signal_close = None
         self.signal_atr = None
         self.extreme_close = None
 
+    def advance_ema(self, closes):
+        # [D2] 按規則單的運算順序遞推，保留信號前根的 EMA 供核對。
+        previous = None
+        for close in closes:
+            previous = self.ema_value
+            self.ema_value = previous + self.ema_alpha * (float(close) - previous)
+        return previous
+
+    def advance_atr(self, ranges):
+        # [D3] 以原值執行 Wilder 遞推。
+        period = self.params["atr_period"]
+        previous = None
+        for tr in ranges:
+            previous = self.atr_value
+            self.atr_value = (previous * (period - 1) + float(tr)) / period
+        return previous
+
     def on_bar(self, ctx):
         p = self.params
-        # [D1] [F3] 固定使用 H4，回看根數依規則單的初始化窗口。
-        need = max(
-            p["ema_period"],
-            p["breakout_period"] + 1,
-            p["atr_period"] + 1,
-        )
+        position = ctx.position  # [E3]
+        initializing = self.last_close_time is None
+        # [D1] [F3] 空倉時保留一根額外前窗供前根快照，持倉時只取遞推所需的根數。
+        if initializing:
+            need = self.initial_window_size
+        else:
+            need = self.entry_window_size if position is None else 2
         bars = ctx.bars("H4", need)
-        if len(bars) < need:
+        if bars.empty or (initializing and len(bars) < need):
             return None
         close_times = bars["close_time"].to_numpy()
-        if (
-            self.last_close_time is not None
-            and close_times[-1] <= self.last_close_time
-        ):
-            return None
+        if not initializing:
+            if close_times[-1] <= self.last_close_time:
+                return None
+            # [D2] [D3] 短窗口全是新根時，取回規則所列的回看窗口以承接遞推。
+            if close_times[0] > self.last_close_time:
+                bars = ctx.bars("H4", self.initial_window_size)
+                close_times = bars["close_time"].to_numpy()
 
         # [D1] OHLC 先轉為數組，再計算未取整的中間價。
-        open_px = (bars["bid_open"].to_numpy() + bars["ask_open"].to_numpy()) / 2
-        high_px = (bars["bid_high"].to_numpy() + bars["ask_high"].to_numpy()) / 2
-        low_px = (bars["bid_low"].to_numpy() + bars["ask_low"].to_numpy()) / 2
-        close_px = (bars["bid_close"].to_numpy() + bars["ask_close"].to_numpy()) / 2
-        ema_period = p["ema_period"]
-        atr_period = p["atr_period"]
-        alpha = 2 / (ema_period + 1)
+        high_px = midpoint(bars, "bid_high", "ask_high")
+        low_px = midpoint(bars, "bid_low", "ask_low")
+        close_px = midpoint(bars, "bid_close", "ask_close")
 
-        if self.last_close_time is None:
-            # [D2] [F3] 首個完整窗口的最早一段收盤價均值初始化 EMA。
+        if initializing:
+            # [F3] 記錄實際初始化窗口的邊界，供重放同一起點。
+            self.initial_window_first_close_time = str(close_times[0])
+            self.initial_window_last_close_time = str(close_times[-1])
+            # [D2] 首個完整窗口最早一段收盤價的算術平均值。
+            ema_period = p["ema_period"]
             self.ema_value = float(close_px[:ema_period].mean())
-            ema_prev = None
-            for index in range(ema_period, len(close_px)):
-                ema_prev = self.ema_value
-                self.ema_value += alpha * (float(close_px[index]) - self.ema_value)
-
-            # [D3] [F3] TR 從窗口第二根開始，首段均值後以 Wilder 遞推。
-            true_ranges = np.maximum(
-                high_px[1:] - low_px[1:],
-                np.maximum(
-                    np.abs(high_px[1:] - close_px[:-1]),
-                    np.abs(low_px[1:] - close_px[:-1]),
-                ),
-            )
-            self.atr_value = float(true_ranges[:atr_period].mean())
-            atr_prev = None
-            for index in range(atr_period, len(true_ranges)):
-                atr_prev = self.atr_value
-                self.atr_value = (
-                    self.atr_value * (atr_period - 1) + float(true_ranges[index])
-                ) / atr_period
-            first_new = 0
-            self.last_close = float(close_px[-1])
+            ema_closes = close_px[ema_period:]
+            # [D3] 去掉窗口首根的 high-low，從首個帶前收盤的 TR 起取均值。
+            atr_period = p["atr_period"]
+            ranges = true_range(high_px, low_px, close_px)[1:]
+            self.atr_value = float(ranges[:atr_period].mean())
+            atr_ranges = ranges[atr_period:]
+            first_new = len(close_px) - 1
         else:
             # [D2] [D3] 只遞推上次判定之後新收盤的 H4，跨休市保留狀態。
-            first_new = int(
-                np.searchsorted(close_times, self.last_close_time, side="right")
+            first_new = int(close_times.searchsorted(self.last_close_time, side="right"))
+            ema_closes = close_px[first_new:]
+            atr_ranges = true_range(high_px[first_new:], low_px[first_new:], ema_closes)
+            # 最早新根的前收盤來自上次判定，跨休市亦沿用此值。
+            atr_ranges[0] = max(
+                atr_ranges[0],
+                abs(high_px[first_new] - self.last_close),
+                abs(low_px[first_new] - self.last_close),
             )
-            for index in range(first_new, len(close_px)):
-                ema_prev = self.ema_value
-                atr_prev = self.atr_value
-                current_close = float(close_px[index])
-                current_high = float(high_px[index])
-                current_low = float(low_px[index])
-                self.ema_value += alpha * (current_close - self.ema_value)
-                true_range = max(
-                    current_high - current_low,
-                    abs(current_high - self.last_close),
-                    abs(current_low - self.last_close),
-                )
-                self.atr_value = (
-                    self.atr_value * (atr_period - 1) + true_range
-                ) / atr_period
-                self.last_close = current_close
 
+        ema_prev = self.advance_ema(ema_closes)  # [D2]
+        atr_prev = self.advance_atr(atr_ranges)  # [D3]
+        self.last_close = float(close_px[-1])
         self.last_close_time = close_times[-1]
-        position = ctx.position
         r = ctx.round_price
 
         # [E3] [X1] 持倉期間依止損管理，止盈由開倉指令留空。
@@ -157,9 +169,13 @@ class Strategy:
 
         # [E1] [E2] 突破窗口排除信號根，極值公式保留原值。
         breakout_period = p["breakout_period"]
-        breakout_high = float(high_px[-breakout_period - 1:-1].max())
-        breakout_low = float(low_px[-breakout_period - 1:-1].min())
-        current_close = float(close_px[-1])
+        window_start = -self.entry_window_size
+        upper, lower = donchian(
+            high_px[window_start:-1], low_px[window_start:-1], breakout_period
+        )
+        breakout_high = float(upper[-1])
+        breakout_low = float(lower[-1])
+        current_close = self.last_close
         current_close_r = r(current_close)
         breakout_high_r = r(breakout_high)
         breakout_low_r = r(breakout_low)
@@ -172,6 +188,7 @@ class Strategy:
         short_trend = current_close_r < ema_r
 
         # [F2] 實體和 ATR 倍數門檻各自取整後嚴格比較。
+        open_px = midpoint(bars, "bid_open", "ask_open")
         body = abs(current_close - float(open_px[-1]))
         body_atr_threshold = p["body_atr_multiple"] * self.atr_value
         body_r = r(body)
@@ -193,13 +210,19 @@ class Strategy:
 
         # [D1] [D2] [D3] [E1] [E2] [F1] [F2] 核對快照只記錄。
         # 首個 EMA 初始化點之前的 EMA 尚無定義，前根快照以 None 表示。
-        breakout_high_prev = float(high_px[-breakout_period - 2:-2].max())
-        breakout_low_prev = float(low_px[-breakout_period - 2:-2].min())
+        breakout_high_prev = float(upper[-2])
+        breakout_low_prev = float(lower[-2])
         body_prev = abs(float(close_px[-2]) - float(open_px[-2]))
         body_atr_threshold_prev = (
             None if atr_prev is None else p["body_atr_multiple"] * atr_prev
         )
-        snapshot = {}
+        snapshot = {
+            "ema_seed": "sma_of_first_closes_in_initial_window",
+            "atr_seed": "sma_of_first_true_ranges_with_previous_close",
+            "atr_smoothing": "wilder",
+            "initial_window_first_close_time": self.initial_window_first_close_time,
+            "initial_window_last_close_time": self.initial_window_last_close_time,
+        }
         for name, value, previous in (
             ("close", current_close, float(close_px[-2])),
             ("open_px", float(open_px[-1]), float(open_px[-2])),
@@ -229,3 +252,4 @@ class Strategy:
             size_factor=p["size_factor"],
             indicators=snapshot,
         )
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
