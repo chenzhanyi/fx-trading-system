@@ -12,16 +12,17 @@ from fx.indicators import atr, macd
 DEFAULTS = {
     "structure_bars": 120,
     "swing_span": 2,
-    "pin_tail_ratio": 2,
+    "pin_tail_ratio": 2.0,
     "star_body_ratio": 0.5,
     "macd_fast": 12,
     "macd_slow": 26,
     "macd_signal": 9,
     "atr_period": 14,
     "stop_atr_mult": 0.5,
-    "fallback_r": 2,
-    "size_factor": 1,
+    "fallback_r": 2.0,
+    "size_factor": 1.0,
 }
+RANGES = {'structure_bars': (96, 144), 'swing_span': (1, 4), 'pin_tail_ratio': (1.5, 3.0), 'star_body_ratio': (0.3, 0.7), 'macd_fast': (8, 16), 'macd_slow': (20, 34), 'macd_signal': (6, 12), 'atr_period': (10, 20), 'stop_atr_mult': (0.25, 0.75), 'fallback_r': (1.5, 3.0), 'size_factor': (0.5, 1.0)}
 
 MAX_PATTERN_BARS = 2 + 1  # [D4]
 
@@ -88,13 +89,34 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if isinstance(value, (bool, np.bool_)) or not isinstance(
-                value, (int, float, np.integer, np.floating)
-            ) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
 
         self.params = DEFAULTS.copy()
+        for name, value in params.items():
+            default = DEFAULTS[name]
+            is_switch = isinstance(default, bool)
+            if is_switch:
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須為布林值")
+            elif isinstance(value, (bool, np.bool_, np.timedelta64)) or not isinstance(
+                value, (int, float, np.integer, np.floating)
+            ):
+                raise ValueError(f"{name} 必須為數值")
+
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            lower, upper = RANGES[name]
+            integer_range = isinstance(lower, int) and isinstance(upper, int)
+            if integer_range and not is_switch and not isinstance(value, (int, np.integer)):
+                raise ValueError(f"{name} 必須為整數")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 與 {upper} 之間")
+            if not is_switch:
+                value = int(value) if integer_range else float(value)
+            self.params[name] = value
+
         self.window = max(
             self.params["structure_bars"] + MAX_PATTERN_BARS,
             self.params["structure_bars"] + self.params["macd_slow"] + self.params["macd_signal"],
@@ -506,3 +528,4 @@ class Strategy:
         snapshot["atr_method"] = "sma"
         # [X2] 固定保護價交由平台出場。[P1] 以平台基礎倉位乘固定比例。
         return Open(direction, stop=stop, target=target, indicators=snapshot, size_factor=p["size_factor"])
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
