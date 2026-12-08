@@ -1,0 +1,56 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T11:48:57.724529+00:00",
+  "development_only": true,
+  "family_id": "yt_dvwlbwgflr4_22ce",
+  "from_code_sha256": "ea5cced488fbb653f0e75df71f95f8306278044329b868d9e699fb72b33a6332",
+  "from_frozen_at": "2026-11-23T15:57:02.007197+00:00",
+  "from_sheet_sha256": "eb4803e7036822730e6a40d70fc82e3ac2b5806649b85c7bc365c5992979508d",
+  "from_strategy_code": "yt_dvwlbwgflr4_22ce_i01",
+  "from_version": 2,
+  "from_version_id": "yt_dvwlbwgflr4_22ce_i01:v2",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "ea5cced488fbb653f0e75df71f95f8306278044329b868d9e699fb72b33a6332",
+    "from_kind": "A",
+    "from_sheet_sha256": "eb4803e7036822730e6a40d70fc82e3ac2b5806649b85c7bc365c5992979508d",
+    "from_version": 2,
+    "notes": {
+      "blocked_end_hour": "以 EST 18 時為中心，允許結束整點前後各移一小時，所有組合均晚於起始時刻。",
+      "blocked_start_hour": "以 EST 中午為中心，允許起始整點前後各移一小時。",
+      "fib_long_stop": "以原值為中心，測試前高下方 8%–12% 前日波幅的止損距離。",
+      "fib_long_target": "測試前高上方 20%–30% 前日波幅的止盈延伸。",
+      "fib_short_stop": "以原值為中心，測試前低上方 8%–12% 前日波幅的止損距離。",
+      "fib_short_target": "測試前低下方 20%–30% 前日波幅的止盈延伸。",
+      "size_factor": "在平台基礎倉位的一半至全額之間調整，多空共用倍率。"
+    },
+    "original_screening": {
+      "nine_year_window": false,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "5196b204c5b168d82e5559337c4ecea4bb081fcf08b99298b9620f0597ddf1cd",
+      "screened": true,
+      "validation_seen": false
+    },
+    "ranges": {
+      "blocked_end_hour": "17–19",
+      "blocked_start_hour": "11–13",
+      "fib_long_stop": "0.88–0.92",
+      "fib_long_target": "1.2–1.3",
+      "fib_short_stop": "0.08–0.12",
+      "fib_short_target": "-0.3–-0.2",
+      "size_factor": "0.5–1.0"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 3,
+    "validation_seen": false
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v2 參數全固定，轉成可調參數的 v3 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "XAUUSD",
+  "target_version_id": "yt_dvwlbwgflr4_22ce_i01:v3",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：blocked_end_hour=17–19、blocked_start_hour=11–13、fib_long_stop=0.88–0.92、fib_long_target=1.2–1.3、fib_short_stop=0.08–0.12、fib_short_target=-0.3–-0.2、size_factor=0.5–1.0；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）"
+}
