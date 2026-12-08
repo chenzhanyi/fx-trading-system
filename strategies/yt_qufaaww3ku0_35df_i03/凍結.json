@@ -1,11 +1,11 @@
 {
  "code": "yt_qufaaww3ku0_35df_i03",
  "current": {
-  "version": 1,
-  "date": "2026-12-02",
-  "frozen_at": "2026-12-02T16:07:22.347427+00:00",
-  "sheet_sha256": "c278e9634dabe5c63cb7acea5b6a073a34871df1ff648d85fc9043401b56bb77",
-  "code_sha256": "6f30f722a2177f990e1d700b528f3f3651a7bb74f07881a7dbf0e751aa7abcec",
+  "version": 2,
+  "date": "2026-12-08",
+  "frozen_at": "2026-12-08T21:28:20.989283+00:00",
+  "sheet_sha256": "021ebb338cea5e449a3bf92aeeb5f1169342c6dc4df32c343f08bf39229fd39b",
+  "code_sha256": "304f5a1630a435adc1cf134e029bb2b57f437b90237f9a7bc90fb946e0a7d871",
   "rule_ids": [
    "D1",
    "D2",
@@ -21,6 +21,7 @@
    "F2",
    "F3",
    "P1",
+   "Q1",
    "S1",
    "S2",
    "S3",
@@ -31,7 +32,7 @@
    "X5",
    "X6"
   ],
-  "verify_time": "2026-12-02T15:54:56+00:00",
+  "verify_time": "2026-12-08T21:28:20+00:00",
   "deps": {
    "files": {
     "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
@@ -50,9 +51,13 @@
    "warmup_from": "2016-12-02T00:00:00+00:00",
    "m1_rows": 1149782
   },
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  },
   "screen_v2": {
    "family_id": "main_qufaaww3ku0_i03_618158fb5f3c",
-   "classification": "A",
+   "classification": "B",
    "family_source_evidence": {
     "references": [
      {
@@ -67,15 +72,15 @@
     "references": [
      {
       "uri": "rule-sheet:strategies/yt_qufaaww3ku0_35df_i03/規則單.md",
-      "sha256": "c6f15926041cc36a441e7c2862cc6fb1c1c7f37e583e3a569a47c1e4408df09b"
+      "sha256": "fdc5a400489e024dea91b9586322d9155051104bd3a76f877d7cc31e8cb26a2b"
      },
      {
       "uri": "strategy:strategies/yt_qufaaww3ku0_35df_i03/strategy.py",
-      "sha256": "6f30f722a2177f990e1d700b528f3f3651a7bb74f07881a7dbf0e751aa7abcec"
+      "sha256": "304f5a1630a435adc1cf134e029bb2b57f437b90237f9a7bc90fb946e0a7d871"
      },
      {
       "uri": "generation-state:strategies/yt_qufaaww3ku0_35df_i03/流程狀態.json",
-      "sha256": "d3ce2bba3179463c8eb8c5b2109207cd325ab2a5f38cd44bb1e7e3ed5cbeb7e8"
+      "sha256": "815840dacfac2ad13b924063015b5d167210834198b8db8ec91599579633d4a8"
      },
      {
       "uri": "original-idea:strategies/yt_qufaaww3ku0_35df_i03/來源/01-原始說明.md",
@@ -83,31 +88,69 @@
      },
      {
       "uri": "verify-record:strategies/yt_qufaaww3ku0_35df_i03/校驗記錄.json",
-      "sha256": "f55b63d0a363b4cdf6fd50ffb0d2f1ec0b7317aca5bc64268eea18752d86bbb0"
+      "sha256": "74a60b10c379bcc70a3d14628705aaa95b05742f142ff8e4527981da82a11352"
      }
     ],
-    "basis": "fixed_parameter_controlled_generation_with_passed_verify_and_review_and_no_optimizer_record",
+    "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
     "controlled_steps": [
      "sheet",
      "impl",
-     "review"
+     "review",
+     "freeze"
     ],
-    "fixed_parameters": true,
-    "no_result_driven_edits": true,
-    "optimizer_history": {
-     "matching_batches": [],
-     "source_root": "file:///Users/mac/Projects/%E5%A4%96%E5%8C%AF%E4%BA%A4%E6%98%93%E7%B3%BB%E7%B5%B1/runs/_optimization"
-    },
-    "workflow_audit": {
-     "verify_passed": true,
-     "review_all_passed": true,
-     "complete_successful_pipeline": true,
-     "all_rulesheet_work_preceded_first_implementation_or_hash_unchanged_after": true,
-     "implementation_retries_allowed": true,
-     "verify_record_matches_current_artifact_hashes": true
+    "tunable_parameters": true,
+    "historical_tuning": false,
+    "tunable_parameter_names": [
+     "swing_side",
+     "atr_period",
+     "move_atr",
+     "stop_atr",
+     "size_ratio"
+    ],
+    "optimizer_history": null,
+    "a_to_b_migration": {
+     "schema": "tunable_range_migration_v1",
+     "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+     "from_kind": "A",
+     "from_version": 1,
+     "to_version": 2,
+     "from_sheet_sha256": "c278e9634dabe5c63cb7acea5b6a073a34871df1ff648d85fc9043401b56bb77",
+     "from_code_sha256": "6f30f722a2177f990e1d700b528f3f3651a7bb74f07881a7dbf0e751aa7abcec",
+     "ranges": {
+      "atr_period": "10–20",
+      "move_atr": "2.0–4.0",
+      "size_ratio": "0.5–1.0",
+      "stop_atr": "0.5–1.5",
+      "swing_side": "1–4"
+     },
+     "notes": {
+      "atr_period": "以 14 根為基準，在 10 至 20 根之間調整 H4 真實波幅簡單平均的反應速度。",
+      "move_atr": "以突破前根 ATR 的 2 至 4 倍調整推進門檻，保留突破前須先完成一段推進的條件。",
+      "size_ratio": "允許使用基礎倉位的一半至全量，符合引擎的倉位比例上限。",
+      "stop_atr": "以確認根 ATR 的半倍至一倍半調整緩衝，止損始終設在假突破極值之外。",
+      "swing_side": "涵蓋 3 至 9 根 H4 的局部擺點，並保留兩側對稱、等右側收盤後才確認的做法。"
+     },
+     "date": "2026-12-08",
+     "validation_seen": true,
+     "original_screening": {
+      "screened": true,
+      "validation_seen": true,
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "30fffe39f1384abb30fc455d066482620d76898f5852eb0e968cd93009895346"
+     },
+     "counts_toward_upgrade_limit": false,
+     "reason_doc": "strategies/yt_qufaaww3ku0_35df_i03/screen_v2_upgrade_yt_qufaaww3ku0_35df_i03_v2.json",
+     "sheet_sha256": "021ebb338cea5e449a3bf92aeeb5f1169342c6dc4df32c343f08bf39229fd39b",
+     "code_sha256": "304f5a1630a435adc1cf134e029bb2b57f437b90237f9a7bc90fb946e0a7d871",
+     "trades_sha256": "899e9a76aec842f2a7e5108f01e513347ddd2fda9e20ebdb58541b28e95b7962",
+     "verify_range": [
+      "2017-01-01T00:00:00+00:00",
+      "2020-01-01T00:00:00+00:00"
+     ]
     }
    },
-   "source_evidence_sha256": "c218688c6d47ea71b8eb13ea816bbb5ec176c95dcad4d13e611f0766b9c97bf6"
+   "source_evidence_sha256": "5aacb950b83b92eb1b9b7fdb881d787012a1d5eb85250f3352d3f8c5468ac0d8"
   }
  },
  "history": [
@@ -219,6 +262,159 @@
      }
     },
     "source_evidence_sha256": "c218688c6d47ea71b8eb13ea816bbb5ec176c95dcad4d13e611f0766b9c97bf6"
+   }
+  },
+  {
+   "version": 2,
+   "date": "2026-12-08",
+   "frozen_at": "2026-12-08T21:28:20.989283+00:00",
+   "sheet_sha256": "021ebb338cea5e449a3bf92aeeb5f1169342c6dc4df32c343f08bf39229fd39b",
+   "code_sha256": "304f5a1630a435adc1cf134e029bb2b57f437b90237f9a7bc90fb946e0a7d871",
+   "rule_ids": [
+    "D1",
+    "D2",
+    "D3",
+    "D4",
+    "E1",
+    "E2",
+    "E3",
+    "E4",
+    "E5",
+    "E6",
+    "F1",
+    "F2",
+    "F3",
+    "P1",
+    "Q1",
+    "S1",
+    "S2",
+    "S3",
+    "X1",
+    "X2",
+    "X3",
+    "X4",
+    "X5",
+    "X6"
+   ],
+   "verify_time": "2026-12-08T21:28:20+00:00",
+   "deps": {
+    "files": {
+     "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
+     "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+     "src/fx/backtest/engine.py": "021b5d5b15d14c2dc5a5dc950d38b205818df00d5d2700ddf9ad3b590f3e4ede",
+     "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+     "src/fx/backtest/costs.py": "a942704f6200bef5b054ec5fea74a52438a36a3791d8413902a4158d499c0631",
+     "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+    },
+    "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c"
+   },
+   "trades_sha256": "899e9a76aec842f2a7e5108f01e513347ddd2fda9e20ebdb58541b28e95b7962",
+   "data_range": {
+    "start": "2017-01-01T00:00:00+00:00",
+    "end": "2020-01-01T00:00:00+00:00",
+    "warmup_from": "2016-12-02T00:00:00+00:00",
+    "m1_rows": 1149782
+   },
+   "verification_sizing": {
+    "mode": "risk",
+    "risk_pct": 1.0
+   },
+   "screen_v2": {
+    "family_id": "main_qufaaww3ku0_i03_618158fb5f3c",
+    "classification": "B",
+    "family_source_evidence": {
+     "references": [
+      {
+       "uri": "original-idea:strategies/yt_qufaaww3ku0_35df_i03/來源/01-原始說明.md",
+       "sha256": "3d2295466708f5618f15946a2154c7c6438a5a032a1b8d7b4860d4667614e7a4"
+      }
+     ],
+     "source_type": "generated_original_idea",
+     "family_id": "main_qufaaww3ku0_i03_618158fb5f3c"
+    },
+    "source_evidence": {
+     "references": [
+      {
+       "uri": "rule-sheet:strategies/yt_qufaaww3ku0_35df_i03/規則單.md",
+       "sha256": "fdc5a400489e024dea91b9586322d9155051104bd3a76f877d7cc31e8cb26a2b"
+      },
+      {
+       "uri": "strategy:strategies/yt_qufaaww3ku0_35df_i03/strategy.py",
+       "sha256": "304f5a1630a435adc1cf134e029bb2b57f437b90237f9a7bc90fb946e0a7d871"
+      },
+      {
+       "uri": "generation-state:strategies/yt_qufaaww3ku0_35df_i03/流程狀態.json",
+       "sha256": "815840dacfac2ad13b924063015b5d167210834198b8db8ec91599579633d4a8"
+      },
+      {
+       "uri": "original-idea:strategies/yt_qufaaww3ku0_35df_i03/來源/01-原始說明.md",
+       "sha256": "3d2295466708f5618f15946a2154c7c6438a5a032a1b8d7b4860d4667614e7a4"
+      },
+      {
+       "uri": "verify-record:strategies/yt_qufaaww3ku0_35df_i03/校驗記錄.json",
+       "sha256": "74a60b10c379bcc70a3d14628705aaa95b05742f142ff8e4527981da82a11352"
+      }
+     ],
+     "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
+     "controlled_steps": [
+      "sheet",
+      "impl",
+      "review",
+      "freeze"
+     ],
+     "tunable_parameters": true,
+     "historical_tuning": false,
+     "tunable_parameter_names": [
+      "swing_side",
+      "atr_period",
+      "move_atr",
+      "stop_atr",
+      "size_ratio"
+     ],
+     "optimizer_history": null,
+     "a_to_b_migration": {
+      "schema": "tunable_range_migration_v1",
+      "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+      "from_kind": "A",
+      "from_version": 1,
+      "to_version": 2,
+      "from_sheet_sha256": "c278e9634dabe5c63cb7acea5b6a073a34871df1ff648d85fc9043401b56bb77",
+      "from_code_sha256": "6f30f722a2177f990e1d700b528f3f3651a7bb74f07881a7dbf0e751aa7abcec",
+      "ranges": {
+       "atr_period": "10–20",
+       "move_atr": "2.0–4.0",
+       "size_ratio": "0.5–1.0",
+       "stop_atr": "0.5–1.5",
+       "swing_side": "1–4"
+      },
+      "notes": {
+       "atr_period": "以 14 根為基準，在 10 至 20 根之間調整 H4 真實波幅簡單平均的反應速度。",
+       "move_atr": "以突破前根 ATR 的 2 至 4 倍調整推進門檻，保留突破前須先完成一段推進的條件。",
+       "size_ratio": "允許使用基礎倉位的一半至全量，符合引擎的倉位比例上限。",
+       "stop_atr": "以確認根 ATR 的半倍至一倍半調整緩衝，止損始終設在假突破極值之外。",
+       "swing_side": "涵蓋 3 至 9 根 H4 的局部擺點，並保留兩側對稱、等右側收盤後才確認的做法。"
+      },
+      "date": "2026-12-08",
+      "validation_seen": true,
+      "original_screening": {
+       "screened": true,
+       "validation_seen": true,
+       "nine_year_window": true,
+       "record_ruleset": "two_round_v2",
+       "record_sha256": "30fffe39f1384abb30fc455d066482620d76898f5852eb0e968cd93009895346"
+      },
+      "counts_toward_upgrade_limit": false,
+      "reason_doc": "strategies/yt_qufaaww3ku0_35df_i03/screen_v2_upgrade_yt_qufaaww3ku0_35df_i03_v2.json",
+      "sheet_sha256": "021ebb338cea5e449a3bf92aeeb5f1169342c6dc4df32c343f08bf39229fd39b",
+      "code_sha256": "304f5a1630a435adc1cf134e029bb2b57f437b90237f9a7bc90fb946e0a7d871",
+      "trades_sha256": "899e9a76aec842f2a7e5108f01e513347ddd2fda9e20ebdb58541b28e95b7962",
+      "verify_range": [
+       "2017-01-01T00:00:00+00:00",
+       "2020-01-01T00:00:00+00:00"
+      ]
+     }
+    },
+    "source_evidence_sha256": "5aacb950b83b92eb1b9b7fdb881d787012a1d5eb85250f3352d3f8c5468ac0d8"
    }
   }
  ]

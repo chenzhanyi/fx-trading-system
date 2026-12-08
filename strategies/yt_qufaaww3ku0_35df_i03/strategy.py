@@ -17,6 +17,7 @@ DEFAULTS = {
     "stop_atr": 1.0,
     "size_ratio": 1.0,
 }
+RANGES = {'swing_side': (1, 4), 'atr_period': (10, 20), 'move_atr': (2.0, 4.0), 'stop_atr': (0.5, 1.5), 'size_ratio': (0.5, 1.0)}
 
 
 class Swing(NamedTuple):
@@ -60,11 +61,30 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
-
         self.params = DEFAULTS.copy()
+        for name, value in params.items():
+            if name not in RANGES:
+                default = DEFAULTS[name]
+                if isinstance(default, bool):
+                    valid = value is default
+                else:
+                    valid = (
+                        not isinstance(value, bool)
+                        and isinstance(value, (int, float))
+                        and value == default
+                    )
+                if not valid:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            low, high = RANGES[name]
+            allowed_types = (int,) if isinstance(low, int) and isinstance(high, int) else (int, float)
+            if isinstance(value, bool) or not isinstance(value, allowed_types):
+                raise ValueError(f"{name} 的參數型別錯誤")
+            if not low <= value <= high:
+                raise ValueError(f"{name} 必須介於 {low} 與 {high} 之間")
+            self.params[name] = value
+
         self.lookback = max(2 * self.params["swing_side"], self.params["atr_period"]) + 2 + 1
         self.last_close_time = None
         self.swings = (None, None)
@@ -273,3 +293,4 @@ class Strategy:
         if position is not None:  # [E6]
             return self.exit_signal(ctx, position, now, high, low, close)
         return self.entry_signal(ctx, bars, high, low, close)
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
