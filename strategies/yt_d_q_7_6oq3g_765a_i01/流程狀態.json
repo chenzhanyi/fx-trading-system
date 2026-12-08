@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_d_q_7_6oq3g_765a_i01.md",
  "created": "2026-11-15T13:43:06+00:00",
- "state": "running",
- "state_note": "規則單通過，沒有未決問題；舊實現（strategy.py）是按舊規則單寫的，已封存到 .versions/superseded/18-ruling-20261208-114232，接下來重新寫實現",
+ "state": "impl_failed",
+ "state_note": "  File \"/Users/mac/Projects/外匯交易系統/src/fx/cli.py\", line 316, in cmd_strategy_verify\n    rec = verify(d, args.start, args.end, lint_report=rep)\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/stratgen/verify.py\", line 278, in verify\n    res_a = run_backtest(rs.m1, strategy_a, **rs.kwargs)\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 732, in run_backtest\n    snapshots=snapshots, segments=segments, holdout=holdout).run()\n                                                             ~~~^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 175, in run\n    self._process(self.decisions, self.snap_times)\n    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 167, in _process\n    self._decide(_ts(ns))\n    ~~~~~~~~~~~~^^^^^^^^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 224, in _decide\n    ins = self.strategy.on_bar(ctx)\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/strategies/loader.py\", line 347, in on_bar\n    return self._cot_delegate.on_bar(ctx)\n           ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/data/cot_context.py\", line 682, in on_bar\n    result = self._strategy.on_bar(_ContextProxy(ctx, bound))\n  File \"/Users/mac/Projects/外匯交易系統/strategies/yt_d_q_7_6oq3g_765a_i01/strategy.py\", line 297, in on_bar\n    reports = ctx.cot.history(requirement[\"id\"], lookback_reports=requirement[\"minimum_history_reports\"])\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/data/cot_context.py\", line 611, in history\n    raise CotContextError(f\"COT {requirement_id} 的報告序列不連續，不能滿足連續 {minimum} 份要求\")\nfx.data.cot_context.CotContextError: COT eur_legacy_futures_only_noncommercial 的報告序列不連續，不能滿足連續 2 份要求",
  "last_step": "impl",
  "steps": [
   {
@@ -1117,19 +1117,84 @@
     "params_sha256": "3052851a54f60e7bd3231ce1302eb142552ededbd7347441bc125e72a4db4441",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 19,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-08T11:46:56+00:00",
+   "finished": "2026-12-08T11:52:49+00:00",
+   "seconds": 353.0,
+   "outcome": "ok",
+   "message": "  File \"/Users/mac/Projects/外匯交易系統/src/fx/cli.py\", line 316, in cmd_strategy_verify\n    rec = verify(d, args.start, args.end, lint_report=rep)\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/stratgen/verify.py\", line 278, in verify\n    res_a = run_backtest(rs.m1, strategy_a, **rs.kwargs)\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 732, in run_backtest\n    snapshots=snapshots, segments=segments, holdout=holdout).run()\n                                                             ~~~^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 175, in run\n    self._process(self.decisions, self.snap_times)\n    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 167, in _process\n    self._decide(_ts(ns))\n    ~~~~~~~~~~~~^^^^^^^^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 224, in _decide\n    ins = self.strategy.on_bar(ctx)\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/strategies/loader.py\", line 347, in on_bar\n    return self._cot_delegate.on_bar(ctx)\n           ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/data/cot_context.py\", line 682, in on_bar\n    result = self._strategy.on_bar(_ContextProxy(ctx, bound))\n  File \"/Users/mac/Projects/外匯交易系統/strategies/yt_d_q_7_6oq3g_765a_i01/strategy.py\", line 297, in on_bar\n    reports = ctx.cot.history(requirement[\"id\"], lookback_reports=requirement[\"minimum_history_reports\"])\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/data/cot_context.py\", line 611, in history\n    raise CotContextError(f\"COT {requirement_id} 的報告序列不連續，不能滿足連續 {minimum} 份要求\")\nfx.data.cot_context.CotContextError: COT eur_legacy_futures_only_noncommercial 的報告序列不連續，不能滿足連續 2 份要求",
+   "log": "19-impl-20261208-114656",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 720385,
+      "cached_input_tokens": 669568,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 15638,
+      "reasoning_output_tokens": 8338
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 340.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 720385,
+    "cached_input_tokens": 669568,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 15638,
+    "reasoning_output_tokens": 8338
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 340.0,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "ccb57838d383232a42e7669680c5435c217cac721e01bd2fb277aae4af1050ac",
+    "code_sha256": "0ec021148985c9ff1e706d234f552d1e4751f4481483c05359b1febc0c2b489f",
+    "params_sha256": "3052851a54f60e7bd3231ce1302eb142552ededbd7347441bc125e72a4db4441",
+    "verify_record_sha256": null,
+    "result_sha256": "45538992a2b3d07f5351d9b62daeee086b8d58c1739aba0bfec1342d699d0075"
+   }
   }
  ],
  "lint": {
   "ok": true,
   "errors": [],
-  "n_warnings": 0,
-  "warnings": [],
+  "n_warnings": 5,
+  "warnings": [
+   "strategy.py 第 41 行：DEFAULTS 之外出現字面數字 25；可調的數字應進參數表",
+   "strategy.py 第 40 行：DEFAULTS 之外出現字面數字 12；可調的數字應進參數表",
+   "strategy.py 第 39 行：DEFAULTS 之外出現字面數字 7；可調的數字應進參數表",
+   "strategy.py 第 34 行：DEFAULTS 之外出現字面數字 4；可調的數字應進參數表",
+   "strategy.py 第 33 行：DEFAULTS 之外出現字面數字 0.0001；可調的數字應進參數表"
+  ],
   "open_questions": [],
   "question_levels": {},
-  "has_code": false,
+  "has_code": true,
   "version": 1
  },
- "verify": null,
+ "verify": {
+  "passed": false,
+  "n_trades": null,
+  "zero_trades": false,
+  "text": "  File \"/Users/mac/Projects/外匯交易系統/src/fx/cli.py\", line 316, in cmd_strategy_verify\n    rec = verify(d, args.start, args.end, lint_report=rep)\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/stratgen/verify.py\", line 278, in verify\n    res_a = run_backtest(rs.m1, strategy_a, **rs.kwargs)\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 732, in run_backtest\n    snapshots=snapshots, segments=segments, holdout=holdout).run()\n                                                             ~~~^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 175, in run\n    self._process(self.decisions, self.snap_times)\n    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 167, in _process\n    self._decide(_ts(ns))\n    ~~~~~~~~~~~~^^^^^^^^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 224, in _decide\n    ins = self.strategy.on_bar(ctx)\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/strategies/loader.py\", line 347, in on_bar\n    return self._cot_delegate.on_bar(ctx)\n           ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/data/cot_context.py\", line 682, in on_bar\n    result = self._strategy.on_bar(_ContextProxy(ctx, bound))\n  File \"/Users/mac/Projects/外匯交易系統/strategies/yt_d_q_7_6oq3g_765a_i01/strategy.py\", line 297, in on_bar\n    reports = ctx.cot.history(requirement[\"id\"], lookback_reports=requirement[\"minimum_history_reports\"])\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/data/cot_context.py\", line 611, in history\n    raise CotContextError(f\"COT {requirement_id} 的報告序列不連續，不能滿足連續 {minimum} 份要求\")\nfx.data.cot_context.CotContextError: COT eur_legacy_futures_only_noncommercial 的報告序列不連續，不能滿足連續 2 份要求",
+  "checks": [],
+  "outcome": "failed"
+ },
  "blocked_issues": [
   "規則單「參數表」的九個數值參數均標為「固定」，與平台 lint 要求至少一個可調數值參數衝突。需在規則單明訂至少一個數值參數的允許範圍，或由平台允許全固定參數的策略。"
  ],
@@ -1187,11 +1252,11 @@
    "suffix": ".docx"
   }
  },
- "updated": "2026-12-08T11:46:56+00:00",
+ "updated": "2026-12-08T11:52:49+00:00",
  "queued_step": null,
  "resume_state": "interrupted",
  "resume_note": "平台重啟時這一步還在排隊中，已中斷；可從「併入裁定」重跑",
- "running_step": "impl",
+ "running_step": null,
  "gap_reasons": [],
  "source_capture": {
   "kind": "inbox",
@@ -1243,7 +1308,7 @@
   "prepared_sha256": "eb07f64d87cefa0e0723647506b120a169cd30b121f329d960ee0baf95e9595d",
   "prepared_size_bytes": 14789
  },
- "rerun_note": null,
+ "rerun_note": "上次交付的 strategy.py校驗沒有通過：\n-   File \"/Users/mac/Projects/外匯交易系統/src/fx/cli.py\", line 316, in cmd_strategy_verify\n    rec = verify(d, args.start, args.end, lint_report=rep)\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/stratgen/verify.py\", line 278, in verify\n    res_a = run_backtest(rs.m1, strategy_a, **rs.kwargs)\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 732, in run_backtest\n    snapshots=snapshots, segments=segments, holdout=holdout).run()\n                                                             ~~~^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 175, in run\n    self._process(self.decisions, self.snap_times)\n    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 167, in _process\n    self._decide(_ts(ns))\n    ~~~~~~~~~~~~^^^^^^^^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/backtest/engine.py\", line 224, in _decide\n    ins = self.strategy.on_bar(ctx)\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/strategies/loader.py\", line 347, in on_bar\n    return self._cot_delegate.on_bar(ctx)\n           ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/data/cot_context.py\", line 682, in on_bar\n    result = self._strategy.on_bar(_ContextProxy(ctx, bound))\n  File \"/Users/mac/Projects/外匯交易系統/strategies/yt_d_q_7_6oq3g_765a_i01/strategy.py\", line 297, in on_bar\n    reports = ctx.cot.history(requirement[\"id\"], lookback_reports=requirement[\"minimum_history_reports\"])\n  File \"/Users/mac/Projects/外匯交易系統/src/fx/data/cot_context.py\", line 611, in history\n    raise CotContextError(f\"COT {requirement_id} 的報告序列不連續，不能滿足連續 {minimum} 份要求\")\nfx.data.cot_context.CotContextError: COT eur_legacy_futures_only_noncommercial 的報告序列不連續，不能滿足連續 2 份要求",
  "pending_ruling": "裁定-20261208-111657.md",
  "pending_extra": "- 規則單「參數表」的九個數值參數均標為「固定」，與平台 lint 要求至少一個可調數值參數衝突。需在規則單明訂至少一個數值參數的允許範圍，或由平台允許全固定參數的策略。",
  "impl_fill_used": true,
