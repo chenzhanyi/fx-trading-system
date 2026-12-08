@@ -7,7 +7,7 @@
  "source_file": "yt_skn0esmryo8_1272_i01.md",
  "created": "2026-12-05T23:06:50+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v2（stop_buffer 0.1–0.5、swing_span 1–4），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -319,6 +319,84 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "06-freeze-20261205-234959"
+  },
+  {
+   "n": 7,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T18:33:22+00:00",
+   "finished": "2026-12-08T18:41:38+00:00",
+   "seconds": 496.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（stop_buffer 0.1–0.5、swing_span 1–4），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "07-tunable-20261208-183322",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 6694,
+     "staged_sha256": "440eca3ab5fb9b726005293f0262d30604f08563a49293b29fda94651f53c4df",
+     "archive_sha256": "e83fb08cf4b5a176076aa45349f2b455ab5bdb4802884f18d2200324b8db072e",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261205-231607.md",
+     "staged_size_bytes": 923,
+     "staged_sha256": "24f059008d6a97be5fae4fe8d9d2e4e26ed9446cd0f1c1a66f40c531ff90e49f",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 88144,
+      "cached_input_tokens": 66176,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1232,
+      "reasoning_output_tokens": 729
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 34.7,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 273092,
+      "cached_input_tokens": 244992,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2029,
+      "reasoning_output_tokens": 1126
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 56.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 361236,
+    "cached_input_tokens": 311168,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3261,
+    "reasoning_output_tokens": 1855
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 91.2,
+   "denials": 0
   }
  ],
  "lint": {
@@ -490,16 +568,74 @@
   "prepared_sha256": "440eca3ab5fb9b726005293f0262d30604f08563a49293b29fda94651f53c4df",
   "prepared_size_bytes": 6694
  },
- "updated": "2026-12-05T23:49:59+00:00",
+ "updated": "2026-12-08T18:41:38+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "retry_plan_id": "p20261204-113537-359159",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
+ "retry_plan_id": null,
  "running_step": null,
  "data_gap": null,
  "gap_reasons": [],
  "rerun_note": null,
  "pending_ruling": "裁定-20261205-231607.md",
  "pending_extra": "- F2 的「當根開始判定時尚無該區的 E5 確認」是否包含已結束候選的確認？例如，某候選已確認 CHoCH，但在 E6 確認入場缺口時因 F3 阻擋而依 E8 結束。若之後空倉且無掛單時價格穿透同一個 H4 關注區，有兩種理解。（一）先前的 CHoCH 仍算該區的 E5 確認，關注區保持有效，仍可等新候選。（二）E5 確認隨候選結束而清除，這次穿透使關注區失效，須等下一次 H4 BOS。",
- "impl_fill_used": true
+ "impl_fill_used": true,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "6fe58594d9b8051389225c0fe1a352275e189d38a561607e5a8ca4d7dce54aa2",
+  "from_code_sha256": "cfad98439adb8d64a3bd7a395a58e699701adbbe9c09367f59686457c2a56b5f",
+  "ranges": {
+   "stop_buffer": "0.1–0.5",
+   "swing_span": "1–4"
+  },
+  "notes": {
+   "stop_buffer": "0.1 至 0.5 點對應 EURUSD 價格距離 0.00001 至 0.00005，涵蓋 1 至 5 個最小報價增量，止損仍貼著清掃極值外側。",
+   "swing_span": "兩側各 1 至 4 根可調整擺點的確認尺度，保留兩側根數對稱及嚴格高低比較。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": true,
+  "original_screening": {
+   "screened": true,
+   "validation_seen": true,
+   "nine_year_window": true,
+   "record_ruleset": "two_round_v2",
+   "record_sha256": "034506be725f46a04190211277c639b0093c898ae32aac9053531cdc01bc278a"
+  },
+  "counts_toward_upgrade_limit": false,
+  "reason_doc": "strategies/yt_skn0esmryo8_1272_i01/screen_v2_upgrade_yt_skn0esmryo8_1272_i01_v2.json",
+  "sheet_sha256": "9c142bd009d1b0559ce926fa5605c5a1ea7a4a6061fd354bbb5f91e316bae7cc",
+  "code_sha256": "9ac007b4bd160ff1a9a2e3a81b7dff635473042c837f9e3fb128355c92686334",
+  "trades_sha256": "bfa0c481b607b7991dfd085c21cb3c823e0c9b6084be3a026d75543ff55f082a",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_skn0esmryo8_1272_i01",
+  "symbol": "EURUSD",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "stop_buffer": "0.1–0.5",
+   "swing_span": "1–4"
+  },
+  "validation_seen": true,
+  "reason_doc": "strategies/yt_skn0esmryo8_1272_i01/screen_v2_upgrade_yt_skn0esmryo8_1272_i01_v2.json",
+  "reason_commit": "f0a0c2248af7e1242fff2d0f931af8edd64e85e1",
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_skn0esmryo8_1272_i01/20261208T183357627950Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }

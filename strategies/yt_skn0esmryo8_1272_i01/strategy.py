@@ -7,7 +7,7 @@ from fx.backtest.strategy import CancelOrder, PlaceOrder
 
 
 DEFAULTS = {"swing_span": 2, "fvg_bars": 3, "stop_buffer": 0.1}
-RANGES = {"swing_span": (2, 2), "fvg_bars": (3, 3), "stop_buffer": (0.1, 0.1)}
+RANGES = {'swing_span': (1, 4), 'fvg_bars': (3, 3), 'stop_buffer': (0.1, 0.5)}
 EURUSD_POINT = 0.0001
 
 
@@ -164,10 +164,24 @@ class Strategy:
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
         values = {**DEFAULTS, **params}
-        for name, (minimum, maximum) in RANGES.items():
+        for name, default in DEFAULTS.items():
             value = values[name]
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not minimum <= value <= maximum:
-                raise ValueError(f"{name} 固定為 {minimum}")
+            minimum, maximum = RANGES.get(name, (default, default))
+            if isinstance(default, bool):
+                expected = "布林值"
+                valid_type = isinstance(value, bool)
+            elif isinstance(minimum, int) and isinstance(maximum, int):
+                expected = "整數"
+                valid_type = isinstance(value, int) and not isinstance(value, bool)
+            else:
+                expected = "數值"
+                valid_type = isinstance(value, (int, float)) and not isinstance(value, bool)
+            if not valid_type:
+                raise ValueError(f"{name} 必須為{expected}")
+            if not minimum <= value <= maximum:
+                if minimum == maximum:
+                    raise ValueError(f"{name} 固定為 {minimum}")
+                raise ValueError(f"{name} 必須介於 {minimum} 與 {maximum} 之間（含端點）")
 
         self.span = int(values["swing_span"])
         self.fvg_bars = int(values["fvg_bars"])

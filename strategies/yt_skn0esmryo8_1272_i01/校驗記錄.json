@@ -1,9 +1,9 @@
 {
  "code": "yt_skn0esmryo8_1272_i01",
- "version": 1,
- "time": "2026-12-05T23:30:49+00:00",
- "sheet_sha256": "6fe58594d9b8051389225c0fe1a352275e189d38a561607e5a8ca4d7dce54aa2",
- "code_sha256": "cfad98439adb8d64a3bd7a395a58e699701adbbe9c09367f59686457c2a56b5f",
+ "version": 2,
+ "time": "2026-12-08T18:41:37+00:00",
+ "sheet_sha256": "9c142bd009d1b0559ce926fa5605c5a1ea7a4a6061fd354bbb5f91e316bae7cc",
+ "code_sha256": "9ac007b4bd160ff1a9a2e3a81b7dff635473042c837f9e3fb128355c92686334",
  "symbol": "EURUSD",
  "timeframe": "M15",
  "verification_sizing": {
@@ -172,7 +172,7 @@
   {
    "name": "參數表每個參數取允許範圍兩端都能構造策略",
    "passed": true,
-   "detail": "全部 3 個參數、3 種取值都正常"
+   "detail": "全部 3 個參數、5 種取值都正常"
   },
   {
    "name": "超出允許範圍的參數在構造時被拒絕",
@@ -203,122 +203,122 @@
     "index": 1,
     "total": 15,
     "cut": "2017-01-24T15:01:00+00:00",
-    "seconds": 1.2191920000477694,
+    "seconds": 1.424291459028609,
     "passed": true
    },
    {
     "index": 2,
     "total": 15,
     "cut": "2017-02-13T00:00:00+00:00",
-    "seconds": 1.9861571249784902,
+    "seconds": 2.358789624995552,
     "passed": true
    },
    {
     "index": 3,
     "total": 15,
     "cut": "2017-02-13T00:15:00+00:00",
-    "seconds": 1.9254800420021638,
+    "seconds": 2.3707381659187376,
     "passed": true
    },
    {
     "index": 4,
     "total": 15,
     "cut": "2017-06-06T01:00:00+00:00",
-    "seconds": 6.408637959044427,
+    "seconds": 7.853501999983564,
     "passed": true
    },
    {
     "index": 5,
     "total": 15,
     "cut": "2017-09-01T14:45:00+00:00",
-    "seconds": 9.953113082970958,
+    "seconds": 13.181980749941431,
     "passed": true
    },
    {
     "index": 6,
     "total": 15,
     "cut": "2017-09-19T18:16:00+00:00",
-    "seconds": 10.777613374986686,
+    "seconds": 13.447208457975648,
     "passed": true
    },
    {
     "index": 7,
     "total": 15,
     "cut": "2017-11-08T07:57:00+00:00",
-    "seconds": 12.605419791012537,
+    "seconds": 15.084928667056374,
     "passed": true
    },
    {
     "index": 8,
     "total": 15,
     "cut": "2018-03-30T06:01:00+00:00",
-    "seconds": 18.248260250024032,
+    "seconds": 19.451558040920645,
     "passed": true
    },
    {
     "index": 9,
     "total": 15,
     "cut": "2018-04-02T02:31:00+00:00",
-    "seconds": 18.15675641602138,
+    "seconds": 19.888622375088744,
     "passed": true
    },
    {
     "index": 10,
     "total": 15,
     "cut": "2018-04-02T03:00:00+00:00",
-    "seconds": 18.172581667022314,
+    "seconds": 20.78882400004659,
     "passed": true
    },
    {
     "index": 11,
     "total": 15,
     "cut": "2018-04-16T00:29:00+00:00",
-    "seconds": 19.061728042026516,
+    "seconds": 20.504368582973257,
     "passed": true
    },
    {
     "index": 12,
     "total": 15,
     "cut": "2018-09-18T04:25:00+00:00",
-    "seconds": 25.053041249979287,
+    "seconds": 30.500493999919854,
     "passed": true
    },
    {
     "index": 13,
     "total": 15,
     "cut": "2019-02-21T23:16:00+00:00",
-    "seconds": 31.23003387497738,
+    "seconds": 40.838299666997045,
     "passed": true
    },
    {
     "index": 14,
     "total": 15,
     "cut": "2019-02-25T01:15:00+00:00",
-    "seconds": 31.1460154170054,
+    "seconds": 41.440552124986425,
     "passed": true
    },
    {
     "index": 15,
     "total": 15,
     "cut": "2019-07-29T01:04:00+00:00",
-    "seconds": 37.344575833994895,
+    "seconds": 44.170234708930366,
     "passed": true
    }
   ],
   "baseline_seconds": 0.0,
   "baseline_reused": true,
-  "cuts_seconds": 243.28860612609424
+  "cuts_seconds": 293.30439262476284
  },
  "timings_seconds": {
-  "lint": 3.33995558321476e-07,
-  "prepare": 0.2030384999816306,
-  "parameter_checks": 0.0003903750330209732,
-  "full_run_1": 43.453011417004745,
-  "cut_points": 4.073655917018186,
-  "full_run_2": 43.18869162502233,
-  "truncation": 243.2931948750047,
-  "total_before_record_write": 334.22386366699357,
-  "write_record": 0.000620792037807405,
-  "total": 334.2244918340002
+  "lint": 5.41098415851593e-07,
+  "prepare": 0.2794523340417072,
+  "parameter_checks": 0.0004790419479832053,
+  "full_run_1": 50.92778370901942,
+  "cut_points": 5.298033375060186,
+  "full_run_2": 52.86775283399038,
+  "truncation": 293.31568474997766,
+  "total_before_record_write": 402.70301749999635,
+  "write_record": 0.0005695000290870667,
+  "total": 402.7035948339617
  }
 }
