@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_6k2lzixueto_bb7d_i01.md",
  "created": "2026-12-03T16:12:36+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，90 筆成交",
+ "state": "cancelled",
+ "state_note": "已取消",
  "last_step": "review",
  "steps": [
   {
@@ -450,6 +450,45 @@
     "verify_record_sha256": "064e014f2cc91ba9210e3518c5ba3d26b5a94a428cce6b983c6f557d04f9d249",
     "result_sha256": "c52471192b9efff160bf20a8223b3dd1fbad4e40807ad5677a507c3196fb58a1"
    }
+  },
+  {
+   "n": 8,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-08T04:46:53+00:00",
+   "finished": "2026-12-08T05:28:05+00:00",
+   "seconds": 2472.0,
+   "outcome": "cancelled",
+   "message": "已取消",
+   "log": "08-review-20261208-044653",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "cancelled",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 2447.2,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 2447.2,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "c2518273004a439a74f597457e93f33695f5c0c8790115653f91418e102136d2",
+    "code_sha256": "90f41e2b439c2c4496c73d9650242227b27d3c3bddae037b385f275b5a3b37e3",
+    "params_sha256": "7308491a9cea3c01c457436900960c2cd6daa7687c7bb4a00c7532aa9d8ad205",
+    "verify_record_sha256": "064e014f2cc91ba9210e3518c5ba3d26b5a94a428cce6b983c6f557d04f9d249"
+   }
   }
  ],
  "lint": {
@@ -557,12 +596,12 @@
   "prepared_sha256": "55cbb85a72d813f7537823fb857141d6882912d775d577bba6144694f90716c8",
   "prepared_size_bytes": 5679
  },
- "updated": "2026-12-08T04:46:53+00:00",
+ "updated": "2026-12-08T05:28:05+00:00",
  "queued_step": null,
  "resume_state": "sheet_failed",
  "resume_note": "規則單有 3 個錯誤",
  "retry_plan_id": null,
- "running_step": "review",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261204-154942.md",
  "pending_extra": null,
