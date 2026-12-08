@@ -1,0 +1,52 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T23:21:32.550324+00:00",
+  "development_only": true,
+  "family_id": "main_ugkr7_tq9za_i01_bcc635ae7b2e",
+  "from_code_sha256": "3c0bb63553976e70abb6438789ea58f6792e416d5eafefb176ddce4bb8c0485f",
+  "from_frozen_at": "2026-12-06T03:50:28.157775+00:00",
+  "from_sheet_sha256": "4c3e79aef51acce161d53eec611cec67dc41c383405bf489478eae29f3c98740",
+  "from_strategy_code": "yt_ugkr7_tq9za_ad6e_i01",
+  "from_version": 1,
+  "from_version_id": "yt_ugkr7_tq9za_ad6e_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "3c0bb63553976e70abb6438789ea58f6792e416d5eafefb176ddce4bb8c0485f",
+    "from_kind": "A",
+    "from_sheet_sha256": "4c3e79aef51acce161d53eec611cec67dc41c383405bf489478eae29f3c98740",
+    "from_version": 1,
+    "notes": {
+      "d1_lookback": "以 20 根為預設，在 12 至 30 個交易日內調整日線失衡區的搜尋窗口。",
+      "entry_cutoff_minute": "將入場截止設在紐約當地 16:52 至 16:57，讓最後一根可觸發掛單的 M1 與 16:59 清倉時刻保有 2 至 7 分鐘間隔。",
+      "h4_lookback": "以 60 根為預設，向兩側擴展搜尋窗口，調整可納入的近期 H4 失衡區。",
+      "spread_buffer": "1 至 6 點相當於 0.01 至 0.06 價格單位，讓掛單及止損保有正向的小幅偏移。",
+      "swing_span": "每側取 1 至 4 根，讓 M1 與 M5 可調整擺點的確認延遲，同時保留局部結構的定義。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "50774127e632bafcad52c8eb3853b319c8e87580e81b464bde1d281be6c167b7",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "d1_lookback": "12–30",
+      "entry_cutoff_minute": "1012–1017",
+      "h4_lookback": "36–90",
+      "spread_buffer": "1–6",
+      "swing_span": "1–4"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "XAUUSD",
+  "target_version_id": "yt_ugkr7_tq9za_ad6e_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：d1_lookback=12–30、entry_cutoff_minute=1012–1017、h4_lookback=36–90、spread_buffer=1–6、swing_span=1–4；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）"
+}
