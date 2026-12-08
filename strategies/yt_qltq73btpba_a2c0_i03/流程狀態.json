@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_qltq73btpba_a2c0_i03.md",
  "created": "2026-12-03T01:23:31+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -392,6 +392,17 @@
     "verify_record_sha256": "799c610b327e6a03a85cfb9866f4d551b12636a002591b45ed2570343e203b1d",
     "result_sha256": "48d7e690681de237aa0be3601bc713ced82ad87b7ab6fd2368a60a1bf8b739a5"
    }
+  },
+  {
+   "n": 8,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-08T06:39:36+00:00",
+   "finished": "2026-12-08T06:39:36+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "08-freeze-20261208-063936"
   }
  ],
  "lint": {
@@ -562,7 +573,7 @@
  "resume_state": "review_mismatch",
  "resume_note": "7 筆不符合規則單",
  "retry_plan_id": null,
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-013058.md",
  "pending_extra": "- S1 要求初始止損嚴格位於安全線背面，S2 指定以原價計算止損，E5 要求訊號成立時發開倉指令。當止損原價在安全線背面、但取整後與安全線相等時，須裁定是按原價判定 S1 並開倉，還是按取整值判定 S1 並略過該筆訊號。",
