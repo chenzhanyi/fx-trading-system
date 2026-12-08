@@ -1,0 +1,48 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T13:22:47.867056+00:00",
+  "development_only": true,
+  "family_id": "main_2r-mup9a79y_i01_e0463d7cfd7c",
+  "from_code_sha256": "bc23b22307cee4a10356f7dbe1d6ab7f68a6904618455ef8d274c6f73b80fbdf",
+  "from_frozen_at": "2026-12-02T05:55:42.000339+00:00",
+  "from_sheet_sha256": "26ddfe90f7793486160dca34035605000d3cd151ed07c5a9caf4a177b90f62e9",
+  "from_strategy_code": "yt_2r_mup9a79y_0c1b_i01",
+  "from_version": 1,
+  "from_version_id": "yt_2r_mup9a79y_0c1b_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "bc23b22307cee4a10356f7dbe1d6ab7f68a6904618455ef8d274c6f73b80fbdf",
+    "from_kind": "A",
+    "from_sheet_sha256": "26ddfe90f7793486160dca34035605000d3cd151ed07c5a9caf4a177b90f62e9",
+    "from_version": 1,
+    "notes": {
+      "base_fraction": "以平台基礎倉位的五成至全額作為每筆入場比例，涵蓋有意義的縮倉幅度，且上限符合引擎的比例限制。",
+      "stop_buffer": "0.1 至 0.5 點換算為 EURUSD 價格 0.00001 至 0.00005，讓止損維持在所選極值外側一至五個報價格。",
+      "swing_span": "每側 1 至 4 根對應 3 至 9 根的擺點視窗，可比較不同的確認延遲，並保留右側 K 線收齊後才確認的做法。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "09b3cbfaf1b83b64aa26c4fd1ddebba1d0ef76dc32a33778d2ef2a0735440dab",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "base_fraction": "0.5–1.0",
+      "stop_buffer": "0.1–0.5",
+      "swing_span": "1–4"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_2r_mup9a79y_0c1b_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：base_fraction=0.5–1.0、stop_buffer=0.1–0.5、swing_span=1–4；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（base_fraction 1.0，數值不變）"
+}
