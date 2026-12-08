@@ -1,0 +1,136 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_kp0qo6ytnsu_4393_i01-v2-1fbc506114d4162088028a887d98b13bea6a672629c59d745a3e5e3aadd56118",
+  "strategies": [
+    {
+      "code": "yt_kp0qo6ytnsu_4393_i01",
+      "version": 2,
+      "sheet_sha256": "f707bb8d9764c9f0409fb75c6cb4fe237833c0189d29a85683294f7115538d3c",
+      "code_sha256": "500b6ddfa38caf607738e5d9691661de1816925adcc9475ba9ee463482a32401",
+      "symbol": "EURUSD",
+      "core": {
+        "first_r": [
+          0.8,
+          1.0,
+          1.2
+        ],
+        "first_fraction": [
+          0.4,
+          0.5,
+          0.6
+        ],
+        "fib_minor": [
+          1.36,
+          1.414,
+          1.47
+        ]
+      },
+      "non_core_scan": {
+        "pivot_span": [
+          1,
+          2,
+          3
+        ],
+        "wide_span": [
+          4,
+          5,
+          7
+        ],
+        "week_bars": [
+          20,
+          26,
+          36
+        ],
+        "range_weeks": [
+          5,
+          6,
+          10
+        ],
+        "day_bars": [
+          90,
+          120,
+          160
+        ],
+        "setup_bars": [
+          96,
+          120,
+          160
+        ],
+        "atr_period": [
+          10,
+          14,
+          20
+        ],
+        "rsi_period": [
+          10,
+          14,
+          20
+        ],
+        "rsi_low": [
+          25,
+          30,
+          35
+        ],
+        "rsi_high": [
+          65,
+          70,
+          75
+        ],
+        "test_count": [
+          2,
+          3,
+          4
+        ],
+        "zone_atr": [
+          0.35,
+          0.5,
+          0.75
+        ],
+        "stop_atr": [
+          0.75,
+          1.0,
+          1.25
+        ],
+        "fib_major": [
+          1.22,
+          1.27,
+          1.32
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "pivot_span": "AI補完",
+        "wide_span": "AI補完",
+        "week_bars": "AI補完",
+        "range_weeks": "AI補完",
+        "day_bars": "AI補完",
+        "setup_bars": "AI補完",
+        "atr_period": "AI補完",
+        "rsi_period": "AI補完",
+        "rsi_low": "AI補完",
+        "rsi_high": "AI補完",
+        "test_count": "AI補完",
+        "zone_atr": "AI補完",
+        "stop_atr": "AI補完",
+        "fib_major": "AI補完",
+        "fib_minor": "轉述",
+        "first_r": "原文",
+        "first_fraction": "原文"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "ebf9b0c770dc64ce540ded8535860523a1b874286a99d3da9568c0eed58aa971"
+}
