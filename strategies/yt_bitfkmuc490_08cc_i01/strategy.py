@@ -7,10 +7,10 @@ from fx.backtest.strategy import CancelOrder, PlaceOrder
 
 
 DEFAULTS = {
-    "swing_span": 10,
-    "ote_ratio": 0.705,
+    "swing_span": 14,
+    "ote_ratio": 0.79,
     "stop_buffer": 0.1,
-    "reward_risk": 3,
+    "reward_risk": 4,
     "size_ratio": 1.0,
 }
 RANGES = {'swing_span': (6, 14), 'ote_ratio': (0.62, 0.79), 'stop_buffer': (0.1, 0.5), 'reward_risk': (2, 4), 'size_ratio': (0.5, 1.0)}
