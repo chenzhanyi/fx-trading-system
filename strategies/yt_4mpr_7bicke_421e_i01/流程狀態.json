@@ -7,7 +7,7 @@
  "source_file": "yt_4mpr_7bicke_421e_i01.md",
  "created": "2026-12-03T15:33:11+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v2（ma_first 15–30、ma_second 40–70、ma_third 150–250、size_factor 0.5–1.0、stop_buffer 0.1–2.0、swing_span 1–3），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -316,6 +316,84 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "06-freeze-20261203-160819"
+  },
+  {
+   "n": 7,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T11:22:38+00:00",
+   "finished": "2026-12-08T11:25:38+00:00",
+   "seconds": 180.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（ma_first 15–30、ma_second 40–70、ma_third 150–250、size_factor 0.5–1.0、stop_buffer 0.1–2.0、swing_span 1–3），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "07-tunable-20261208-112238",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 16405,
+     "staged_sha256": "314a813c30d6c3d569b1090ddfecdc8806599eec1b158e468040734a476f49c1",
+     "archive_sha256": "e9f48f4076af662dd97d01985b5b5e86892722ed826b7156d309b9819869bd1c",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261203-154315.md",
+     "staged_size_bytes": 1235,
+     "staged_sha256": "b6b18b46fc5759a1db540b65ab097123ef54ae42caea11921c6fa681f3b1688e",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 53846,
+      "cached_input_tokens": 28416,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 967,
+      "reasoning_output_tokens": 346
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 27.8,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 257391,
+      "cached_input_tokens": 223488,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3023,
+      "reasoning_output_tokens": 1432
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 77.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 311237,
+    "cached_input_tokens": 251904,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3990,
+    "reasoning_output_tokens": 1778
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 105.6,
+   "denials": 0
   }
  ],
  "lint": {
@@ -449,14 +527,84 @@
   "prepared_sha256": "314a813c30d6c3d569b1090ddfecdc8806599eec1b158e468040734a476f49c1",
   "prepared_size_bytes": 16405
  },
- "updated": "2026-12-03T16:08:19+00:00",
+ "updated": "2026-12-08T11:25:38+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "retry_plan_id": "p20261202-235351-886543",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
+ "retry_plan_id": null,
  "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-154315.md",
  "pending_extra": "- F2 規定第一或第二層均線失效便降層，並清除舊層的全部觸及記錄。D5 規定三條當前均線都有值才更新層級。若目前在第二層，當日收盤已使第二層均線失效，但第三層均線缺值，第二層暫時保留。此時應立即清除第二層的觸及記錄，包括價位本身仍有效的水平位觸及，還是等實際降層時才清除，期間仍可憑該水平位觸及入場？\n- D5 規定缺少相應價位或收盤值時，該項觸及不成立。F3 允許沿用尚未消耗的有效觸及。若當前層已有均線觸及記錄，但最新 D1 的該層均線或收盤缺值，應只阻止新增觸及並允許舊記錄配合 H4 突破入場，還是保留舊記錄但暫停使用，直到日線資料恢復並確認均線仍有效？",
- "impl_fill_used": true
+ "impl_fill_used": true,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "2aa12ac9973bcea02da0339c7aa43d99948c134caf4cbb7b225e1aaab156634f",
+  "from_code_sha256": "ceb482c8ae6d10fa1fa14f48c92b2c012dea4c859826bdb3548c64b1503e5167",
+  "ranges": {
+   "ma_first": "15–30",
+   "ma_second": "40–70",
+   "ma_third": "150–250",
+   "size_factor": "0.5–1.0",
+   "stop_buffer": "0.1–2.0",
+   "swing_span": "1–3"
+  },
+  "notes": {
+   "ma_first": "以 20 根為預設，調整第一層對日線回調的反應速度，上限仍低於第二層下限。",
+   "ma_second": "以 50 根為預設，調整第二層回調區的觀察尺度，整段範圍介於第一層與第三層之間。",
+   "ma_third": "以 200 根為預設，調整長期日線回調區的觀察尺度，下限仍高於第二層上限。",
+   "size_factor": "容許使用一半至全部基礎倉位，各方向與各層仍共用同一比例。",
+   "stop_buffer": "下限為一個最小報價差，上限為二十個，止損始終位於 H4 結構極值外側。",
+   "swing_span": "每側 1 至 3 根對應 3、5、7 根確認窗口，可調整 D1 與 H4 擺點的確認延遲，並保留六個交替擺點的結構。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": false,
+  "original_screening": {
+   "screened": true,
+   "validation_seen": false,
+   "nine_year_window": false,
+   "record_ruleset": "two_round_v2",
+   "record_sha256": "412454955901ccdc608938e7c2491c4aa85dd0e0b42ace782c18cdc84925f12c"
+  },
+  "counts_toward_upgrade_limit": false,
+  "reason_doc": "strategies/yt_4mpr_7bicke_421e_i01/screen_v2_upgrade_yt_4mpr_7bicke_421e_i01_v2.json",
+  "sheet_sha256": "d0afc85797e968174011932a726d9b9c96ce0725b317e8e5be63d8d2ba2a6bef",
+  "code_sha256": "4f8c4db4e0a5ec6263c9498cacfd0a98423c018d3589c07de23e06728e03cc40",
+  "trades_sha256": "f3344ad02181baec29991e8abed395cdaaf9d8589f3690787d69c535f4a0973a",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_4mpr_7bicke_421e_i01",
+  "symbol": "XAUUSD",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "ma_first": "15–30",
+   "ma_second": "40–70",
+   "ma_third": "150–250",
+   "size_factor": "0.5–1.0",
+   "stop_buffer": "0.1–2.0",
+   "swing_span": "1–3"
+  },
+  "validation_seen": false,
+  "reason_doc": "strategies/yt_4mpr_7bicke_421e_i01/screen_v2_upgrade_yt_4mpr_7bicke_421e_i01_v2.json",
+  "reason_commit": "b0cb8a3823767689f29cf52cd324858e14b5ba80",
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_4mpr_7bicke_421e_i01/20261208T112306859754Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }

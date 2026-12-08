@@ -17,6 +17,8 @@ DEFAULTS = {
     "stop_buffer": 0.1,
     "size_factor": 1.0,
 }
+RANGES = {'ma_first': (15, 30), 'ma_second': (40, 70), 'ma_third': (150, 250), 'swing_span': (1, 3), 'stop_buffer': (0.1, 2.0), 'size_factor': (0.5, 1.0)}
+INTEGER_PARAMS = ("ma_first", "ma_second", "ma_third", "swing_span")
 
 # [S2] 基本資訊指定的 XAUUSD 點值。
 PRICE_PER_POINT = float("0.01")
@@ -123,17 +125,28 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未定義的參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if type(value) not in (int, float) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
+        values = {**DEFAULTS, **params}
+        for name, value in values.items():
+            if name in RANGES:
+                allowed_types = (int,) if name in INTEGER_PARAMS else (int, float)
+                if type(value) not in allowed_types:
+                    raise ValueError(f"{name} 的參數型別不正確")
+                lower, upper = RANGES[name]
+                if not lower <= value <= upper:
+                    raise ValueError(f"{name} 須介於 {lower} 與 {upper} 之間")
+            else:
+                default = DEFAULTS[name]
+                if type(value) is not type(default) or value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+        self.params = values
 
-        # [D1] [D5] 固定參數以規則單的類型保存。
-        self.periods = {layer: DEFAULTS[f"ma_{layer}"] for layer in ("first", "second", "third")}
-        self.span = DEFAULTS["swing_span"]
+        # [D1] [D5] 依已校驗的參數設定均線及回看窗口。
+        self.periods = {layer: self.params[f"ma_{layer}"] for layer in ("first", "second", "third")}
+        self.span = self.params["swing_span"]
         self.swing_need = 2 * self.span + 1
         self.daily_need = max(self.periods["third"], self.periods["first"] + 1, self.swing_need)
-        self.stop_buffer_price = DEFAULTS["stop_buffer"] * PRICE_PER_POINT
-        self.size_factor = DEFAULTS["size_factor"]
+        self.stop_buffer_price = self.params["stop_buffer"] * PRICE_PER_POINT
+        self.size_factor = self.params["size_factor"]
         self.last_daily_time = None
         self.daily_swings = {}
         self.levels = {}
@@ -434,3 +447,4 @@ class Strategy:
         self.ma_touch = None
         self.level_touch = None
         return instruction
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
