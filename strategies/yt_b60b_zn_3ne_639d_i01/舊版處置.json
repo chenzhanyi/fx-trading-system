@@ -1,0 +1,85 @@
+{
+  "code": "yt_b60b_zn_3ne_639d_i01",
+  "history": [
+    {
+      "action": "preserve",
+      "at": "2026-12-04T11:16:35.309793+00:00",
+      "basis": "68125b5de2548530ec94ef8f3dc39e33cca0584271c5cb46e804ab992ae22de8",
+      "category": "historical",
+      "classification": null,
+      "code": "yt_b60b_zn_3ne_639d_i01",
+      "code_sha256": "c77adc57718bd47a7198e864c888106721bf6b11411313bfcd0933d83ec6ef13",
+      "evidence": {
+        "family_id": "main_b60b_zn-3ne_i01_0908460d702a",
+        "files": {
+          "strategy.py": "c77adc57718bd47a7198e864c888106721bf6b11411313bfcd0933d83ec6ef13",
+          "來源/01-原始說明.md": "34c3149eb85bf4fd982167ae709338381e87a7615ec584b342c5401fffb2b5f3",
+          "凍結.json": "50ec638483a6750cf9a107377635bb7da6a34b669a301ec05f7e34077092f6f8",
+          "校驗記錄.json": "ba0d7afb95a58bcf50851edfeec9309a9def2d6e68a9cfa434fd9de10f2bb54f",
+          "流程狀態.json": "050301ee4963fca98f886e53a3fdc93d4d8e9b6658bc3f545c32cea4d94288d0",
+          "規則單.md": "536a032a1094525a928a1ee56ed43f188c4d03b1ceb69964604aa5d36009cdb6"
+        },
+        "historical": {
+          "anchor_reference": {
+            "code_sha256": "c77adc57718bd47a7198e864c888106721bf6b11411313bfcd0933d83ec6ef13",
+            "sha256": "14c89e4d80c36b655092d32f684e1c6e12e9ee0896f94c31acab627c5f2fbcde",
+            "sheet_sha256": "524f53a856012292d76df5ff5b0511f7aa048b7b3a3aa7157e9e3a7b6d648f2d",
+            "source": "fixed-legacy-anchor-XAUUSD-B6.json",
+            "version": 1
+          },
+          "archive_available": true,
+          "archived_record": {
+            "code": "yt_b60b_zn_3ne_639d_i01",
+            "code_sha256": "c77adc57718bd47a7198e864c888106721bf6b11411313bfcd0933d83ec6ef13",
+            "passed": true,
+            "ruleset_id": null,
+            "screened_at": "2026-11-15T19:13:09+00:00",
+            "sha256": "880c949beeb983a42cec06cb5720f98c0c8e7c3d29b27f881c8dffad0d388416",
+            "sheet_sha256": "524f53a856012292d76df5ff5b0511f7aa048b7b3a3aa7157e9e3a7b6d648f2d",
+            "source": "old-screening-20261123.tar.gz/strategies/yt_b60b_zn_3ne_639d_i01/篩選記錄.json",
+            "stopped_at": null,
+            "symbol": "XAUUSD",
+            "version": 1
+          },
+          "current_record": null,
+          "fixed_anchor": true,
+          "holdout_uses": [],
+          "issues": [],
+          "validation_pending": false,
+          "validation_uses": [
+            {
+              "at": "2026-11-15T19:13:09+00:00",
+              "end": "2024-01-01T00:00:00+00:00",
+              "result": "通過",
+              "source": "validation_usage.log",
+              "start": "2021-01-01T00:00:00+00:00"
+            }
+          ]
+        },
+        "source_fingerprint": "56b1bcdaa21e7adc6142aec0e1ab238c11a4aae8ac4bb7196db2df803cc9c48e",
+        "source_key": "B60b_zN-3nE:I01",
+        "source_packet_sha256": "32b4c1e606db86aaa99e7a6181e5c7764d032802b8ecf755c0030fc8dc551585",
+        "source_plan": "p20261115-133917-184769",
+        "trade_count": 93,
+        "trades_sha256": "acb6a0c87b4ea24dd2c0305f68227cce055ae32ed46464386ed1e20642098e5f",
+        "validation_used": true,
+        "verify_end": "2020-01-01T00:00:00+00:00",
+        "verify_passed": true,
+        "verify_start": "2017-01-01T00:00:00+00:00",
+        "verify_time": "2026-11-26T03:34:26+00:00"
+      },
+      "family_id": "main_b60b_zn-3ne_i01_0908460d702a",
+      "note": "已核對凍結版本、規則單及程式指紋。保留舊五門通過與既有驗證段使用紀錄。",
+      "previous": null,
+      "reason": "固定黃金舊制錨點，依現行規則保留原判，永不補作 A/B 或重判",
+      "revision": "7b733fd5e991fa176f00c83dc46218383253d40f2d0f81c8a3045612efaa330e",
+      "sha256": "84906057276acdf2ee477636f9d8387eb5075e75ff8a3162a2bd62c4f6affd48",
+      "sheet_sha256": "524f53a856012292d76df5ff5b0511f7aa048b7b3a3aa7157e9e3a7b6d648f2d",
+      "source_fingerprint": "56b1bcdaa21e7adc6142aec0e1ab238c11a4aae8ac4bb7196db2df803cc9c48e",
+      "source_key": "B60b_zN-3nE:I01",
+      "status": "preserved",
+      "version": 1
+    }
+  ],
+  "schema": 1
+}
