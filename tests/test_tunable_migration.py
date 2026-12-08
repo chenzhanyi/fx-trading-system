@@ -89,7 +89,8 @@ def test_check_proposal_rules(tmp_path):
         with pytest.raises(TunableRefused, match=msg):
             check_proposal(sheet, bad)
     # 預設值寫成整數、範圍給小數（如盈虧比 2 → 1.5–3.0）：按小數參數處理，不再拒收（12-08 實跑 22 份因此卡住）。
-    assert check_proposal(sheet, {"fast": "5.5–15"}) == {"fast": {"range": "5.5–15.0", "bounds": (5.5, 15.0)}}
+    assert check_proposal(sheet, {"fast": "5.5–15"}) == {
+        "fast": {"range": "5.5–15.0", "bounds": (5.5, 15.0), "float_default": 10.0}}
     edit(d, "| fast | 10 | 固定 |", "| fast | 10 | 5–15 |")
     with pytest.raises(TunableRefused, match="不是「固定」"):
         check_proposal(parse(d / "規則單.md"), {"fast": "4–16"})
@@ -226,9 +227,24 @@ def test_plain_b_family_cannot_be_migrated(tmp_path):
 # ── 端到端：舊 A 類（曾送篩、A1 九年評估已看過驗證段）轉成可調參數 ──
 @pytest.fixture
 def a_repo(tmp_path, monkeypatch):
+    return _build_a_repo(tmp_path, monkeypatch)
+
+
+@pytest.fixture
+def a_repo_int_rr(tmp_path, monkeypatch):
+    """rr 的預設值寫成整數 2（舊 A 類常見：盈虧比、倍數寫成整數）。"""
+    return _build_a_repo(tmp_path, monkeypatch, int_rr=True)
+
+
+def _build_a_repo(tmp_path, monkeypatch, int_rr=False):
     root = tmp_path / "repo"
     d = copy_demo(root / "strategies", "alpha_i01")
     make_fixed(d)
+    if int_rr:
+        edit(d, "| rr | 2.0 | 固定 |", "| rr | 2 | 固定 |")
+        src = (d / "strategy.py").read_text(encoding="utf-8")
+        src = src.replace('"rr": 2.0}', '"rr": 2}', 1).replace('"rr": (2.0, 2.0)}', '"rr": (2, 2)}', 1)
+        (d / "strategy.py").write_text(src, encoding="utf-8")
     shutil.copy(d / "來源" / "01-內置示例策略說明.md", d / "來源" / "01-原始說明.md")
     rep = lint(d)
     rep.issues = [i for i in rep.issues if i.check != "S20"]     # 舊 A 類是 12-08 規則之前凍結的
@@ -448,3 +464,19 @@ def test_flow_tunable_step_runs_both_agents_and_converts(a_repo, tmp_path, monke
     assert new["version"] == 2 and new["screen_v2"]["classification"] == "B"
     assert new["trades_sha256"] == current["trades_sha256"] == read_verify(d)["trades_sha256"]
     assert candidate_reason(d) is None
+
+
+def test_convert_int_written_default_with_fractional_range(a_repo_int_rr, tmp_path):
+    """預設值寫成整數 2、AI 給 1.5–3.0：按小數參數處理，規則單與 DEFAULTS 的寫法一起改成 2.0，成交不變（12-08 實跑 22 份卡在這裡）。"""
+    from fx.stratgen.retune import read_defaults
+    root, d, current, _ = a_repo_int_rr
+    assert read_defaults((d / "strategy.py").read_text(encoding="utf-8"))["rr"] == 2
+    summary = convert(d, {"rr": "1.5–3.0"}, verify_fn=synth_verify, backup_root=tmp_path / "bk",
+                      progress=lambda *_: None)
+    assert summary["to_version"] == 2
+    src = (d / "strategy.py").read_text(encoding="utf-8")
+    rr = read_defaults(src)["rr"]
+    assert rr == 2.0 and isinstance(rr, float)
+    assert "| rr | 2.0 | 1.5–3.0 |" in (d / "規則單.md").read_text(encoding="utf-8")
+    assert not [i for i in lint(d).issues if i.level == "error"]
+    assert read_freeze(d)["current"]["trades_sha256"] == current["trades_sha256"]

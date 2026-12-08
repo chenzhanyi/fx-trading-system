@@ -140,6 +140,9 @@ def check_proposal(sheet, proposal) -> dict:
         is_int = isinstance(dv, int) and isinstance(lo, int) and isinstance(hi, int)
         lo, hi = (int(lo), int(hi)) if is_int else (float(lo), float(hi))
         out[name] = {"range": f"{format_value(lo, is_int)}–{format_value(hi, is_int)}", "bounds": (lo, hi)}
+        if isinstance(dv, int) and not is_int:
+            # 預設值寫法跟著改成小數（1 → 1.0，數值不變），規則單與 DEFAULTS 的寫法才一致（lint S12／C02）。
+            out[name]["float_default"] = float(dv)
     if not any(_is_number(param_default(params[n])) for n in out):
         raise TunableRefused("至少要讓一個數字參數有允許範圍（調參是每個策略必經的一步）")
     return out
@@ -282,13 +285,19 @@ def convert(code_dir, proposal: dict, *, notes: dict | None = None, repo_root=No
     notes = {k: str(t).strip()[:200] for k, t in sorted((notes or {}).items())
              if k in changes and isinstance(t, str) and t.strip()}
     source = (code_dir / CODE_NAME).read_bytes().decode("utf-8")
+    float_defaults = {k: v["float_default"] for k, v in changes.items() if "float_default" in v}
+    if float_defaults:
+        from .retune import edit_defaults_source
+        source = edit_defaults_source(source, {k: {"to": v, "is_int": False} for k, v in float_defaults.items()})   # 只換寫法（1 → 1.0），之後的 DEFAULTS 比對以此為準
     new_source = add_ranges_source(source, {k: v["bounds"] for k, v in changes.items()})
     check_frozen_committed(root, code_dir, current)
 
     meta = current.get("screen_v2") if isinstance(current.get("screen_v2"), dict) else {}
     seen = _validation_seen(code_dir, current)
     variant = "只把參數表「固定」的允許範圍改成：" + "、".join(
-        f"{k}={v['range']}" for k, v in sorted(changes.items())) + "；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）"
+        f"{k}={v['range']}" for k, v in sorted(changes.items())) + "；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）" + (
+        "；預設值寫法改為小數（" + "、".join(f"{k} {format_value(v, False)}" for k, v in sorted(float_defaults.items()))
+        + "，數值不變）" if float_defaults else "")
     migration = {"schema": "tunable_range_migration_v1", "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
                  "from_kind": kind, "from_version": old_version, "to_version": new_version,
                  "from_sheet_sha256": current.get("sheet_sha256"), "from_code_sha256": current.get("code_sha256"),
@@ -335,7 +344,8 @@ def convert(code_dir, proposal: dict, *, notes: dict | None = None, repo_root=No
               f"參數表原寫「{FIXED_WORD}」的允許範圍改為 {listed}（範圍由 AI 依參數含義給出）；預設值、規則正文與交易邏輯不變，"
               f"校驗區間成交與 v{old_version} 逐筆相同。" + seen_note
               + (f"轉換理由文件 {reason_doc}。" if reason_doc else ""))
-    cells = {name: {2: v["range"]} for name, v in changes.items()}
+    cells = {name: ({2: v["range"], 1: format_value(v["float_default"], False)} if "float_default" in v
+                    else {2: v["range"]}) for name, v in changes.items()}
 
     def clear_record():
         if record_fn is not None:
