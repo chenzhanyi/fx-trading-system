@@ -12,10 +12,10 @@ from fx.indicators import atr
 DEFAULTS = {
     "anchor_count": 2,
     "bos_count": 2,
-    "swing_side": 2,
-    "atr_period": 14,
+    "swing_side": 1,
+    "atr_period": 24,
     "fvg_bars": 3,
-    "body_atr": 1.0,
+    "body_atr": 0.75,
     "stop_atr": 0.5,
     "size_factor": 1.0,
 }
