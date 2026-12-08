@@ -8,9 +8,7 @@ from fx.backtest.strategy import Open
 
 
 DEFAULTS = {"swing_width": 2, "stop_buffer": 0.1}
-RANGES = {}
-FIXED_SWING_WIDTH = 2
-FIXED_STOP_BUFFER = 0.1
+RANGES = {'swing_width': (1, 4), 'stop_buffer': (0.1, 1.0)}
 POINT_SIZE = 0.01
 
 
@@ -287,10 +285,13 @@ class Strategy:
             raise ValueError(f"未知參數 {sorted(unknown)}")
         values = {**DEFAULTS, **params}
         width, buffer = values["swing_width"], values["stop_buffer"]
-        if isinstance(width, bool) or not isinstance(width, (int, np.integer)) or width != FIXED_SWING_WIDTH:
-            raise ValueError(f"swing_width 固定為整數 {FIXED_SWING_WIDTH}")
-        if not isinstance(buffer, (float, np.floating)) or buffer != FIXED_STOP_BUFFER:
-            raise ValueError(f"stop_buffer 固定為 {FIXED_STOP_BUFFER}")
+        if isinstance(width, (bool, np.timedelta64)) or not isinstance(width, (int, np.integer)):
+            raise ValueError("swing_width 必須是整數")
+        if isinstance(buffer, (bool, np.timedelta64)) or not isinstance(buffer, (int, float, np.integer, np.floating)):
+            raise ValueError("stop_buffer 必須是實數")
+        for name, (lower, upper) in RANGES.items():
+            if not lower <= values[name] <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 與 {upper} 之間")
 
         self.h1 = Swings(int(width))
         self.m15 = Swings(int(width))

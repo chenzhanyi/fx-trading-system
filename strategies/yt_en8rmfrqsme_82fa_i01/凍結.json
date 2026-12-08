@@ -1,11 +1,11 @@
 {
  "code": "yt_en8rmfrqsme_82fa_i01",
  "current": {
-  "version": 1,
-  "date": "2026-12-05",
-  "frozen_at": "2026-12-05T20:25:58.077444+00:00",
-  "sheet_sha256": "770fece2558cbd214bd465a03b400875309ddcf17d1038c0e1404ef802c87796",
-  "code_sha256": "0b8d14cedb95cc59df17b1684d7898c402f4ecc47aade72597df2b96c0f9f382",
+  "version": 2,
+  "date": "2026-12-08",
+  "frozen_at": "2026-12-08T12:06:38.889391+00:00",
+  "sheet_sha256": "8e2ae8d4a4cc0a244f8fe95cfd7521739021573dc78207a556f8092e65edb13b",
+  "code_sha256": "351c44758419aaeb6c095451b4f6cb4ba21ec8d01d213acfe684fbcfffe69631",
   "rule_ids": [
    "D1",
    "D2",
@@ -20,6 +20,7 @@
    "F1",
    "F2",
    "P1",
+   "Q1",
    "S1",
    "S2",
    "S3",
@@ -28,7 +29,7 @@
    "X3",
    "X4"
   ],
-  "verify_time": "2026-12-05T20:10:53+00:00",
+  "verify_time": "2026-12-08T12:06:38+00:00",
   "deps": {
    "files": {
     "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
@@ -53,7 +54,7 @@
   },
   "screen_v2": {
    "family_id": "main_en8rmfrqsme_i01_5d80d8af5d6f",
-   "classification": "A",
+   "classification": "B",
    "family_source_evidence": {
     "references": [
      {
@@ -68,15 +69,15 @@
     "references": [
      {
       "uri": "rule-sheet:strategies/yt_en8rmfrqsme_82fa_i01/規則單.md",
-      "sha256": "dc3e5298852f08a15dd5adc79fcae45db8fd8f1c38a9f34b4f6ed461271d45d8"
+      "sha256": "9caa579e167a299e3844466436421d1a136a1d076371df840feb7976f7a0b2a9"
      },
      {
       "uri": "strategy:strategies/yt_en8rmfrqsme_82fa_i01/strategy.py",
-      "sha256": "0b8d14cedb95cc59df17b1684d7898c402f4ecc47aade72597df2b96c0f9f382"
+      "sha256": "351c44758419aaeb6c095451b4f6cb4ba21ec8d01d213acfe684fbcfffe69631"
      },
      {
       "uri": "generation-state:strategies/yt_en8rmfrqsme_82fa_i01/流程狀態.json",
-      "sha256": "c53e28f8b5e7dcc68118d4d6de9338d8a0cf7a0829526d9a6dd848d027032a82"
+      "sha256": "34e0139d36293c9bc0aa5ea86f67b5982466d3e70dafc6d26d5b326bff822a12"
      },
      {
       "uri": "original-idea:strategies/yt_en8rmfrqsme_82fa_i01/來源/01-原始說明.md",
@@ -84,31 +85,60 @@
      },
      {
       "uri": "verify-record:strategies/yt_en8rmfrqsme_82fa_i01/校驗記錄.json",
-      "sha256": "501ea851139bb0eab535f57422c95b1a833d5fc64435daf6123624216b6a9a43"
+      "sha256": "ff22edba82f1336001a1685852015643ff05042822ebf7dc3224288de724fae8"
      }
     ],
-    "basis": "fixed_parameter_controlled_generation_with_passed_verify_and_review_and_no_optimizer_record",
+    "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
     "controlled_steps": [
      "sheet",
      "impl",
-     "review"
+     "review",
+     "freeze"
     ],
-    "fixed_parameters": true,
-    "no_result_driven_edits": true,
-    "optimizer_history": {
-     "matching_batches": [],
-     "source_root": "file:///Users/mac/Projects/%E5%A4%96%E5%8C%AF%E4%BA%A4%E6%98%93%E7%B3%BB%E7%B5%B1/runs/_optimization"
-    },
-    "workflow_audit": {
-     "verify_passed": true,
-     "review_all_passed": true,
-     "complete_successful_pipeline": true,
-     "all_rulesheet_work_preceded_first_implementation_or_hash_unchanged_after": true,
-     "implementation_retries_allowed": true,
-     "verify_record_matches_current_artifact_hashes": true
+    "tunable_parameters": true,
+    "historical_tuning": false,
+    "tunable_parameter_names": [
+     "swing_width",
+     "stop_buffer"
+    ],
+    "optimizer_history": null,
+    "a_to_b_migration": {
+     "schema": "tunable_range_migration_v1",
+     "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+     "from_kind": "A",
+     "from_version": 1,
+     "to_version": 2,
+     "from_sheet_sha256": "770fece2558cbd214bd465a03b400875309ddcf17d1038c0e1404ef802c87796",
+     "from_code_sha256": "0b8d14cedb95cc59df17b1684d7898c402f4ecc47aade72597df2b96c0f9f382",
+     "ranges": {
+      "stop_buffer": "0.1–1.0",
+      "swing_width": "1–4"
+     },
+     "notes": {
+      "stop_buffer": "下限取一個最小報價間距，上限取十個，讓調參集中在信號 K 線極值外的小幅緩衝。",
+      "swing_width": "每側比較 1 至 4 根，讓 H1 與 M15 各自用 3 至 9 根的窗口辨識局部波段。"
+     },
+     "date": "2026-12-08",
+     "validation_seen": false,
+     "original_screening": {
+      "screened": true,
+      "validation_seen": false,
+      "nine_year_window": false,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "4911ff0063109896c800a79b7c1d2982071be6a11ee04aefc539879bc057dedb"
+     },
+     "counts_toward_upgrade_limit": false,
+     "reason_doc": "strategies/yt_en8rmfrqsme_82fa_i01/screen_v2_upgrade_yt_en8rmfrqsme_82fa_i01_v2.json",
+     "sheet_sha256": "8e2ae8d4a4cc0a244f8fe95cfd7521739021573dc78207a556f8092e65edb13b",
+     "code_sha256": "351c44758419aaeb6c095451b4f6cb4ba21ec8d01d213acfe684fbcfffe69631",
+     "trades_sha256": "00ed23387c8324607075a53be47890a2527c1e7a57c03a03113696fbec590a19",
+     "verify_range": [
+      "2017-01-01T00:00:00+00:00",
+      "2020-01-01T00:00:00+00:00"
+     ]
     }
    },
-   "source_evidence_sha256": "22a48fac16c324975f409fca695e9c765ec70d9cad1a6a5b2ca5011ad9e18bf9"
+   "source_evidence_sha256": "1703dc242472b7d531054663b4802cbf0497fcd1d4975a418ef42cdcbb09d13f"
   }
  },
  "history": [
@@ -221,6 +251,147 @@
      }
     },
     "source_evidence_sha256": "22a48fac16c324975f409fca695e9c765ec70d9cad1a6a5b2ca5011ad9e18bf9"
+   }
+  },
+  {
+   "version": 2,
+   "date": "2026-12-08",
+   "frozen_at": "2026-12-08T12:06:38.889391+00:00",
+   "sheet_sha256": "8e2ae8d4a4cc0a244f8fe95cfd7521739021573dc78207a556f8092e65edb13b",
+   "code_sha256": "351c44758419aaeb6c095451b4f6cb4ba21ec8d01d213acfe684fbcfffe69631",
+   "rule_ids": [
+    "D1",
+    "D2",
+    "D3",
+    "D4",
+    "D5",
+    "E1",
+    "E2",
+    "E3",
+    "E4",
+    "E5",
+    "F1",
+    "F2",
+    "P1",
+    "Q1",
+    "S1",
+    "S2",
+    "S3",
+    "X1",
+    "X2",
+    "X3",
+    "X4"
+   ],
+   "verify_time": "2026-12-08T12:06:38+00:00",
+   "deps": {
+    "files": {
+     "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
+     "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+     "src/fx/backtest/engine.py": "021b5d5b15d14c2dc5a5dc950d38b205818df00d5d2700ddf9ad3b590f3e4ede",
+     "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+     "src/fx/backtest/costs.py": "a942704f6200bef5b054ec5fea74a52438a36a3791d8413902a4158d499c0631",
+     "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+    },
+    "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c"
+   },
+   "trades_sha256": "00ed23387c8324607075a53be47890a2527c1e7a57c03a03113696fbec590a19",
+   "data_range": {
+    "start": "2017-01-01T00:00:00+00:00",
+    "end": "2020-01-01T00:00:00+00:00",
+    "warmup_from": "2016-12-02T00:00:00+00:00",
+    "m1_rows": 1087628
+   },
+   "verification_sizing": {
+    "mode": "risk",
+    "risk_pct": 1.0
+   },
+   "screen_v2": {
+    "family_id": "main_en8rmfrqsme_i01_5d80d8af5d6f",
+    "classification": "B",
+    "family_source_evidence": {
+     "references": [
+      {
+       "uri": "original-idea:strategies/yt_en8rmfrqsme_82fa_i01/來源/01-原始說明.md",
+       "sha256": "b8ad0ed51ee31b675f30453618051d1500986955e1c01dae34f16deb23a31179"
+      }
+     ],
+     "source_type": "generated_original_idea",
+     "family_id": "main_en8rmfrqsme_i01_5d80d8af5d6f"
+    },
+    "source_evidence": {
+     "references": [
+      {
+       "uri": "rule-sheet:strategies/yt_en8rmfrqsme_82fa_i01/規則單.md",
+       "sha256": "9caa579e167a299e3844466436421d1a136a1d076371df840feb7976f7a0b2a9"
+      },
+      {
+       "uri": "strategy:strategies/yt_en8rmfrqsme_82fa_i01/strategy.py",
+       "sha256": "351c44758419aaeb6c095451b4f6cb4ba21ec8d01d213acfe684fbcfffe69631"
+      },
+      {
+       "uri": "generation-state:strategies/yt_en8rmfrqsme_82fa_i01/流程狀態.json",
+       "sha256": "34e0139d36293c9bc0aa5ea86f67b5982466d3e70dafc6d26d5b326bff822a12"
+      },
+      {
+       "uri": "original-idea:strategies/yt_en8rmfrqsme_82fa_i01/來源/01-原始說明.md",
+       "sha256": "b8ad0ed51ee31b675f30453618051d1500986955e1c01dae34f16deb23a31179"
+      },
+      {
+       "uri": "verify-record:strategies/yt_en8rmfrqsme_82fa_i01/校驗記錄.json",
+       "sha256": "ff22edba82f1336001a1685852015643ff05042822ebf7dc3224288de724fae8"
+      }
+     ],
+     "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
+     "controlled_steps": [
+      "sheet",
+      "impl",
+      "review",
+      "freeze"
+     ],
+     "tunable_parameters": true,
+     "historical_tuning": false,
+     "tunable_parameter_names": [
+      "swing_width",
+      "stop_buffer"
+     ],
+     "optimizer_history": null,
+     "a_to_b_migration": {
+      "schema": "tunable_range_migration_v1",
+      "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+      "from_kind": "A",
+      "from_version": 1,
+      "to_version": 2,
+      "from_sheet_sha256": "770fece2558cbd214bd465a03b400875309ddcf17d1038c0e1404ef802c87796",
+      "from_code_sha256": "0b8d14cedb95cc59df17b1684d7898c402f4ecc47aade72597df2b96c0f9f382",
+      "ranges": {
+       "stop_buffer": "0.1–1.0",
+       "swing_width": "1–4"
+      },
+      "notes": {
+       "stop_buffer": "下限取一個最小報價間距，上限取十個，讓調參集中在信號 K 線極值外的小幅緩衝。",
+       "swing_width": "每側比較 1 至 4 根，讓 H1 與 M15 各自用 3 至 9 根的窗口辨識局部波段。"
+      },
+      "date": "2026-12-08",
+      "validation_seen": false,
+      "original_screening": {
+       "screened": true,
+       "validation_seen": false,
+       "nine_year_window": false,
+       "record_ruleset": "two_round_v2",
+       "record_sha256": "4911ff0063109896c800a79b7c1d2982071be6a11ee04aefc539879bc057dedb"
+      },
+      "counts_toward_upgrade_limit": false,
+      "reason_doc": "strategies/yt_en8rmfrqsme_82fa_i01/screen_v2_upgrade_yt_en8rmfrqsme_82fa_i01_v2.json",
+      "sheet_sha256": "8e2ae8d4a4cc0a244f8fe95cfd7521739021573dc78207a556f8092e65edb13b",
+      "code_sha256": "351c44758419aaeb6c095451b4f6cb4ba21ec8d01d213acfe684fbcfffe69631",
+      "trades_sha256": "00ed23387c8324607075a53be47890a2527c1e7a57c03a03113696fbec590a19",
+      "verify_range": [
+       "2017-01-01T00:00:00+00:00",
+       "2020-01-01T00:00:00+00:00"
+      ]
+     }
+    },
+    "source_evidence_sha256": "1703dc242472b7d531054663b4802cbf0497fcd1d4975a418ef42cdcbb09d13f"
    }
   }
  ]
