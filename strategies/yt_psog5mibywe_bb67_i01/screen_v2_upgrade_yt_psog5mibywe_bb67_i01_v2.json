@@ -1,0 +1,60 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T19:36:03.727404+00:00",
+  "development_only": true,
+  "family_id": "main_psog5mibywe_i01_bc252e2aac3e",
+  "from_code_sha256": "28e16bbf20237ed36e4f423ffbf76fff799a5f5e1fc7c65d79aff13ab0d9333d",
+  "from_frozen_at": "2026-12-02T10:13:48.306407+00:00",
+  "from_sheet_sha256": "232521758fe4c2be3d07ed508808de986c00f8027588ebca4951f50f738f662e",
+  "from_strategy_code": "yt_psog5mibywe_bb67_i01",
+  "from_version": 1,
+  "from_version_id": "yt_psog5mibywe_bb67_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "28e16bbf20237ed36e4f423ffbf76fff799a5f5e1fc7c65d79aff13ab0d9333d",
+    "from_kind": "A",
+    "from_sheet_sha256": "232521758fe4c2be3d07ed508808de986c00f8027588ebca4951f50f738f662e",
+    "from_version": 1,
+    "notes": {
+      "break_atr_mult": "最低突破幅度維持在日線 ATR 的 5% 至 20%，保留正的越幅門檻。",
+      "break_atr_period": "讓日線 ATR 涵蓋約兩至四個交易週，以調整突破門檻對近期波動的反應。",
+      "ema_period": "在 50 根周圍調整日線 EMA 的反應速度，維持中期方向判定。",
+      "long_wick_min": "主影線的最低長度可在實體的 1.5 至 3 倍間調整，始終長於實體。",
+      "reward_risk": "以 2 倍為預設，讓固定止盈目標在初始風險的 1.5 至 2.5 倍間調整。",
+      "short_wick_max": "另一側影線的長度上限可在實體的四分之一至四分之三間調整，始終短於實體。",
+      "size_fraction": "允許使用半額至全額基礎倉位，符合引擎只能按比例縮小基礎倉位的限制。",
+      "stop_buffer": "以 20 點為預設，讓形態極值外的止損緩衝在 10 至 30 點間調整。",
+      "swing_side": "將擺動極值的對稱比較窗口設為 3 至 7 根 D1，兩側仍各有至少一根已收盤 K 線。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "237ce63084f4fb0b0880d9233b30a9382ff95e88b0c3f6fb0f3bf61c67d5a2d6",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "break_atr_mult": "0.05–0.2",
+      "break_atr_period": "10–20",
+      "ema_period": "40–65",
+      "long_wick_min": "1.5–3.0",
+      "reward_risk": "1.5–2.5",
+      "short_wick_max": "0.25–0.75",
+      "size_fraction": "0.5–1.0",
+      "stop_buffer": "10–30",
+      "swing_side": "1–3"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_psog5mibywe_bb67_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：break_atr_mult=0.05–0.2、break_atr_period=10–20、ema_period=40–65、long_wick_min=1.5–3.0、reward_risk=1.5–2.5、short_wick_max=0.25–0.75、size_fraction=0.5–1.0、stop_buffer=10–30、swing_side=1–3；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（long_wick_min 2.0、reward_risk 2.0、size_fraction 1.0，數值不變）"
+}
