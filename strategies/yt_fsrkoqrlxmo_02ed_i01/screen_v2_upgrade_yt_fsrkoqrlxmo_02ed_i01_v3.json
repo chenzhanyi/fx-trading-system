@@ -1,0 +1,56 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T18:45:10.788274+00:00",
+  "development_only": true,
+  "family_id": "yt_fsrkoqrlxmo_02ed",
+  "from_code_sha256": "771a15b25ce9ef99dce73693bfd8ca2680f56a9db44a57f6fa401a7c2f14221c",
+  "from_frozen_at": "2026-11-23T15:57:50.097975+00:00",
+  "from_sheet_sha256": "8981dfdd8329349569879c36e4f664b14b95a1ca6f8ae720b095f981e339388b",
+  "from_strategy_code": "yt_fsrkoqrlxmo_02ed_i01",
+  "from_version": 2,
+  "from_version_id": "yt_fsrkoqrlxmo_02ed_i01:v2",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "771a15b25ce9ef99dce73693bfd8ca2680f56a9db44a57f6fa401a7c2f14221c",
+    "from_kind": "A",
+    "from_sheet_sha256": "8981dfdd8329349569879c36e4f664b14b95a1ca6f8ae720b095f981e339388b",
+    "from_version": 2,
+    "notes": {
+      "atr_max": "在 2 倍 ATR 周圍調整入場振幅上限，所有允許值都高於下界參數的最大值。",
+      "atr_min": "在 1 倍 ATR 周圍調整入場振幅的最低要求。",
+      "atr_period": "在原值 14 根周圍測試反應較快與較慢的 H4 ATR 平滑尺度。",
+      "fractal_side": "以原文每側至少兩根為下限，測試同一對稱分型在 5、7、9 根 H4 K 線下的確認尺度。",
+      "position_fraction": "允許使用平台基礎倉位的一半至全額，所有允許值都在引擎支援的比例內。",
+      "reward_risk": "以原值 1 比 1 為基準，測試距信號參考價稍近或稍遠的固定止盈目標。",
+      "stop_atr": "以原值 1 倍 ATR 為中心，測試信號 K 線極值外的止損緩衝。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "77828c196b8723a184ea68ccc48edbbc3c958db94ba5b5c5af9500d453bc3735",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "atr_max": "1.6–2.4",
+      "atr_min": "0.8–1.2",
+      "atr_period": "10–20",
+      "fractal_side": "2–4",
+      "position_fraction": "0.5–1.0",
+      "reward_risk": "0.75–1.5",
+      "stop_atr": "0.75–1.25"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 3,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v2 參數全固定，轉成可調參數的 v3 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_fsrkoqrlxmo_02ed_i01:v3",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：atr_max=1.6–2.4、atr_min=0.8–1.2、atr_period=10–20、fractal_side=2–4、position_fraction=0.5–1.0、reward_risk=0.75–1.5、stop_atr=0.75–1.25；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（atr_max 2.0、atr_min 1.0、position_fraction 1.0、reward_risk 1.0、stop_atr 1.0，數值不變）"
+}
