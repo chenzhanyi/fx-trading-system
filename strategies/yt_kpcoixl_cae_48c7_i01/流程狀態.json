@@ -7,7 +7,7 @@
  "source_file": "yt_kpcoixl_cae_48c7_i01.md",
  "created": "2026-12-06T01:00:06+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v2（fast 9–15、pivot_span 1–3、slow 22–30、stop_distance 10–16、target_distance 18–24、warmup_bars 130–170），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -725,6 +725,91 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "13-freeze-20261208-082822"
+  },
+  {
+   "n": 14,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T19:12:25+00:00",
+   "finished": "2026-12-08T19:17:28+00:00",
+   "seconds": 303.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（fast 9–15、pivot_span 1–3、slow 22–30、stop_distance 10–16、target_distance 18–24、warmup_bars 130–170），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "14-tunable-20261208-191225",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 5751,
+     "staged_sha256": "054e06bba76f881068a0e3f72561115d671eab31c5ca9af71cfd40a5335b362a",
+     "archive_sha256": "6ea696d8f9775ee52c5cb62bf936034faddceae5eab26d2dcc5cf2d2b78a6bed",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261207-140821.md",
+     "staged_size_bytes": 397,
+     "staged_sha256": "23b75008382a0c8e83a31af1bc193a5472d9b86586a3394a038b01a300584b1d",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261207-141020.md",
+     "staged_size_bytes": 393,
+     "staged_sha256": "43d7b4245b3752afb986a8b633e7d0ac63bb115ecaf29e81ab511b3d56ef5740",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 114439,
+      "cached_input_tokens": 93696,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2083,
+      "reasoning_output_tokens": 1249
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 53.1,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 180753,
+      "cached_input_tokens": 109312,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2641,
+      "reasoning_output_tokens": 1544
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 64.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 295192,
+    "cached_input_tokens": 203008,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4724,
+    "reasoning_output_tokens": 2793
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 117.69999999999999,
+   "denials": 0
   }
  ],
  "lint": {
@@ -868,7 +953,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 2,
+ "auto_retries": 0,
  "ai_fill_rounds": 1,
  "origin": {
   "kind": "收件庫",
@@ -904,10 +989,10 @@
   "prepared_sha256": "054e06bba76f881068a0e3f72561115d671eab31c5ca9af71cfd40a5335b362a",
   "prepared_size_bytes": 5751
  },
- "updated": "2026-12-08T08:28:23+00:00",
+ "updated": "2026-12-08T19:17:28+00:00",
  "queued_step": null,
- "resume_state": "cancelled",
- "resume_note": "已取消，子程序已停止並回收；可從這一步重跑\n抽樣失敗：抽樣子程序\ncancelled：子程序已停止並回收；輸出尾段如下",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "retry_plan_id": null,
  "running_step": null,
  "data_gap": null,
@@ -918,5 +1003,70 @@
  "repair_pending_verify": false,
  "repair_pending_impl": false,
  "repair_verify_range": null,
- "auto_next_at": null
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "029e0024ab970070c320e36a70c7e7c72db2cb1d6f0d22aecd2ed76f7c9ad763",
+  "from_code_sha256": "e2e355831da7fec614508957a4347c66bc48667a5e0615fbf66a94f8f5f30539",
+  "ranges": {
+   "fast": "9–15",
+   "pivot_span": "1–3",
+   "slow": "22–30",
+   "stop_distance": "10–16",
+   "target_distance": "18–24",
+   "warmup_bars": "130–170"
+  },
+  "notes": {
+   "fast": "以 12 根為中心調整快 EMA 的反應速度，且上限仍低於慢 EMA 的下限。",
+   "pivot_span": "每側 1–3 根形成 3–7 根的極值視窗，擺點在右側所需 K 線全數收盤後確認。",
+   "slow": "在預設 26 根兩側調整平滑程度，與快 EMA 至少相隔 7 根。",
+   "stop_distance": "在原定 13 點兩側調整固定止損距離，上限低於止盈下限。",
+   "target_distance": "在原定 20 點兩側調整固定止盈距離，下限高於止損上限。",
+   "warmup_bars": "以原定 130 根為下限測試更長的預熱，搭配最長的 30 根慢 EMA 時，最短預熱仍給首值後 100 次更新。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": false,
+  "original_screening": {
+   "screened": false,
+   "validation_seen": false
+  },
+  "counts_toward_upgrade_limit": false,
+  "sheet_sha256": "6ef75344b7540c61fb57d5cb190d9e29cc7564e96609a6276650b1178c7261b3",
+  "code_sha256": "84b6a75718be09913d93dca0ddb2771919be3cdb229b89b1e0523689051b6ea6",
+  "trades_sha256": "5ff340523aff1f0139b9b592d3a6b451e383f65812a9e9078d37bc723abfad0f",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_kpcoixl_cae_48c7_i01",
+  "symbol": "EURUSD",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "fast": "9–15",
+   "pivot_span": "1–3",
+   "slow": "22–30",
+   "stop_distance": "10–16",
+   "target_distance": "18–24",
+   "warmup_bars": "130–170"
+  },
+  "validation_seen": false,
+  "reason_doc": null,
+  "reason_commit": null,
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_kpcoixl_cae_48c7_i01/20261208T191318503100Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }

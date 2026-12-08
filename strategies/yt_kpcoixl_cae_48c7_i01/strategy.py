@@ -18,15 +18,7 @@ DEFAULTS = {
     "stop_distance": 13,
     "target_distance": 20,
 }
-RANGES = {
-    "signal_minutes": (30, 30),
-    "fast": (12, 12),
-    "slow": (26, 26),
-    "pivot_span": (2, 2),
-    "warmup_bars": (130, 130),
-    "stop_distance": (13, 13),
-    "target_distance": (20, 20),
-}
+RANGES = {'signal_minutes': (30, 30), 'fast': (9, 15), 'slow': (22, 30), 'pivot_span': (1, 3), 'warmup_bars': (130, 170), 'stop_distance': (10, 16), 'target_distance': (18, 24)}
 
 PIP_SIZE = 0.0001
 MINUTE = np.timedelta64(1, "m")
@@ -128,10 +120,24 @@ class Strategy:
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
         values = {**DEFAULTS, **params}
-        for name, (lower, upper) in RANGES.items():
+        for name, default in DEFAULTS.items():
             value = values[name]
-            if type(value) is not int or not lower <= value <= upper:
-                raise ValueError(f"{name} 固定為整數 {lower}，收到 {value!r}")
+            if name not in RANGES:
+                if type(value) is not type(default) or value != default:
+                    raise ValueError(f"{name} 固定為 {default!r}，收到 {value!r}")
+                continue
+
+            lower, upper = RANGES[name]
+            if type(default) is bool:
+                allowed_types = (bool,)
+            elif type(lower) is int and type(upper) is int:
+                allowed_types = (int,)
+            else:
+                allowed_types = (int, float)
+            if type(value) not in allowed_types:
+                raise ValueError(f"{name} 的型別須為 {allowed_types}，收到 {value!r}")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower!r} 和 {upper!r}，收到 {value!r}")
 
         self.signal_minutes = values["signal_minutes"]
         self.fast = values["fast"]
