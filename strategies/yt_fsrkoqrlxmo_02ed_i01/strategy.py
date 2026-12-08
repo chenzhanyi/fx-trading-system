@@ -8,12 +8,13 @@ from fx.backtest.strategy import Open
 DEFAULTS = {
     "fractal_side": 2,
     "atr_period": 14,
-    "atr_min": 1,
-    "atr_max": 2,
-    "stop_atr": 1,
-    "reward_risk": 1,
-    "position_fraction": 1,
+    "atr_min": 1.0,
+    "atr_max": 2.0,
+    "stop_atr": 1.0,
+    "reward_risk": 1.0,
+    "position_fraction": 1.0,
 }
+RANGES = {'fractal_side': (2, 4), 'atr_period': (10, 20), 'atr_min': (0.8, 1.2), 'atr_max': (1.6, 2.4), 'stop_atr': (0.75, 1.25), 'reward_risk': (0.75, 1.5), 'position_fraction': (0.5, 1.0)}
 
 
 class Strategy:
@@ -26,9 +27,26 @@ class Strategy:
         p = {**DEFAULTS, **params}
         for name, expected in DEFAULTS.items():
             value = p[name]
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != expected:
+            bounds = RANGES.get(name)
+            if isinstance(expected, bool):
+                accepted_types = bool
+            elif bounds is not None and all(isinstance(bound, int) for bound in bounds):
+                accepted_types = int
+            else:
+                accepted_types = (int, float)
+
+            if not isinstance(value, accepted_types) or (
+                isinstance(value, bool) and accepted_types is not bool
+            ):
+                raise ValueError(f"{name} 的參數型別不符，收到 {value!r}")
+            if bounds is not None:
+                lower, upper = bounds
+                if not lower <= value <= upper:
+                    raise ValueError(f"{name} 必須介於 {lower} 和 {upper}，收到 {value!r}")
+            elif value != expected:
                 raise ValueError(f"{name} 固定為 {expected}，收到 {value!r}")
-            p[name] = expected
+            else:
+                p[name] = expected
 
         self.params = p
         # [D7] 每個實例獨立初始化；狀態只由已交付的已收盤 K 線推進。
@@ -278,3 +296,4 @@ class Strategy:
             self.record_series(ctx, snapshot, "tracked_high_neighbor", high_level["neighbors"], suffix)
         if low_level is not None:
             self.record_series(ctx, snapshot, "tracked_low_neighbor", low_level["neighbors"], suffix)
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c

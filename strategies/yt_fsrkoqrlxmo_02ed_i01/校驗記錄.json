@@ -1,11 +1,16 @@
 {
  "code": "yt_fsrkoqrlxmo_02ed_i01",
- "version": 2,
- "time": "2026-11-26T03:32:33+00:00",
- "sheet_sha256": "8981dfdd8329349569879c36e4f664b14b95a1ca6f8ae720b095f981e339388b",
- "code_sha256": "771a15b25ce9ef99dce73693bfd8ca2680f56a9db44a57f6fa401a7c2f14221c",
+ "version": 3,
+ "time": "2026-12-08T18:46:52+00:00",
+ "sheet_sha256": "8cc8435f0583261ea2c047da06e4ba9e7fec6897b793f9d3d938c1efa74589dd",
+ "code_sha256": "bb952ec0c2f44fb306aa5137106feb1aa023db87e0610394ad96784371f30eec",
  "symbol": "EURUSD",
  "timeframe": "H4",
+ "verification_sizing": {
+  "mode": "risk",
+  "risk_pct": 1.0
+ },
+ "verification_sizing_source": "平台預設",
  "data_range": {
   "start": "2017-01-01T00:00:00+00:00",
   "end": "2020-01-01T00:00:00+00:00",
@@ -135,7 +140,7 @@
   {
    "name": "參數表每個參數取允許範圍兩端都能構造策略",
    "passed": true,
-   "detail": "全部 7 個參數、7 種取值都正常"
+   "detail": "全部 7 個參數、14 種取值都正常"
   },
   {
    "name": "超出允許範圍的參數在構造時被拒絕",
@@ -153,11 +158,6 @@
    "detail": "11 個截斷點全部一致（其中 6 個切在持倉中、1 個切在入場信號已出而尚未成交時）"
   },
   {
-   "name": "成交與凍結時相同",
-   "passed": true,
-   "detail": "與凍結 v2 時逐筆相同（系統代碼改過，但不影響這段成交；已記為確認過的系統代碼指紋）"
-  },
-  {
    "name": "試跑成交數",
    "passed": true,
    "detail": "281 筆成交"
@@ -171,94 +171,94 @@
     "index": 1,
     "total": 11,
     "cut": "2017-06-06T05:00:00+00:00",
-    "seconds": 0.8164590419619344,
+    "seconds": 0.8570608750451356,
     "passed": true
    },
    {
     "index": 2,
     "total": 11,
     "cut": "2017-09-27T09:00:00+00:00",
-    "seconds": 1.3681139159598388,
+    "seconds": 1.418530665920116,
     "passed": true
    },
    {
     "index": 3,
     "total": 11,
     "cut": "2017-09-27T13:00:00+00:00",
-    "seconds": 1.372977249964606,
+    "seconds": 1.4192483340157196,
     "passed": true
    },
    {
     "index": 4,
     "total": 11,
     "cut": "2017-11-08T07:57:00+00:00",
-    "seconds": 1.6131981249782257,
+    "seconds": 1.663101083948277,
     "passed": true
    },
    {
     "index": 5,
     "total": 11,
     "cut": "2018-04-16T00:59:00+00:00",
-    "seconds": 2.2804282910074107,
+    "seconds": 2.4103037079330534,
     "passed": true
    },
    {
     "index": 6,
     "total": 11,
     "cut": "2018-06-21T09:01:00+00:00",
-    "seconds": 2.669558874971699,
+    "seconds": 2.8113959999755025,
     "passed": true
    },
    {
     "index": 7,
     "total": 11,
     "cut": "2018-09-18T04:25:00+00:00",
-    "seconds": 3.060908667044714,
+    "seconds": 3.2577384159667417,
     "passed": true
    },
    {
     "index": 8,
     "total": 11,
     "cut": "2019-02-21T22:01:00+00:00",
-    "seconds": 3.9619889589957893,
+    "seconds": 4.199870375101455,
     "passed": true
    },
    {
     "index": 9,
     "total": 11,
     "cut": "2019-07-29T01:04:00+00:00",
-    "seconds": 4.627668790984899,
+    "seconds": 4.8321469579823315,
     "passed": true
    },
    {
     "index": 10,
     "total": 11,
     "cut": "2019-11-25T14:00:00+00:00",
-    "seconds": 5.292747333005536,
+    "seconds": 5.380660000024363,
     "passed": true
    },
    {
     "index": 11,
     "total": 11,
     "cut": "2019-12-17T18:00:00+00:00",
-    "seconds": 5.311011292040348,
+    "seconds": 5.351715583004989,
     "passed": true
    }
   ],
   "baseline_seconds": 0.0,
   "baseline_reused": true,
-  "cuts_seconds": 32.375060540915
+  "cuts_seconds": 33.601771998917684
  },
  "timings_seconds": {
-  "lint": 4.589674063026905e-07,
-  "prepare": 0.14028200000757352,
-  "parameter_checks": 0.00029033300234004855,
-  "full_run_1": 5.322073040995747,
-  "cut_points": 3.9754700420307927,
-  "full_run_2": 5.301392416993622,
-  "truncation": 32.38073120795889,
-  "total_before_record_write": 47.23148708301596,
-  "write_record": 0.000683374993968755,
-  "total": 47.23217783297878
+  "lint": 2.919696271419525e-07,
+  "prepare": 0.20345812500454485,
+  "parameter_checks": 0.0005154589889571071,
+  "full_run_1": 5.954443583032116,
+  "cut_points": 4.181839625001885,
+  "full_run_2": 5.655026916996576,
+  "truncation": 33.60713104100432,
+  "total_before_record_write": 49.712957500014454,
+  "write_record": 0.0004075000761076808,
+  "total": 49.71337420796044
  }
 }
