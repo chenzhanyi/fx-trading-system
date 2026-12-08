@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_3q78d4qexca_b888_i01.md",
  "created": "2026-11-16T10:01:40+00:00",
- "state": "running",
- "state_note": "規則單通過，沒有未決問題",
+ "state": "impl_blocked",
+ "state_note": "規則單有 1 處需要澄清",
  "last_step": "impl",
  "steps": [
   {
@@ -652,6 +652,57 @@
     "params_sha256": "05946049d97091b3addd6159a53c455b8bca40a97f8cf8e5c3f95a9319a375e3",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 12,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-08T04:38:01+00:00",
+   "finished": "2026-12-08T04:39:22+00:00",
+   "seconds": 81.0,
+   "outcome": "ok",
+   "message": "規則單有 1 處需要澄清",
+   "log": "12-impl-20261208-043801",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 288450,
+      "cached_input_tokens": 251136,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3306,
+      "reasoning_output_tokens": 2708
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 80.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 288450,
+    "cached_input_tokens": 251136,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3306,
+    "reasoning_output_tokens": 2708
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 80.9,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "b70d5c84882775d3b4b8dd4c205f8f80e70865131a46e685535afa8ebac21513",
+    "code_sha256": null,
+    "params_sha256": "05946049d97091b3addd6159a53c455b8bca40a97f8cf8e5c3f95a9319a375e3",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -668,9 +719,7 @@
  },
  "verify": null,
  "blocked_issues": [
-  "Bash 工具被拒絕（don't ask 模式），lint 和 verify 都沒能運行。strategy.py 已寫好並對照規則單自查過，但沒有任何靜態檢查或回測結果。請有權限的人運行 `python -m fx strategy lint yt_3q78d4qexca_b888_i01` 和 `python -m fx strategy verify yt_3q78d4qexca_b888_i01 --start 2017-01-01 --end 2020-01-01`，再決定是否放行。",
-  "規則單沒有交代掛單價是否取整：我提交的掛單價（h乙原值加 entry_buffer）保留原值，與止損、止盈一致。若應取整後再提交，需要改一行。",
-  "規則單基本信息寫 1 點 = 0.0001，但參數表沒有點值這一項；我用模組常量 POINT=0.0001，lint 可能報字面數字警告。"
+  "D7「t0 時沒有任何已可用報告，則首份已可用報告即為新報告」與 F3「缺失必需報告也不能維持掛單」都要求缺報時繼續判定。現有 COT 介面遇缺報會終止回測。需由引擎回傳可供策略判斷的缺報狀態，或修訂規則，明訂 COT 資料完整是執行前提且缺報時中止回測。"
  ],
  "review": null,
  "ruling_mode": "ai",
@@ -725,11 +774,11 @@
    "suffix": ".docx"
   }
  },
- "updated": "2026-12-08T04:38:01+00:00",
+ "updated": "2026-12-08T04:39:22+00:00",
  "queued_step": null,
  "resume_state": "impl_blocked",
  "resume_note": "規則單有 3 處需要澄清",
- "running_step": "impl",
+ "running_step": null,
  "gap_reasons": [],
  "source_capture": {
   "kind": "inbox",
