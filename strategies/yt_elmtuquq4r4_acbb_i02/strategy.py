@@ -87,7 +87,9 @@ def price(ctx, raw):
 
 def midpoint(frame, bid_key, ask_key, rows):
     # [D2]
-    return (frame[bid_key].to_numpy()[rows] + frame[ask_key].to_numpy()[rows]) / 2
+    bid = frame[bid_key].to_numpy(dtype=float, na_value=np.nan)[rows]
+    ask = frame[ask_key].to_numpy(dtype=float, na_value=np.nan)[rows]
+    return (bid + ask) / 2
 
 
 def candles(ctx, frame, times, rows):
@@ -147,6 +149,17 @@ def swing_zone(candle, is_high):
 def intersects(candle, zone):
     # [D2] [D5] [D6] [D7]
     return candle.low.rounded <= zone.high.rounded and candle.high.rounded >= zone.low.rounded
+
+
+def wick_lengths(ctx, candle, ratio):
+    # [D7] 各影線、實體和門檻皆由原值算出。
+    opening, closing = candle.opening, candle.closing
+    if not all(isfinite(value.rounded) for value in (opening, closing, candle.high, candle.low)):
+        return None
+    body = abs(opening.raw - closing.raw)
+    lower = min(opening.raw, closing.raw) - candle.low.raw
+    upper = candle.high.raw - max(opening.raw, closing.raw)
+    return price(ctx, body), price(ctx, lower), price(ctx, upper), price(ctx, ratio * body)
 
 
 class Strategy:
@@ -292,26 +305,27 @@ class Strategy:
             self.mark_touch(h4_time, current, "D1")  # [D6]
 
     def advance_daily(self, ctx, boundary, h4_time):
-        # [D4] [D6] 先看最新收盤。首輪載入左側歷史只供確認擺點。
-        latest = ctx.bars("D1", 1)
-        if not len(latest):
+        # [D4] [D6] 第二根用於判斷有沒有多根新收盤 D1，平常沿用已記下的窗口。
+        recent_count = 1 if self.last_daily_close is None else 2
+        frame = ctx.bars("D1", recent_count)
+        if not len(frame):
             return
-        latest_close = latest["close_time"].to_numpy(dtype="datetime64[ns]")[-1]
-        if not latest_close > boundary:
+        times = frame["close_time"].to_numpy(dtype="datetime64[ns]")
+        if not times[-1] > boundary:
             return
 
         span = self.params["swing_span"]
         lookback = self.params["daily_lookback"]
-        limit = lookback + span + 1
         if self.last_daily_close is None:
-            frame = ctx.bars("D1", limit)
+            # 首輪載入歷史作擺點和候選窗資料，D6 的時段限制仍照下方判定。
+            frame = ctx.bars("D1", lookback + span + 1)
+            times = frame["close_time"].to_numpy(dtype="datetime64[ns]")
+            start = 0
         else:
-            frame = ctx.bars("D1", 2)
-            recent_times = frame["close_time"].to_numpy(dtype="datetime64[ns]")
-            if len(recent_times) > 1 and recent_times[-2] > self.last_daily_close:
-                frame = ctx.bars("D1", limit)
-        times = frame["close_time"].to_numpy(dtype="datetime64[ns]")
-        start = 0 if self.last_daily_close is None else times.searchsorted(self.last_daily_close, side="right")
+            if len(times) > 1 and times[-2] > self.last_daily_close:
+                frame = ctx.bars("D1", lookback + span + 1)
+                times = frame["close_time"].to_numpy(dtype="datetime64[ns]")
+            start = times.searchsorted(self.last_daily_close, side="right")
         for candle in candles(ctx, frame, times, slice(start, None)):
             self.daily_index += 1
             index = self.daily_index
@@ -381,21 +395,18 @@ class Strategy:
                 self.necklines[direction] = price(ctx, extreme)
 
     def wick_signal(self, ctx, direction, current, snapshot):
-        # [D7] 各影線、實體和門檻皆由原值算出。
-        opening, closing = current.opening, current.closing
-        if not all(isfinite(value.rounded) for value in (opening, closing, current.high, current.low)):
+        # [D7]
+        lengths = wick_lengths(ctx, current, self.params["wick_body_ratio"])
+        if lengths is None:
             return False
-        body = abs(opening.raw - closing.raw)
-        lower = price(ctx, min(opening.raw, closing.raw) - current.low.raw)
-        upper = price(ctx, current.high.raw - max(opening.raw, closing.raw))
-        limit = price(ctx, self.params["wick_body_ratio"] * body)
-        add_prices(snapshot, wick_lower=lower, wick_upper=upper, wick_min_length=limit,
-                   wick_body=price(ctx, body))
+        body, lower, upper, limit = lengths
+        add_prices(snapshot, wick_lower=lower, wick_upper=upper, wick_min_length=limit, wick_body=body)
         if not intersects(current, self.opportunity.history):
             return False
+        opening, closing = current.opening.rounded, current.closing.rounded
         if direction == "long":
-            return closing.rounded > opening.rounded and lower.rounded >= limit.rounded and lower.rounded > upper.rounded
-        return closing.rounded < opening.rounded and upper.rounded >= limit.rounded and upper.rounded > lower.rounded
+            return closing > opening and lower.rounded >= limit.rounded and lower.rounded > upper.rounded
+        return closing < opening and upper.rounded >= limit.rounded and upper.rounded > lower.rounded
 
     def double_signal(self, direction, times, current, previous, snapshot):
         # [D8] 必須是窗內最近兩個，區外擺點不可跳過。
@@ -429,6 +440,12 @@ class Strategy:
         if not (wick or points):
             return None
         evidence.update(wick_signal=wick, double_signal=bool(points))
+        if previous is not None and "wick_body" in evidence:
+            previous_lengths = wick_lengths(ctx, previous, self.params["wick_body_ratio"])
+            if previous_lengths is not None:
+                body, lower, upper, limit = previous_lengths
+                add_prices(evidence, wick_body_prev=body, wick_lower_prev=lower,
+                           wick_upper_prev=upper, wick_min_length_prev=limit)
 
         # [S2] 雙形態同時成立時也只用同一止損，合併信號根、擺點及區間。
         zone = self.opportunity.history
@@ -442,17 +459,25 @@ class Strategy:
             stop = max(value.raw for value in (current.high, zone.high, *points)) + buffer
         return Signal(price(ctx, stop), evidence)
 
+    def decision_snapshot(self, current, previous):
+        snapshot = {**self.opportunity.evidence, **self.touch_evidence}
+        add_ohlc(snapshot, current)
+        if previous is not None:
+            add_ohlc(snapshot, previous, "_prev")
+        return snapshot
+
     def entry_check(self, ctx, frame, direction, signal, snapshot):
         # [F1] [F2] [S1] [X6] 終點取回調方向先抵達的邊界。
         opportunity = self.opportunity
         if direction == "long":
-            quotes = frame["ask_close"].to_numpy()
+            quote_key = "ask_close"
             target = opportunity.endpoint.low
             boundary = opportunity.history.high
         else:
-            quotes = frame["bid_close"].to_numpy()
+            quote_key = "bid_close"
             target = opportunity.endpoint.high
             boundary = opportunity.history.low
+        quotes = frame[quote_key].to_numpy(dtype=float, na_value=np.nan)
         reference = price(ctx, quotes[-1])
         if len(quotes) > 1:
             add_prices(snapshot, entry_reference_prev=price(ctx, quotes[-2]))
@@ -469,8 +494,10 @@ class Strategy:
             risk = price(ctx, signal.stop.raw - reference.raw)
         max_risk = price(ctx, self.params["max_stop_dist"] * PIP_SIZE)
         min_room = price(ctx, self.params["min_room_r"] * risk.raw)
-        add_prices(snapshot, room=room, reference_risk=risk, max_risk=max_risk, min_room=min_room)
-        if (within_room and room.rounded > 0 and 0 < risk.rounded <= max_risk.rounded
+        zero = price(ctx, 0)
+        add_prices(snapshot, room=room, reference_risk=risk, max_risk=max_risk,
+                   min_room=min_room, distance_floor=zero)
+        if (within_room and room.rounded > zero.rounded and zero.rounded < risk.rounded <= max_risk.rounded
                 and room.rounded >= min_room.rounded):
             return target.raw
         return None
@@ -480,7 +507,7 @@ class Strategy:
         if position is None or position.entry_time == self.partial_entry_time:
             return None
         is_long = position.direction == "long"
-        quotes = frame["bid_close" if is_long else "ask_close"].to_numpy()
+        quotes = frame["bid_close" if is_long else "ask_close"].to_numpy(dtype=float, na_value=np.nan)
         risk = abs(position.entry_price - position.stop)
         distance = self.params["first_target_r"] * risk
         target = price(ctx, position.entry_price + distance if is_long else position.entry_price - distance)
@@ -499,7 +526,11 @@ class Strategy:
 
     def on_bar(self, ctx):
         # [D1] [D6] 日線先更新，H4 再處理觸區、失效與訊號。
-        h4 = ctx.bars("H4", self.params["signal_lookback"] + self.params["swing_span"])
+        # [D8] 當次新觸區時，窗內尚無已確認且不早於觸區的中心根。
+        h4_need = 2
+        if self.touch_time is not None:
+            h4_need = self.params["signal_lookback"] + self.params["swing_span"]
+        h4 = ctx.bars("H4", h4_need)
         if not len(h4):
             return None
         times = h4["close_time"].to_numpy(dtype="datetime64[ns]")
@@ -518,13 +549,10 @@ class Strategy:
         if self.opportunity is None or self.touch_time is None:
             return self.partial_exit(ctx, h4, position)
 
-        self.update_h4_swings(ctx, h4, times)
+        if self.touch_time < current.close_time:
+            self.update_h4_swings(ctx, h4, times)
         opportunity = self.opportunity
         entry_direction = "short" if opportunity.trend == 1 else "long"  # [E1] [E2]
-        snapshot = {**opportunity.evidence, **self.touch_evidence}
-        add_ohlc(snapshot, current)
-        if previous is not None:
-            add_ohlc(snapshot, previous, "_prev")
 
         # [X2] 平倉用當前 D4 趨勢與當前形態，優先於分批和開倉。
         trend_direction = {1: "long", -1: "short"}.get(self.daily_trend)
@@ -532,6 +560,7 @@ class Strategy:
             reversal = "short" if trend_direction == "long" else "long"
             signal = self.reversal_signal(ctx, reversal, times, current, previous)
             if signal is not None:
+                snapshot = self.decision_snapshot(current, previous)
                 snapshot.update(signal.evidence)
                 for name, swing in self.trend_swings:
                     add_swing(snapshot, f"current_daily_{name}", swing)
@@ -545,24 +574,23 @@ class Strategy:
 
         # [X3] 延後訊號只活到緊接的一次判定，沿用原止損和區間。
         pending = self.pending_signal
-        if pending is not None:
-            original_direction, signal, original = pending
-            snapshot.update({f"original_{name}": value for name, value in original.items()})
-            if original_direction != entry_direction:
-                signal = None  # [E1] [E2]
-        elif position is None and ctx.order is None:  # [E3]
-            signal = self.reversal_signal(ctx, entry_direction, times, current, previous)
+        if position is None and ctx.order is None:  # [E3]
+            if pending is None:
+                signal = self.reversal_signal(ctx, entry_direction, times, current, previous)
+            else:
+                original_direction, original_signal, original_snapshot = pending
+                signal = original_signal if original_direction == entry_direction else None  # [E1] [E2]
             if signal is not None:
-                snapshot.update(signal.evidence)
-        else:
-            signal = None
-
-        if signal is not None and position is None and ctx.order is None:  # [E1] [E2] [E3]
-            target = self.entry_check(ctx, h4, entry_direction, signal, snapshot)
-            if target is not None:
-                self.replace_opportunity(None)
-                return Open(entry_direction, stop=signal.stop.raw, target=target,
-                            indicators=snapshot, size_factor=self.params["base_size_frac"])  # [S2] [X5] [X6] [P1]
+                snapshot = self.decision_snapshot(current, previous)
+                if pending is None:
+                    snapshot.update(signal.evidence)
+                else:
+                    snapshot.update({f"original_{name}": value for name, value in original_snapshot.items()})
+                target = self.entry_check(ctx, h4, entry_direction, signal, snapshot)
+                if target is not None:
+                    self.replace_opportunity(None)
+                    return Open(entry_direction, stop=signal.stop.raw, target=target,
+                                indicators=snapshot, size_factor=self.params["base_size_frac"])  # [S2] [X5] [X6] [P1]
         if pending is not None:
             self.replace_opportunity(None)  # [X3]
         return self.partial_exit(ctx, h4, position)
