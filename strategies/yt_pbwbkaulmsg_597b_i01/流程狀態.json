@@ -7,7 +7,7 @@
  "source_file": "yt_pbwbkaulmsg_597b_i01.md",
  "created": "2026-11-15T13:48:42+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v2（reward_r 2.5–3.5、size_factor 0.5–1.0、stop_buffer 1–5、structure_bars 2–5、trend_days 3–5），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -286,6 +286,77 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "06-freeze-20261202-100744"
+  },
+  {
+   "n": 7,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T19:30:35+00:00",
+   "finished": "2026-12-08T21:01:41+00:00",
+   "seconds": 5466.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（reward_r 2.5–3.5、size_factor 0.5–1.0、stop_buffer 1–5、structure_bars 2–5、trend_days 3–5），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "07-tunable-20261208-193035",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7026,
+     "staged_sha256": "39715ef736fb7f275f237c9391eea4628cdd304bbe5bfe26baf2c95fe11abc89",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 84504,
+      "cached_input_tokens": 57216,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1911,
+      "reasoning_output_tokens": 1186
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 48.1,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 151781,
+      "cached_input_tokens": 123264,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1710,
+      "reasoning_output_tokens": 845
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 47.2,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 236285,
+    "cached_input_tokens": 180480,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3621,
+    "reasoning_output_tokens": 2031
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 95.30000000000001,
+   "denials": 0
   }
  ],
  "lint": {
@@ -424,10 +495,73 @@
   "plan": "p20261115-133917-184769",
   "title": "日线开盘清扫与吞没突破机械策略"
  },
- "updated": "2026-12-02T10:07:44+00:00",
+ "updated": "2026-12-08T21:01:41+00:00",
  "queued_step": null,
- "resume_state": "review_failed",
- "resume_note": "2 筆成交算不出來，需完成核實後才能凍結",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "running_step": null,
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "1e824ac1c50d0a3e7828a3a070acee2e44abd39dfeb551bdce5e3d692af24e63",
+  "from_code_sha256": "5860da76bf2481adda19e590cf95d2fe94277344a7c8e2580c62dc8342a79bf3",
+  "ranges": {
+   "reward_r": "2.5–3.5",
+   "size_factor": "0.5–1.0",
+   "stop_buffer": "1–5",
+   "structure_bars": "2–5",
+   "trend_days": "3–5"
+  },
+  "notes": {
+   "reward_r": "以作者的 3 倍為預設，上下各試半倍風險距離，維持每筆開倉時設定單一固定止盈。",
+   "size_factor": "測試半倉至全額基礎倉位，保留平台基礎倉位為上限。",
+   "stop_buffer": "在反轉極值外保留 0.01 至 0.05 的正價格緩衝。",
+   "structure_bars": "取信號前 2 至 5 根 M5，使突破判定涵蓋吞沒前棒與至少一根更早的棒。",
+   "trend_days": "取最近 3 至 5 根已收盤 D1，要求至少兩次連續同向的收盤價變動。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": false,
+  "original_screening": {
+   "screened": false,
+   "validation_seen": false
+  },
+  "counts_toward_upgrade_limit": false,
+  "sheet_sha256": "4e8911fc9d63187b21bd2d6e7cc9d0866545e9ab2b94fa4dfe45b5811d98dc07",
+  "code_sha256": "6e4a7f35be324161fb99cb5a4773ee87a946e4bc57d816656afd38baba8d1652",
+  "trades_sha256": "2d0f866a66252fb71eae0cd67f8dac801639e5e4381b277a7872cf551788bfad",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_pbwbkaulmsg_597b_i01",
+  "symbol": "XAUUSD",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "reward_r": "2.5–3.5",
+   "size_factor": "0.5–1.0",
+   "stop_buffer": "1–5",
+   "structure_bars": "2–5",
+   "trend_days": "3–5"
+  },
+  "validation_seen": false,
+  "reason_doc": null,
+  "reason_commit": null,
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_pbwbkaulmsg_597b_i01/20261208T201357529210Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }

@@ -11,10 +11,11 @@ DEFAULTS = {
     "trend_days": 3,
     "structure_bars": 3,
     "stop_buffer": 1,
-    "reward_r": 3,
-    "size_factor": 1,
+    "reward_r": 3.0,
+    "size_factor": 1.0,
     "intraday_history": 600,
 }
+RANGES = {'trend_days': (3, 5), 'structure_bars': (2, 5), 'stop_buffer': (1, 5), 'reward_r': (2.5, 3.5), 'size_factor': (0.5, 1.0)}
 
 # [S2] 基本信息指定每點價格，並非可調參數。
 POINT_PRICE = 0.01
@@ -30,9 +31,28 @@ class Strategy:
         self.params = {**DEFAULTS, **params}
         for name, default in DEFAULTS.items():
             value = self.params[name]
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != default:
-                raise ValueError(f"{name} 固定為 {default}")
-            self.params[name] = default
+            bounds = RANGES.get(name)
+            if bounds is None:
+                if isinstance(default, bool):
+                    valid = isinstance(value, bool) and value == default
+                else:
+                    valid = (
+                        isinstance(value, (int, float))
+                        and not isinstance(value, bool)
+                        and value == default
+                    )
+                if not valid:
+                    raise ValueError(f"{name} 固定為 {default}")
+                self.params[name] = default
+                continue
+
+            lower, upper = bounds
+            integer_range = isinstance(lower, int) and isinstance(upper, int)
+            allowed_types = (int,) if integer_range else (int, float)
+            if isinstance(value, bool) or not isinstance(value, allowed_types):
+                raise ValueError(f"{name} 的型別不符")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 與 {upper} 之間")
 
         # [D2] 僅由首次判定時刻建立啟動交易日。
         self.startup_day = None
@@ -191,3 +211,4 @@ class Strategy:
             size_factor=p["size_factor"],
             indicators=snapshot,
         )
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
