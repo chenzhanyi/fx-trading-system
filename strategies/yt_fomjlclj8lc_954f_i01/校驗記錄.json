@@ -1,0 +1,265 @@
+{
+ "code": "yt_fomjlclj8lc_954f_i01",
+ "version": 1,
+ "time": "2026-12-08T12:36:16+00:00",
+ "sheet_sha256": "c05a2530b69d981f08edceb2d796e550a17b46a79f4598ab98e985b6cff3cf37",
+ "code_sha256": "48ec4d487999ad30e54371af785a6c2f40bcec7febaae7bb1aa5157e90b1de31",
+ "symbol": "EURUSD",
+ "timeframe": "H1",
+ "verification_sizing": {
+  "mode": "risk",
+  "risk_pct": 1.0
+ },
+ "verification_sizing_source": "平台預設",
+ "data_range": {
+  "start": "2017-01-01T00:00:00+00:00",
+  "end": "2020-01-01T00:00:00+00:00",
+  "warmup_from": "2016-12-02T00:00:00+00:00",
+  "m1_rows": 1149782
+ },
+ "n_trades": 92,
+ "n_long": 52,
+ "n_short": 40,
+ "exit_reasons": [
+  "end_of_data",
+  "stop",
+  "target"
+ ],
+ "n_rejects": 0,
+ "zero_trades_need_review": false,
+ "truncation_cuts": [
+  {
+   "cut": "2017-06-06 02:00:00+00:00",
+   "closed": 8,
+   "open": true,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2017-09-19 18:00:00+00:00",
+   "closed": 19,
+   "open": false,
+   "pending": true,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2017-09-19 19:00:00+00:00",
+   "closed": 19,
+   "open": true,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2017-11-08 07:57:00+00:00",
+   "closed": 20,
+   "open": true,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2018-04-16 00:59:00+00:00",
+   "closed": 29,
+   "open": true,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2018-09-18 04:25:00+00:00",
+   "closed": 40,
+   "open": false,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2018-11-13 07:00:00+00:00",
+   "closed": 43,
+   "open": true,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2019-02-21 23:01:00+00:00",
+   "closed": 61,
+   "open": false,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2019-07-29 01:04:00+00:00",
+   "closed": 76,
+   "open": true,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2019-11-01 03:00:00+00:00",
+   "closed": 86,
+   "open": true,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2019-11-25 17:00:00+00:00",
+   "closed": 89,
+   "open": true,
+   "pending": false,
+   "partial": false,
+   "order": false
+  }
+ ],
+ "truncation_open_cuts": 8,
+ "truncation_pending_cuts": 1,
+ "truncation_no_open_cut_warning": false,
+ "truncation_partial_cuts": 0,
+ "truncation_order_cuts": 0,
+ "n_orders": 0,
+ "n_partial_exits": 0,
+ "trades_sha256": "61ccacd7d84eabf049613e34379eb3393f798c3f324c731fbd5a98e1781400a9",
+ "deps": {
+  "files": {
+   "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
+   "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+   "src/fx/backtest/engine.py": "021b5d5b15d14c2dc5a5dc950d38b205818df00d5d2700ddf9ad3b590f3e4ede",
+   "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+   "src/fx/backtest/costs.py": "a942704f6200bef5b054ec5fea74a52438a36a3791d8413902a4158d499c0631",
+   "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+  },
+  "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c"
+ },
+ "cot_evidence": null,
+ "checks": [
+  {
+   "name": "參數表每個參數取允許範圍兩端都能構造策略",
+   "passed": true,
+   "detail": "全部 8 個參數、16 種取值都正常"
+  },
+  {
+   "name": "超出允許範圍的參數在構造時被拒絕",
+   "passed": true,
+   "detail": "全部被拒"
+  },
+  {
+   "name": "重跑兩次成交逐筆相同",
+   "passed": true,
+   "detail": "兩次都是 92 筆成交、0 條被拒指令"
+  },
+  {
+   "name": "截斷測試",
+   "passed": true,
+   "detail": "11 個截斷點全部一致（其中 8 個切在持倉中、1 個切在入場信號已出而尚未成交時）"
+  },
+  {
+   "name": "試跑成交數",
+   "passed": true,
+   "detail": "92 筆成交"
+  }
+ ],
+ "passed": true,
+ "truncation_cut_count": 11,
+ "truncation_cut_timings": {
+  "cuts": [
+   {
+    "index": 1,
+    "total": 11,
+    "cut": "2017-06-06T02:00:00+00:00",
+    "seconds": 1.9956832920433953,
+    "passed": true
+   },
+   {
+    "index": 2,
+    "total": 11,
+    "cut": "2017-09-19T18:00:00+00:00",
+    "seconds": 3.1421164580387995,
+    "passed": true
+   },
+   {
+    "index": 3,
+    "total": 11,
+    "cut": "2017-09-19T19:00:00+00:00",
+    "seconds": 3.353778500109911,
+    "passed": true
+   },
+   {
+    "index": 4,
+    "total": 11,
+    "cut": "2017-11-08T07:57:00+00:00",
+    "seconds": 3.7000738750211895,
+    "passed": true
+   },
+   {
+    "index": 5,
+    "total": 11,
+    "cut": "2018-04-16T00:59:00+00:00",
+    "seconds": 5.87318650004454,
+    "passed": true
+   },
+   {
+    "index": 6,
+    "total": 11,
+    "cut": "2018-09-18T04:25:00+00:00",
+    "seconds": 7.181555999908596,
+    "passed": true
+   },
+   {
+    "index": 7,
+    "total": 11,
+    "cut": "2018-11-13T07:00:00+00:00",
+    "seconds": 7.805919542093761,
+    "passed": true
+   },
+   {
+    "index": 8,
+    "total": 11,
+    "cut": "2019-02-21T23:01:00+00:00",
+    "seconds": 8.999262874945998,
+    "passed": true
+   },
+   {
+    "index": 9,
+    "total": 11,
+    "cut": "2019-07-29T01:04:00+00:00",
+    "seconds": 10.332022625021636,
+    "passed": true
+   },
+   {
+    "index": 10,
+    "total": 11,
+    "cut": "2019-11-01T03:00:00+00:00",
+    "seconds": 11.338886542012915,
+    "passed": true
+   },
+   {
+    "index": 11,
+    "total": 11,
+    "cut": "2019-11-25T17:00:00+00:00",
+    "seconds": 11.750871791038662,
+    "passed": true
+   }
+  ],
+  "baseline_seconds": 0.0,
+  "baseline_reused": true,
+  "cuts_seconds": 75.4733580002794
+ },
+ "timings_seconds": {
+  "lint": 4.5797787606716156e-07,
+  "prepare": 0.2874855831032619,
+  "parameter_checks": 0.0005122089060023427,
+  "full_run_1": 16.009197709034197,
+  "cut_points": 6.216711459099315,
+  "full_run_2": 17.457437374978326,
+  "truncation": 75.51512391702272,
+  "total_before_record_write": 115.51779616705608,
+  "write_record": 0.0006186250830069184,
+  "total": 115.51842383400071
+ }
+}
