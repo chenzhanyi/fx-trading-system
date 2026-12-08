@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_h3aeks2apdk_f3b3_i01.md",
  "created": "2026-12-01T14:49:09+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -582,6 +582,17 @@
     "verify_record_sha256": "a6f6f357fee78fa58736b21872e0a1b2b5b46196ce0b2f1abedfaa7799adb24b",
     "result_sha256": "d8ff6296fbd99ea75ec0d7f01c12beb5b2a36baf8b4979a4306f15ff7359a190"
    }
+  },
+  {
+   "n": 11,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-08T09:47:43+00:00",
+   "finished": "2026-12-08T09:47:43+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "11-freeze-20261208-094743"
   }
  ],
  "lint": {
@@ -732,11 +743,11 @@
   "prepared_sha256": "572c83b95a841e2b766b60d9ed6860f600c04fad345cdaa7e0026f3d9f4f9774",
   "prepared_size_bytes": 6076
  },
- "updated": "2026-12-08T09:47:42+00:00",
+ "updated": "2026-12-08T09:47:43+00:00",
  "queued_step": null,
  "resume_state": "eliminated",
  "resume_note": "已淘汰（停在「抽查沒有結論」）：抽查沒有結論，已自動重試 2 次（上限 2）仍未通過。最後的訊息：平台計算失敗：計算程序失敗；已取消排隊",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null,
  "auto_next_at": null,
  "eliminated": null,
