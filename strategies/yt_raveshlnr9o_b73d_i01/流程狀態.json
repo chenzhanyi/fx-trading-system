@@ -7,8 +7,8 @@
  "source_file": "yt_raveshlnr9o_b73d_i01.md",
  "created": "2026-12-01T14:22:48+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，29 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -662,6 +662,75 @@
     "verify_record_sha256": "7c6f5c27c642d0ec7d7221f8061783760f7400bacfffdc0e6674c52d5e7c2ead",
     "result_sha256": "aaff966b0a10899d624084d5d49c5d3f64ca025e8cb2c2bc77db919940caccbf"
    }
+  },
+  {
+   "n": 12,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-08T21:39:02+00:00",
+   "finished": "2026-12-08T21:53:58+00:00",
+   "seconds": 896.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "12-review-20261208-213902",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1092750,
+      "cached_input_tokens": 1036032,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 28680,
+      "reasoning_output_tokens": 6617
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 607.6,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 909114,
+      "cached_input_tokens": 830208,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 11468,
+      "reasoning_output_tokens": 1983
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 254.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2001864,
+    "cached_input_tokens": 1866240,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 40148,
+    "reasoning_output_tokens": 8600
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 862.1,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "87747bb85744301edec85f65e9d8d1600f12e9913086ea5ae15c4dc34bf13d7b",
+    "code_sha256": "710a59855ab59c16fa407dee2736cae4eb2136bc151fe8cd6ed5fa9a069c2bfd",
+    "params_sha256": "1b291d7af415b0fae2adc279e2b644f8eac557ab8fd53ee60fa65e7218d7126a",
+    "verify_record_sha256": "7c6f5c27c642d0ec7d7221f8061783760f7400bacfffdc0e6674c52d5e7c2ead",
+    "result_sha256": "bbb014d58cfee9805e6ccddc57eb4b134fda46b96bac8813c7702ebe9155c429"
+   }
   }
  ],
  "lint": {
@@ -717,7 +786,60 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261208-213935.md",
+  "sample": "抽查-v1-20261208-213907.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "多單收盤突破及方向過濾成立，初始止損、0.02 手、六次中軌改單及 2017-02-08 09:23 以 1.0641375 止損均與記錄相符。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "空單收盤突破及方向過濾成立，初始止損、0.02 手及一次中軌改單相符，賣價首次觸及 1.06752 時按該價止損。"
+   },
+   {
+    "trade": "17",
+    "verdict": "符合",
+    "reason": "多單開倉與 0.03 手相符，首個持倉 D1 買價收盤 1.13684 低於可收緊止損的候選中軌 1.13766，依 X2 在下一根可用 M1 以 1.13692 全平。"
+   },
+   {
+    "trade": "21",
+    "verdict": "符合",
+    "reason": "空單開倉與 0.03 手相符，週五收盤指示的 1.12981 中軌止損於週日開盤生效，賣價首次觸及時按該價止損。"
+   },
+   {
+    "trade": "23",
+    "verdict": "符合",
+    "reason": "多單訊號後在週日首根 M1 成交，0.03 手與中軌改單相符，買價首次觸及 1.122745 時按該價止損。"
+   },
+   {
+    "trade": "24",
+    "verdict": "符合",
+    "reason": "多單開倉與 0.03 手相符，四次中軌改單及一次等值保留均符合 S4，買價首次觸及 1.1286125 時按該價止損。"
+   },
+   {
+    "trade": "27",
+    "verdict": "符合",
+    "reason": "空單開倉與 0.03 手相符，三次中軌改單後賣價於 2019-10-03 14:04 首次觸及 1.099435 並按該價止損。"
+   }
+  ],
+  "overall": "七筆樣本的入場、倉位、持倉管理及出場均符合規則單與引擎時序。平台重放在附件截止前配對 27 筆成交，未發現首差。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "2de4bba986922edf3aea68f8dbb94a7596c8d5eadb55c599b541cf1bf7c649fb",
+   "returncode": 0,
+   "duration_s": 0.37,
+   "stdout_sha256": "c482cd7b15bf7bb12a7592aed8199d7db1c3ad96039986b99d28fe6725272cce",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -767,11 +889,11 @@
   "prepared_sha256": "11af420e48297286cae82da20b5e337a687df956ff5cde6b4e6030da0f400adf",
   "prepared_size_bytes": 12611
  },
- "updated": "2026-12-08T21:39:02+00:00",
+ "updated": "2026-12-08T21:53:58+00:00",
  "queued_step": null,
  "resume_state": "sheet_failed",
  "resume_note": "規則單有 2 個錯誤；舊實現（strategy.py、校驗記錄.json、抽查）是按舊規則單寫的，已封存到 .versions/superseded/09-ruling-20261208-104131，接下來重新寫實現",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null,
  "mismatch_rounds": 2,
  "auto_next_at": null,
