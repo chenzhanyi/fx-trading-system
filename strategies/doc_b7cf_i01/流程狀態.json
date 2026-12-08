@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "doc_b7cf_i01.md",
  "created": "2026-11-16T06:34:16+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，106 筆成交",
+ "state": "cancelled",
+ "state_note": "已取消",
  "last_step": "review",
  "steps": [
   {
@@ -526,6 +526,45 @@
     "verify_record_sha256": "3e80309a4aed190095c305d034f3cc460c6eb5604d1c078211ffd3ec01489480",
     "result_sha256": "f9abd83e3cb94ff623e0b3cdb59bfbaa20091c7d11be7e43ca762fe6b681f015"
    }
+  },
+  {
+   "n": 10,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-08T04:51:18+00:00",
+   "finished": "2026-12-08T05:28:05+00:00",
+   "seconds": 2207.0,
+   "outcome": "cancelled",
+   "message": "已取消",
+   "log": "10-review-20261208-045118",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "cancelled",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 2180.0,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 2180.0,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "d1585f90e02db6ba93a20ff8a1428faf8c705a2657b22adabd205a879a7001e3",
+    "code_sha256": "87a186f8bbecd000d908b3638cbf54547f987a43d85ad12449b48c342967dfab",
+    "params_sha256": "84320ea692c166852957623606fe521f1fa359b29e2cfd1f96edfe68302c1771",
+    "verify_record_sha256": "3e80309a4aed190095c305d034f3cc460c6eb5604d1c078211ffd3ec01489480"
+   }
   }
  ],
  "lint": {
@@ -595,11 +634,11 @@
   "plan": "p20261116-063416-037343",
   "title": "4H 历史高点突破与 ATR 动态防守策略"
  },
- "updated": "2026-12-08T04:51:17+00:00",
+ "updated": "2026-12-08T05:28:05+00:00",
  "queued_step": null,
  "resume_state": "review_unclear",
  "resume_note": "2 筆成交算不出來，其中 2 筆因規則含糊：規則 F3：首次取得該根數的完整已收盤窗口時，初始化 D2、D3，並允許使用該窗口末根作為信號。；抽查建議補完：從首個具判定資格的 H4 收盤時點開始檢查，首次有足夠根數時用截至該時點最近的所需根數已收盤 H4（可含暖機資料）初始化 D2、D3，允許用窗口末根作為信號，之後逐根遞推。（成交 #1、#2）",
- "running_step": "review",
+ "running_step": null,
  "rerun_note": null,
  "mismatch_rounds": 1,
  "auto_next_at": null,
