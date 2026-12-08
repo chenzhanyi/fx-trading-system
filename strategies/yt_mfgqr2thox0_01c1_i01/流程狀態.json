@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_mfgqr2thox0_01c1_i01.md",
  "created": "2026-11-22T15:58:11+00:00",
- "state": "impl_blocked",
- "state_note": "規則單有 1 處需要澄清",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
  "last_step": "impl",
  "steps": [
   {
@@ -793,14 +793,96 @@
     "params_sha256": "f4c6a33b15cd14d22dc604bde2a78f1de2b2e0161b4530b8ad7fc2d7ef7fa479",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 14,
+   "step": "ruling",
+   "label": "併入裁定",
+   "started": "2026-12-08T21:01:10+00:00",
+   "finished": "2026-12-08T21:04:01+00:00",
+   "seconds": 171.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "14-ruling-20261208-210110",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 6290,
+     "staged_sha256": "2974eeb5e620c446ac80af387624da9e1faed8a369fd9417c127b7cbb4e46e3c",
+     "archive_sha256": "6627f003303c0f1ec420a50883f9abd6b94cc30dd611a2bc2ee8c53192606c9c",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261201-141017.md",
+     "staged_size_bytes": 687,
+     "staged_sha256": "eefe3a2f6e0eb46bfaf6f6cd4177dd52c844df20dc1e93ea74e3bb9ad6a9bac1",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-061844.md",
+     "staged_size_bytes": 714,
+     "staged_sha256": "6f10e64347e44a4a321209c743cb70e9fc90d0358cdf6f1b403d5a56b41770b9",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-194909.md",
+     "staged_size_bytes": 775,
+     "staged_sha256": "310d5a1b1efb5b43952f91f31780347686e6c01574a235d6d27ae5becd610087",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 217439,
+      "cached_input_tokens": 180352,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 7759,
+      "reasoning_output_tokens": 4214
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 170.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 217439,
+    "cached_input_tokens": 180352,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 7759,
+    "reasoning_output_tokens": 4214
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 170.8,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "984c5eeff3b027eb0b7868bddf4cff7767bbb86887f6bafe439a390ff46859dd",
+    "code_sha256": null,
+    "params_sha256": "39d6bc7e70b4012e5e0d3f0ab51cf7cecc5b8d934a90a58c54692ee1365ec2d5",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
   "ok": true,
   "errors": [],
-  "n_warnings": 1,
+  "n_warnings": 2,
   "warnings": [
-   "規則單第 27 行（D1）：正文直接寫了數字「3」；可調的數字應進參數表、正文用反引號引用參數名"
+   "規則單第 27 行（D1）：正文直接寫了數字「3」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 21 行：思路概述超過 200 字"
   ],
   "open_questions": [],
   "question_levels": {},
@@ -861,19 +943,19 @@
   "prepared_sha256": "2974eeb5e620c446ac80af387624da9e1faed8a369fd9417c127b7cbb4e46e3c",
   "prepared_size_bytes": 6290
  },
- "updated": "2026-12-08T19:49:09+00:00",
+ "updated": "2026-12-08T21:04:01+00:00",
  "queued_step": null,
- "resume_state": "sheet_failed",
- "resume_note": "規則單有 3 個錯誤",
- "running_step": null,
+ "resume_state": "impl_blocked",
+ "resume_note": "規則單有 1 處需要澄清",
+ "running_step": "impl",
  "rerun_note": null,
  "repair_pending_verify": false,
  "repair_pending_impl": false,
  "repair_verify_range": null,
- "pending_ruling": "裁定-20261208-061844.md",
- "pending_extra": "- 無法讀取 strategies/yt_mfgqr2thox0_01c1_i01/規則單.md：可用工具沒有文字文件讀取功能，任務又禁止以 Bash 讀文件，且未提供允許執行的命令。需提供文件讀取工具或直接提供規則單及必要接口內容，才能實現。",
+ "pending_ruling": "裁定-20261208-194909.md",
+ "pending_extra": "- S1「初始止損為固定距離 sl_dist 點」與 X1「固定止盈」都需要按品種換算點值。實作規範指定使用 fx.backtest.symbol_info.point_size，但任務提供的 lint 匯入白名單未列出 fx.backtest.symbol_info。請確認是公布的清單漏列，還是平台需要更新檢查器以允許該模組。",
  "impl_fill_used": true,
- "rule_fill_rounds": 1,
+ "rule_fill_rounds": 2,
  "auto_next_at": null,
  "data_gap": null,
  "gap_reasons": []
