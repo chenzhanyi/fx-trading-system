@@ -20,12 +20,13 @@ DEFAULTS = {
     "ema_fast": 9,
     "ema_slow": 21,
     "stop_buffer": 1,
-    "target_r": 3,
+    "target_r": 3.0,
     "partial_fraction": 0.5,
     "lot_step": 0.01,
     "min_lot": 0.01,
-    "entry_fraction": 1,
+    "entry_fraction": 1.0,
 }
+RANGES = {'zone_bars': (16, 28), 'pivot_side': (1, 3), 'atr_period': (10, 20), 'body_large': (1.25, 2.0), 'body_medium': (0.6, 1.0), 'medium_count': (2, 4), 'wick_limit': (0.15, 0.35), 'ema_fast': (7, 12), 'ema_slow': (17, 28), 'stop_buffer': (1, 3), 'target_r': (2.5, 3.5), 'partial_fraction': (0.4, 0.6), 'entry_fraction': (0.75, 1.0)}
 
 PRICE_PER_POINT = float("0.0001")
 
@@ -120,15 +121,38 @@ class Strategy:
         unknown = set(params) - DEFAULTS.keys()
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if (
-                isinstance(value, (bool, np.bool_))
-                or not isinstance(value, (int, float, np.integer, np.floating))
-                or value != DEFAULTS[name]
-            ):
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
 
+        integer_types = (int, np.integer)
+        real_types = integer_types + (float, np.floating)
+        nonnumeric_types = (bool, np.bool_, np.timedelta64)
         self.params = DEFAULTS.copy()
+        for name, value in params.items():
+            if name not in RANGES:
+                default = DEFAULTS[name]
+                if isinstance(default, bool):
+                    valid = value is default
+                else:
+                    valid = (
+                        isinstance(value, real_types)
+                        and not isinstance(value, nonnumeric_types)
+                        and value == default
+                    )
+                if not valid:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            lower, upper = RANGES[name]
+            integer_range = isinstance(lower, int) and isinstance(upper, int)
+            allowed_types = integer_types if integer_range else real_types
+            if isinstance(value, nonnumeric_types) or not isinstance(value, allowed_types):
+                expected = "整數" if integer_range else "數值"
+                raise ValueError(f"{name} 必須是{expected}")
+            if isinstance(value, (np.integer, np.floating)):
+                value = value.item()
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須在 {lower} 至 {upper} 之間")
+            self.params[name] = int(value) if integer_range else float(value)
+
         self.atr_lookback = self.params["atr_period"] + self.params["medium_count"] + 1
         self.m15_lookback = max(
             self.params["zone_bars"] + 1, self.atr_lookback, self.params["ema_slow"]
@@ -438,3 +462,4 @@ class Strategy:
         if position.stop != position.entry_price:
             return Modify(stop=position.entry_price)
         return None
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
