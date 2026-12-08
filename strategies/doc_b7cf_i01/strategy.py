@@ -8,8 +8,8 @@ from fx.indicators import donchian, ema, true_range
 
 
 DEFAULTS = {
-    "ema_period": 100,
-    "breakout_period": 20,
+    "ema_period": 120,
+    "breakout_period": 25,
     "atr_period": 14,
     "body_atr_multiple": 1.0,
     "stop_atr_multiple": 2.0,
