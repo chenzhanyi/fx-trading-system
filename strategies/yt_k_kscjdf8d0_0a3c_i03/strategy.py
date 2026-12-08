@@ -11,8 +11,9 @@ DEFAULTS = {
     "ema_period": 200,
     "atr_period": 10,
     "st_multiplier": 3,
-    "size_factor": 1,
+    "size_factor": 1.0,
 }
+RANGES = {'ema_period': (160, 240), 'atr_period': (7, 14), 'st_multiplier': (2, 4), 'size_factor': (0.5, 1.0)}
 
 
 @dataclass(frozen=True)
@@ -74,15 +75,27 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知策略參數：{sorted(unknown)}")
-        for name, value in params.items():
-            expected = DEFAULTS[name]
-            if type(value) not in (int, float) or value != expected:
-                raise ValueError(f"{name} 固定為 {expected}，收到 {value!r}")
+        values = {**DEFAULTS, **params}
+        for name, value in values.items():
+            if name not in RANGES:
+                default = DEFAULTS[name]
+                allowed_types = (bool,) if type(default) is bool else (int, float)
+                if type(value) not in allowed_types or value != default:
+                    raise ValueError(f"{name} 固定為 {default}，收到 {value!r}")
+                continue
 
-        self.ema_period = DEFAULTS["ema_period"]
-        self.atr_period = DEFAULTS["atr_period"]
-        self.st_multiplier = DEFAULTS["st_multiplier"]
-        self.size_factor = DEFAULTS["size_factor"]
+            lower, upper = RANGES[name]
+            if type(lower) is int and type(upper) is int:
+                allowed_types = (int,)
+            else:
+                allowed_types = (int, float)
+            if type(value) not in allowed_types or not lower <= value <= upper:
+                raise ValueError(f"{name} 須符合 {lower}–{upper} 的型別與範圍，收到 {value!r}")
+
+        self.ema_period = values["ema_period"]
+        self.atr_period = values["atr_period"]
+        self.st_multiplier = values["st_multiplier"]
+        self.size_factor = values["size_factor"]
         self.lookback = max(self.ema_period, self.atr_period + 1)  # [D1]
         self.ema_alpha = 2 / (self.ema_period + 1)  # [D2]
         self.last_close_time = None
@@ -238,3 +251,4 @@ class Strategy:
             indicators=snapshot,
             size_factor=self.size_factor,  # [P1]
         )
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
