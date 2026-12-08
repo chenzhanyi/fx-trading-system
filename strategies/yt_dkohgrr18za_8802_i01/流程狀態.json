@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_dkohgrr18za_8802_i01.md",
  "created": "2026-12-02T00:40:02+00:00",
- "state": "running",
- "state_note": "8 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -621,6 +621,17 @@
     "verify_record_sha256": "27f0841b0461abaae2de2c4a54850bf426366bb1b3df5faaf8d3d9f5573ff799",
     "result_sha256": "4621e28e8267739367fc69a08c186f95414dbe80565171e52030b13843aab6f7"
    }
+  },
+  {
+   "n": 12,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-08T06:07:51+00:00",
+   "finished": "2026-12-08T06:07:51+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "12-freeze-20261208-060751"
   }
  ],
  "lint": {
@@ -781,7 +792,7 @@
  "resume_state": "review_failed",
  "resume_note": "平台計算失敗：計算程序失敗",
  "retry_plan_id": null,
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261202-004700.md",
  "pending_extra": "- X3「按品種手數步長向下取整後應平手數不足最小手，改發全平指令」缺少判定所需的手數規格。規則單可以補列 EURUSD 的固定手數步長與最小手數，或由引擎提供本次回測的手數規格或不足最小手時自動全平的指令。",
