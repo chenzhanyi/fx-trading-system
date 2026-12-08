@@ -325,6 +325,60 @@
    "num_turns": null,
    "ai_seconds": 59.0,
    "denials": 0
+  },
+  {
+   "n": 8,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T11:51:48+00:00",
+   "finished": "2026-12-08T11:52:56+00:00",
+   "seconds": 68.0,
+   "outcome": "ok",
+   "message": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
+   "log": "08-tunable-20261208-115148",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7304,
+     "staged_sha256": "62bf3daf015161007b40ed6dea4f6a429b58fdf89d9c8fe66d7e4c22b5e77895",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 86699,
+      "cached_input_tokens": 59008,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2910,
+      "reasoning_output_tokens": 2086
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 68.2,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 86699,
+    "cached_input_tokens": 59008,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 2910,
+    "reasoning_output_tokens": 2086
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 68.2,
+   "denials": 0
   }
  ],
  "lint": {
@@ -437,7 +491,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": false,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -447,7 +501,7 @@
   "plan": "p20261115-133917-184769",
   "title": "失效订单块(OB)反转为破位块(Breaker Block)的SMC过滤策略"
  },
- "updated": "2026-12-08T11:34:28+00:00",
+ "updated": "2026-12-08T11:52:56+00:00",
  "queued_step": null,
  "resume_state": "tunable_failed",
  "resume_note": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
