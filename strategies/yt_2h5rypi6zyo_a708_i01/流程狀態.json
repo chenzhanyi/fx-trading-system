@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_2h5rypi6zyo_a708_i01.md",
  "created": "2026-12-04T13:11:00+00:00",
- "state": "frozen",
- "state_note": "已凍結 v1",
- "last_step": null,
+ "state": "tunable_failed",
+ "state_note": "寫實現的代理無法只改參數處理：程式修改已交付，lint、verify 與逐筆成交比對待平台執行。",
+ "last_step": "tunable",
  "steps": [
   {
    "n": 1,
@@ -960,6 +960,98 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "16-freeze-20261208-073349"
+  },
+  {
+   "n": 17,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T11:20:14+00:00",
+   "finished": "2026-12-08T11:22:38+00:00",
+   "seconds": 144.0,
+   "outcome": "ok",
+   "message": "寫實現的代理無法只改參數處理：程式修改已交付，lint、verify 與逐筆成交比對待平台執行。",
+   "log": "17-tunable-20261208-112014",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 17323,
+     "staged_sha256": "87c338d62d9dbf8b4a246ec2df9c6e8cb16108c695ec7cc11b85b1a025700f13",
+     "archive_sha256": "667f343a48b324d45c8583e30c135281773f078bd96caaf56b74868c1b4039e1",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261204-161238.md",
+     "staged_size_bytes": 1096,
+     "staged_sha256": "681d6c1fe2132a79b79b5dc7418f7646244581acc622d0324b5c050c5d4ae9d6",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-060711.md",
+     "staged_size_bytes": 927,
+     "staged_sha256": "e64dbcbb3e382258a9bbd2098480025db6a0bfcfaca750e65d33b93bc2f66df1",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-061838.md",
+     "staged_size_bytes": 927,
+     "staged_sha256": "e64dbcbb3e382258a9bbd2098480025db6a0bfcfaca750e65d33b93bc2f66df1",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 55367,
+      "cached_input_tokens": 35072,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1380,
+      "reasoning_output_tokens": 739
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 37.4,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 288688,
+      "cached_input_tokens": 252032,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 4462,
+      "reasoning_output_tokens": 2751
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 106.3,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 344055,
+    "cached_input_tokens": 287104,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 5842,
+    "reasoning_output_tokens": 3490
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 143.7,
+   "denials": 0
   }
  ],
  "lint": {
@@ -1091,7 +1183,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 2,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -1127,10 +1219,10 @@
   "prepared_sha256": "87c338d62d9dbf8b4a246ec2df9c6e8cb16108c695ec7cc11b85b1a025700f13",
   "prepared_size_bytes": 17323
  },
- "updated": "2026-12-08T07:33:49+00:00",
+ "updated": "2026-12-08T11:22:38+00:00",
  "queued_step": null,
- "resume_state": "cancelled",
- "resume_note": "已取消",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "retry_plan_id": null,
  "running_step": null,
  "data_gap": null,
@@ -1144,5 +1236,7 @@
  "impl_fill_used": true,
  "mismatch_rounds": 1,
  "auto_next_at": null,
- "rule_fill_rounds": 2
+ "rule_fill_rounds": 2,
+ "tunable_blocked": null,
+ "tunable_migration": null
 }
