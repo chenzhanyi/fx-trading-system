@@ -7,7 +7,7 @@
  "source_file": "yt_qltq73btpba_a2c0_i03.md",
  "created": "2026-12-03T01:23:31+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v2（atr_period 10–20、line_lookback 90–150、min_touches 3–5、stop_atr 0.3–0.75、touch_atr 0.1–0.25），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -403,6 +403,84 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "08-freeze-20261208-063936"
+  },
+  {
+   "n": 9,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T19:43:13+00:00",
+   "finished": "2026-12-08T19:46:39+00:00",
+   "seconds": 206.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（atr_period 10–20、line_lookback 90–150、min_touches 3–5、stop_atr 0.3–0.75、touch_atr 0.1–0.25），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "09-tunable-20261208-194313",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 8251,
+     "staged_sha256": "955df9fb9341542ccf8572b9bcce59457335fbd58590aa1925bc69210648f3e1",
+     "archive_sha256": "b1c233998c5eea7613ff326bd3c6b2ff9d58d5d2427eee9e6133a0b977a7f01e",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261203-013058.md",
+     "staged_size_bytes": 734,
+     "staged_sha256": "cb1ca16f4739cec3f9a09f407ffb0b0b7a7a589b6d041d843763d47a5a04ddf4",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 87209,
+      "cached_input_tokens": 76672,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1699,
+      "reasoning_output_tokens": 1108
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 43.8,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 157824,
+      "cached_input_tokens": 120576,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2694,
+      "reasoning_output_tokens": 1840
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 66.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 245033,
+    "cached_input_tokens": 197248,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4393,
+    "reasoning_output_tokens": 2948
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 110.7,
+   "denials": 0
   }
  ],
  "lint": {
@@ -532,7 +610,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -568,10 +646,10 @@
   "prepared_sha256": "955df9fb9341542ccf8572b9bcce59457335fbd58590aa1925bc69210648f3e1",
   "prepared_size_bytes": 8251
  },
- "updated": "2026-12-08T06:39:36+00:00",
+ "updated": "2026-12-08T19:46:39+00:00",
  "queued_step": null,
- "resume_state": "review_mismatch",
- "resume_note": "7 筆不符合規則單",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "retry_plan_id": null,
  "running_step": null,
  "rerun_note": null,
@@ -581,5 +659,67 @@
  "auto_next_at": null,
  "manual_verify_range": null,
  "repair_pending_verify": false,
- "repair_verify_range": null
+ "repair_verify_range": null,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "fbfa24dd7b5b94e7f71137c790361f08ff5ec0deea0a17d4651f85d61416d562",
+  "from_code_sha256": "57a088963c1192628d7b13f0a0cba39988c4fd15924168997242a47882836b23",
+  "ranges": {
+   "atr_period": "10–20",
+   "line_lookback": "90–150",
+   "min_touches": "3–5",
+   "stop_atr": "0.3–0.75",
+   "touch_atr": "0.1–0.25"
+  },
+  "notes": {
+   "atr_period": "在 14 根 H4 的預設值兩側調整真實波幅的平均根數，涵蓋對近期波幅反應更快與更平滑的設定。",
+   "line_lookback": "以預設的約四個正常交易週為中心，在約三至五個交易週之間調整 H4 畫線視窗。",
+   "min_touches": "以第三次獨立觸線為最低門檻，保留訊號前至少兩次獨立觸線的要求，並比較提高到第四或第五次的設定。",
+   "stop_atr": "將硬止損偏移限制在 ATR 的 0.30 至 0.75 倍，沿用取整後仍須嚴格位於安全線背面的檢查。",
+   "touch_atr": "把容差限制在線的趨勢側，帶寬為 ATR 的 10% 至 25%，保留零刺穿條件。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": false,
+  "original_screening": {
+   "screened": false,
+   "validation_seen": false
+  },
+  "counts_toward_upgrade_limit": false,
+  "sheet_sha256": "6be14a0b3407a7c2bdf22115a51369c66b58bf610df1995a5a7f3f0a112e999d",
+  "code_sha256": "1f83455b4e36c32370b5b65df4bf8da7063a614dd5fd1e1e3c42672c4fe1369a",
+  "trades_sha256": "1360f1778f94c6ce7aefe0105a1f65626a23ece6513af574e44d71afe25d7ddf",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_qltq73btpba_a2c0_i03",
+  "symbol": "EURUSD",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "atr_period": "10–20",
+   "line_lookback": "90–150",
+   "min_touches": "3–5",
+   "stop_atr": "0.3–0.75",
+   "touch_atr": "0.1–0.25"
+  },
+  "validation_seen": false,
+  "reason_doc": null,
+  "reason_commit": null,
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_qltq73btpba_a2c0_i03/20261208T194358015658Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }

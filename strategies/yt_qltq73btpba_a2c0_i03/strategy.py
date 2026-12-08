@@ -15,6 +15,7 @@ DEFAULTS = {
     "min_touches": 3,
     "stop_atr": 0.5,
 }
+RANGES = {'line_lookback': (90, 150), 'atr_period': (10, 20), 'touch_atr': (0.1, 0.25), 'min_touches': (3, 5), 'stop_atr': (0.3, 0.75)}
 
 
 @dataclass(frozen=True)
@@ -94,12 +95,31 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if (isinstance(value, (bool, np.bool_))
-                    or not isinstance(value, (int, float, np.integer, np.floating))
-                    or value != DEFAULTS[name]):
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
         self.params = DEFAULTS.copy()
+        for name, value in params.items():
+            default = DEFAULTS[name]
+            bounds = RANGES.get(name)
+            is_switch = isinstance(default, bool)
+            if is_switch:
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須是布林值")
+            elif (isinstance(value, (bool, np.bool_))
+                  or not isinstance(value, (int, float, np.integer, np.floating))):
+                raise ValueError(f"{name} 必須是數值")
+
+            if bounds is None:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            lower, upper = bounds
+            if not is_switch and isinstance(lower, int) and isinstance(upper, int):
+                if not isinstance(value, (int, np.integer)):
+                    raise ValueError(f"{name} 必須是整數")
+                value = int(value)
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 與 {upper} 之間")
+            self.params[name] = value
         self.block_size = isqrt(self.params["line_lookback"])
         self.hull_blocks = {}
         self.ray_history = {1: {}, -1: {}}
@@ -351,3 +371,4 @@ class Strategy:
         # [P1] [P2] 回測設定提供每筆權益風險 2%，指令使用完整基礎倉位。
         return Open("long" if side == 1 else "short", stop=stop, target=None,
                     indicators=snapshot, size_factor=1)  # [E5] [X4]
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
