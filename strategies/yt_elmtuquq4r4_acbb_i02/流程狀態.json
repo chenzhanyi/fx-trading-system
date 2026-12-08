@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_elmtuquq4r4_acbb_i02.md",
  "created": "2026-12-01T23:57:35+00:00",
- "state": "frozen",
- "state_note": "已凍結 v1",
- "last_step": null,
+ "state": "tunable_failed",
+ "state_note": "參數 wick_body_ratio 是整數參數，範圍兩端也要寫整數",
+ "last_step": "tunable",
  "steps": [
   {
    "n": 1,
@@ -442,6 +442,74 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "09-freeze-20261208-074152"
+  },
+  {
+   "n": 10,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T11:58:45+00:00",
+   "finished": "2026-12-08T11:59:40+00:00",
+   "seconds": 55.0,
+   "outcome": "ok",
+   "message": "參數 wick_body_ratio 是整數參數，範圍兩端也要寫整數",
+   "log": "10-tunable-20261208-115845",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 12960,
+     "staged_sha256": "07d29596df7c2a4260cc2f21cf4dee9e24be7ba8c12d3587a7770726bdc82f9a",
+     "archive_sha256": "8068d552b3b7d9f906563589ea624fe8ff1110f877ff1de84084a3a5f4368269",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261202-000504.md",
+     "staged_size_bytes": 888,
+     "staged_sha256": "18e405d3cdc41bc9560d4a3721afa38104aaa0d4765a972f4fa68ed57a226c9a",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-054642.md",
+     "staged_size_bytes": 890,
+     "staged_sha256": "f1bbee716701de3d3f1e5d92bdb4603f59029f7da2e1a7750270b5ef12e6b89a",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 55155,
+      "cached_input_tokens": 45824,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2312,
+      "reasoning_output_tokens": 1483
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 54.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 55155,
+    "cached_input_tokens": 45824,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 2312,
+    "reasoning_output_tokens": 1483
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 54.9,
+   "denials": 0
   }
  ],
  "lint": {
@@ -563,10 +631,10 @@
   "prepared_sha256": "07d29596df7c2a4260cc2f21cf4dee9e24be7ba8c12d3587a7770726bdc82f9a",
   "prepared_size_bytes": 12960
  },
- "updated": "2026-12-08T07:41:52+00:00",
+ "updated": "2026-12-08T11:59:40+00:00",
  "queued_step": null,
- "resume_state": "cancelled",
- "resume_note": "已取消，子程序已停止並回收；可從這一步重跑\n校驗已取消：停在「截斷測試」（truncation）階段，該階段已進行約 33 秒。\n已完成階段耗時：格式檢查（lint）0.0 秒；準備數據（prepare）0.6 秒；參數檢查（parameter_checks）0.0 秒；第一次完整回測（full_run_1）16.3 秒；選截斷點（cut_points）5.5 秒；第二次完整回測（兼截斷基線）（full_run_2）13.9 秒。\n輸出尾段：\nPROGRESS phase=verify stage=lint event=end elapsed_seconds=0.000\nPROGRESS phase=verify stage=prepare event=start\nPROGRESS phase=verify stage=prepare event=end elapsed_seconds=0.573\n校驗 yt_elmtuquq4r4_acbb_i02：EURUSD H4，2017-01-01 ~ 2020-01-01（不含）\nPROGRESS phase=verify stage=parameter_checks event=start\n  通過：參數表每個參數取允許範圍兩端都能構造策略——全部 10 個參數、10 種取值都正常\n  通過：超出允許範圍的參數在構造時被拒絕——全部被拒\nPROGRESS phase=verify stage=parameter_checks event=end elapsed_seconds=0.001\nPROGRESS phase=verify stage=full_run_1 event=start\nPROGRESS phase=verify stage=full_run_1 event=end elapsed_seconds=16.263\nPROGRESS phase=verify stage=cut_points event=start\nPROGRESS phase=verify stage=cut_points event=end elapsed_seconds=5.510\nPROGRESS phase=verify stage=full_run_2 event=start\nPROGRESS phase=verify stage=full_run_2 event=end elapsed_seconds=13.943\n  通過：重跑兩次成交逐筆相同——兩次都是 0 筆成交、0 條被拒指令\nPROGRESS phase=verify stage=truncation event=start\nPROGRESS phase=truncation cut_index=1 cut_total=6 cut_time=2017-06-06T05:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=1 cut_total=6 cut_time=2017-06-06T05:00:00+00:00 event=end elapsed_seconds=2.302 passed=true\nPROGRESS phase=truncation cut_index=2 cut_total=6 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=2 cut_total=6 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=8.798 passed=true\nPROGRESS phase=truncation cut_index=3 cut_total=6 cut_time=2018-04-16T00:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=3 cut_total=6 cut_time=2018-04-16T00:59:00+00:00 event=end elapsed_seconds=8.387 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=6 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=6 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=10.670 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=6 cut_time=2019-02-21T22:01:00+00:00 event=start",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "retry_plan_id": null,
  "running_step": null,
  "rerun_note": null,
@@ -576,5 +644,6 @@
  "rule_fill_rounds": 1,
  "auto_next_at": null,
  "data_gap": null,
- "gap_reasons": []
+ "gap_reasons": [],
+ "tunable_blocked": null
 }
