@@ -19,6 +19,7 @@ DEFAULTS = {
     "stop_atr_mult": 1.0,
     "size_factor": 1.0,
 }
+RANGES = {'atr_period': (14, 26), 'ma_gap_atr': (0.75, 1.25), 'ma_period': (16, 24), 'size_factor': (0.5, 1.0), 'stop_atr_mult': (0.75, 1.25), 'swing_side': (1, 3), 'trend_bars': (10, 20)}
 
 
 def closing_averages(close_prices, period):
@@ -71,21 +72,33 @@ class Strategy:
         unknown = params.keys() - DEFAULTS.keys()
         if unknown:
             raise ValueError(f"未知參數：{sorted(unknown)}")
-        for name, value in params.items():
-            if (
-                isinstance(value, bool)
-                or not isinstance(value, (int, float))
-                or value != DEFAULTS[name]
-            ):
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
+        values = {**DEFAULTS, **params}
+        for name, value in values.items():
+            default = DEFAULTS[name]
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須是布林值")
+            elif isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{name} 必須是數值")
 
-        self.ma_period = DEFAULTS["ma_period"]  # [D1]
-        self.trend_bars = DEFAULTS["trend_bars"]
-        self.swing_side = DEFAULTS["swing_side"]
-        self.atr_period = DEFAULTS["atr_period"]
-        self.ma_gap_atr = DEFAULTS["ma_gap_atr"]
-        self.stop_atr_mult = DEFAULTS["stop_atr_mult"]
-        self.size_factor = DEFAULTS["size_factor"]
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            lower, upper = RANGES[name]
+            if isinstance(lower, int) and isinstance(upper, int) and not isinstance(value, int):
+                raise ValueError(f"{name} 必須是整數")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須在 {lower} 到 {upper} 之間")
+
+        self.ma_period = values["ma_period"]  # [D1]
+        self.trend_bars = values["trend_bars"]
+        self.swing_side = values["swing_side"]
+        self.atr_period = values["atr_period"]
+        self.ma_gap_atr = values["ma_gap_atr"]
+        self.stop_atr_mult = values["stop_atr_mult"]
+        self.size_factor = values["size_factor"]
         self.lookback = max(
             self.ma_period + self.trend_bars - 1,
             self.atr_period + 2,
@@ -245,3 +258,4 @@ class Strategy:
             indicators=snapshot,
             size_factor=self.size_factor,  # [P1]
         )
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
