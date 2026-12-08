@@ -1,0 +1,62 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T22:43:44.677426+00:00",
+  "development_only": true,
+  "family_id": "main_s8ixj6njuc0_i02_60e912e87cbf",
+  "from_code_sha256": "e2fd82cf35908293eff40acf7a32e533ea41877416b3c5e8b6213f95ceca0d2b",
+  "from_frozen_at": "2026-12-02T11:18:58.340092+00:00",
+  "from_sheet_sha256": "0c5ba94a19aea7f45a02a2bfd0f13608c1d4d68a19f1b296fcff410ce4134a69",
+  "from_strategy_code": "yt_s8ixj6njuc0_03fb_i02",
+  "from_version": 1,
+  "from_version_id": "yt_s8ixj6njuc0_03fb_i02:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "e2fd82cf35908293eff40acf7a32e533ea41877416b3c5e8b6213f95ceca0d2b",
+    "from_kind": "A",
+    "from_sheet_sha256": "0c5ba94a19aea7f45a02a2bfd0f13608c1d4d68a19f1b296fcff410ce4134a69",
+    "from_version": 1,
+    "notes": {
+      "atr_period": "以 14 根 H4 為基準，涵蓋對近期波幅反應更快及更平滑的平均窗口。",
+      "compression_atr": "以 0.8 倍 ATR 為基準調整入場與出場共用的壓縮上限，與擴張範圍保有間隔。",
+      "cross_window": "涵蓋僅在交叉當根確認，以及允許交叉後最多四根 H4 湊齊入場條件。",
+      "expansion_atr": "以 1.5 倍 ATR 為基準調整確認擴張所需的間距，下限高於壓縮係數上限。",
+      "fast": "以原文的 50 根 H4 為中心調整快線反應速度，上限仍比慢線下限少 30 根。",
+      "proximity_atr": "以半個 ATR 為基準調整收盤與快線的距離上限，最大仍為四分之三個 ATR。",
+      "size_factor": "允許使用一半至全部基礎倉位，符合引擎的倉位縮放上限。",
+      "slope_lookback": "以兩至五根 H4 的線值位移判斷斜率，保留雙線同向的短期確認。",
+      "slow": "以原文的 100 根 H4 為中心調整慢線平滑程度，維持兩條均線的週期差距。",
+      "stop_atr": "以半個 ATR 為基準調整止損緩衝，所有取值都將止損置於雙線外側。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "4a906294548904d39f33301827ab719f70aeea593a468f1dbe23c66367672c90",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "atr_period": "10–20",
+      "compression_atr": "0.5–1.0",
+      "cross_window": "1–5",
+      "expansion_atr": "1.2–2.0",
+      "fast": "40–60",
+      "proximity_atr": "0.25–0.75",
+      "size_factor": "0.5–1.0",
+      "slope_lookback": "2–5",
+      "slow": "90–110",
+      "stop_atr": "0.25–0.75"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_s8ixj6njuc0_03fb_i02:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：atr_period=10–20、compression_atr=0.5–1.0、cross_window=1–5、expansion_atr=1.2–2.0、fast=40–60、proximity_atr=0.25–0.75、size_factor=0.5–1.0、slope_lookback=2–5、slow=90–110、stop_atr=0.25–0.75；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（size_factor 1.0，數值不變）"
+}
