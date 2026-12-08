@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_td5tjsqdckw_e2d9_i03.md",
  "created": "2026-12-03T15:20:23+00:00",
- "state": "impl_blocked",
- "state_note": "規則單有 1 處需要澄清",
- "last_step": "impl",
+ "state": "cancelled",
+ "state_note": "已取消",
+ "last_step": "ruling",
  "steps": [
   {
    "n": 1,
@@ -235,6 +235,75 @@
     "params_sha256": "33cdd456a057e328201e896e54f3639fe2f541a5886bdcdeef9749a3a2bd84e7",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 5,
+   "step": "ruling",
+   "label": "併入裁定",
+   "started": "2026-12-08T06:18:48+00:00",
+   "finished": "2026-12-08T06:18:50+00:00",
+   "seconds": 2.0,
+   "outcome": "cancelled",
+   "message": "已取消",
+   "log": "05-ruling-20261208-061848",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 14637,
+     "staged_sha256": "2047e5883fe8d9393ad0b5a2443d62f89e845282b2fecb477c0b5e997a97bf59",
+     "archive_sha256": "2942290b7d850a0f063477d300211c7e23df26944a06f54d3219194114a91060",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261203-152852.md",
+     "staged_size_bytes": 756,
+     "staged_sha256": "f50a6cbd297e9b1ad3e2a8334e751477abba780bbf9180adb6ac43974efdad3c",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-061846.md",
+     "staged_size_bytes": 951,
+     "staged_sha256": "b5b88ffe56dacd276165f18d436ee780763c2d45ac279459ab662ec3c9ed7719",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-061848.md",
+     "staged_size_bytes": 951,
+     "staged_sha256": "b5b88ffe56dacd276165f18d436ee780763c2d45ac279459ab662ec3c9ed7719",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "cancelled",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 1.2,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1.2,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "de974076584c2bbc254dcca486aa67771c3ff8b2cf96d05f166478fc26b0222e",
+    "code_sha256": null,
+    "params_sha256": "33cdd456a057e328201e896e54f3639fe2f541a5886bdcdeef9749a3a2bd84e7",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -301,14 +370,16 @@
   "prepared_sha256": "2047e5883fe8d9393ad0b5a2443d62f89e845282b2fecb477c0b5e997a97bf59",
   "prepared_size_bytes": 14637
  },
- "updated": "2026-12-03T15:33:08+00:00",
+ "updated": "2026-12-08T06:18:50+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "retry_plan_id": "p20261202-235351-886543",
+ "resume_state": "impl_blocked",
+ "resume_note": "規則單有 1 處需要澄清；已取消排隊",
+ "retry_plan_id": null,
  "running_step": null,
  "rerun_note": null,
- "pending_ruling": "裁定-20261203-152852.md",
- "pending_extra": "- D9「首觸後，做多收盤嚴格高於推進界限、做空收盤嚴格低於推進界限」的終止條件，應從首觸根收盤起檢查，還是從首觸根的下一根 H4 起檢查？前者會在首觸根收越界限時，判定完當根信號就終止候選；後者仍容許下一根出現入場信號。",
- "impl_fill_used": true
+ "pending_ruling": "裁定-20261208-061848.md",
+ "pending_extra": "- D13 規定終止區的收盤失效檢查持續到「買壓或賣壓確認根為止」，E5 則規定送出開倉指令才消耗候選。若雙底首次出現合格買壓時仍有持倉，之後在同一次回踩內已空倉，又出現一根合格買壓，應採哪一種做法？（A）同一組雙底只在首次買壓根發出保守型訊號，錯過即結束該型態的判定。（B）後續合格買壓可以重新觸發保守型訊號，期間持續逐根檢查終止區是否失效。雙頂同理。",
+ "impl_fill_used": true,
+ "rule_fill_rounds": 2,
+ "auto_next_at": null
 }
