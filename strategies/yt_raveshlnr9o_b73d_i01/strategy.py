@@ -16,6 +16,13 @@ DEFAULTS = {
     "atr_multiplier": 1,
     "size_factor": 1,
 }
+RANGES = {
+    "channel_period": (20, 20),
+    "swing_side_bars": (2, 2),
+    "atr_period": (14, 14),
+    "atr_multiplier": (1, 1),
+    "size_factor": (1, 1),
+}
 
 UNAVAILABLE_CHANNEL = (np.nan, np.nan, np.nan)
 
@@ -62,36 +69,45 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}，收到 {value!r}")
+        values = {**DEFAULTS, **params}
+        for name, (minimum, maximum) in RANGES.items():
+            value = values[name]
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not minimum <= value <= maximum):
+                raise ValueError(f"{name} 固定為 {minimum}，收到 {value!r}")
 
-        self.channel_period = DEFAULTS["channel_period"]
-        self.swing_side = DEFAULTS["swing_side_bars"]
-        self.atr_period = DEFAULTS["atr_period"]
-        self.atr_multiplier = DEFAULTS["atr_multiplier"]
-        self.size_factor = DEFAULTS["size_factor"]
+        self.channel_period = int(values["channel_period"])
+        self.swing_side = int(values["swing_side_bars"])
+        self.atr_period = int(values["atr_period"])
+        self.atr_multiplier = values["atr_multiplier"]
+        self.size_factor = values["size_factor"]
         self.last_close_time = None
         self.entry_channel = UNAVAILABLE_CHANNEL
         self.previous_position = None
         self.swing_high = None
         self.swing_low = None
         self.atr_previous_close = None
+        self.atr_run_start = None
+        self.atr_seed_end = None
         self.atr_seed_count = 0
         self.atr_seed_sum = 0.0
         self.atr_value = np.nan
 
-    def advance_atr(self, high, low, close):
+    def advance_atr(self, high, low, close, close_time):
         # [D5] 逐根保留 Wilder 狀態。非有限 HLC 重置，重啟首根的 TR 用高低差。
         if not (isfinite(high) and isfinite(low) and isfinite(close)):
             self.atr_previous_close = None
+            self.atr_run_start = None
+            self.atr_seed_end = None
             self.atr_seed_count = 0
             self.atr_seed_sum = 0.0
             self.atr_value = np.nan
-            return
+            return np.nan
 
         tr = high - low
-        if self.atr_previous_close is not None:
+        if self.atr_previous_close is None:
+            self.atr_run_start = close_time
+        else:
             tr = max(tr, abs(high - self.atr_previous_close), abs(low - self.atr_previous_close))
         self.atr_previous_close = close
         if self.atr_seed_count < self.atr_period:
@@ -99,8 +115,10 @@ class Strategy:
             self.atr_seed_sum += tr
             if self.atr_seed_count == self.atr_period:
                 self.atr_value = self.atr_seed_sum / self.atr_period
+                self.atr_seed_end = close_time
         else:
             self.atr_value = (self.atr_value * (self.atr_period - 1) + tr) / self.atr_period
+        return tr
 
     def on_bar(self, ctx):
         # [D2] 僅在 EURUSD 的 D1 收盤判定。
@@ -114,13 +132,13 @@ class Strategy:
         if times[-1] != ctx.now.to_datetime64():
             return None
 
-        start = 0 if self.last_close_time is None else times.searchsorted(self.last_close_time, side="right")
+        first_decision = self.last_close_time is None
+        start = 0 if first_decision else times.searchsorted(self.last_close_time, side="right")
         if start == len(times):
             return None
         previous_bar_seen = len(times) > 1 and self.last_close_time == times[-2]
         prior_entry = self.entry_channel if previous_bar_seen else UNAVAILABLE_CHANNEL
         prior_position = self.previous_position if previous_bar_seen else None
-        self.last_close_time = times[-1]
 
         bid_high, ask_high, bid_low, ask_low, bid_close, ask_close = (
             bars[column].to_numpy(dtype=float, na_value=np.nan)
@@ -130,9 +148,11 @@ class Strategy:
         low = (bid_low + ask_low) / 2
         close = (bid_close + ask_close) / 2
 
-        for index in range(start, len(times)):  # [D5] 依時序處理新見到的已收盤 D1。
+        # [D5] 啟動窗口截至首次判定的收盤根。其後只納入新收盤的 D1。
+        atr_start = max(0, len(times) - self.atr_period) if first_decision else start
+        for index in range(atr_start, len(times)):
             atr_prev = self.atr_value
-            self.advance_atr(high[index], low[index], close[index])
+            atr_tr = self.advance_atr(high[index], low[index], close[index], times[index])
 
         round_price = ctx.round_price
         side = self.swing_side
@@ -150,6 +170,7 @@ class Strategy:
         self.entry_channel = channel_at(upper, lower, -2)  # [D3] 排除當前根。
         position = ctx.position
         self.previous_position = position
+        self.last_close_time = times[-1]
         if position is not None:  # [S3] [E4]
             if position.entry_time >= ctx.now:  # [S4]
                 return None
@@ -161,9 +182,9 @@ class Strategy:
         if ctx.order is not None or len(times) <= self.channel_period:  # [E4] [D3]
             return None
         earliest_center = times[-(self.channel_period + 1) + side]  # [D4] 左側也須落在入場窗口內。
-        return self.enter(round_price, close, prior_entry, earliest_center, atr_prev)
+        return self.enter(round_price, close, prior_entry, earliest_center, atr_prev, atr_tr)
 
-    def enter(self, round_price, close, prior_entry, earliest_center, atr_prev):
+    def enter(self, round_price, close, prior_entry, earliest_center, atr_prev, atr_tr):
         upper, lower, mid = self.entry_channel
         if not (isfinite(close[-1]) and isfinite(mid)):  # [E3] [D3]
             return None
@@ -194,8 +215,12 @@ class Strategy:
         snapshot = {
             "atr": float(self.atr_value),
             "atr_prev": float(atr_prev) if isfinite(atr_prev) else None,
+            "atr_tr": float(atr_tr),
             "atr_method": "wilder",
             "atr_seed": "mean_tr_first_high_minus_low_restart_on_nonfinite_hlc",
+            "atr_seed_start_time": np.datetime_as_string(self.atr_run_start, timezone="UTC"),
+            "atr_seed_end_time": np.datetime_as_string(self.atr_seed_end, timezone="UTC"),
+            "atr_seed_value": float(self.atr_seed_sum / self.atr_period),
             "initial_stop": stop,
         }
         record_price(snapshot, "close", close_pair)
@@ -244,3 +269,4 @@ class Strategy:
             record_price(snapshot, "close_prev", price_pair(round_price, side_close[-2]))
             return Close("收盤觸及候選中軌止損", indicators=snapshot)  # [X2]
         return Modify(stop=mid)  # [S4]
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c

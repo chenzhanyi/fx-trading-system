@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_raveshlnr9o_b73d_i01.md",
  "created": "2026-12-01T14:22:48+00:00",
- "state": "cancelled",
- "state_note": "已取消",
- "last_step": "impl",
+ "state": "running",
+ "state_note": "格式檢查、校驗通過，29 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -347,6 +347,58 @@
     "params_sha256": "7dc3b74e7e73893f15d60a1b32e3ac8da8f3fd25ed7507b19f548f2d87b2c32c",
     "verify_record_sha256": "e6415fdeff99e6695b365997f5d82c785d833f175fefa26a596fe4d71a852f06"
    }
+  },
+  {
+   "n": 7,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-08T08:32:30+00:00",
+   "finished": "2026-12-08T08:35:52+00:00",
+   "seconds": 202.0,
+   "outcome": "ok",
+   "message": "格式檢查、校驗通過，29 筆成交",
+   "log": "07-impl-20261208-083230",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 362702,
+      "cached_input_tokens": 306816,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 7118,
+      "reasoning_output_tokens": 4473
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 161.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 362702,
+    "cached_input_tokens": 306816,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 7118,
+    "reasoning_output_tokens": 4473
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 161.5,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "0848a4e7a0db8d86ff0899ee9b91877ac49e492c8d150dd7d962de35e1b8dd0d",
+    "code_sha256": "db3c06cd913b4c2951775e8dafa6abf6cfce8196e8db14adfdccba100f01b84c",
+    "params_sha256": "7dc3b74e7e73893f15d60a1b32e3ac8da8f3fd25ed7507b19f548f2d87b2c32c",
+    "verify_record_sha256": "a06bfb75684087381a31ce5bb5e9db4b06084bb916bd3ea20d4337987a73b733",
+    "result_sha256": "3b602e7c0304c44f8e4b2381a63f9befa5376cf5235b9e83ba2524fd4947ea57"
+   }
   }
  ],
  "lint": {
@@ -363,8 +415,12 @@
   "passed": true,
   "n_trades": 29,
   "zero_trades": false,
-  "text": "PROGRESS phase=truncation cut_index=3 cut_total=11 cut_time=2017-09-27T21:00:00+00:00 event=end elapsed_seconds=1.145 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=1.291 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T20:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T20:59:00+00:00 event=end elapsed_seconds=1.946 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=2.654 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-21T21:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-21T21:00:00+00:00 event=end elapsed_seconds=2.783 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T22:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T22:01:00+00:00 event=end elapsed_seconds=3.229 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=3.854 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-09-02T21:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-09-02T21:00:00+00:00 event=end elapsed_seconds=3.912 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-12T22:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-12T22:00:00+00:00 event=end elapsed_seconds=4.356 passed=true\n  通過：截斷測試——11 個截斷點全部一致（其中 8 個切在持倉中、5 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=27.072\n  通過：試跑成交數——29 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.001\n結論：全部通過。共 29 筆成交（多 14、空 15），出場原因：策略平倉、止損。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_raveshlnr9o_b73d_i01/校驗記錄.json",
+  "text": "PROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=1.253 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T20:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T20:59:00+00:00 event=end elapsed_seconds=1.911 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=2.517 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-21T21:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-21T21:00:00+00:00 event=end elapsed_seconds=2.581 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T22:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T22:01:00+00:00 event=end elapsed_seconds=3.045 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=3.720 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-09-02T21:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-09-02T21:00:00+00:00 event=end elapsed_seconds=3.934 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-12T22:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-12T22:00:00+00:00 event=end elapsed_seconds=4.308 passed=true\n  通過：截斷測試——11 個截斷點全部一致（其中 8 個切在持倉中、5 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=26.218\n  通過：試跑成交數——29 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.002\n校驗基礎倉位為每筆風險 1.0%（平台預設）。\n結論：全部通過。共 29 筆成交（多 14、空 15），出場原因：策略平倉、止損。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_raveshlnr9o_b73d_i01/校驗記錄.json",
   "outcome": "completed",
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  },
   "checks": [
    {
     "name": "參數表每個參數取允許範圍兩端都能構造策略",
@@ -398,56 +454,7 @@
   ]
  },
  "blocked_issues": [],
- "review": {
-  "report": "抽查報告-20261202-103713.md",
-  "sample": "抽查-v1-20261202-103645.md",
-  "verdicts": [
-   {
-    "trade": "2",
-    "verdict": "不符合",
-    "reason": "D5 重算 ATR 後，S1 初始止損應為 1.091349153242，成交記錄為 1.09137366。"
-   },
-   {
-    "trade": "3",
-    "verdict": "不符合",
-    "reason": "D5 重算 ATR 後，S2 初始止損應為 1.044519315497，成交記錄為 1.04451415。"
-   },
-   {
-    "trade": "17",
-    "verdict": "符合",
-    "reason": "入場、初始止損與手數一致，首個持倉 D1 收盤符合 X2，於週末後首根 M1 市價全平。"
-   },
-   {
-    "trade": "21",
-    "verdict": "符合",
-    "reason": "入場、初始止損、手數與一次改損一致，首根觸發 M1 以 1.12981 止損。"
-   },
-   {
-    "trade": "23",
-    "verdict": "符合",
-    "reason": "入場、初始止損、手數與一次改損一致，首根觸發 M1 以 1.122745 止損。"
-   },
-   {
-    "trade": "24",
-    "verdict": "符合",
-    "reason": "入場、初始止損、手數與四次改損一致，首根觸發 M1 以 1.1286125 止損。"
-   },
-   {
-    "trade": "27",
-    "verdict": "符合",
-    "reason": "入場、初始止損、手數與三次改損一致，最後一根附件 M1 首次觸發止損，成交價為 1.099435。"
-   }
-  ],
-  "overall": "7 筆中 5 筆符合、2 筆不符合。成交 2、3 的初始止損偏差帶入第一次改單的舊止損欄位，兩筆最終出場均與重算一致。",
-  "calculation": {
-   "state": "ok",
-   "sha256": "e0877ac69125b51b6e4a2c613e419ac837b7b5c77c142784b672faf63424d949",
-   "returncode": 0,
-   "duration_s": 0.574,
-   "stdout_sha256": "c5112ed8034748f47c53d9aa0fa44d17075ccbf02a9aa3603bb20c95431ab7f2",
-   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-  }
- },
+ "review": null,
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -497,12 +504,12 @@
   "prepared_sha256": "11af420e48297286cae82da20b5e337a687df956ff5cde6b4e6030da0f400adf",
   "prepared_size_bytes": 12611
  },
- "updated": "2026-12-08T06:18:47+00:00",
+ "updated": "2026-12-08T08:35:52+00:00",
  "queued_step": null,
- "resume_state": "review_mismatch",
- "resume_note": "2 筆不符合規則單；已取消排隊",
- "running_step": null,
- "rerun_note": "抽查發現不符合規則單的成交：\n- 第 2 筆：D5 重算 ATR 後，S1 初始止損應為 1.091349153242，成交記錄為 1.09137366。\n- 第 3 筆：D5 重算 ATR 後，S2 初始止損應為 1.044519315497，成交記錄為 1.04451415。",
+ "resume_state": "cancelled",
+ "resume_note": "已取消",
+ "running_step": "review",
+ "rerun_note": null,
  "mismatch_rounds": 2,
  "auto_next_at": null
 }
