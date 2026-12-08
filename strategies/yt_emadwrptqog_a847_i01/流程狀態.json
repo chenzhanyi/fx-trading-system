@@ -7,7 +7,7 @@
  "source_file": "yt_emadwrptqog_a847_i01.md",
  "created": "2026-12-02T04:39:22+00:00",
  "state": "tunable_failed",
- "state_note": "參數 size_fraction 是整數參數，範圍兩端也要寫整數",
+ "state_note": "lint 有錯誤：size_fraction 的預設值是整數，允許範圍兩端也要寫整數",
  "last_step": "tunable",
  "steps": [
   {
@@ -308,6 +308,77 @@
    "num_turns": null,
    "ai_seconds": 57.4,
    "denials": 0
+  },
+  {
+   "n": 7,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T12:53:58+00:00",
+   "finished": "2026-12-08T12:55:33+00:00",
+   "seconds": 95.0,
+   "outcome": "ok",
+   "message": "lint 有錯誤：size_fraction 的預設值是整數，允許範圍兩端也要寫整數",
+   "log": "07-tunable-20261208-125358",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 6363,
+     "staged_sha256": "057b05fc3672c2feb1cd0157277a4d95557c26ae9fcbef942e97fad35ed5c060",
+     "archive_sha256": "c98771ad2d870649bee47e7122d4faaa03e2883f7db5eea3a09a81144eb89cea",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 52741,
+      "cached_input_tokens": 35072,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1270,
+      "reasoning_output_tokens": 663
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 35.0,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 126916,
+      "cached_input_tokens": 72320,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2156,
+      "reasoning_output_tokens": 1205
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 59.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 179657,
+    "cached_input_tokens": 107392,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3426,
+    "reasoning_output_tokens": 1868
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 94.6,
+   "denials": 0
   }
  ],
  "lint": {
@@ -424,7 +495,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -460,13 +531,14 @@
   "prepared_sha256": "057b05fc3672c2feb1cd0157277a4d95557c26ae9fcbef942e97fad35ed5c060",
   "prepared_size_bytes": 6363
  },
- "updated": "2026-12-08T12:09:11+00:00",
+ "updated": "2026-12-08T12:55:33+00:00",
  "queued_step": null,
- "resume_state": "tunable_failed",
- "resume_note": "參數 size_fraction 是整數參數，範圍兩端也要寫整數",
+ "resume_state": "interrupted",
+ "resume_note": "平台重啟時這一步還在排隊中，已中斷；可從「轉調參」重跑",
  "retry_plan_id": null,
  "running_step": null,
  "rerun_note": null,
  "auto_next_at": null,
- "tunable_blocked": null
+ "tunable_blocked": null,
+ "tunable_migration": null
 }
