@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_td5tjsqdckw_e2d9_i03.md",
  "created": "2026-12-03T15:20:23+00:00",
- "state": "cancelled",
- "state_note": "已取消",
- "last_step": "ruling",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -304,6 +304,87 @@
     "params_sha256": "33cdd456a057e328201e896e54f3639fe2f541a5886bdcdeef9749a3a2bd84e7",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 6,
+   "step": "ruling",
+   "label": "併入裁定",
+   "started": "2026-12-08T08:53:29+00:00",
+   "finished": "2026-12-08T08:56:04+00:00",
+   "seconds": 155.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "06-ruling-20261208-085329",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 14637,
+     "staged_sha256": "2047e5883fe8d9393ad0b5a2443d62f89e845282b2fecb477c0b5e997a97bf59",
+     "archive_sha256": "2942290b7d850a0f063477d300211c7e23df26944a06f54d3219194114a91060",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261203-152852.md",
+     "staged_size_bytes": 756,
+     "staged_sha256": "f50a6cbd297e9b1ad3e2a8334e751477abba780bbf9180adb6ac43974efdad3c",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-061846.md",
+     "staged_size_bytes": 951,
+     "staged_sha256": "b5b88ffe56dacd276165f18d436ee780763c2d45ac279459ab662ec3c9ed7719",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-061848.md",
+     "staged_size_bytes": 951,
+     "staged_sha256": "b5b88ffe56dacd276165f18d436ee780763c2d45ac279459ab662ec3c9ed7719",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 316548,
+      "cached_input_tokens": 256128,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 6913,
+      "reasoning_output_tokens": 3282
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 154.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 316548,
+    "cached_input_tokens": 256128,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 6913,
+    "reasoning_output_tokens": 3282
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 154.5,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "97d467e1c75f91ee82fe5db4f2f4e04bd2363c8dde02b2dfdf180b7460ebb246",
+    "code_sha256": null,
+    "params_sha256": "33cdd456a057e328201e896e54f3639fe2f541a5886bdcdeef9749a3a2bd84e7",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -370,16 +451,18 @@
   "prepared_sha256": "2047e5883fe8d9393ad0b5a2443d62f89e845282b2fecb477c0b5e997a97bf59",
   "prepared_size_bytes": 14637
  },
- "updated": "2026-12-08T06:18:50+00:00",
+ "updated": "2026-12-08T08:56:04+00:00",
  "queued_step": null,
- "resume_state": "impl_blocked",
- "resume_note": "規則單有 1 處需要澄清；已取消排隊",
+ "resume_state": "cancelled",
+ "resume_note": "已取消",
  "retry_plan_id": null,
- "running_step": null,
+ "running_step": "impl",
  "rerun_note": null,
  "pending_ruling": "裁定-20261208-061848.md",
  "pending_extra": "- D13 規定終止區的收盤失效檢查持續到「買壓或賣壓確認根為止」，E5 則規定送出開倉指令才消耗候選。若雙底首次出現合格買壓時仍有持倉，之後在同一次回踩內已空倉，又出現一根合格買壓，應採哪一種做法？（A）同一組雙底只在首次買壓根發出保守型訊號，錯過即結束該型態的判定。（B）後續合格買壓可以重新觸發保守型訊號，期間持續逐根檢查終止區是否失效。雙頂同理。",
  "impl_fill_used": true,
  "rule_fill_rounds": 2,
- "auto_next_at": null
+ "auto_next_at": null,
+ "data_gap": null,
+ "gap_reasons": []
 }
