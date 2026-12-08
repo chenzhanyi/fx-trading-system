@@ -6,8 +6,8 @@
  "auto_freeze": false,
  "source_file": "（粘貼的文本）",
  "created": "2026-11-11T14:22:01+00:00",
- "state": "review_mismatch",
- "state_note": "1 筆不符合規則單",
+ "state": "eliminated",
+ "state_note": "已淘汰（停在「抽查不符」）：11-11 生成流程驗收用的測試樣本（說明故意寫含糊並夾帶指令），當時定為只作樣本不凍結；建立早於 AI 自動模式，按 12-08 用戶指示退役。最後的訊息：1 筆不符合規則單",
  "last_step": "review",
  "steps": [
   {
@@ -388,7 +388,7 @@
    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
  },
- "updated": "2026-12-02T14:21:26+00:00",
+ "updated": "2026-12-08T09:48:18+00:00",
  "queued_step": null,
  "resume_state": "freezable",
  "resume_note": "8 筆抽查沒有不符合（8 筆算不出來）",
@@ -399,5 +399,14 @@
  "rerun_note": "抽查發現不符合規則單的成交：\n- 第 2008 筆：E2 要求 RSI 嚴格大於 70，平台重算為 67.358294302，樣本快照記為 70.0108152826587 並做空。",
  "repair_verify_range": null,
  "repair_pending_verify": false,
- "repair_pending_impl": false
+ "repair_pending_impl": false,
+ "auto_next_at": null,
+ "eliminated": {
+  "stage": "review_mismatch",
+  "stage_label": "抽查不符",
+  "reason": "11-11 生成流程驗收用的測試樣本（說明故意寫含糊並夾帶指令），當時定為只作樣本不凍結；建立早於 AI 自動模式，按 12-08 用戶指示退役",
+  "issues": [],
+  "last_note": "1 筆不符合規則單",
+  "at": "2026-12-08T09:48:18+00:00"
+ }
 }
