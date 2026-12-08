@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_fjxg1_dgzyu_4bdf_i01.md",
  "created": "2026-12-04T11:35:37+00:00",
- "state": "frozen",
- "state_note": "已凍結 v1",
- "last_step": null,
+ "state": "tunable_failed",
+ "state_note": "寫實現的代理無法只改參數處理：參數處理已完成，lint、verify 和預設參數逐筆成交核對仍待平台執行。",
+ "last_step": "tunable",
  "steps": [
   {
    "n": 1,
@@ -201,6 +201,77 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "04-freeze-20261204-121053"
+  },
+  {
+   "n": 5,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T12:14:10+00:00",
+   "finished": "2026-12-08T12:17:08+00:00",
+   "seconds": 178.0,
+   "outcome": "ok",
+   "message": "寫實現的代理無法只改參數處理：參數處理已完成，lint、verify 和預設參數逐筆成交核對仍待平台執行。",
+   "log": "05-tunable-20261208-121410",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 15131,
+     "staged_sha256": "bebff8a1b0fd1d509cbe6267273146095cd1ff23fee9fbcb2b64365edd037030",
+     "archive_sha256": "f9e4d1b0319d7c44656b48c67a4e79d1fc2c4b6c9d6e40dd80a2f513b4008966",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 90953,
+      "cached_input_tokens": 53376,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 4412,
+      "reasoning_output_tokens": 3353
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 101.5,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 158150,
+      "cached_input_tokens": 132224,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2662,
+      "reasoning_output_tokens": 1647
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 67.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 249103,
+    "cached_input_tokens": 185600,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 7074,
+    "reasoning_output_tokens": 5000
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 169.4,
+   "denials": 0
   }
  ],
  "lint": {
@@ -343,13 +414,16 @@
   "prepared_sha256": "bebff8a1b0fd1d509cbe6267273146095cd1ff23fee9fbcb2b64365edd037030",
   "prepared_size_bytes": 15131
  },
- "updated": "2026-12-04T12:10:53+00:00",
+ "updated": "2026-12-08T12:17:08+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "retry_plan_id": "p20261204-113537-359159",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
+ "retry_plan_id": null,
  "running_step": null,
  "data_gap": null,
  "gap_reasons": [],
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": null
 }
