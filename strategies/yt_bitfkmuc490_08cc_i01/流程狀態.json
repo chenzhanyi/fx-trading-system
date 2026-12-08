@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_bitfkmuc490_08cc_i01.md",
  "created": "2026-12-02T20:22:41+00:00",
- "state": "tunable_failed",
- "state_note": "參數 size_ratio 是整數參數，範圍兩端也要寫整數",
- "last_step": "tunable",
+ "state": "frozen",
+ "state_note": "已轉成可調參數 v2（ote_ratio 0.62–0.79、reward_risk 2–4、size_ratio 0.5–1.0、stop_buffer 0.1–0.5、swing_span 6–14），預設值下成交與原版逐筆相同；接著自動登記調參",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -461,6 +461,77 @@
    "num_turns": null,
    "ai_seconds": 28.5,
    "denials": 0
+  },
+  {
+   "n": 10,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T16:16:23+00:00",
+   "finished": "2026-12-08T16:20:43+00:00",
+   "seconds": 260.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（ote_ratio 0.62–0.79、reward_risk 2–4、size_ratio 0.5–1.0、stop_buffer 0.1–0.5、swing_span 6–14），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "10-tunable-20261208-161623",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7408,
+     "staged_sha256": "bdc05aa76afd1b24ab9a500398f9f2cdef1a3c2517e183db5cd42b03870842b2",
+     "archive_sha256": "9a3d21bcff73761785a5a85296f08afc3c7cd1d37e8c06468f77e59212e62c6e",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 115870,
+      "cached_input_tokens": 84352,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1739,
+      "reasoning_output_tokens": 947
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 46.8,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 181205,
+      "cached_input_tokens": 116608,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2077,
+      "reasoning_output_tokens": 884
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 60.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 297075,
+    "cached_input_tokens": 200960,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3816,
+    "reasoning_output_tokens": 1831
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 107.6,
+   "denials": 0
   }
  ],
  "lint": {
@@ -579,7 +650,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 2,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -615,13 +686,74 @@
   "prepared_sha256": "bdc05aa76afd1b24ab9a500398f9f2cdef1a3c2517e183db5cd42b03870842b2",
   "prepared_size_bytes": 7408
  },
- "updated": "2026-12-08T11:58:04+00:00",
+ "updated": "2026-12-08T16:20:43+00:00",
  "queued_step": null,
- "resume_state": "tunable_failed",
- "resume_note": "參數 reward_risk 是整數參數，範圍兩端也要寫整數",
+ "resume_state": "frozen",
+ "resume_note": "轉調參已自動重試 2 次仍未成功，原凍結版本保留：參數 size_ratio 是整數參數，範圍兩端也要寫整數",
  "retry_plan_id": null,
  "running_step": null,
  "rerun_note": null,
  "auto_next_at": null,
- "tunable_blocked": null
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "dc3a63f14550ede9c3fad214c93353127532610da0a00a0b206676e91d5cbc43",
+  "from_code_sha256": "931f3ce100ae1684845e53c6040e9f05258ec086f9c46244cc13f0491533ad27",
+  "ranges": {
+   "ote_ratio": "0.62–0.79",
+   "reward_risk": "2–4",
+   "size_ratio": "0.5–1.0",
+   "stop_buffer": "0.1–0.5",
+   "swing_span": "6–14"
+  },
+  "notes": {
+   "ote_ratio": "沿用來源 R04 轉述的 OTE 回撤區間，預設 0.705 位於區間正中。",
+   "reward_risk": "以作者示範的 3 倍為中心，在 2 至 4 倍初始風險間調整同一個止盈目標。",
+   "size_ratio": "允許使用半數至全數基礎倉位，涵蓋有意義的縮倉幅度並符合引擎的一倍上限。",
+   "stop_buffer": "按 EURUSD 的報價精度，0.1 至 0.5 點相當於 0.00001 至 0.00005 的價格距離，將止損維持在 B 外側一至五格。",
+   "swing_span": "以預設的每側 10 根為中心，讓 H1 擺點確認延遲可在 6 至 14 根間調整，維持雙側對稱。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": false,
+  "original_screening": {
+   "screened": false,
+   "validation_seen": false
+  },
+  "counts_toward_upgrade_limit": false,
+  "sheet_sha256": "913ff2598a6f528e47698f7e052e17e2ea96c06e2c98731aceffda3b6b996b18",
+  "code_sha256": "012bb721053e5c2a6b6d8de466ee1bfe9c46712fe9203c63ff5faf753318a5ce",
+  "trades_sha256": "2b1eba75b83756f031051c113f16d78c5c063edd1089a6d02399af221b37058b",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_bitfkmuc490_08cc_i01",
+  "symbol": "EURUSD",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "ote_ratio": "0.62–0.79",
+   "reward_risk": "2–4",
+   "size_ratio": "0.5–1.0",
+   "stop_buffer": "0.1–0.5",
+   "swing_span": "6–14"
+  },
+  "validation_seen": false,
+  "reason_doc": null,
+  "reason_commit": null,
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_bitfkmuc490_08cc_i01/20261208T161710567696Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }

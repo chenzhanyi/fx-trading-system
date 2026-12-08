@@ -11,8 +11,9 @@ DEFAULTS = {
     "ote_ratio": 0.705,
     "stop_buffer": 0.1,
     "reward_risk": 3,
-    "size_ratio": 1,
+    "size_ratio": 1.0,
 }
+RANGES = {'swing_span': (6, 14), 'ote_ratio': (0.62, 0.79), 'stop_buffer': (0.1, 0.5), 'reward_risk': (2, 4), 'size_ratio': (0.5, 1.0)}
 EURUSD_POINT = float("0.0001")  # [S2] 基本信息所定的點到報價的換算
 
 
@@ -85,9 +86,25 @@ class Strategy:
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
         for name, value in params.items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
-        self.params = DEFAULTS.copy()
+            if name not in RANGES:
+                default = DEFAULTS[name]
+                valid_type = (
+                    isinstance(value, bool) if isinstance(default, bool)
+                    else isinstance(value, (int, float)) and not isinstance(value, bool)
+                )
+                if not valid_type or value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            low, high = RANGES[name]
+            integer_range = isinstance(low, int) and isinstance(high, int)
+            numeric_type = int if integer_range else (int, float)
+            if isinstance(value, bool) or not isinstance(value, numeric_type):
+                expected = "整數" if integer_range else "數字"
+                raise ValueError(f"{name} 必須是{expected}")
+            if not low <= value <= high:
+                raise ValueError(f"{name} 必須在 {low} 到 {high} 之間")
+        self.params = {**DEFAULTS, **params}
         self.span = self.params["swing_span"]
         self.lookback = 2 * self.span + 1
         self.last_close_time = None
@@ -324,3 +341,4 @@ class Strategy:
             size_factor=self.params["size_ratio"],  # [P1]
             indicators=snapshot,
         )
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
