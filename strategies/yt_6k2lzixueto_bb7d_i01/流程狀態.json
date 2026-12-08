@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_6k2lzixueto_bb7d_i01.md",
  "created": "2026-12-03T16:12:36+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -558,6 +558,17 @@
     "verify_record_sha256": "064e014f2cc91ba9210e3518c5ba3d26b5a94a428cce6b983c6f557d04f9d249",
     "result_sha256": "c1b1fb8ced74d0b297738c2385b7bfe3672aa68f8520b548aaa51cfee29bb871"
    }
+  },
+  {
+   "n": 10,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-08T07:36:29+00:00",
+   "finished": "2026-12-08T07:36:29+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "10-freeze-20261208-073629"
   }
  ],
  "lint": {
@@ -718,12 +729,12 @@
   "prepared_sha256": "55cbb85a72d813f7537823fb857141d6882912d775d577bba6144694f90716c8",
   "prepared_size_bytes": 5679
  },
- "updated": "2026-12-08T07:36:28+00:00",
+ "updated": "2026-12-08T07:36:29+00:00",
  "queued_step": null,
  "resume_state": "cancelled",
  "resume_note": "已取消",
  "retry_plan_id": null,
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261204-154942.md",
  "pending_extra": null,
