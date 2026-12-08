@@ -18,6 +18,7 @@ DEFAULTS = {
     "reward_multiple": 3,
     "size_factor": 1.0,
 }
+RANGES = {'impulse_atr_multiple': (0.75, 1.5), 'impulse_atr_period': (10, 20), 'mid_tolerance': (50, 300), 'mid_tolerance_fraction': (0.05, 0.15), 'reward_multiple': (2, 4), 'size_factor': (0.5, 1.0), 'stop_buffer': (1, 10)}
 
 PRICE_PER_POINT = float("0.01")  # 基本信息指定的每點價格
 
@@ -59,12 +60,30 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            default = DEFAULTS[name]
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != default:
-                raise ValueError(f"{name} 固定為 {default!r}，收到 {value!r}")
 
         self.params = DEFAULTS.copy()
+        for name, value in params.items():
+            default = DEFAULTS[name]
+            is_switch = isinstance(default, bool)
+            if is_switch:
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須為布林值，收到 {value!r}")
+            elif isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{name} 必須為數值，收到 {value!r}")
+
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default!r}，收到 {value!r}")
+                continue
+
+            lower, upper = RANGES[name]
+            if not is_switch and isinstance(lower, int) and isinstance(upper, int):
+                if not isinstance(value, int):
+                    raise ValueError(f"{name} 必須為整數，收到 {value!r}")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower!r} 和 {upper!r}，收到 {value!r}")
+            self.params[name] = value
+
         self.last_m15_close = None  # [D6]
         self.candidate = None  # [D6]
         self.touched = False  # [D6] [E3]
@@ -284,3 +303,4 @@ class Strategy:
             indicators=snapshot,
             size_factor=self.params["size_factor"],  # [P1]
         )
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
