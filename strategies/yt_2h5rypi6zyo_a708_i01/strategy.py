@@ -16,14 +16,7 @@ DEFAULTS = {
     "merge_atr_mult": 0.1,
     "target_pivot_side": 1,
 }
-RANGES = {
-    "pullback_bars": (2, 2),
-    "atr_period": (14, 14),
-    "stop_atr_mult": (1.0, 1.0),
-    "pullback_atr_mult": (1.0, 1.0),
-    "merge_atr_mult": (0.1, 0.1),
-    "target_pivot_side": (1, 1),
-}
+RANGES = {'pullback_bars': (2, 4), 'atr_period': (10, 20), 'stop_atr_mult': (0.75, 1.25), 'pullback_atr_mult': (0.75, 1.5), 'merge_atr_mult': (0.05, 0.2), 'target_pivot_side': (1, 3)}
 
 # [D2] [D3]
 HIGHER_TIMEFRAMES = {"H1": "H4", "H4": "D1"}
@@ -150,12 +143,21 @@ class Strategy:
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
         values = {**DEFAULTS, **params}
-        for name, (lower, upper) in RANGES.items():
+        for name, default in DEFAULTS.items():
             value = values[name]
-            if (isinstance(value, bool)
-                    or not isinstance(value, (int, float, np.integer, np.floating))
-                    or not lower <= value <= upper):
-                raise ValueError(f"{name} 固定為 {lower}")
+            if name not in RANGES:
+                if type(value) is not type(default) or value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            lower, upper = RANGES[name]
+            allowed_types = (int, np.integer) if isinstance(lower, int) else (
+                int, float, np.integer, np.floating
+            )
+            if isinstance(value, (bool, np.timedelta64)) or not isinstance(value, allowed_types):
+                raise ValueError(f"{name} 的參數型別不符")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 須介於 {lower} 與 {upper}（含端點）")
             values[name] = type(lower)(value)
         self.params = values
         self.decision_atr = WilderAtr(values["atr_period"])
