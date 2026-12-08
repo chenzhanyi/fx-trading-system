@@ -1,0 +1,52 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T11:30:10.551934+00:00",
+  "development_only": true,
+  "family_id": "main_8nioongozu8_i01_470d1cab83de",
+  "from_code_sha256": "cc40906672cd1380b5dbe6235c1a75daaad3af7849cdc9e60bc96e5153f8c911",
+  "from_frozen_at": "2026-12-04T09:37:35.543898+00:00",
+  "from_sheet_sha256": "b659d6aa86bbb75238c5d8d86aac24d5b17b00cec1b4e86d64f34a2ef96181c9",
+  "from_strategy_code": "yt_8nioongozu8_fe1e_i01",
+  "from_version": 1,
+  "from_version_id": "yt_8nioongozu8_fe1e_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "cc40906672cd1380b5dbe6235c1a75daaad3af7849cdc9e60bc96e5153f8c911",
+    "from_kind": "A",
+    "from_sheet_sha256": "b659d6aa86bbb75238c5d8d86aac24d5b17b00cec1b4e86d64f34a2ef96181c9",
+    "from_version": 1,
+    "notes": {
+      "atr_period": "用 8 至 24 根 H1 真實波幅計算平均，可比較 ATR 對近期波幅變化的反應速度。",
+      "body_atr": "首突破根的實體門檻可在前一根 ATR 的 0.75 至 1.5 倍間調整，以比較不同程度的脈衝要求。",
+      "size_factor": "每筆委託可使用基礎倉位的一半至全額，符合引擎只能按比例縮小基礎倉位的限制。",
+      "stop_atr": "止損緩衝可在確認根 ATR 的四分之一至一倍間調整，沿用回調結構與 FVG 外側的止損基準。",
+      "swing_side": "涵蓋 3 至 9 根 H1 的局部擺點窗口，可調整擺點靈敏度及確認延遲。"
+    },
+    "original_screening": {
+      "nine_year_window": false,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "92699294ff788b4baa225019aa40a0565a62c564a15a31142160005c25ef49ad",
+      "screened": true,
+      "validation_seen": false
+    },
+    "ranges": {
+      "atr_period": "8–24",
+      "body_atr": "0.75–1.5",
+      "size_factor": "0.5–1.0",
+      "stop_atr": "0.25–1.0",
+      "swing_side": "1–4"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": false
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_8nioongozu8_fe1e_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：atr_period=8–24、body_atr=0.75–1.5、size_factor=0.5–1.0、stop_atr=0.25–1.0、swing_side=1–4；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）"
+}
