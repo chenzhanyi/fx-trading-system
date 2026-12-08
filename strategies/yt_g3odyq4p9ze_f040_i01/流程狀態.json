@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_g3odyq4p9ze_f040_i01.md",
  "created": "2026-11-16T07:42:34+00:00",
- "state": "cancelled",
- "state_note": "已取消",
+ "state": "impl_blocked",
+ "state_note": "規則單有 1 處需要澄清",
  "last_step": "impl",
  "steps": [
   {
@@ -317,6 +317,57 @@
     "params_sha256": "d25edb4e302e5773e6732359a7ab1274243848c55639806959c59f390652adc9",
     "verify_record_sha256": "118ea2c8153be35ad6d9467e415e91fed46c72be9582eee72745516292410515"
    }
+  },
+  {
+   "n": 7,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-08T08:03:10+00:00",
+   "finished": "2026-12-08T08:05:36+00:00",
+   "seconds": 146.0,
+   "outcome": "ok",
+   "message": "規則單有 1 處需要澄清",
+   "log": "07-impl-20261208-080310",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 254104,
+      "cached_input_tokens": 181888,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 6464,
+      "reasoning_output_tokens": 5896
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 146.7,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 254104,
+    "cached_input_tokens": 181888,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 6464,
+    "reasoning_output_tokens": 5896
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 146.7,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "4b7000b6b007ee418ea2143befd25d88fdf71a49b3b31c274c33e9c3a848b688",
+    "code_sha256": "24fc466df31b8efd09185df71762d5af6254bcc7a874ef37658c82d04cd12c9c",
+    "params_sha256": "d25edb4e302e5773e6732359a7ab1274243848c55639806959c59f390652adc9",
+    "verify_record_sha256": "118ea2c8153be35ad6d9467e415e91fed46c72be9582eee72745516292410515"
+   }
   }
  ],
  "lint": {
@@ -367,7 +418,9 @@
    "2020-01-01"
   ]
  },
- "blocked_issues": [],
+ "blocked_issues": [
+  "X2「若窗口未覆蓋所需區間，不使用該候選」未定義窗口內的時間缺口如何處理。例如前週於週一 00:00 UTC 結束，窗口中有該時刻之前的 K 線，但其後第一根可用 K 線於 01:00 開盤。應因 00:00 至 01:00 無 K 線而排除前週目標，還是因窗口起訖已涵蓋該段，只檢查實際存在的 K 線？"
+ ],
  "review": {
   "report": "抽查報告-20261202-074545.md",
   "sample": "抽查-v1-20261202-074518.md",
@@ -431,12 +484,12 @@
   "plan": "p20261116-063416-037343",
   "title": "PDH/PDL与\"次日模型(Next Day Model)\"叠加的多周期方向偏见策略"
  },
- "updated": "2026-12-08T06:18:44+00:00",
+ "updated": "2026-12-08T08:05:36+00:00",
  "queued_step": null,
- "resume_state": "review_mismatch",
- "resume_note": "2 筆不符合規則單；已取消排隊",
+ "resume_state": "cancelled",
+ "resume_note": "已取消",
  "running_step": null,
- "rerun_note": "抽查發現不符合規則單的成交：\n- 第 2 筆：X2 兩個日線候選均已觸及，記錄的前週低點 1.03404 因規定窗口未覆蓋必要區間而須排除，F4 因無合格目標不應掛單。\n- 第 15 筆：X2 排除記錄所用的前週低點 1.117905，應採未觸及的日線擺點 1.111895 作固定止盈。",
+ "rerun_note": null,
  "mismatch_rounds": 2,
  "auto_next_at": null
 }
