@@ -1,0 +1,50 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T18:57:41.501279+00:00",
+  "development_only": true,
+  "family_id": "main_jdmbtfbq1m8_i01_18c950d10573",
+  "from_code_sha256": "69799e0522729de947ae971126d0dc6398c3b28f1c521ea2e5092364a3f108d2",
+  "from_frozen_at": "2026-12-05T16:47:33.354145+00:00",
+  "from_sheet_sha256": "5aba9b9a2cfdce1f66fa4ebf643f62edd32e02a3a6ff2d6c15323ac64463be62",
+  "from_strategy_code": "yt_jdmbtfbq1m8_1816_i01",
+  "from_version": 1,
+  "from_version_id": "yt_jdmbtfbq1m8_1816_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "69799e0522729de947ae971126d0dc6398c3b28f1c521ea2e5092364a3f108d2",
+    "from_kind": "A",
+    "from_sheet_sha256": "5aba9b9a2cfdce1f66fa4ebf643f62edd32e02a3a6ff2d6c15323ac64463be62",
+    "from_version": 1,
+    "notes": {
+      "ema_period": "以 50 根為中心上下各調整 10 根，測試 EMA 反應速度對方向過濾和回踩判定的影響。",
+      "rr_multiple": "以原文的 1.5 倍為中心上下各調整 0.3 倍，止盈仍按初始止損距離的固定倍數計算。",
+      "signal_minutes": "以作者推薦的 3 分鐘為中心，在相鄰的整數分鐘週期測試同一個次根吞沒信號。",
+      "stop_buffer": "0.1–0.5 點對應 EURUSD 價格距離 0.00001–0.00005，相當於 1 至 5 個五位報價的末位增量，保留極值外的小幅正緩衝。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "f53a61ba22b11d9ca0cdb943d58210c93435a1ad1b1799306e017ad65b3fe9a5",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "ema_period": "40–60",
+      "rr_multiple": "1.2–1.8",
+      "signal_minutes": "2–4",
+      "stop_buffer": "0.1–0.5"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_jdmbtfbq1m8_1816_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：ema_period=40–60、rr_multiple=1.2–1.8、signal_minutes=2–4、stop_buffer=0.1–0.5；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）"
+}
