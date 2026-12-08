@@ -17,12 +17,13 @@ DEFAULTS = {
     "break_atr_period": 14,
     "break_atr_mult": 0.10,
     "confirm_bars": 1,
-    "long_wick_min": 2,
+    "long_wick_min": 2.0,
     "short_wick_max": 0.5,
     "stop_buffer": 20,
-    "reward_risk": 2,
-    "size_fraction": 1,
+    "reward_risk": 2.0,
+    "size_fraction": 1.0,
 }
+RANGES = {'ema_period': (40, 65), 'swing_side': (1, 3), 'break_atr_period': (10, 20), 'break_atr_mult': (0.05, 0.2), 'long_wick_min': (1.5, 3.0), 'short_wick_max': (0.25, 0.75), 'stop_buffer': (10, 30), 'reward_risk': (1.5, 2.5), 'size_fraction': (0.5, 1.0)}
 EURUSD_POINT = float("0.0001")
 
 
@@ -143,15 +144,32 @@ def record_candle(snapshot, candle, suffix):
 
 class Strategy:
     def __init__(self, **params):
+        self.params = DEFAULTS.copy()
         for name, value in params.items():
             if name not in DEFAULTS:
                 raise ValueError(f"未知參數 {name}")
-            if (isinstance(value, (bool, np.bool_))
-                    or not isinstance(value, (int, float, np.integer, np.floating))
-                    or value != DEFAULTS[name]):
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
+            default = DEFAULTS[name]
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須是布林值")
+            elif (isinstance(value, (bool, np.bool_))
+                  or not isinstance(value, (int, float, np.integer, np.floating))):
+                raise ValueError(f"{name} 必須是數值")
 
-        self.params = DEFAULTS.copy()
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            if isinstance(value, (np.integer, np.floating)):
+                value = value.item()
+            lower, upper = RANGES[name]
+            if isinstance(lower, int) and isinstance(upper, int) and not isinstance(value, int):
+                raise ValueError(f"{name} 必須是整數")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須在 {lower} 至 {upper} 之間")
+            self.params[name] = value
+
         self.swing_width = 2 * self.params["swing_side"] + 1
         self.daily_lookback = max(self.params["ema_period"] + self.swing_width,
                                   self.params["break_atr_period"] + 1)
@@ -391,3 +409,4 @@ class Strategy:
         # [P1] 引擎按基礎倉位及固定比例執行市價指令。
         return Open("long" if direction == 1 else "short", stop=stop.raw, target=target,
                     size_factor=self.params["size_fraction"], indicators=snapshot)
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c

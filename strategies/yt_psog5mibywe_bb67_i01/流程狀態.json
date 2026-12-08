@@ -7,7 +7,7 @@
  "source_file": "yt_psog5mibywe_bb67_i01.md",
  "created": "2026-12-01T14:36:17+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v2（break_atr_mult 0.05–0.2、break_atr_period 10–20、ema_period 40–65、long_wick_min 1.5–3.0、reward_risk 1.5–2.5、short_wick_max 0.25–0.75、size_fraction 0.5–1.0、stop_buffer 10–30、swing_side 1–3），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -319,6 +319,77 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "06-freeze-20261202-101348"
+  },
+  {
+   "n": 7,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T19:35:19+00:00",
+   "finished": "2026-12-08T19:38:58+00:00",
+   "seconds": 219.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（break_atr_mult 0.05–0.2、break_atr_period 10–20、ema_period 40–65、long_wick_min 1.5–3.0、reward_risk 1.5–2.5、short_wick_max 0.25–0.75、size_fraction 0.5–1.0、stop_buffer 10–30、swing_side 1–3），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "07-tunable-20261208-193519",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 16126,
+     "staged_sha256": "13ccc1f5acb47625758ab9d3450b2cb2fc49caba1cbc2ae65afe7bcf29c97a84",
+     "archive_sha256": "7ce23d58a3c4411425c4fde8b97b45e6efe8104f30990eeab5c0b211112c5800",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 54180,
+      "cached_input_tokens": 35584,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1789,
+      "reasoning_output_tokens": 983
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 44.4,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 164043,
+      "cached_input_tokens": 139136,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3690,
+      "reasoning_output_tokens": 2698
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 88.7,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 218223,
+    "cached_input_tokens": 174720,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 5479,
+    "reasoning_output_tokens": 3681
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 133.1,
+   "denials": 0
   }
  ],
  "lint": {
@@ -436,7 +507,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -472,10 +543,89 @@
   "prepared_sha256": "13ccc1f5acb47625758ab9d3450b2cb2fc49caba1cbc2ae65afe7bcf29c97a84",
   "prepared_size_bytes": 16126
  },
- "updated": "2026-12-02T10:13:48+00:00",
+ "updated": "2026-12-08T19:38:58+00:00",
  "queued_step": null,
- "resume_state": "error",
- "resume_note": "當次 Codex 任務無法讀取策略原文和模板，未建立規則單。",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "running_step": null,
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "232521758fe4c2be3d07ed508808de986c00f8027588ebca4951f50f738f662e",
+  "from_code_sha256": "28e16bbf20237ed36e4f423ffbf76fff799a5f5e1fc7c65d79aff13ab0d9333d",
+  "ranges": {
+   "break_atr_mult": "0.05–0.2",
+   "break_atr_period": "10–20",
+   "ema_period": "40–65",
+   "long_wick_min": "1.5–3.0",
+   "reward_risk": "1.5–2.5",
+   "short_wick_max": "0.25–0.75",
+   "size_fraction": "0.5–1.0",
+   "stop_buffer": "10–30",
+   "swing_side": "1–3"
+  },
+  "notes": {
+   "break_atr_mult": "最低突破幅度維持在日線 ATR 的 5% 至 20%，保留正的越幅門檻。",
+   "break_atr_period": "讓日線 ATR 涵蓋約兩至四個交易週，以調整突破門檻對近期波動的反應。",
+   "ema_period": "在 50 根周圍調整日線 EMA 的反應速度，維持中期方向判定。",
+   "long_wick_min": "主影線的最低長度可在實體的 1.5 至 3 倍間調整，始終長於實體。",
+   "reward_risk": "以 2 倍為預設，讓固定止盈目標在初始風險的 1.5 至 2.5 倍間調整。",
+   "short_wick_max": "另一側影線的長度上限可在實體的四分之一至四分之三間調整，始終短於實體。",
+   "size_fraction": "允許使用半額至全額基礎倉位，符合引擎只能按比例縮小基礎倉位的限制。",
+   "stop_buffer": "以 20 點為預設，讓形態極值外的止損緩衝在 10 至 30 點間調整。",
+   "swing_side": "將擺動極值的對稱比較窗口設為 3 至 7 根 D1，兩側仍各有至少一根已收盤 K 線。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": true,
+  "original_screening": {
+   "screened": true,
+   "validation_seen": true,
+   "nine_year_window": true,
+   "record_ruleset": "two_round_v2",
+   "record_sha256": "237ce63084f4fb0b0880d9233b30a9382ff95e88b0c3f6fb0f3bf61c67d5a2d6"
+  },
+  "counts_toward_upgrade_limit": false,
+  "reason_doc": "strategies/yt_psog5mibywe_bb67_i01/screen_v2_upgrade_yt_psog5mibywe_bb67_i01_v2.json",
+  "sheet_sha256": "14b0e381e8747f95deca2f0cea0e35fd37f515a103caf90c9b35ddaced37913d",
+  "code_sha256": "c234f7eba479e9428f1e138fa10dab98c9e03b8ce0765933e00897bdab9ed14c",
+  "trades_sha256": "df046d184afe9ba76cba88fcd106cc85b42d14cee5c9867ba516658d4d5faa41",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_psog5mibywe_bb67_i01",
+  "symbol": "EURUSD",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "break_atr_mult": "0.05–0.2",
+   "break_atr_period": "10–20",
+   "ema_period": "40–65",
+   "long_wick_min": "1.5–3.0",
+   "reward_risk": "1.5–2.5",
+   "short_wick_max": "0.25–0.75",
+   "size_fraction": "0.5–1.0",
+   "stop_buffer": "10–30",
+   "swing_side": "1–3"
+  },
+  "validation_seen": true,
+  "reason_doc": "strategies/yt_psog5mibywe_bb67_i01/screen_v2_upgrade_yt_psog5mibywe_bb67_i01_v2.json",
+  "reason_commit": "876a6590ce50f012d5269a0e486ca8fc0cab46d0",
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_psog5mibywe_bb67_i01/20261208T193603701992Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }
