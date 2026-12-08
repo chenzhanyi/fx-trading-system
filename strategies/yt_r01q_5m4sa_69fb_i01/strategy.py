@@ -8,7 +8,8 @@ from fx.backtest.strategy import Close, Open
 from fx.indicators import atr
 
 
-DEFAULTS = {"pivot_side": 2, "atr_period": 20, "stop_atr_mult": 1, "size_factor": 1}
+DEFAULTS = {"pivot_side": 2, "atr_period": 20, "stop_atr_mult": 1.0, "size_factor": 1.0}
+RANGES = {'pivot_side': (1, 3), 'atr_period': (14, 30), 'stop_atr_mult': (0.5, 1.5), 'size_factor': (0.5, 1.0)}
 STRUCTURE_SIZE = 2 + 2 + 1
 
 
@@ -344,15 +345,27 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
+        values = {**DEFAULTS, **params}
         for name, default in DEFAULTS.items():
-            value = params.get(name, default)
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != default:
+            value = values[name]
+            if name in RANGES:
+                lower, upper = RANGES[name]
+                integer_bounds = isinstance(lower, int) and isinstance(upper, int)
+                accepted_types = int if integer_bounds else (int, float)
+                if isinstance(value, bool) or not isinstance(value, accepted_types):
+                    expected = "整數" if integer_bounds else "數值"
+                    raise ValueError(f"{name} 必須為{expected}")
+                if not lower <= value <= upper:
+                    raise ValueError(f"{name} 必須介於 {lower} 和 {upper} 之間")
+            elif (not isinstance(value, (int, float))
+                  or isinstance(value, bool) != isinstance(default, bool)
+                  or value != default):
                 raise ValueError(f"{name} 固定為 {default}")
 
-        self.pivot_side = DEFAULTS["pivot_side"]
-        self.atr_period = DEFAULTS["atr_period"]
-        self.stop_atr_mult = DEFAULTS["stop_atr_mult"]
-        self.size_factor = DEFAULTS["size_factor"]
+        self.pivot_side = values["pivot_side"]
+        self.atr_period = values["atr_period"]
+        self.stop_atr_mult = values["stop_atr_mult"]
+        self.size_factor = values["size_factor"]
         self.pivot_window = 2 * self.pivot_side + 1
         self.h4_lookback = max(self.pivot_window, self.atr_period + 1)
         self.h4_window = []
@@ -588,3 +601,4 @@ class Strategy:
                 and exceeds(current.closing, pending.signal.level, pending.signal.direction == "long")):
             return self.open_signal(pending, current, previous)  # [E5]
         return None
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
