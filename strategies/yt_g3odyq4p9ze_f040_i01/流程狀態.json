@@ -7,8 +7,8 @@
  "source_file": "yt_g3odyq4p9ze_f040_i01.md",
  "created": "2026-11-16T07:42:34+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，95 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -495,6 +495,75 @@
     "verify_record_sha256": "c6d70f3aa4a073e76de712d23328e147eb089354dc1a315e5560872cfeb7c8ae",
     "result_sha256": "000a60c93767f0c5b7a2f4260609646547ccc8919db73cd627d74d196bf4b2ad"
    }
+  },
+  {
+   "n": 10,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-08T10:25:19+00:00",
+   "finished": "2026-12-08T10:50:21+00:00",
+   "seconds": 1502.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "10-review-20261208-102519",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 2309290,
+      "cached_input_tokens": 2202880,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 52041,
+      "reasoning_output_tokens": 10308
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 1125.0,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1087215,
+      "cached_input_tokens": 1010048,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 15043,
+      "reasoning_output_tokens": 2952
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 333.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 3396505,
+    "cached_input_tokens": 3212928,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 67084,
+    "reasoning_output_tokens": 13260
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1458.8,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "0f94703e71052460beb63b8c3f9fb3804ce344b6c9a4aa4680d3fd1c0704ccb2",
+    "code_sha256": "9f9852c0555c7a352d8a6389f1e8963b1c58f2b0a3addb59bf05b0b03ebd3fa1",
+    "params_sha256": "782c6862989099cee5038fc9b22f189367a71ea14982a9e67f05b72b3be608b2",
+    "verify_record_sha256": "c6d70f3aa4a073e76de712d23328e147eb089354dc1a315e5560872cfeb7c8ae",
+    "result_sha256": "a50080f3753eed842473360641130aa1196bc4a01109cf1a4d4f1dbd5c737ea4"
+   }
   }
  ],
  "lint": {
@@ -552,7 +621,60 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261208-102601.md",
+  "sample": "抽查-v1-20261208-102536.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "延續做多的掃低回收與缺口成立，13:30 按 1.0568525 入場 0.24 手，18:55 按 1.052785 全數止損。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "延續做空且較新的相交缺口已失效，14:05 按 1.07064 入場 0.37 手，跨週末後按 1.073285 全數止損。"
+   },
+   {
+    "trade": "8",
+    "verdict": "符合",
+    "reason": "延續做空且前週低點 1.11607 符合目標條件，09:56 按 1.118605 入場 0.25 手，21:50 按該前週低點全數止盈。"
+   },
+   {
+    "trade": "15",
+    "verdict": "符合",
+    "reason": "延續做多且較近的前週高點已觸及，19:00 按 1.1751375 入場 0.59 手，按日線擺點 1.184745 全數止盈。"
+   },
+   {
+    "trade": "19",
+    "verdict": "符合",
+    "reason": "最新合格多頭缺口與掃低回收成立，掛單通過 19:00 撤單檢查後按 1.183395 入場 0.59 手，隔日按 1.181835 全數止損。"
+   },
+   {
+    "trade": "22",
+    "verdict": "符合",
+    "reason": "延續做多的掃低回收與缺口成立，10:27 按 1.1804225 入場 0.94 手，13:32 按 1.179465 全數止損。"
+   },
+   {
+    "trade": "75",
+    "verdict": "符合",
+    "reason": "延續做空，09:00 依開盤已達門檻的回撤單規則按 1.12739 入場 1.07 手，09:43 按 1.128385 全數止損。"
+   }
+  ],
+  "overall": "七筆樣本均符合各自適用的規則。入場方向與時點、固定保護價、手數和首個有效出場均與成交記錄一致。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "206b6ed5b899b5f0349a11faa0ddb300f0921b703945c9548cf2d3305d9e6b8d",
+   "returncode": 0,
+   "duration_s": 1.413,
+   "stdout_sha256": "9b140be630fdd46753e47b214f4ff2a825cf1f6658bfba82bf628b537852d4cc",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -566,11 +688,11 @@
   "plan": "p20261116-063416-037343",
   "title": "PDH/PDL与\"次日模型(Next Day Model)\"叠加的多周期方向偏见策略"
  },
- "updated": "2026-12-08T10:25:19+00:00",
+ "updated": "2026-12-08T10:50:21+00:00",
  "queued_step": null,
  "resume_state": "impl_blocked",
  "resume_note": "規則單有 1 處需要澄清",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null,
  "mismatch_rounds": 2,
  "auto_next_at": null,
