@@ -1,0 +1,82 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_7ju3m9bzasm_7662_i01-v3-8663229dcd3c2bd4bbe6408830f6d5fbf78e99d014bc14bd4137e6c9fd440f86",
+  "strategies": [
+    {
+      "code": "yt_7ju3m9bzasm_7662_i01",
+      "version": 3,
+      "sheet_sha256": "59f14408bd618dc453df8d44f415d80acf8e538f579006def46fb0ac5afee9f7",
+      "code_sha256": "7f001b4e473a45ef25d532f4546a8250db0a1d2225f9134981f005158b8bee2b",
+      "symbol": "EURUSD",
+      "core": {
+        "swing_span": [
+          1,
+          2,
+          4
+        ],
+        "structure_lookback": [
+          120,
+          200,
+          280
+        ],
+        "ob_search": [
+          12,
+          20,
+          32
+        ]
+      },
+      "non_core_scan": {
+        "break_wait": [
+          12,
+          20,
+          28
+        ],
+        "min_body_fraction": [
+          0.5,
+          0.625,
+          0.75
+        ],
+        "max_gap_points": [
+          0,
+          1,
+          2
+        ],
+        "stop_buffer_points": [
+          1,
+          2,
+          4
+        ],
+        "size_factor": [
+          0.5,
+          0.75,
+          1.0
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "swing_span": "AI補完",
+        "structure_lookback": "AI補完",
+        "ob_search": "AI補完",
+        "break_wait": "AI補完",
+        "min_body_fraction": "AI補完",
+        "max_gap_points": "AI補完",
+        "stop_buffer_points": "AI補完",
+        "size_factor": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "aeb5714467898424b701a8537f56b2b5dd472fb871fe2945cde2188cf184c2ae"
+}
