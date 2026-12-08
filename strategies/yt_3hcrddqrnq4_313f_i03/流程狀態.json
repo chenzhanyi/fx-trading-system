@@ -7,7 +7,7 @@
  "source_file": "yt_3hcrddqrnq4_313f_i03.md",
  "created": "2026-12-03T14:14:06+00:00",
  "state": "tunable_failed",
- "state_note": "寫實現的代理無法只改參數處理：參數調整已交付，lint、verify 及逐筆成交比對待平台執行。",
+ "state_note": "寫實現的代理無法只改參數處理：實作已交付，lint、verify 與 v1 成交逐筆比對待平台執行。",
  "last_step": "tunable",
  "steps": [
   {
@@ -271,6 +271,47 @@
    "num_turns": null,
    "ai_seconds": 130.1,
    "denials": 0
+  },
+  {
+   "n": 6,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T11:25:54+00:00",
+   "finished": "2026-12-08T11:27:21+00:00",
+   "seconds": 87.0,
+   "outcome": "ok",
+   "message": "寫實現的代理無法只改參數處理：實作已交付，lint、verify 與 v1 成交逐筆比對待平台執行。",
+   "log": "06-tunable-20261208-112554",
+   "calls": [
+    {
+     "provider": null,
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 185919,
+      "cached_input_tokens": 161536,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3672,
+      "reasoning_output_tokens": 2005
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 87.2,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 185919,
+    "cached_input_tokens": 161536,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3672,
+    "reasoning_output_tokens": 2005
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 87.2,
+   "denials": 0
   }
  ],
  "lint": {
@@ -385,7 +426,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -421,10 +462,10 @@
   "prepared_sha256": "dbc13224ecdf110fd2ba10ac6bd556c4202259cc124f484f37f52a241a1773df",
   "prepared_size_bytes": 10539
  },
- "updated": "2026-12-08T11:23:07+00:00",
+ "updated": "2026-12-08T11:27:21+00:00",
  "queued_step": null,
- "resume_state": "frozen",
- "resume_note": "已凍結 v1",
+ "resume_state": "tunable_failed",
+ "resume_note": "寫實現的代理無法只改參數處理：參數調整已交付，lint、verify 及逐筆成交比對待平台執行。",
  "retry_plan_id": null,
  "running_step": null,
  "rerun_note": null,
