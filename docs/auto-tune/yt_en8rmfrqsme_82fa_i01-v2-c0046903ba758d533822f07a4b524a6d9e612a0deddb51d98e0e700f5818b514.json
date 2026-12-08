@@ -1,0 +1,45 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_en8rmfrqsme_82fa_i01-v2-c0046903ba758d533822f07a4b524a6d9e612a0deddb51d98e0e700f5818b514",
+  "strategies": [
+    {
+      "code": "yt_en8rmfrqsme_82fa_i01",
+      "version": 2,
+      "sheet_sha256": "8e2ae8d4a4cc0a244f8fe95cfd7521739021573dc78207a556f8092e65edb13b",
+      "code_sha256": "351c44758419aaeb6c095451b4f6cb4ba21ec8d01d213acfe684fbcfffe69631",
+      "symbol": "XAUUSD",
+      "core": {
+        "swing_width": [
+          1,
+          2,
+          4
+        ],
+        "stop_buffer": [
+          0.1,
+          0.55,
+          1.0
+        ]
+      },
+      "non_core_scan": {},
+      "constraints": [],
+      "range_source": {
+        "swing_width": "AI補完",
+        "stop_buffer": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "f5dbc1a09dafe01da8dc5ac9bcbb84eb864506b0e72f3aaf75c6eab975794992"
+}
