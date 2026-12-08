@@ -287,6 +287,60 @@
    "num_turns": null,
    "ai_seconds": 60.3,
    "denials": 0
+  },
+  {
+   "n": 7,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T12:09:11+00:00",
+   "finished": "2026-12-08T12:09:52+00:00",
+   "seconds": 41.0,
+   "outcome": "ok",
+   "message": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
+   "log": "07-tunable-20261208-120911",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7041,
+     "staged_sha256": "461471c07c10e0ed348982e943857764497edb4aba59614ac8b85bbcaf478e4e",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 80516,
+      "cached_input_tokens": 62336,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1418,
+      "reasoning_output_tokens": 809
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 40.3,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 80516,
+    "cached_input_tokens": 62336,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1418,
+    "reasoning_output_tokens": 809
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 40.3,
+   "denials": 0
   }
  ],
  "lint": {
@@ -381,7 +435,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -391,10 +445,10 @@
   "plan": "p20261116-063416-037343",
   "title": "15/25/50 SMA 交叉与确认K线顺势波段策略"
  },
- "updated": "2026-12-08T12:01:57+00:00",
+ "updated": "2026-12-08T12:09:52+00:00",
  "queued_step": null,
- "resume_state": "frozen",
- "resume_note": "已凍結 v1",
+ "resume_state": "tunable_failed",
+ "resume_note": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
  "running_step": null,
  "rerun_note": null,
  "auto_next_at": null,
