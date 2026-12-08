@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_3q78d4qexca_b888_i01.md",
  "created": "2026-11-16T10:01:40+00:00",
- "state": "running",
- "state_note": "規則單通過，沒有未決問題",
+ "state": "impl_blocked",
+ "state_note": "規則單有 3 處需要澄清",
  "last_step": "impl",
  "steps": [
   {
@@ -791,6 +791,57 @@
     "params_sha256": "05946049d97091b3addd6159a53c455b8bca40a97f8cf8e5c3f95a9319a375e3",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 14,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-08T05:30:23+00:00",
+   "finished": "2026-12-08T05:32:54+00:00",
+   "seconds": 151.0,
+   "outcome": "ok",
+   "message": "規則單有 3 處需要澄清",
+   "log": "14-impl-20261208-053023",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 306024,
+      "cached_input_tokens": 259072,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 6818,
+      "reasoning_output_tokens": 5343
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 150.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 306024,
+    "cached_input_tokens": 259072,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 6818,
+    "reasoning_output_tokens": 5343
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 150.9,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "e2867bc06204026ae9acaac646d36962edcaac596e1b6005e269c1ecc38f2481",
+    "code_sha256": null,
+    "params_sha256": "05946049d97091b3addd6159a53c455b8bca40a97f8cf8e5c3f95a9319a375e3",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -807,7 +858,9 @@
  },
  "verify": null,
  "blocked_issues": [
-  "D7「t0 時沒有任何已可用報告，則首份已可用報告即為新報告」與 F3「缺失必需報告也不能維持掛單」都要求缺報時繼續判定。現有 COT 介面遇缺報會終止回測。需由引擎回傳可供策略判斷的缺報狀態，或修訂規則，明訂 COT 資料完整是執行前提且缺報時中止回測。"
+  "D6「只在 T 第一次可用時核定」及「在第一個能看到全部資料的 H4 判定時刻建立候選」。若首次 H4 判定所見的歷史資料已包含合格的首次回踩 T，應採用該 T 並以本次 H4 判定為 t0，還是只接受回測開始後才封存的 T？",
+  "E5 後的「必須同時成立」、F2 的「最新一期」及 F3 的「在該次 H4 判定撤單」。若一份不符合 F2 的新報告在兩次 H4 判定之間可用，而掛單在下一次 H4 判定前觸發，應以最近一次 H4 的檢查結果允許成交，還是以觸發時的報告阻止成交？現有介面只在 H4 收盤讓策略檢查 COT，掛單則由引擎逐根 M1 觸發。",
+  "X2「若固定止盈先成交，或頸線與上沿相等而整筆止盈，便不再分批」。若兩個目標同價，掛單在該 H4 最後一根 M1 中途成交，而 H4 收盤已達頸線，引擎會延至下一根 M1 才檢查固定止盈。這時應發出分批平倉指令，還是同價時只等待固定止盈？"
  ],
  "review": null,
  "ruling_mode": "ai",
@@ -862,11 +915,11 @@
    "suffix": ".docx"
   }
  },
- "updated": "2026-12-08T05:30:22+00:00",
+ "updated": "2026-12-08T05:32:54+00:00",
  "queued_step": null,
  "resume_state": "impl_blocked",
  "resume_note": "規則單有 1 處需要澄清；已取消排隊",
- "running_step": "impl",
+ "running_step": null,
  "gap_reasons": [],
  "source_capture": {
   "kind": "inbox",
