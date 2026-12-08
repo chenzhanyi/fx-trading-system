@@ -7,7 +7,7 @@
  "source_file": "yt_s8ixj6njuc0_03fb_i02.md",
  "created": "2026-12-01T14:46:10+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v2（atr_period 10–20、compression_atr 0.5–1.0、cross_window 1–5、expansion_atr 1.2–2.0、fast 40–60、proximity_atr 0.25–0.75、size_factor 0.5–1.0、slope_lookback 2–5、slow 90–110、stop_atr 0.25–0.75），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -319,6 +319,77 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "06-freeze-20261202-111858"
+  },
+  {
+   "n": 7,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T22:43:04+00:00",
+   "finished": "2026-12-08T22:45:46+00:00",
+   "seconds": 162.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（atr_period 10–20、compression_atr 0.5–1.0、cross_window 1–5、expansion_atr 1.2–2.0、fast 40–60、proximity_atr 0.25–0.75、size_factor 0.5–1.0、slope_lookback 2–5、slow 90–110、stop_atr 0.25–0.75），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "07-tunable-20261208-224304",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 10449,
+     "staged_sha256": "7872de82308589e40d1d0e83bbee891e2c6d3327601377b24090187bfb094d08",
+     "archive_sha256": "6e309ade4e37409de079ebfcbc1efea8d95e095b3bb73823a699c9ac6a9d9560",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 52920,
+      "cached_input_tokens": 35584,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1556,
+      "reasoning_output_tokens": 841
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 40.1,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 123325,
+      "cached_input_tokens": 99584,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2250,
+      "reasoning_output_tokens": 1406
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 55.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 176245,
+    "cached_input_tokens": 135168,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3806,
+    "reasoning_output_tokens": 2247
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 96.0,
+   "denials": 0
   }
  ],
  "lint": {
@@ -415,7 +486,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -451,10 +522,92 @@
   "prepared_sha256": "7872de82308589e40d1d0e83bbee891e2c6d3327601377b24090187bfb094d08",
   "prepared_size_bytes": 10449
  },
- "updated": "2026-12-02T11:18:58+00:00",
+ "updated": "2026-12-08T22:45:46+00:00",
  "queued_step": null,
- "resume_state": "error",
- "resume_note": "當次 Codex 任務無法讀取策略原文和模板，未建立規則單。",
+ "resume_state": "interrupted",
+ "resume_note": "平台重啟時這一步還在排隊中，已中斷；可從「轉調參」重跑",
  "running_step": null,
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "0c5ba94a19aea7f45a02a2bfd0f13608c1d4d68a19f1b296fcff410ce4134a69",
+  "from_code_sha256": "e2fd82cf35908293eff40acf7a32e533ea41877416b3c5e8b6213f95ceca0d2b",
+  "ranges": {
+   "atr_period": "10–20",
+   "compression_atr": "0.5–1.0",
+   "cross_window": "1–5",
+   "expansion_atr": "1.2–2.0",
+   "fast": "40–60",
+   "proximity_atr": "0.25–0.75",
+   "size_factor": "0.5–1.0",
+   "slope_lookback": "2–5",
+   "slow": "90–110",
+   "stop_atr": "0.25–0.75"
+  },
+  "notes": {
+   "atr_period": "以 14 根 H4 為基準，涵蓋對近期波幅反應更快及更平滑的平均窗口。",
+   "compression_atr": "以 0.8 倍 ATR 為基準調整入場與出場共用的壓縮上限，與擴張範圍保有間隔。",
+   "cross_window": "涵蓋僅在交叉當根確認，以及允許交叉後最多四根 H4 湊齊入場條件。",
+   "expansion_atr": "以 1.5 倍 ATR 為基準調整確認擴張所需的間距，下限高於壓縮係數上限。",
+   "fast": "以原文的 50 根 H4 為中心調整快線反應速度，上限仍比慢線下限少 30 根。",
+   "proximity_atr": "以半個 ATR 為基準調整收盤與快線的距離上限，最大仍為四分之三個 ATR。",
+   "size_factor": "允許使用一半至全部基礎倉位，符合引擎的倉位縮放上限。",
+   "slope_lookback": "以兩至五根 H4 的線值位移判斷斜率，保留雙線同向的短期確認。",
+   "slow": "以原文的 100 根 H4 為中心調整慢線平滑程度，維持兩條均線的週期差距。",
+   "stop_atr": "以半個 ATR 為基準調整止損緩衝，所有取值都將止損置於雙線外側。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": true,
+  "original_screening": {
+   "screened": true,
+   "validation_seen": true,
+   "nine_year_window": true,
+   "record_ruleset": "two_round_v2",
+   "record_sha256": "4a906294548904d39f33301827ab719f70aeea593a468f1dbe23c66367672c90"
+  },
+  "counts_toward_upgrade_limit": false,
+  "reason_doc": "strategies/yt_s8ixj6njuc0_03fb_i02/screen_v2_upgrade_yt_s8ixj6njuc0_03fb_i02_v2.json",
+  "sheet_sha256": "b2d48a438f33fdbeb2a3fe4872b4acb1ad7094e3258cadba877225a940236519",
+  "code_sha256": "ce4596160c215d5c8592761fbafe7885a941a8e5b796ede64f38e3619510b255",
+  "trades_sha256": "f4bead19a46e5f754977a6b03ee6d4f5d4eae508cfbd0161de5c6291ee02cc5e",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_s8ixj6njuc0_03fb_i02",
+  "symbol": "EURUSD",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "atr_period": "10–20",
+   "compression_atr": "0.5–1.0",
+   "cross_window": "1–5",
+   "expansion_atr": "1.2–2.0",
+   "fast": "40–60",
+   "proximity_atr": "0.25–0.75",
+   "size_factor": "0.5–1.0",
+   "slope_lookback": "2–5",
+   "slow": "90–110",
+   "stop_atr": "0.25–0.75"
+  },
+  "validation_seen": true,
+  "reason_doc": "strategies/yt_s8ixj6njuc0_03fb_i02/screen_v2_upgrade_yt_s8ixj6njuc0_03fb_i02_v2.json",
+  "reason_commit": "2cb9f642c672f4a27be09fb246df6477c07646ee",
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_s8ixj6njuc0_03fb_i02/20261208T224344650093Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }

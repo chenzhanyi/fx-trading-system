@@ -19,8 +19,9 @@ DEFAULTS = {
     "proximity_atr": 0.5,
     "expansion_atr": 1.5,
     "stop_atr": 0.5,
-    "size_factor": 1,
+    "size_factor": 1.0,
 }
+RANGES = {'fast': (40, 60), 'slow': (90, 110), 'atr_period': (10, 20), 'cross_window': (1, 5), 'slope_lookback': (2, 5), 'compression_atr': (0.5, 1.0), 'proximity_atr': (0.25, 0.75), 'expansion_atr': (1.2, 2.0), 'stop_atr': (0.25, 0.75), 'size_factor': (0.5, 1.0)}
 
 
 class Price(NamedTuple):
@@ -69,13 +70,31 @@ def record_price(snapshot, name, value):
 
 class Strategy:
     def __init__(self, **params):
+        self.params = DEFAULTS.copy()
         for name, value in params.items():
             if name not in DEFAULTS:
                 raise ValueError(f"未知參數 {name}")
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
 
-        self.params = DEFAULTS.copy()
+            default = DEFAULTS[name]
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須是布林值")
+            elif isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{name} 必須是數值")
+
+            bounds = RANGES.get(name)
+            if bounds is None:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            lower, upper = bounds
+            if isinstance(lower, int) and isinstance(upper, int) and not isinstance(value, int):
+                raise ValueError(f"{name} 必須是整數")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 和 {upper} 之間（含端點）")
+            self.params[name] = value
+
         # [D2] 交叉回看還需要最早被檢查那一根的前一根。
         self.line_count = max(self.params["cross_window"], self.params["slope_lookback"]) + 1
         self.lookback = max(self.params["slow"] + self.line_count - 1, self.params["atr_period"] + 1)
@@ -232,3 +251,4 @@ class Strategy:
         # [E6] 空倉且滿足同方向的入場組合時發市價開倉。
         # [P1] 由引擎設定基礎倉位，再乘固定比例。
         return Open(direction, stop=stop, indicators=snapshot, size_factor=p["size_factor"])
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
