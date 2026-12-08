@@ -422,6 +422,11 @@ def _build_v2_provenance(code_dir: Path, sheet, sheet_hash: str, code_hash: str)
         evidence.update({"tunable_parameters": bool(param_tuning), "historical_tuning": bool(historical),
                          "tunable_parameter_names": [p.name for p in param_tuning],
                          "optimizer_history": optimizer_history})
+        # 2026-12-08 裁定：參數全固定的舊版轉成可調參數。轉換資訊（含原版是否已看過驗證段）隨這一版的來源證據保存。
+        migration = (st or {}).get("tunable_migration")
+        if isinstance(migration, dict) and migration.get("sheet_sha256") == sheet_hash \
+                and migration.get("code_sha256") == code_hash:
+            evidence["a_to_b_migration"] = migration
     explicit_family = (st or {}).get("family_id")
     if not explicit_family and isinstance(origin, dict):
         explicit_family = origin.get("family_id") or origin.get("parent_family_id")

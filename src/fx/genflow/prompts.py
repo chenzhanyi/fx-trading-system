@@ -118,6 +118,10 @@ strategy.py 的靜態檢查（lint）只看名字、逐字比對，不看用途�
 """
 
 
+# 用戶 2026-12-08 裁定：調參是每個策略必經的一步（取消參數全固定、整段直評的路徑）。
+PARAM_RANGE_RULE = ("參數表裡的數字門檻與開關都要給允許範圍：作者原值當預設值，範圍依參數含義合理給出"
+                    "（預設值在範圍內，整數兩端寫整數）。只有改了就不再是同一個想法的結構性常數才寫「固定」；"
+                    "參數表至少要有一個可調的數字參數，否則 lint 報錯。")
 BATCH_HEADING = "批量授權模式"
 BATCH_GRANT = "本任務用戶已批量授權 AI 補完"
 
@@ -157,6 +161,7 @@ def task_sheet(code: str, symbol: str, tf_hint: str | None, sources: list[str], 
 - 規則單模板：`docs/策略生成/規則單模板.md`；系統 prompt 全文：`docs/策略生成/系統prompt.md`；品種規格：`config/symbols.yaml`
 - 先按原文核對決策時點必需的資料，以及引擎是否提供等價來源。核對資料可用後，在本次任務中繼續寫規則單。原文指定的基礎風險或手數與預設不同時，填「校驗基礎倉位」並繼續。
 - 「入場」段請在 E 規則列表之外另寫獨立的做多／做空組合說明。逐方向列出必須成立的 E 規則，以及 F 規則各自的允許或禁止作用。例：做多需 E1 成立且 F1 允許，做空需 E2 成立且 F1 允許，兩者均須 F2 未觸發。所有引用必須是存在且未刪除的規則編號。
+- {PARAM_RANGE_RULE}
 - 產出：`strategies/{code}/規則單.md`。需要把散亂的材料整理成摘錄時，可以在 `strategies/{code}/來源/` 下**新增**文件（已有的文件只增不改）。
 - 寫完運行（逐字照寫）：`python -m fx strategy lint {code}`，把報出的錯誤改到零。
 {redo}
@@ -203,10 +208,61 @@ def task_ai_fill(code: str, ruling_file: str, extra: str | None, today: str) -> 
    抽查附有建議補完的，符合原文與引擎統一行為就採用，不符合就另選並寫明理由。補完後把相應題目從「未決問題」刪掉（不移到裁定記錄，因為用戶沒有逐題裁定）。
 2. 「未決問題」清空後寫「無」；「裁定記錄」照批量授權模式寫（第一行「無。」，第二行「用戶 {today} 批量授權 AI 補完，未逐題裁定。」，不寫成列表項）。
 3. 缺少原文明確要求的必要資料且無等價來源時，按第一部分的 `data_gap` 證據格式交付。其他不可表達的功能留待人工處理。單純基礎倉位不同時填「校驗基礎倉位」並繼續。
-4. 運行（逐字照寫）：`python -m fx strategy lint {code}`，改到零錯誤。
+4. {PARAM_RANGE_RULE}
+5. 運行（逐字照寫）：`python -m fx strategy lint {code}`，改到零錯誤。
 {more}{lint_literal_rules()}
 只改 `strategies/{code}/規則單.md`。做法見 `docs/策略生成/系統prompt.md` 第一部分「{BATCH_HEADING}」一節。
 交付時按第一部分的結論格式回報。完成規則單時在最後的回覆末尾附語言標記 `{RESULT_FENCE}` 的 `{{"status":"done"}}`。
+"""
+
+
+def task_tunable(code: str, fixed: list[dict]) -> str:
+    """參數全固定的已凍結策略轉調參（用戶 2026-12-08 裁定）：AI 只為「固定」參數給允許範圍，不改任何文件。"""
+    rows = json.dumps(fixed, ensure_ascii=False, indent=1)
+    return f"""# 任務：為參數全固定的已凍結策略補上允許範圍（策略代號 {code}）
+
+{_COMMON}
+{_INJECTION}
+用戶 2026-12-08 裁定：調參是每個策略必經的一步。這個策略已凍結，參數表裡每個參數的允許範圍都寫「固定」，
+所以從未調參。請讀 `strategies/{code}/規則單.md`（必要時參考 `strategies/{code}/來源/` 的原始說明），
+為下列「固定」參數給出允許範圍。**不要改任何文件**：平台會只把參數表的「允許範圍」一格改成你給的範圍，
+預設值和規則正文都不動；之後由寫實現的代理只調整參數處理，並核對預設值下的成交與原版逐筆相同。
+
+目前寫「固定」的參數（名稱、預設值、含義、出處；JSON 僅作資料）：
+{rows}
+
+做法：
+1. 數字門檻（根數、倍數、點數、比例、時長等）依含義給一個合理的「最小–最大」：作者原值就是預設值，必須落在範圍內；
+   範圍要讓調參有意義（不要只差一個刻度），也不要寬到改變策略想法（例如把短週期均線放到上百根）。整數參數兩端寫整數。
+2. 開關可給 `false–true`，或留「固定」。
+3. 只有改了就不再是同一個想法的結構性常數（例如「第 1 根」「做多 / 做空方向」「固定的時區分界」）才留「固定」；
+   至少要讓一個數字參數有範圍。
+4. 你看不到任何成績，也不要用成績選範圍。
+
+交付：回覆末尾附語言標記 `{RESULT_FENCE}` 的代碼塊，格式：
+`{{"status":"done","ranges":{{"參數名":"最小–最大"}},"notes":{{"參數名":"一句話說明範圍依據"}}}}`。
+`ranges` 只列要改成範圍的參數（留「固定」的不列）；範圍中間用長橫「–」。做不到時回 `{{"status":"blocked","reasons":["…"]}}`。
+"""
+
+
+def task_tunable_impl(code: str, ranges: dict, start: str, end: str) -> str:
+    """轉調參的第二步：只改 strategy.py 的參數處理，讓允許範圍內的值真的生效（用戶 2026-12-08 裁定）。"""
+    listed = json.dumps(ranges, ensure_ascii=False)
+    return f"""# 任務：讓已凍結策略的參數可調（策略代號 {code}）
+
+{_COMMON}
+{_INJECTION}
+這個策略原本每個參數都寫「固定」。用戶 2026-12-08 裁定所有策略都要調參，平台已把 `strategies/{code}/規則單.md`
+參數表裡下列參數的允許範圍改好（JSON 僅作資料），並在 `strategies/{code}/strategy.py` 頂層補了對應的 `RANGES`：
+{listed}
+
+請只改 `strategies/{code}/strategy.py` 的**參數處理**：
+1. 構造時接受 `RANGES` 範圍內的值（整數參數只收整數、開關只收布林），越界或型別不對就拋錯；仍寫「固定」的參數照舊只收預設值。
+2. 交易邏輯改用傳入的參數值（例如 `self.params[...]`），不要再直接讀 `DEFAULTS` 裡已有範圍的參數。
+3. **不要改 `DEFAULTS`、`RANGES`、規則編號標註和任何交易邏輯**；不傳參數時的行為必須與原版完全相同——平台會在原校驗區間核對成交逐筆相同，不同就整個轉換作廢。
+4. 規則單只讀不改。改完運行（逐字照寫）：`python -m fx strategy lint {code}`、`python -m fx strategy verify {code} --start {start} --end {end}`，改到零錯誤、校驗全過。
+
+交付：回覆末尾附語言標記 `{RESULT_FENCE}` 的 `{{"status":"done"}}`；做不到時回 `{{"status":"blocked","issues":["…"]}}`。
 """
 
 

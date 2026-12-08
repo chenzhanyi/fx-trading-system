@@ -288,6 +288,12 @@ class _Registry:
             record = json.loads(raw)
         except (OSError, ValueError, subprocess.SubprocessError):
             return UNVERIFIED_UPGRADE
+        if (isinstance(record, dict) and record.get("change_category") == "tunable_range_migration"
+                and record.get("from_strategy_code") == code and record.get("from_version") == version - 1
+                and record.get("target_version_id") == f"{code}:v{version}"
+                and isinstance(record.get("migration"), dict) and not self.earlier_plans(code, version)):
+            # 2026-12-08 裁定：參數全固定的原版轉成可調參數的版本，理由文件已提交，照常自動登記調優。
+            return None
         if (not isinstance(record, dict) or record.get("change_category") != "rule_parameter_adjustment"
                 or record.get("from_strategy_code") != code or record.get("from_version") != version - 1
                 or record.get("target_version_id") != f"{code}:v{version}"

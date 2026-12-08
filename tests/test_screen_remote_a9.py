@@ -310,6 +310,7 @@ def test_cot_bundle_carries_only_the_frozen_reviewed_eligibility_artifact(tmp_pa
         assert json.loads(bundle.read(auth_path)) == manifest
 
 
+@pytest.mark.usefixtures("historical_class_a_screening")
 def test_v2_entry_emits_a9_contract_only_when_explicitly_enabled(tmp_path, monkeypatch):
     from fx.screen import v2
 
@@ -342,6 +343,7 @@ def test_v2_entry_emits_a9_contract_only_when_explicitly_enabled(tmp_path, monke
     assert seen[0].start.startswith("2015-01-01") and seen[0].end.startswith("2021-01-01")
 
 
+@pytest.mark.usefixtures("historical_class_a_screening")
 def test_unsupported_a9_worker_is_refused_before_family_reservation(tmp_path, monkeypatch):
     from fx.screen import v2
     from fx.screen.v2_lineage import LineageLedger
@@ -368,6 +370,7 @@ def test_unsupported_a9_worker_is_refused_before_family_reservation(tmp_path, mo
         "EURUSD", "a9-unsupported-probe-family") is None
 
 
+@pytest.mark.usefixtures("historical_class_a_screening")
 def test_a9_m1_strategy_requires_sender_to_select_local_before_reservation(tmp_path, monkeypatch):
     from fx.screen import v2
     from fx.screen.v2_lineage import LineageLedger

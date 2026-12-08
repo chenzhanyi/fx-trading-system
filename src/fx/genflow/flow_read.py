@@ -203,6 +203,8 @@ class FlowReadMixin:
             return "review" if facade_global("Flow")._verified_zero_trades(st) else "impl"
         if s == "review_failed":
             return "review"
+        if s == "tunable_failed":
+            return "tunable"
         if s in ("interrupted", "cancelled", "quota", "error"):
             return st.get("last_step") or "sheet"
         return None

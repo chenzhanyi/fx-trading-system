@@ -17,6 +17,9 @@ from ..tuning.plateau import select_registered
 
 REASON = "B 類策略要先跑調優批次，由調優選出參數後自動送篩"
 EXCLUDED_REASON = "調優沒找到穩定的參數區，第一批不合格，已排除"
+# 用戶 2026-12-08 裁定：調參是每個策略必經的一步，篩選不再收參數全固定的版本（不跑 A1–A5）。
+CONVERT_LABEL = "待轉調參"
+CONVERT_REASON = f"{CONVERT_LABEL}：這個版本的參數全是固定值，系統會先轉成可調參數的新版本，調參後再自動送篩"
 _INVALID = (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, SyntaxError,
             subprocess.SubprocessError, tune_batch.TuneBatchError, RetuneRefused)
 
@@ -203,6 +206,21 @@ def _evidence(root, path, signature, manifest_path, manifest_signature, oid, hea
     return original, (version, hashes), selected["params"]
 
 
+def class_a_reason(directory: Path, current: dict) -> str | None:
+    """參數全固定（A 類，含舊凍結經補辦資格取得 A 類）的版本一律不送篩，回「待轉調參」原因。
+
+    已存在的 A 類篩選記錄保留原樣作歷史；任何入口都不再對 A 類跑篩選（用戶 2026-12-08 裁定）。
+    """
+    if "screen_v2" in current:
+        return CONVERT_REASON if (current.get("screen_v2") or {}).get("classification") == "A" else None
+    from .legacy_review import screen_metadata
+    try:
+        legacy = screen_metadata(directory, current)
+    except Exception:                                               # noqa: BLE001 - 讀不到補辦資格＝沒有分類
+        legacy = None
+    return CONVERT_REASON if isinstance(legacy, dict) and legacy.get("classification") == "A" else None
+
+
 def list_tune_reason_reader():
     """One catalog scan shares the batch index and Git HEAD. Each admission starts a fresh scan."""
     all_states = cache(_states_by_code)
@@ -218,7 +236,10 @@ def list_tune_reason_reader():
         try:
             freeze = _read_json(directory / "凍結.json")
             current = freeze["current"]
-            if (current.get("screen_v2") or {}).get("classification") != "B":
+            classification = (current.get("screen_v2") or {}).get("classification")
+            if (why := class_a_reason(directory, current)):
+                return why
+            if classification != "B":
                 return None
         except _INVALID:
             return None

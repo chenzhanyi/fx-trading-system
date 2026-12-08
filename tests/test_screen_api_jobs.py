@@ -345,6 +345,7 @@ def idle_queue(tmp_path, monkeypatch):
     manager.shutdown()
 
 
+@pytest.mark.usefixtures("historical_class_a_screening")
 @pytest.mark.parametrize("namespace", ["main", "cot-main-005-abcdef123456"])
 def test_registered_batch_streams_verified_freezes_once_per_slot(idle_queue, tmp_path, monkeypatch, namespace):
     from concurrent.futures import ThreadPoolExecutor
@@ -489,6 +490,7 @@ def test_auto_prioritizes_new_work_and_bounds_retry_across_restart_and_pruning(i
         restored.shutdown()
 
 
+@pytest.mark.usefixtures("historical_class_a_screening")
 @pytest.mark.parametrize("screen_slots", [1, 2])
 def test_a_idle_dispatch_fills_each_configured_slot_once(idle_queue, monkeypatch, screen_slots):
     import yaml
@@ -543,6 +545,7 @@ def test_a_idle_dispatch_fills_each_configured_slot_once(idle_queue, monkeypatch
     assert manager._a9_auto_workers(job) == (home,)
 
 
+@pytest.mark.usefixtures("historical_class_a_screening")
 def test_auto_respects_v2_evidence_tuning_validation_and_worker_constraints(idle_queue, monkeypatch):
     import yaml
     from fx.screen import core, v2_rules
@@ -701,6 +704,7 @@ def test_failed_attempt_can_be_retried_once_and_completed_result_retires_action(
     assert {(j["id"], j["state"]) for j in jobs} == {(original, "error"), (retry["id"], "done")}
 
 
+@pytest.mark.usefixtures("historical_class_a_screening")
 def test_legacy_freeze_refused_before_queue_and_only_an_eligible_new_version_can_run(screen_site):
     import yaml
     from fx.screen import v2_rules
@@ -747,6 +751,7 @@ def test_legacy_freeze_refused_before_queue_and_only_an_eligible_new_version_can
     assert detail["record_state"] == "current" and detail["record_version"] == 2 and detail["recovery"] is None
 
 
+@pytest.mark.usefixtures("historical_class_a_screening")
 @pytest.mark.parametrize("used", [False, True], ids=["unconfirmed-validation", "used-validation"])
 def test_validation_usage_blocks_retry_even_if_failure_button_was_already_displayed(screen_site, used):
     import yaml
@@ -1799,6 +1804,7 @@ def test_screen_failure_summary_preserves_start_after_redaction():
     assert "password=<redacted>" in message
 
 
+@pytest.mark.usefixtures("historical_class_a_screening")
 def test_queued_screen_keeps_submission_rules_across_active_config_switch(tmp_path, monkeypatch):
     """A queued subprocess must use its submitted snapshot, while later jobs capture new rules."""
     import hashlib

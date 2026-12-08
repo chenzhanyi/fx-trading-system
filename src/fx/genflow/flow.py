@@ -49,7 +49,7 @@ RULE_FILL_MAX_ROUNDS = 3        # AI 補規則總預算：寫實現受阻、抽�
 MISMATCH_REIMPL_MAX = 2         # 抽查不符：帶不符理由自動重寫實現的輪數
 FAIL_RETRY_MAX = 2              # 出錯／沒結論：自動重試同一步的次數（沿用 auto_retries 計數，不另計）
 AI_FILL_STATES = {"impl_blocked": "寫實現受阻", "review_unclear": "抽查發現規則含糊", "awaiting_ruling": "規則單仍有未決問題"}
-AI_FAIL_STATES = {"review_failed", "sheet_failed", "impl_failed", "zero_trades", "error"}
+AI_FAIL_STATES = {"review_failed", "sheet_failed", "impl_failed", "zero_trades", "error", "tunable_failed"}
 AI_AUTO_STATES = set(AI_FILL_STATES) | AI_FAIL_STATES | {"review_mismatch", "engine_gap", "interrupted"}
 AI_BUDGET_RESET = {"rule_fill_rounds": 0, "mismatch_rounds": 0, "auto_retries": 0, "ai_fill_rounds": 0,
                    "auto_next_at": None, "eliminated": None}
@@ -121,6 +121,7 @@ class GenConfig:
     ai_autopilot: bool = True                  # AI 補完模式的任務停下時自動推進（補規則／重寫／重試／淘汰）
     ai_retry_backoff_s: list = field(default_factory=lambda: [120, 900])   # 第 1、2 次出錯重試前的等待
     ai_scan_interval_s: float = 60             # 掃描停住的 AI 任務的間隔（啟動時先掃一次）
+    ai_tunable_migration: bool = True          # 2026-12-08 裁定：參數全固定的已凍結 AI 任務自動排入「轉調參」
 
     def __post_init__(self):
         v = self.verify_timeout_minutes
@@ -193,6 +194,14 @@ def _copy_tree_files(src: Path, dst: Path, skip=lambda p: False):
             q = Path(dst) / p.relative_to(src)
             q.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(p, q)
+
+
+class _ProviderFailed(Exception):
+    """轉調參途中 AI 調用失敗（額度、逾時等）：交回 _fail_provider 照常暫停或重試。"""
+
+    def __init__(self, res):
+        super().__init__(res.message or res.outcome)
+        self.res = res
 
 
 class Flow(_FlowReadMixin, _FlowQueueMixin):
@@ -600,7 +609,7 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                 run = self._running[d.name]
                 info = {}
                 if step != "freeze" and uses_agent:
-                    role = "sheet" if step == "ruling" else step
+                    role = "sheet" if step in ("ruling", "tunable") else step
                     provider, _, model, effort, agent = self._execution(d, role, run)
                     info = {"provider": provider, "model": model, "effort": effort, "agent": agent}
                     rec.update(info)
@@ -1756,19 +1765,42 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
 
     def ai_will_advance(self, st: dict, d: Path | None = None) -> bool:
         """這份任務停著，但自動推進會接手（給收件計劃等顯示「AI 自動處理中」）。"""
-        if not self.ai_autopilot_on(st) or st.get("state") not in AI_AUTO_STATES:
+        if not self.ai_autopilot_on(st):
             return False
         try:
             d = d or self.code_dir(st.get("code"))
         except FlowError:
             return False
+        if st.get("state") not in AI_AUTO_STATES:
+            return self._tunable_due(d, st)
         return True  # 倉位口徑不一致也由 AI 自動重新校驗，不再停下等人工複審。
+
+    def _tunable_due(self, d: Path, st: dict) -> bool:
+        """已凍結、參數全固定、還沒因轉調參失敗而停下的 AI 任務：要自動轉成可調參數版本（2026-12-08 裁定）。"""
+        if not getattr(self.cfg, "ai_tunable_migration", False) or st.get("state") != "frozen":
+            return False
+        from ..stratgen.tunable import candidate_reason
+        if candidate_reason(d) is None:
+            return False
+        blocked = st.get("tunable_blocked")
+        if isinstance(blocked, dict):
+            from ..stratgen.freeze import read_freeze
+            current = (read_freeze(d) or {}).get("current") or {}
+            if blocked.get("version") == current.get("version") and blocked.get("code_sha256") == current.get("code_sha256"):
+                return False
+        return True
 
     def _ai_decide(self, d: Path, st: dict, now: datetime | None = None, *, may_enqueue: bool = True):
         """停住的 AI 任務下一步：("enqueue", step, 欄位, 說明) / ("wait", None, 欄位, "") / ("eliminate", None, 欄位, 原因) / None。
         只讀狀態並產生決定；補規則時會先寫好裁定文件（來源只增不改）。may_enqueue=False（隊列已滿）時只做淘汰與等待。"""
         now = now or datetime.now(timezone.utc)
         s = st.get("state")
+        if s == "frozen" and self._tunable_due(d, st):
+            if not may_enqueue:
+                return None
+            # 新的一段自動處理：出錯重試預算從零算（生成階段留下的計數不沿用）。
+            return ("enqueue", "tunable", {"auto_next_at": None, "auto_retries": 0, "tunable_blocked": None},
+                    "參數全為固定值，按 2026-12-08 裁定自動轉成可調參數的新版本，之後調參再送篩")
         if s not in AI_AUTO_STATES:
             return None
         if s == "interrupted":
@@ -1825,6 +1857,22 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         # 出錯／沒結論：重試同一步，有退避
         tries = _count(st.get("auto_retries"))
         step = self.next_step(st)
+        from ..stratgen.lint import NO_TUNABLE_MSG
+        if s == "impl_failed" and any(NO_TUNABLE_MSG[:12] in str(e) for e in ((st.get("lint") or {}).get("errors") or [])):
+            # 規則單沒有可調參數（2026-12-08 起的格式規則）是規則單的錯，寫實現改不了：回到寫規則單修正。
+            step = "sheet"
+        if step == "tunable" and (tries >= FAIL_RETRY_MAX or not may_enqueue):
+            if tries < FAIL_RETRY_MAX:
+                return None
+            # 轉調參失敗不淘汰已凍結的原版：回到「已凍結」並記下原因，這個凍結版本不再自動重試。
+            from ..stratgen.freeze import read_freeze
+            current = (read_freeze(d) or {}).get("current") or {}
+            why = (st.get("state_note") or stt.label(st))[:500]
+            return ("wait", None, {"state": "frozen", "auto_next_at": None, "queued_step": None, "running_step": None,
+                                   "state_note": f"轉調參已自動重試 {tries} 次仍未成功，原凍結版本保留：{why}",
+                                   "tunable_blocked": {"version": current.get("version"),
+                                                       "code_sha256": current.get("code_sha256"),
+                                                       "reason": why, "at": stt.now_iso()}}, "")
         if tries >= FAIL_RETRY_MAX or not step:
             return self._ai_eliminate(st, f"{stt.label(st)}，已自動重試 {tries} 次（上限 {FAIL_RETRY_MAX}）仍未通過")
         backoff = list(self.cfg.ai_retry_backoff_s or [])
@@ -1854,7 +1902,7 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         if self._stopping or self.paused or d.name in self._active:
             return None
         st = st if st is not None else (stt.read(d) or {})
-        if not self.ai_autopilot_on(st) or st.get("state") not in AI_AUTO_STATES:
+        if not self.ai_autopilot_on(st) or (st.get("state") not in AI_AUTO_STATES and not self._tunable_due(d, st)):
             return None
         decision = self._ai_decide(d, st, may_enqueue=may_enqueue)
         if decision is None:
@@ -1879,7 +1927,8 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         cands = []
         for d in stt.list_dirs(self.root):
             st = stt.read(d) or {}
-            if d.name not in gone and self.ai_autopilot_on(st) and st.get("state") in AI_AUTO_STATES:
+            if d.name not in gone and self.ai_autopilot_on(st) and (
+                    st.get("state") in AI_AUTO_STATES or self._tunable_due(d, st)):
                 cands.append(d)
         touched = []
         for d in cands:
@@ -1921,6 +1970,140 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
             return "freeze"
         self._finish_step(d, rec, state="freezable", note=note, review=info, last_step="freeze")
         return None
+
+    def _step_tunable(self, d: Path):
+        """參數全固定的已凍結策略轉成可調參數版本（用戶 2026-12-08 裁定：調參是每個策略必經的一步）。
+
+        兩次 AI：先由規則單代理只為「固定」參數給允許範圍（不改文件）；平台改參數表的範圍格、給 strategy.py
+        加 RANGES，再由寫實現的代理只改參數處理（DEFAULTS 不准動）。在原校驗區間核對成交與原版逐筆相同後
+        升版凍結（自然歸為 B 類，接上調優自動登記）。失敗則原版不動。
+        """
+        from ..stratgen import tunable
+        from ..stratgen.freeze import read_freeze
+        from ..stratgen.sheet import parse
+        code = d.name
+        if tunable.candidate_reason(d) is None:
+            rec, _ = self._new_step(d, "tunable", uses_agent=False)
+            self._finish_step(d, rec, state="frozen", note="已不是參數全固定的凍結版本，不需要轉調參", last_step=None)
+            return None
+        current = (read_freeze(d) or {}).get("current") or {}
+        prior = tunable.declared_migration(d, int(current.get("version") or 0) + 1)
+        rec, log_dir = self._new_step(d, "tunable", uses_agent=prior is None)
+        proposal, notes = {}, {}
+        if prior is None:
+            base, ws = self._prepare(d, "tunable", log_dir)
+            try:
+                wd = ws / "strategies" / code
+                try:
+                    _, audit_rows = self._copy_safe_sources(d, wd / stt.SOURCE_DIR)
+                    rec["ai_source_materials"] = audit_rows
+                except FlowError as exc:
+                    self._finish_step(d, rec, state="tunable_failed", note=exc.message, last_step="tunable")
+                    return None
+                shutil.copyfile(d / "規則單.md", wd / "規則單.md")
+                self._ws_common_docs(ws)
+                sheet = parse(d / "規則單.md")
+                fixed = [{"name": p.name, "default": p.default_raw.strip(), "meaning": p.meaning.strip(),
+                          "source": p.source_raw.strip()} for p in tunable.fixed_params(sheet)]
+                prof = sandbox.tool_profile(ws, with_data=False) if self.cfg.os_sandbox else None
+                res = self._call(d, "sheet", "tunable", prompts.task_tunable(code, fixed), base, ws, log_dir, [], prof)
+                self._usage(rec, res)
+                if res.outcome != "ok":
+                    return self._fail_provider(d, rec, res, "tunable")
+                block = prompts.parse_result_block(res.result_text) or {}
+                if block.get("status") != "done" or not isinstance(block.get("ranges"), dict):
+                    why = block.get("reasons") if isinstance(block.get("reasons"), list) else []
+                    self._finish_step(d, rec, state="tunable_failed", last_step="tunable",
+                                      note="AI 沒有給出允許範圍" + (("：" + "；".join(map(str, why[:5]))) if why else ""))
+                    return None
+                proposal = block["ranges"]
+                notes = block.get("notes") if isinstance(block.get("notes"), dict) else {}
+            finally:
+                self._cleanup(base)
+
+        def verify_fn(code_dir, start, end, _lint_report):
+            from ..stratgen.freeze import read_verify
+            self._set_phase(d, "verify")
+            try:
+                summary = self.tools.verify(code_dir, start, end)
+            finally:
+                self._set_phase(d, None)
+            record = read_verify(code_dir) if summary.get("outcome") == "completed" else None
+            return record if isinstance(record, dict) else {"passed": False, "checks": summary.get("checks") or []}
+
+        def record_fn(info):
+            stt.update(d, tunable_migration=info)
+
+        verify_range = (current.get("data_range") or {})
+        s0, e0 = str(verify_range.get("start") or self.cfg.verify_start), str(verify_range.get("end") or self.cfg.verify_end)
+
+        def implement_fn(code_dir, ranges):
+            # 舊實現多半拒收預設值以外的值、邏輯直接讀 DEFAULTS：由寫實現的代理只改參數處理。
+            impl_log = log_dir / "impl"
+            impl_log.mkdir(parents=True, exist_ok=True)
+            base2, ws2 = self._prepare(d, "tunable-impl", impl_log)
+            try:
+                wd2 = ws2 / "strategies" / code
+                shutil.copyfile(d / "規則單.md", wd2 / "規則單.md")
+                shutil.copyfile(d / "strategy.py", wd2 / "strategy.py")
+                self._ws_common_docs(ws2)
+                for rel in ("src/fx/backtest/strategy.py", "src/fx/indicators.py", "src/fx/strategies/ma_cross.py"):
+                    (ws2 / rel).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(ROOT / rel, ws2 / rel)
+                st2 = stt.read(d) or {}
+                cot_binding = ((st2.get("source_capture") or {}).get("cot_binding")
+                               or (st2.get("origin") or {}).get("cot_binding"))
+                if cot_binding is not None:
+                    # 與寫實現一致：工作目錄裡的 lint / verify 要認得 COT 契約。
+                    (wd2 / "COT_REQUIREMENTS.json").write_text(
+                        json.dumps(cot_binding, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                    capture = st2.get("source_capture") if isinstance(st2.get("source_capture"), dict) else None
+                    (wd2 / stt.STATE_NAME).write_text(json.dumps(
+                        {"source_capture": capture, "origin": {"cot_binding": (st2.get("origin") or {}).get("cot_binding")}},
+                        ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+                allow = [f"Edit(strategies/{code}/strategy.py)",
+                         f"Bash(python -m fx strategy lint {code})", f"Bash(python -m fx strategy lint {code} --json)",
+                         f"Bash(python -m fx strategy verify {code} --start {s0} --end {e0})"]
+                prof = sandbox.tool_profile(ws2, with_data=True, data_dir=getattr(self.tools, "data_dir", None)) \
+                    if self.cfg.os_sandbox else None
+                res = self._call(d, "impl", "tunable", prompts.task_tunable_impl(code, ranges, s0, e0),
+                                 base2, ws2, impl_log, allow, prof)
+                self._usage(rec, res)
+                if res.outcome != "ok":
+                    raise _ProviderFailed(res)
+                block = prompts.parse_result_block(res.result_text) or {}
+                if block.get("status") == "blocked":
+                    issues = [str(x)[:300] for x in (block.get("issues") or []) if str(x).strip()][:5]
+                    raise tunable.TunableRefused("寫實現的代理無法只改參數處理：" + "；".join(issues or ["沒有列出原因"]))
+                if not _safe_copy_text(wd2 / "strategy.py", d / "strategy.py", generated_impl=True):
+                    raise tunable.TunableRefused("寫實現的代理沒有交回 strategy.py")
+            finally:
+                self._cleanup(base2)
+
+        try:
+            summary = tunable.convert(d, proposal, notes=notes, verify_fn=verify_fn, record_fn=record_fn,
+                                      freeze_fn=lambda code_dir: self._freeze_record(code_dir),
+                                      implement_fn=implement_fn,
+                                      progress=lambda line: self._proc_progress(code, str(line)))
+        except _ProviderFailed as exc:
+            return self._fail_provider(d, rec, exc.res, "tunable")
+        except tunable.TunableRefused as exc:
+            self._finish_step(d, rec, state="tunable_failed", note=str(exc)[:2000], last_step="tunable")
+            return None
+        except Exception as exc:                                     # noqa: BLE001 - 原版已還原，記為出錯可重試
+            self._finish_step(d, rec, state="tunable_failed", note=f"轉調參出錯（原版已還原）：{exc}"[:2000],
+                              last_step="tunable")
+            return None
+        note = (f"已轉成可調參數 v{summary['to_version']}（{'、'.join(f'{k} {v}' for k, v in summary['ranges'].items())}），"
+                "預設值下成交與原版逐筆相同；接著自動登記調參")
+        self._finish_step(d, rec, state="frozen", note=note, last_step=None, tunable_converted=summary,
+                          tunable_blocked=None, auto_retries=0)
+        return None
+
+    @staticmethod
+    def _freeze_record(code_dir: Path) -> dict:
+        from ..stratgen.freeze import freeze
+        return freeze(Path(code_dir))
 
     def _step_freeze(self, d: Path):
         st = stt.read(d) or {}

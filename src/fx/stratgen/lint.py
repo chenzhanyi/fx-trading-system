@@ -37,6 +37,7 @@ CHECKS = {
     "S17": "來源材料",
     "S18": "狀態與凍結記錄一致",
     "S19": "全文不用 pip、point、小點、微點等別的點數單位（模板寫法規定第 11 條）",
+    "S20": "參數表至少有一個可調的數字參數（調參是每個策略必經的一步）",
     "C00": "strategy.py 能解析，有 Strategy 類和 DEFAULTS",
     "C01": "規則編號與代碼標註一一對應",
     "C02": "DEFAULTS 與參數表逐項相同",
@@ -53,6 +54,8 @@ CODE_CHECKS = [k for k in CHECKS if k.startswith("C")]
 # 規則正文裡不算「可調數字」的：0、1、2 這樣的結構性小整數（「第 1 根」「前 2 根」）。
 # 週期名（M15、H4）、規則編號（E1）、反引號裡的內容先剔除再找數字。
 STRUCTURAL_INTS = {0, 1, 2}
+NO_TUNABLE_MSG = ("參數表沒有任何可調參數：數字門檻與開關都要給允許範圍（作者原值當預設值，範圍依參數含義合理給出）；"
+                  "只有改了就不再是同一個想法的結構性常數才寫「固定」")
 _NUM_IN_TEXT = re.compile(r"(?<![A-Za-z0-9_.])\d+(?:\.\d+)?%?(?![A-Za-z0-9_])")
 _ID_IN_TEXT = re.compile(r"(?<![A-Za-z0-9_])[DEFSXPQ]\d+(?![A-Za-z0-9_])")
 _SOURCES_TEXT = "〔原文〕〔轉述〕〔AI補完〕〔用戶裁定〕"
@@ -380,6 +383,15 @@ def lint(code_dir: Path, *, symbols: dict | None = None, vague: list[str] | None
             I("error", "S12", f"{p.name} 的出處「{p.source_raw}」格式不對，應寫{_SOURCES_TEXT}之一", w)
         elif src not in SOURCES:
             I("error", "S12", f"{p.name} 的出處「〔{src}〕」不對，只能是{_SOURCES_TEXT}", w)
+
+    # S20 至少一個可調的數字參數（用戶 2026-12-08 裁定：調參是每個策略必經的一步，取消參數全固定的直評路徑）。
+    # 只對草稿報錯：已凍結的舊版本由轉調參流程另行升版，不因這條規則變成格式錯誤。
+    tunable = [p for p in sh.params
+               if not isinstance(param_default(p), bool) and isinstance(param_default(p), (int, float))
+               and (rg := param_range(p)) is not None and rg[0] < rg[1]]
+    if sh.section("參數表") is not None and not tunable and not sh.bad_param_lines:
+        level = "warning" if (sh.info_value("狀態") or "").strip() == "已凍結" else "error"
+        I(level, "S20", NO_TUNABLE_MSG, at(sh.section("參數表").line))
 
     # S13 所需數據
     sc = sh.section("所需數據")

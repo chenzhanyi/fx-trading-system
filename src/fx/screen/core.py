@@ -1591,6 +1591,11 @@ def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validatio
         record["submission_request_id"] = request_id
         record["family_id"] = reservation.family_id
         record["family_n"] = reservation.family_n
+        if ledger is not None and isinstance(record.get("lineage"), dict):
+            # 2026-12-08 裁定：參數全固定的原版若曾以九年整段評估看過驗證段，轉調參後的版本在記錄上標明，供日後判讀。
+            exposure = ledger.validation_exposure(reservation.symbol, reservation.family_id)
+            if exposure:
+                record["lineage"]["prior_validation_exposure"] = exposure
         if code in legacy_qualifications:
             record["legacy_qualification_sha256"] = legacy_qualifications[code]
         batch = owner(code)

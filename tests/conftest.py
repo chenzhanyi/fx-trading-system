@@ -107,6 +107,14 @@ def _never_touch_real_live_gateway(monkeypatch, tmp_path_factory):
     monkeypatch.setenv("FX_LIVE_GATEWAY_DIR", str(tmp_path_factory.mktemp("live_gateway")))
 
 
+@pytest.fixture
+def historical_class_a_screening(monkeypatch):
+    """2026-12-08 起任何入口都不再篩 A 類（待轉調參）。舊 A 類篩選機制仍保留作歷史記錄的讀寫，
+    這些測試要照舊驗它，就顯式關掉入口的 A 類攔截；攔截本身由 test_tunable_migration 驗。"""
+    from fx.screen import tune_gate
+    monkeypatch.setattr(tune_gate, "class_a_reason", lambda *_a, **_k: None)
+
+
 def make_m1(times, mids=None, spread=0.0002, volume=1.0, source="archive"):
     """由時間與中間價造 M1；每根 high=mid+0.0005、low=mid-0.0005。"""
     t = pd.DatetimeIndex(pd.to_datetime(times, utc=True))

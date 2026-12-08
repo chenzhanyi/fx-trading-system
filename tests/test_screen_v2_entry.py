@@ -47,6 +47,7 @@ class _CapturedSpecs(Exception):
     pass
 
 
+@pytest.mark.usefixtures("historical_class_a_screening")
 @pytest.mark.parametrize("classification,holdout_mismatch", [("B", False), ("B", True), ("A", False)])
 def test_screen_v2_context_builds_scoped_remote_specs(tmp_path, monkeypatch, classification, holdout_mismatch):
     """Exercise _screen_v2_locked -> v2_context -> _spec, then the real worker validator."""
@@ -114,6 +115,7 @@ def test_screen_v2_context_builds_scoped_remote_specs(tmp_path, monkeypatch, cla
         assert captured[1].screen_authorization is None
 
 
+@pytest.mark.usefixtures("historical_class_a_screening")
 def test_core_screen_a_retries_after_worker_failure_with_same_family_n(tmp_path, monkeypatch):
     strategies = tmp_path / "strategies"
     directory = make_strategy(strategies, "entry_retry_a")
@@ -211,6 +213,7 @@ def test_cohort_submission_order_is_stable_and_new_higher_rank_replaces_old(tmp_
     assert final_rev["alpha_a"]["cohort"]["status"] == "redundant"
 
 
+@pytest.mark.usefixtures("historical_class_a_screening")
 @pytest.mark.parametrize("classification", ["A", "B"])
 def test_core_refuses_cleanly_when_version_already_used_validation(tmp_path, monkeypatch, classification):
     """11-23: a version whose validation use is logged is refused up front, not crashed mid-job."""

@@ -1,0 +1,438 @@
+"""用戶 2026-12-08 裁定「調參是每個策略必經的一步」：新生成一律有可調參數、篩選不再收參數全固定（A 類）、
+舊 A 類經生成流程自動轉成可調參數版本（只改允許範圍與 RANGES，預設值下成交逐筆相同）。全部在副本上做。"""
+import json
+import re
+import shutil
+import sqlite3
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from fx.data import config
+from fx.screen.v2_lineage import LineageError, LineageLedger
+from fx.stratgen.freeze import freeze, freeze_status, read_freeze
+from fx.stratgen.lint import NO_TUNABLE_MSG, lint
+from fx.stratgen.sheet import parse
+from fx.stratgen.tunable import (TunableRefused, add_ranges_source, candidate_reason, check_proposal, convert,
+                                 declared_migration)
+from fx.stratgen.verify import verify
+from conftest import random_walk_m1
+from stratgen_util import SYNTH_TUNE, copy_demo, edit, errs, warns
+
+M1 = random_walk_m1(start="2024-03-01", days=5, seed=21)
+FIXED_ROWS = {"fast": "2–20", "slow": "21–100", "atr_n": "5–50", "atr_mult": "0.5–5.0", "rr": "0.5–5.0"}
+H1, H2 = "1" * 64, "2" * 64
+FIXED_RANGES = 'RANGES = {"fast": (10, 10), "slow": (30, 30), "atr_n": (14, 14), "atr_mult": (2.0, 2.0), "rr": (2.0, 2.0)}'
+
+
+def synth_verify(d, start=None, end=None, lint_report=None):
+    return verify(d, "2024-03-04", "2024-03-06", m1=M1, segments=SYNTH_TUNE, spec=config.symbol("EURUSD"),
+                  lint_report=lint_report, progress=lambda *_: None)
+
+
+def git(root, *args):
+    return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout
+
+
+def make_fixed(d: Path) -> None:
+    """示例策略改成參數全固定（舊 A 類的樣子）：允許範圍全寫「固定」、strategy.py 的 RANGES 收成單點。"""
+    for name, rng in FIXED_ROWS.items():
+        edit(d, f"| {rng} |", "| 固定 |")
+    src = (d / "strategy.py").read_text(encoding="utf-8")
+    src = re.sub(r"^RANGES = \{.*\}$", FIXED_RANGES, src, count=1, flags=re.M)
+    (d / "strategy.py").write_text(src, encoding="utf-8")
+
+
+# ── 新生成：lint 要求至少一個可調數字參數 ──
+def test_lint_s20_errors_on_draft_without_tunable_parameter(tmp_path):
+    d = copy_demo(tmp_path)
+    assert not errs(lint(d), "S20")
+    make_fixed(d)
+    rep = lint(d)
+    assert errs(rep, "S20") == [NO_TUNABLE_MSG]
+    edit(d, "| fast | 10 | 固定 |", "| fast | 10 | 5–15 |")
+    assert not errs(lint(d), "S20")
+
+
+def test_lint_s20_is_only_a_warning_on_frozen_sheet(tmp_path):
+    d = copy_demo(tmp_path)
+    make_fixed(d)
+    edit(d, "| 狀態 | 草稿 |", "| 狀態 | 已凍結 |")
+    rep = lint(d)
+    assert not errs(rep, "S20") and warns(rep, "S20") == [NO_TUNABLE_MSG]
+
+
+def test_prompts_and_docs_require_ranges():
+    from fx.genflow import prompts
+    task = prompts.task_sheet("x", "EURUSD", None, ["01-原始說明.md"])
+    assert prompts.PARAM_RANGE_RULE in task
+    assert prompts.PARAM_RANGE_RULE in prompts.task_ai_fill("x", "裁定.md", None, "2026-12-08")
+    sheet_prompt = prompts.system_prompt("sheet")
+    assert "調參是每個策略必經的一步" in sheet_prompt
+    template = prompts.TEMPLATE_DOC.read_text(encoding="utf-8")
+    assert "調參是每個策略必經的一步" in template and "作者定死、不打算調的數也進參數表，允許範圍寫「固定」" not in template
+
+
+# ── 範圍提案與 RANGES 改寫 ──
+def test_check_proposal_rules(tmp_path):
+    d = copy_demo(tmp_path)
+    make_fixed(d)
+    sheet = parse(d / "規則單.md")
+    out = check_proposal(sheet, {"fast": "5–15", "atr_mult": "1.0 – 3.0", "rr": "固定"})
+    assert out == {"fast": {"range": "5–15", "bounds": (5, 15)},
+                   "atr_mult": {"range": "1.0–3.0", "bounds": (1.0, 3.0)}}
+    for bad, msg in (({"fast": "11–15"}, "預設值"), ({"fast": "5.5–15"}, "整數"), ({"fast": "15–5"}, "小於"),
+                     ({"nope": "1–2"}, "不在參數表"), ({"fast": "5-15"}, "格式"), ({"rr": "固定"}, "至少"),
+                     ({}, "沒有收到")):
+        with pytest.raises(TunableRefused, match=msg):
+            check_proposal(sheet, bad)
+    edit(d, "| fast | 10 | 固定 |", "| fast | 10 | 5–15 |")
+    with pytest.raises(TunableRefused, match="不是「固定」"):
+        check_proposal(parse(d / "規則單.md"), {"fast": "4–16"})
+
+
+def test_add_ranges_source_keeps_defaults_and_other_bytes():
+    src = 'import math\nDEFAULTS = {"a": 1, "b": 2.0}\n\n\nclass Strategy:\n    pass\n'
+    out = add_ranges_source(src, {"a": (1, 5)})
+    assert out == src.replace('DEFAULTS = {"a": 1, "b": 2.0}\n', 'DEFAULTS = {"a": 1, "b": 2.0}\nRANGES = {\'a\': (1, 5)}\n')
+    merged = add_ranges_source('DEFAULTS = {"a": 1, "b": 2.0}\nRANGES = {"a": (0, 3)}\nX = 1\n', {"b": (1.0, 3.0)})
+    assert merged.endswith("X = 1\n") and "RANGES = {'a': (0, 3), 'b': (1.0, 3.0)}" in merged
+
+
+# ── 篩選端：任何入口遇到 A 類都改標「待轉調參」 ──
+def _write_freeze(d: Path, classification: str):
+    current = {"version": 1, "sheet_sha256": H1, "code_sha256": H2,
+               "screen_v2": {"family_id": "fam", "classification": classification}}
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "凍結.json").write_text(json.dumps({"current": current, "history": [current]}), encoding="utf-8")
+
+
+def test_tune_gate_marks_class_a_for_conversion(tmp_path):
+    from fx.screen import tune_gate
+    d = tmp_path / "strategies" / "a_i01"
+    _write_freeze(d, "A")
+    assert tune_gate.untuned_b_reason(d, 1) == tune_gate.CONVERT_REASON
+    assert tune_gate.CONVERT_LABEL in tune_gate.CONVERT_REASON and "/api" not in tune_gate.CONVERT_REASON
+
+
+def _mark(d, classification):
+    path = d / "凍結.json"
+    data = json.loads(path.read_bytes())
+    data["current"]["screen_v2"] = {"classification": classification}
+    path.write_text(json.dumps(data))
+    return d
+
+
+def test_every_screen_entry_refuses_class_a(tmp_path):
+    """命令列（含 rerun）、送篩／自動派工共用的 strategy_snapshot、篩選列表都把 A 類標成待轉調參。"""
+    from fx.screen.core import legacy_submission_snapshot, make_ctx, screen
+    from fx.screen.tune_gate import CONVERT_REASON
+    from fx.web import api
+    from fx.web.api import App
+    from fx.web.screen_jobs import strategy_snapshot
+    from screen_util import CFG, SEGS, make_strategy
+    root = tmp_path / "strategies"
+    a = _mark(make_strategy(root, "a_fixed"), "A")
+    ctx = make_ctx(cfg=CFG, segments=SEGS, data_dir=tmp_path, cache_dir=tmp_path / "cache", workers=1,
+                   progress=lambda *_: None)
+    for rerun in (False, True):
+        out = screen([a], ctx=ctx, rerun=rerun, validation_log=tmp_path / "v.log",
+                     rules_submission=legacy_submission_snapshot(cfg=CFG, segments=SEGS))
+        assert CONVERT_REASON in out["refused"]["a_fixed"] and not out["records"]
+    assert CONVERT_REASON in strategy_snapshot(root, a.name, validation_log=tmp_path / "log")[3]
+    app = App(runs_dir=tmp_path / "runs", data_dir=tmp_path, segments=SEGS, symbols=config.symbols(),
+              registry={}, strategies_dir=root)
+    row = next(r for r in api.screen_list(app)[1]["strategies"] if r["code"] == "a_fixed")
+    assert row["tune_convert"] is True and row["tune_excluded"] is False and row["tune_required"] == CONVERT_REASON
+
+
+def test_table_filter_separates_conversion(tmp_path):
+    from fx.screen.tune_gate import CONVERT_REASON, REASON
+    from test_screen_web import _row, _run_node
+    rows = [_row("a_ok"), {**_row("b_wait"), "tune_required": REASON},
+            {**_row("a_conv"), "tune_required": CONVERT_REASON, "tune_convert": True}]
+    out = _run_node(tmp_path, r"""
+  out.todo = T.filterRows(ROWS, { status: "todo" }).map((r) => r.code);
+  out.tune = T.filterRows(ROWS, { status: "tune" }).map((r) => r.code);
+  out.convert = T.filterRows(ROWS, { status: "convert" }).map((r) => r.code);
+""", rows=rows)
+    assert out == {"todo": ["a_ok"], "tune": ["b_wait"], "convert": ["a_conv"]}
+
+
+# ── 家族帳本：A→B 遷移、封存舊版、不計升版次數 ──
+FAMILY_SOURCE = {"references": [{"uri": "original-idea:alpha", "sha256": H1}],
+                 "source_type": "generated_original_idea", "family_id": "alpha"}
+A_EVIDENCE = {"fixed_parameters": True, "no_result_driven_edits": True,
+              "references": [{"uri": "rule-sheet:alpha", "sha256": H2}]}
+
+
+def test_ledger_migration_flips_family_and_seals_old_versions(tmp_path):
+    from fx.screen.v2_rules import snapshot_for_submission
+    db = LineageLedger(tmp_path / "family.sqlite3")
+    fp = {"sheet_sha256": H1, "code_sha256": H2}
+    db.register_family("EURUSD", "alpha", "A", FAMILY_SOURCE, version_evidence=A_EVIDENCE,
+                       strategy_code="alpha_i01", version_id="alpha_i01:v1", freeze_fingerprints=fp)
+    snap = snapshot_for_submission()
+    db.reserve_first_round("EURUSD", "alpha", "alpha_i01:v1", "r1", fp, snap)
+    intent_evidence = {**A_EVIDENCE, "upgrade_declaration": {"reason_doc": "x"}}
+    intent = db.migrate_to_tunable("EURUSD", "alpha", from_version_id="alpha_i01:v1", to_version_id="alpha_i01:v2",
+                                   strategy_code="alpha_i01", freeze_fingerprints=fp, version_evidence=A_EVIDENCE,
+                                   rationale="流程遷移", tested_variant="只改範圍", source_evidence=intent_evidence,
+                                   validation_seen=True, detail={"why": "test"})
+    family = db.get_family("EURUSD", "alpha")
+    assert family["classification"] == "B" and family["upgrades"] == 0 and intent["bound"] == 0
+    assert db.sealed_versions("EURUSD", "alpha") == {"alpha_i01:v1"}
+    assert db.validation_exposure("EURUSD", "alpha")["validation_seen_in_a1_nine_year"] is True
+    # 同家族另一個從未送篩的 A 版本：補登記並單獨封存；重跑冪等。
+    fp3 = {"sheet_sha256": "3" * 64, "code_sha256": "4" * 64}
+    for _ in range(2):
+        db.migrate_to_tunable("EURUSD", "alpha", from_version_id="alpha_i03:v1", to_version_id="alpha_i03:v2",
+                              strategy_code="alpha_i03", freeze_fingerprints=fp3, version_evidence=A_EVIDENCE,
+                              rationale="流程遷移", tested_variant="只改範圍", source_evidence=intent_evidence,
+                              validation_seen=False, detail={})
+    assert db.sealed_versions("EURUSD", "alpha") == {"alpha_i01:v1", "alpha_i03:v1"}
+    assert db.get_family("EURUSD", "alpha")["upgrades"] == 0
+    with pytest.raises(LineageError, match="immutable"):
+        db.migrate_to_tunable("EURUSD", "alpha", from_version_id="alpha_i01:v1", to_version_id="alpha_i01:v2",
+                              strategy_code="alpha_i01", freeze_fingerprints=fp, version_evidence=A_EVIDENCE,
+                              rationale="另一個理由", tested_variant="只改範圍", source_evidence=intent_evidence,
+                              validation_seen=True, detail={"why": "test"})
+    # 封存的舊版不佔第一輪三個版本的名額。
+    for i, version in enumerate(("alpha_i09:v1", "alpha_i10:v1", "alpha_i11:v1")):
+        with sqlite3.connect(tmp_path / "family.sqlite3") as con:
+            con.execute("INSERT INTO versions(symbol,family_id,version_id,sequence,strategy_code,freeze_fingerprints,source_evidence) VALUES(?,?,?,?,?,?,?)",
+                        ("EURUSD", "alpha", version, 10 + i, version.split(":")[0], json.dumps(fp, separators=(",", ":"), sort_keys=True), "{}"))
+        db.reserve_first_round("EURUSD", "alpha", version, f"r-{i}", fp, snap)
+    assert db.first_round_reservation("EURUSD", "alpha", "alpha_i11:v1") is not None
+
+
+def test_plain_b_family_cannot_be_migrated(tmp_path):
+    db = LineageLedger(tmp_path / "family.sqlite3")
+    fp = {"sheet_sha256": H1, "code_sha256": H2}
+    db.register_family("EURUSD", "beta", "B", FAMILY_SOURCE | {"family_id": "beta"},
+                       version_evidence={"tunable_parameters": True, "references": A_EVIDENCE["references"]},
+                       strategy_code="beta_i01", version_id="beta_i01:v1", freeze_fingerprints=fp)
+    with pytest.raises(LineageError, match="already class B"):
+        db.migrate_to_tunable("EURUSD", "beta", from_version_id="beta_i01:v1", to_version_id="beta_i01:v2",
+                              strategy_code="beta_i01", freeze_fingerprints=fp, version_evidence=A_EVIDENCE,
+                              rationale="r", tested_variant="t", source_evidence=A_EVIDENCE,
+                              validation_seen=False, detail={})
+
+
+# ── 端到端：舊 A 類（曾送篩、A1 九年評估已看過驗證段）轉成可調參數 ──
+@pytest.fixture
+def a_repo(tmp_path, monkeypatch):
+    root = tmp_path / "repo"
+    d = copy_demo(root / "strategies", "alpha_i01")
+    make_fixed(d)
+    shutil.copy(d / "來源" / "01-內置示例策略說明.md", d / "來源" / "01-原始說明.md")
+    rep = lint(d)
+    rep.issues = [i for i in rep.issues if i.check != "S20"]     # 舊 A 類是 12-08 規則之前凍結的
+    assert synth_verify(d, lint_report=rep)["passed"]
+    freeze(d, lint_report=rep)
+    payload = read_freeze(d)
+    # 家族來源身份照凍結時的算法給（原始說明的倉庫相對路徑 + 雜湊），升版綁定會核對它沒變。
+    from fx.screen.v2_lineage import default_family_id
+    from fx.stratgen.freeze import file_sha256
+    assert default_family_id(d.name) == "alpha"
+    idea = d / "來源" / "01-原始說明.md"
+    family_source = {"references": [{"uri": f"original-idea:{idea.relative_to(root).as_posix()}",
+                                     "sha256": file_sha256(idea)}],
+                     "source_type": "generated_original_idea", "family_id": "alpha"}
+    payload["current"]["screen_v2"] = {"family_id": "alpha", "classification": "A",
+                                       "family_source_evidence": family_source, "source_evidence": A_EVIDENCE}
+    payload["history"][-1] = payload["current"]
+    (d / "凍結.json").write_text(json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    (root / "src").symlink_to(config.ROOT / "src")
+    git(root.parent, "init", str(root))
+    git(root, "config", "user.email", "t@example.invalid")
+    git(root, "config", "user.name", "T")
+    git(root, "add", "-A")
+    git(root, "commit", "-m", "frozen v1 (A)")
+    monkeypatch.setattr(config, "ROOT", root)
+    return root, d, payload["current"], family_source
+
+
+def _a1_record(d, current):
+    record = {"code": d.name, "version": 1, "sheet_sha256": current["sheet_sha256"],
+              "code_sha256": current["code_sha256"], "ruleset_id": "two_round_v2",
+              "lineage": {"classification": "A"}, "ranges": {"development": ["2015-01-01", "2024-01-01"]},
+              "gates": {"A1": {"status": "fail"}}, "passed": False}
+    (d / "篩選記錄.json").write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+
+
+def test_convert_registered_class_a_keeps_trades_and_unblocks_tuning(a_repo, tmp_path):
+    from fx.screen.v2_upgrade import declare_upgrade, upgrade_block_reason
+    from fx.screen.v2_rules import snapshot_for_submission
+    from fx.genflow import state as gen_state
+    root, d, current, family_source = a_repo
+    assert candidate_reason(d) == "A"
+    ledger_path = Path(config.settings()["screen_v2"]["family_ledger"])
+    if not ledger_path.is_absolute():
+        ledger_path = config.ROOT / ledger_path
+    db = LineageLedger(ledger_path)
+    fp = {"sheet_sha256": current["sheet_sha256"], "code_sha256": current["code_sha256"]}
+    db.register_family("EURUSD", "alpha", "A", family_source, version_evidence=A_EVIDENCE,
+                       strategy_code=d.name, version_id=f"{d.name}:v1", freeze_fingerprints=fp)
+    db.reserve_first_round("EURUSD", "alpha", f"{d.name}:v1", "req", fp, snapshot_for_submission())
+    _a1_record(d, current)
+    git(root, "add", "-A")
+    git(root, "commit", "-m", "A1 record")
+    # 舊規則下：A1 不合格 + 九年評估看過驗證段 ⟹ 不得升版。
+    assert "不得" in upgrade_block_reason(db.get_family("EURUSD", "alpha"), "EURUSD", strategies_dir=d.parent,
+                                          ledger=db, validation_log=tmp_path / "v.log")
+    gen_state.write(d, {"state": "running", "ruling_mode": "ai", "review": {"verdicts": [{"verdict": "符合"}]},
+                        "verify": {}, "origin": {}})
+    defaults_before = re.search(r"^DEFAULTS = .*$", (d / "strategy.py").read_text(encoding="utf-8"), re.M).group(0)
+    rules_before = (d / "規則單.md").read_text(encoding="utf-8").split("## 參數表")[0]
+
+    summary = convert(d, {"fast": "5–15", "atr_mult": "1.0–3.0"}, notes={"fast": "快線常見範圍"},
+                      verify_fn=synth_verify, backup_root=tmp_path / "bk", progress=lambda *_: None,
+                      record_fn=lambda info: gen_state.update(d, tunable_migration=info))
+    assert summary["to_version"] == 2 and summary["classification"] == "B" and summary["validation_seen"] is True
+    new = read_freeze(d)["current"]
+    assert new["version"] == 2 and new["trades_sha256"] == current["trades_sha256"]
+    assert new["screen_v2"]["classification"] == "B"
+    assert new["screen_v2"]["source_evidence"]["a_to_b_migration"]["validation_seen"] is True
+    src = (d / "strategy.py").read_text(encoding="utf-8")
+    assert defaults_before in src and "'fast': (5, 15)" in src and "'atr_mult': (1.0, 3.0)" in src
+    sheet_text = (d / "規則單.md").read_text(encoding="utf-8")
+    assert "| fast | 10 | 5–15 |" in sheet_text and "| slow | 30 | 固定 |" in sheet_text
+    assert sheet_text.split("## 參數表")[0].replace("| 版本 | 2 |", "| 版本 | 1 |") == rules_before
+    assert "轉調參升版 v1→v2" in sheet_text and not errs(lint(d))
+    family = db.get_family("EURUSD", "alpha")
+    assert family["classification"] == "B" and family["upgrades"] == 0
+    assert [v["version_id"] for v in family["versions"]] == [f"{d.name}:v1", f"{d.name}:v2"]
+    assert db.validation_exposure("EURUSD", "alpha")["validation_seen_in_a1_nine_year"] is True
+    doc = f"strategies/{d.name}/screen_v2_upgrade_{d.name}_v2.json"
+    assert doc in git(root, "log", "--name-only", "--format=")
+    assert declared_migration(d, 2)["ranges"] == {"atr_mult": "1.0–3.0", "fast": "5–15"}
+    # 封存後的 A1 不合格不再擋調參升版；升版次數照常計。
+    git(root, "add", "-A")
+    git(root, "commit", "-m", "v2")
+    assert upgrade_block_reason(db.get_family("EURUSD", "alpha"), "EURUSD", strategies_dir=d.parent,
+                                ledger=db, validation_log=tmp_path / "v.log") is None
+    declare_upgrade(d, symbol="EURUSD", rationale="調參段高原中心", tested_variant="fast=12",
+                    ledger_path=ledger_path, change_category="rule_parameter_adjustment",
+                    validation_log=tmp_path / "v.log")
+    assert db.get_family("EURUSD", "alpha")["upgrades"] == 1
+    assert candidate_reason(d) is None
+
+
+def test_convert_restores_original_when_trades_change(a_repo, tmp_path):
+    root, d, current, _ = a_repo
+    before = {n: (d / n).read_bytes() for n in ("規則單.md", "strategy.py", "凍結.json")}
+
+    def changed(code_dir, *a):
+        rec = synth_verify(code_dir, lint_report=lint(code_dir))
+        return {**rec, "trades_sha256": "f" * 64}
+    with pytest.raises(TunableRefused, match="逐筆|不同"):
+        convert(d, {"fast": "5–15"}, verify_fn=changed, backup_root=tmp_path / "bk", progress=lambda *_: None)
+    assert {n: (d / n).read_bytes() for n in before} == before
+    assert freeze_status(d)["version"] == 1 and candidate_reason(d) == "A"
+
+
+def test_convert_calls_implement_hook_and_refuses_defaults_change(a_repo, tmp_path):
+    """舊實現要由寫實現的代理改參數處理：鉤子收到範圍；動到 DEFAULTS 就整個還原。"""
+    root, d, current, _ = a_repo
+    before = {n: (d / n).read_bytes() for n in ("規則單.md", "strategy.py", "凍結.json")}
+    seen = []
+
+    def bad_impl(code_dir, ranges):
+        seen.append(ranges)
+        src = (code_dir / "strategy.py").read_text(encoding="utf-8")
+        (code_dir / "strategy.py").write_text(src.replace('"fast": 10,', '"fast": 11,', 1), encoding="utf-8")
+    with pytest.raises(TunableRefused, match="DEFAULTS"):
+        convert(d, {"fast": "5–15"}, verify_fn=synth_verify, backup_root=tmp_path / "bk",
+                progress=lambda *_: None, implement_fn=bad_impl)
+    assert seen == [{"fast": "5–15"}]
+    assert {n: (d / n).read_bytes() for n in before} == before and candidate_reason(d) == "A"
+
+
+# ── 生成流程：AI 模式自動排入「轉調參」，失敗不淘汰原版 ──
+def _flow(tmp_path):
+    from fx.genflow.flow import Flow, GenConfig
+    return Flow(tmp_path / "strategies", cfg=GenConfig(ai_autopilot=False), tools=object())
+
+
+def test_ai_decide_enqueues_conversion_and_parks_after_budget(tmp_path, monkeypatch):
+    from fx.genflow import flow as flow_module
+    from fx.stratgen import tunable
+    f = _flow(tmp_path)
+    f.cfg.ai_tunable_migration = True
+    d = tmp_path / "strategies" / "a_i01"
+    _write_freeze(d, "A")
+    monkeypatch.setattr(tunable, "candidate_reason", lambda _d: "A")
+    st = {"state": "frozen", "ruling_mode": "ai", "auto_retries": 2}
+    kind, step, fields, note = f._ai_decide(d, st)
+    assert (kind, step) == ("enqueue", "tunable") and fields["auto_retries"] == 0 and "可調參數" in note
+    assert f._ai_decide(d, st, may_enqueue=False) is None
+    failed = {"state": "tunable_failed", "ruling_mode": "ai", "auto_retries": flow_module.FAIL_RETRY_MAX,
+              "last_step": "tunable", "state_note": "成交不同"}
+    kind, step, fields, _ = f._ai_decide(d, failed)
+    assert kind == "wait" and fields["state"] == "frozen" and fields["tunable_blocked"]["version"] == 1
+    parked = {**failed, **fields}
+    assert not f._tunable_due(d, parked)
+    f.cfg.ai_tunable_migration = False
+    assert f._ai_decide(d, st) is None
+
+
+def test_impl_failed_on_missing_ranges_goes_back_to_sheet(tmp_path):
+    f = _flow(tmp_path)
+    d = tmp_path / "strategies" / "x_i01"
+    d.mkdir(parents=True)
+    st = {"state": "impl_failed", "ruling_mode": "ai", "auto_retries": 0, "last_step": "impl",
+          "lint": {"ok": False, "errors": [f"規則單第 60 行：{NO_TUNABLE_MSG}"]}}
+    f.cfg.ai_retry_backoff_s = []
+    kind, step, _, _ = f._ai_decide(d, st, now=datetime.now(timezone.utc))
+    assert (kind, step) == ("enqueue", "sheet")
+
+
+def test_next_step_and_labels_for_conversion():
+    from fx.genflow import state as stt
+    from fx.genflow.flow import Flow
+    assert Flow.next_step({"state": "tunable_failed"}) == "tunable"
+    assert stt.STEPS["tunable"] == "轉調參" and stt.label({"state": "tunable_failed"}) == "轉調參未通過"
+    assert stt.label({"state": "running", "running_step": "tunable"}) == "轉調參中"
+
+
+def test_flow_tunable_step_runs_both_agents_and_converts(a_repo, tmp_path, monkeypatch):
+    """生成流程的「轉調參」步驟：規則單代理給範圍 → 寫實現代理只改參數處理 → 預設值成交相同 → 升版凍結為 B。"""
+    from fx.genflow import claude as cl
+    from fx.genflow import state as gen_state
+    from fx.genflow.flow import Flow, GenConfig
+    from fx.stratgen.freeze import read_verify
+    root, d, current, _ = a_repo
+    gen_state.write(d, {"state": "frozen", "ruling_mode": "ai", "review": {"verdicts": [{"verdict": "符合"}]},
+                        "verify": {}, "origin": {}})
+
+    class Tools:
+        def verify(self, code_dir, start, end):
+            synth_verify(code_dir, lint_report=lint(code_dir))
+            return {"outcome": "completed"}
+
+    f = Flow(root / "strategies", cfg=GenConfig(ai_autopilot=False, os_sandbox=False), tools=Tools(),
+             log_root=tmp_path / "logs", ws_root=tmp_path / "ws")
+    calls = []
+
+    def fake_call(dd, role, step, task, base, ws, log_dir, allow, prof, **_):
+        calls.append((role, step, list(allow)))
+        body = ({"status": "done", "ranges": {"fast": "5–15", "rr": "1.0–3.0"}, "notes": {"fast": "常見範圍"}}
+                if role == "sheet" else {"status": "done"})
+        if role == "impl":
+            # 寫實現的代理看得到平台已補好的範圍，不動 DEFAULTS。
+            assert "'fast': (5, 15)" in (ws / "strategies" / dd.name / "strategy.py").read_text(encoding="utf-8")
+        return cl.RunResult(rc=0, outcome="ok", result_text=f"好了\n```結論JSON\n{json.dumps(body)}\n```\n")
+    monkeypatch.setattr(f, "_call", fake_call)
+    monkeypatch.setattr(f, "_copy_safe_sources", lambda *a, **k: (set(), []))
+    f._step_tunable(d)
+    st = gen_state.read(d)
+    assert [c[:2] for c in calls] == [("sheet", "tunable"), ("impl", "tunable")]
+    assert calls[0][2] == [] and f"Edit(strategies/{d.name}/strategy.py)" in calls[1][2]
+    assert st["state"] == "frozen" and st["tunable_converted"]["to_version"] == 2, st.get("state_note")
+    new = read_freeze(d)["current"]
+    assert new["version"] == 2 and new["screen_v2"]["classification"] == "B"
+    assert new["trades_sha256"] == current["trades_sha256"] == read_verify(d)["trades_sha256"]
+    assert candidate_reason(d) is None

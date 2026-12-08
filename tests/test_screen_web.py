@@ -218,7 +218,7 @@ def test_batch_table_filter_counts_and_logic(tmp_path):
 """, rows=MIXED)
     assert out["counts"] == {"all": 6, "todo": 2, "stale": 1, "failed": 1, "passed": 1, "unfrozen": 1,
                              "pending": 0, "redundant": 0, "tune": 0, "excluded": 0, "legacy": 0,
-                             "batch_cancelled": 0}
+                             "batch_cancelled": 0, "convert": 0}
     assert out["legacyFilter"] == [0, 1]
     assert out["byStatus"]["todo"] == ["a_todo", "b_todo"]          # frozen + no record for the current version only
     assert out["byStatus"]["stale"] == ["c_stale"] and out["byStatus"]["unfrozen"] == ["f_draft"]
@@ -231,6 +231,7 @@ def test_batch_table_filter_counts_and_logic(tmp_path):
     assert out["correlationGateName"] == "相關性去重"
 
 
+@pytest.mark.usefixtures("historical_class_a_screening")
 def test_batch_table_filters_the_saved_cancelled_score_separately(tmp_path):
     from types import SimpleNamespace
     from fx.screen import core

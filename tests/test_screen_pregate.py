@@ -108,6 +108,7 @@ def test_v2_low_pregate_skips_runner_and_does_not_create_family_ledger(tmp_path,
     assert not (directory / "篩選記錄.json").exists()
 
 
+@pytest.mark.usefixtures("historical_class_a_screening")
 @pytest.mark.parametrize("route", ["legacy", "v2"])
 @pytest.mark.parametrize("disabled", [False, True])
 def test_cli_no_pregate_enforce_low_integration(tmp_path, monkeypatch, route, disabled, capsys):
@@ -234,6 +235,7 @@ def test_legacy_real_scoring_preserves_formal_artifact_and_runspec_identity(tmp_
     assert not (tmp_path / "missing" / "screen_pregate" / "same_strategy.json").exists()
 
 
+@pytest.mark.usefixtures("historical_class_a_screening")
 def test_v2_real_scoring_preserves_formal_artifact_and_runspec_identity(tmp_path, monkeypatch):
     from fx.data import config as data_config
     from fx.screen.v2_lineage import LineageLedger

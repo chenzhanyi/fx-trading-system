@@ -245,6 +245,13 @@ def next_question_number(sheet, freeze_payload: dict | None) -> int:
 
 def edit_sheet_text(text: str, changes: dict, new_version: int, ruling_line: str) -> str:
     """改參數表預設值、版本、狀態（草稿），在裁定記錄段尾追加一條；其他文字不動。"""
+    cells = {name: {1: format_value(ch["to"], ch["is_int"])} for name, ch in changes.items()}
+    return edit_param_cells(text, cells, new_version, ruling_line)
+
+
+def edit_param_cells(text: str, updates: dict, new_version: int, ruling_line: str) -> str:
+    """參數表指定格（{名: {欄序: 新文字}}，欄序 1=預設值、2=允許範圍）、版本、狀態（草稿）與裁定記錄；其他文字不動。"""
+    changes = updates
     lines = text.replace("\r\n", "\n").split("\n")
     section = None
     done_params, done_version, done_status = set(), False, False
@@ -271,8 +278,8 @@ def edit_sheet_text(text: str, changes: dict, new_version: int, ruling_line: str
             if len(cells) == 5 and name in changes:
                 if name in done_params:
                     raise RetuneRefused(f"參數表裡 {name} 出現兩次")
-                ch = changes[name]
-                cells[1] = f" {format_value(ch['to'], ch['is_int'])} "
+                for col, value in changes[name].items():
+                    cells[col] = f" {value} "
                 lines[i] = "|" + "|".join(cells) + "|"
                 done_params.add(name)
     if section == "裁定記錄" and ruling_end is None:

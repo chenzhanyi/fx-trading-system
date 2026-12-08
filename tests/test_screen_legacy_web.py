@@ -146,6 +146,7 @@ def test_first_round_batch_review_uses_token_and_quiesce(screen_site):
     assert calls == [("main:005", None), ("main:005", "shown")]
 
 
+@pytest.mark.usefixtures("historical_class_a_screening")
 def test_waiting_batch_requires_same_frozen_member_when_queued_and_run(idle_queue, monkeypatch):
     from test_screen_v2_core_cohort import _freeze_v2
 

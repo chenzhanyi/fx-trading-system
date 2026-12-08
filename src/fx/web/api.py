@@ -617,6 +617,11 @@ def _tune_reason():
     return REASON
 
 
+def _convert_reason():
+    from ..screen.tune_gate import CONVERT_REASON
+    return CONVERT_REASON
+
+
 def _screen_history_summary(directory, freeze, record_state):
     from ..screen.legacy_history import archived_record
     from ..screen.legacy_review import last_disposition
@@ -650,7 +655,8 @@ def screen_list(app: App) -> tuple[int, dict]:
         tune_why = None
         if fz["status"] == "frozen" and fz.get("version"):
             tune_why = tune_reason(d, fz["version"])
-        rows.append({"code": d.name, **info, "tune_required": tune_why, "tune_excluded": tune_why is not None and tune_why != _tune_reason(), "freeze": {"status": fz["status"], "label": fz["label"],
+        rows.append({"code": d.name, **info, "tune_required": tune_why, "tune_excluded": tune_why is not None and tune_why not in (_tune_reason(), _convert_reason()),
+                     "tune_convert": tune_why == _convert_reason(), "freeze": {"status": fz["status"], "label": fz["label"],
                                                         "version": fz.get("version")},
                      **_screen_history_summary(d, fz, state),
                      "record_state": state, "record_version": rec.get("version") if rec else None,

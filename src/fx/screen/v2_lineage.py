@@ -149,6 +149,15 @@ class LineageLedger:
                     PRIMARY KEY(symbol, family_id),
                     FOREIGN KEY(symbol, family_id, version_id) REFERENCES versions(symbol, family_id, version_id)
                 );
+                CREATE TABLE IF NOT EXISTS family_migrations (
+                    symbol TEXT NOT NULL, family_id TEXT NOT NULL, from_version_id TEXT NOT NULL,
+                    to_version_id TEXT NOT NULL, from_classification TEXT NOT NULL,
+                    sealed_versions TEXT NOT NULL, validation_seen INTEGER NOT NULL DEFAULT 0,
+                    detail TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+                    PRIMARY KEY(symbol, family_id, from_version_id),
+                    FOREIGN KEY(symbol, family_id) REFERENCES families(symbol, family_id)
+                );
                 CREATE TABLE IF NOT EXISTS holdout_releases (
                     reservation_id TEXT NOT NULL UNIQUE, symbol TEXT NOT NULL, family_id TEXT NOT NULL,
                     version_id TEXT NOT NULL, request_id TEXT NOT NULL,
@@ -254,6 +263,98 @@ class LineageLedger:
             return dict(db.execute("SELECT * FROM upgrade_intents WHERE symbol=? AND family_id=? AND version_id=?",
                                    (symbol, family_id, version_id)).fetchone())
 
+    def migrate_to_tunable(self, symbol: str, family_id: str, *, from_version_id: str, to_version_id: str,
+                           strategy_code: str, freeze_fingerprints: dict, version_evidence: dict,
+                           rationale: str, tested_variant: str, source_evidence: dict,
+                           validation_seen: bool, detail: dict) -> dict:
+        """用戶 2026-12-08 裁定：參數全固定（A 類）的家族一律轉成可調參數（B 類）路徑。
+
+        一次交易內完成：家族分類 A→B（已由同家族另一版本轉過則沿用）；把轉換前的舊版本記為「封存歷史」
+        （之後不再擋升版、也不佔第一輪三個版本的名額）；登記這次轉換的事前申報。這是流程遷移，
+        不計入家族升版次數（12-06 的升版上限不變）。驗證段曾被 A1 九年評估看過整體結果的，記在 validation_seen。
+        """
+        if not isinstance(rationale, str) or not rationale.strip() or not isinstance(tested_variant, str) or not tested_variant.strip():
+            raise LineageError("migration requires a rationale and tested_variant before editing")
+        rationale, tested_variant = rationale.strip(), tested_variant.strip()
+        evidence = _evidence(source_evidence)
+        version_proof = _evidence(version_evidence)
+        fingerprints = self._fingerprints(freeze_fingerprints)
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            family = db.execute("SELECT * FROM families WHERE symbol=? AND family_id=?", (symbol, family_id)).fetchone()
+            if family is None:
+                raise LineageError("unknown family")
+            if db.execute("SELECT 1 FROM holdout_reservations WHERE symbol=? AND family_id=?",
+                          (symbol, family_id)).fetchone():
+                raise LineageError("family cannot be migrated after holdout reservation/use")
+            old = db.execute("SELECT * FROM family_migrations WHERE symbol=? AND family_id=? AND from_version_id=?",
+                             (symbol, family_id, from_version_id)).fetchone()
+            if family["classification"] == "B" and old is None and not db.execute(
+                    "SELECT 1 FROM family_migrations WHERE symbol=? AND family_id=?", (symbol, family_id)).fetchone():
+                raise LineageError("family is already class B without a recorded migration")
+            if family["classification"] not in ("A", "B"):
+                raise LineageError("unknown family classification")
+            # 轉換前的版本若從未送篩（同家族另一版本送過），這裡補登記，好讓升版申報有來源版本可核對。
+            self._ensure_version(db, symbol, family_id, from_version_id, strategy_code, fingerprints, version_proof,
+                                 rationale=None, variant=None, is_upgrade=False)
+            if old is not None:
+                if old["to_version_id"] != to_version_id:
+                    raise LineageError("migration target is immutable")
+            else:
+                if family["classification"] == "A":
+                    sealed = [r["version_id"] for r in db.execute(
+                        "SELECT version_id FROM versions WHERE symbol=? AND family_id=? ORDER BY sequence",
+                        (symbol, family_id))]
+                    db.execute("UPDATE families SET classification='B' WHERE symbol=? AND family_id=?", (symbol, family_id))
+                else:
+                    sealed = [from_version_id]
+                db.execute("""INSERT INTO family_migrations(symbol,family_id,from_version_id,to_version_id,
+                              from_classification,sealed_versions,validation_seen,detail) VALUES(?,?,?,?,?,?,?,?)""",
+                           (symbol, family_id, from_version_id, to_version_id, family["classification"],
+                            canonical_json(sealed), int(bool(validation_seen)), canonical_json(detail or {})))
+            intent = db.execute("SELECT * FROM upgrade_intents WHERE symbol=? AND family_id=? AND version_id=?",
+                                (symbol, family_id, to_version_id)).fetchone()
+            if intent is not None:
+                if (intent["rationale"] != rationale or intent["tested_variant"] != tested_variant
+                        or intent["source_evidence"] != canonical_json(evidence)):
+                    raise LineageError("upgrade intent is immutable")
+            else:
+                # 不遞增 families.upgrades：轉換不佔升版次數。
+                db.execute("INSERT INTO upgrade_intents(symbol,family_id,version_id,rationale,tested_variant,source_evidence) VALUES(?,?,?,?,?,?)",
+                           (symbol, family_id, to_version_id, rationale, tested_variant, canonical_json(evidence)))
+            row = db.execute("SELECT * FROM upgrade_intents WHERE symbol=? AND family_id=? AND version_id=?",
+                             (symbol, family_id, to_version_id)).fetchone()
+            result = dict(row)
+            result["source_evidence"] = json.loads(result["source_evidence"])
+            return result
+
+    def family_migrations(self, symbol: str, family_id: str) -> list[dict]:
+        with closing(self._connect()) as db:
+            rows = db.execute("SELECT * FROM family_migrations WHERE symbol=? AND family_id=? ORDER BY created_at",
+                              (symbol, family_id)).fetchall()
+        out = []
+        for row in rows:
+            item = dict(row)
+            item["sealed_versions"] = json.loads(item["sealed_versions"])
+            item["detail"] = json.loads(item["detail"])
+            item["validation_seen"] = bool(item["validation_seen"])
+            out.append(item)
+        return out
+
+    def sealed_versions(self, symbol: str, family_id: str) -> set[str]:
+        """轉成可調參數之前的舊版本：保留作歷史，不再擋升版、不佔第一輪名額。"""
+        return {v for m in self.family_migrations(symbol, family_id) for v in m["sealed_versions"]}
+
+    def validation_exposure(self, symbol: str, family_id: str) -> dict | None:
+        """此家族的驗證段曾在 A1 九年評估中被看過整體結果時，回傳供日後判讀的標記（保留段 2024 起仍乾淨）。"""
+        seen = [m for m in self.family_migrations(symbol, family_id) if m["validation_seen"]]
+        if not seen:
+            return None
+        return {"validation_seen_in_a1_nine_year": True,
+                "holdout_clean": True,
+                "migrated_from": sorted(m["from_version_id"] for m in seen),
+                "note": "此家族轉調參前曾以參數全固定的版本做九年整段評估，驗證段的整體結果已被看過；保留段（2024 起）未被使用。"}
+
     def bind_upgrade(self, symbol: str, family_id: str, version_id: str, strategy_code: str,
                      freeze_fingerprints: dict, source_evidence: dict) -> dict:
         """Bind a previously declared edit to its actual frozen artifact."""
@@ -307,8 +408,12 @@ class LineageLedger:
                 raise LineageError("version must be registered with provenance before first-round reservation")
             if version["freeze_fingerprints"] != canonical_json(fingerprints):
                 raise LineageError("reservation fingerprints do not match registered frozen version")
-            reservation_count = db.execute("SELECT COUNT(*) FROM first_round_reservations WHERE symbol=? AND family_id=?",
-                                           (symbol, family_id)).fetchone()[0]
+            reserved = [r[0] for r in db.execute("SELECT version_id FROM first_round_reservations WHERE symbol=? AND family_id=?",
+                                                 (symbol, family_id))]
+            # 轉調參前封存的舊版本（流程遷移，2026-12-08 裁定）不佔三個版本的名額。
+            sealed = {v for row in db.execute("SELECT sealed_versions FROM family_migrations WHERE symbol=? AND family_id=?",
+                                              (symbol, family_id)) for v in json.loads(row[0])}
+            reservation_count = sum(v not in sealed for v in reserved)
             already_reserved = db.execute("SELECT 1 FROM first_round_reservations WHERE symbol=? AND family_id=? AND version_id=?",
                                           (symbol, family_id, version_id)).fetchone()
             if not already_reserved and reservation_count >= 3:

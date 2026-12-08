@@ -269,6 +269,7 @@ def test_cancellation_wins_over_partial_publication_but_preserves_earlier_comple
     assert row["first_round_passed"] and row["category"] == "first_round_pass" and eligible(independent, rules, cohort_dir)
 
 
+@pytest.mark.usefixtures("historical_class_a_screening")
 @pytest.mark.parametrize("kind", ["A", "B"])
 def test_worker_finishing_after_cancel_saves_statistics_once_and_old_retries_cannot_promote(cohort, tmp_path, monkeypatch, kind):
     strategies, cohort_dir, rules = cohort
@@ -392,6 +393,7 @@ def test_uncommitted_publication_cannot_promote_an_independent_incumbent(cohort,
     assert not eligible(new, rules, cohort_dir)
 
 
+@pytest.mark.usefixtures("historical_class_a_screening")
 def test_cancelled_work_is_rejected_by_queue_and_new_freeze_can_use_normal_dispatch(cohort, tmp_path, monkeypatch):
     from fx.web.screen_jobs import ScreenJobManager
     strategies, _, _ = cohort

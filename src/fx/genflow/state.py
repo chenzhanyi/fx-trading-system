@@ -18,8 +18,10 @@ ORIGINAL_NAME = "01-原始說明.md"
 CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,47}")
 TEXT_SUFFIXES = (".md", ".markdown", ".txt")
 
-STEPS = {"sheet": "寫規則單", "ruling": "併入裁定", "impl": "寫實現", "verify": "重新校驗", "review": "抽查", "freeze": "凍結"}
-RUNNING_LABEL = {"sheet": "寫規則單中", "ruling": "併入裁定中", "impl": "寫實現中", "review": "抽查中", "freeze": "凍結中"}
+STEPS = {"sheet": "寫規則單", "ruling": "併入裁定", "impl": "寫實現", "verify": "重新校驗", "review": "抽查", "freeze": "凍結",
+         "tunable": "轉調參"}
+RUNNING_LABEL = {"sheet": "寫規則單中", "ruling": "併入裁定中", "impl": "寫實現中", "review": "抽查中", "freeze": "凍結中",
+                 "tunable": "轉調參中"}
 STATE_LABEL = {
     "imported": "已導入", "queued": "排隊中", "running": "運行中",
     "sheet_failed": "規則單未通過", "awaiting_ruling": "等裁定", "engine_gap": "引擎做不到",
@@ -28,6 +30,8 @@ STATE_LABEL = {
     "freezable": "可凍結", "frozen": "已凍結",
     "interrupted": "中斷", "cancelled": "已取消", "quota": "額度用盡，可稍後重試", "error": "出錯",
     "skipped": "跳過（引擎做不到）", "eliminated": "已淘汰",
+    # 用戶 2026-12-08 裁定：參數全固定的已凍結策略要先轉成可調參數版本
+    "tunable_failed": "轉調參未通過",
 }
 # 未決問題怎麼處理：manual 等用戶逐題裁定（原有行為）；ai 用戶已批量授權 AI 補完（收件庫導入的默認）
 RULING_MODES = {"manual": "等我裁定", "ai": "AI 補完"}

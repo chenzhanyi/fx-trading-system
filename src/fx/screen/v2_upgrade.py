@@ -156,8 +156,12 @@ def upgrade_block_reason(family: dict, symbol: str, *, strategies_dir: Path,
     from . import core
 
     log = core.validation_log_path(validation_log)
+    # 2026-12-08 裁定：參數全固定的舊版本轉成可調參數時，轉換前的版本封存為歷史，不再擋之後的升版。
+    sealed = ledger.sealed_versions(symbol, family["family_id"])
     for version in family.get("versions") or []:
         version_id = version.get("version_id")
+        if version_id in sealed:
+            continue
         fingerprints = version.get("freeze_fingerprints") or {}
         ident = SimpleNamespace(code=version.get("strategy_code"),
                                 sheet_sha256=fingerprints.get("sheet_sha256"),
@@ -235,15 +239,23 @@ def ensure_family_registered(code_dir: str | Path, symbol: str, *,
     return True
 
 
+MIGRATION_CATEGORY = "tunable_range_migration"
+
+
 def declare_upgrade(code_dir: str | Path, *, symbol: str, rationale: str,
                     tested_variant: str, ledger_path: str | Path | None = None,
                     version_id: str | None = None,
                     change_category: str = "implementation_fidelity",
-                    validation_log: str | Path | None = None) -> dict:
+                    validation_log: str | Path | None = None,
+                    migration: dict | None = None) -> dict:
     """Declare the reason while the current frozen artifacts are still unchanged.
 
     `version_id` is the intended next immutable ID, normally ``<code>:v<sheet version>``.
     The old frozen identity is copied into the intent and checked again during binding.
+
+    migration（2026-12-08 裁定）：參數全固定的版本轉成可調參數的流程遷移。家族分類 A→B、
+    轉換前版本封存為歷史、不計升版次數、不受「第一輪不合格／已動用驗證段不得升版」限制；
+    migration 的內容（含驗證段是否已被看過）寫進理由文件與家族帳本。
     """
     from ..stratgen.freeze import freeze_status, read_freeze
 
@@ -263,17 +275,22 @@ def declare_upgrade(code_dir: str | Path, *, symbol: str, rationale: str,
         raise LineageError("current v2 freeze is missing family identity/evidence")
     ledger = LineageLedger(_ledger_path(ledger_path))
     family = ledger.get_family(symbol, family_id)
-    if family["classification"] != classification:
-        raise LineageError("current freeze classification differs from the immutable family")
-    if not any(v["strategy_code"] == code_dir.name and v["version_id"] == f"{code_dir.name}:v{current['version']}"
-               for v in family["versions"]):
-        raise LineageError("current frozen version is not registered in the v2 family ledger")
-    _refuse_if_upgrade_blocked(family, symbol, code_dir, ledger, validation_log)
+    if migration is not None:
+        if classification != "A" or family["classification"] not in ("A", "B"):
+            raise LineageError("只有參數全固定的版本可以轉成可調參數")
+        change_category = MIGRATION_CATEGORY
+    else:
+        if family["classification"] != classification:
+            raise LineageError("current freeze classification differs from the immutable family")
+        if not any(v["strategy_code"] == code_dir.name and v["version_id"] == f"{code_dir.name}:v{current['version']}"
+                   for v in family["versions"]):
+            raise LineageError("current frozen version is not registered in the v2 family ledger")
+        _refuse_if_upgrade_blocked(family, symbol, code_dir, ledger, validation_log)
     intended = version_id or f"{code_dir.name}:v{int(current['version']) + 1}"
     if intended == f"{code_dir.name}:v{current['version']}":
         raise LineageError("upgrade target must be a new frozen version")
     categories = {"implementation_fidelity", "cost_or_lot_risk_control", "engine_capability",
-                  "rule_parameter_adjustment"}
+                  "rule_parameter_adjustment", *((MIGRATION_CATEGORY,) if migration is not None else ())}
     if change_category not in categories:
         raise LineageError(f"change_category must be one of {sorted(categories)}")
     declared_at = datetime.now(timezone.utc).isoformat(timespec="microseconds")
@@ -288,6 +305,8 @@ def declare_upgrade(code_dir: str | Path, *, symbol: str, rationale: str,
         "change_category": change_category, "declared_at": declared_at,
         "development_only": True, "holdout_or_shadow_results_used": False,
         "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。"}
+    if migration is not None:
+        document["migration"] = migration
     from ..data.config import ROOT
     root = Path(ROOT).resolve()
     try:
@@ -336,6 +355,13 @@ def declare_upgrade(code_dir: str | Path, *, symbol: str, rationale: str,
         "reason_doc_sha256": hashlib.sha256(raw_doc).hexdigest(),
         "declared_at": document["declared_at"],
     }
+    if migration is not None:
+        return ledger.migrate_to_tunable(
+            symbol, family_id, from_version_id=f"{code_dir.name}:v{current['version']}", to_version_id=intended,
+            strategy_code=code_dir.name,
+            freeze_fingerprints={"sheet_sha256": current["sheet_sha256"], "code_sha256": current["code_sha256"]},
+            version_evidence=meta.get("source_evidence"), rationale=rationale, tested_variant=tested_variant,
+            source_evidence=source, validation_seen=bool(migration.get("validation_seen")), detail=migration)
     ledger.declare_upgrade(symbol, family_id, intended, rationale, tested_variant, source)
     # The ledger returns the raw row (source_evidence as JSON text); callers such as
     # retune read upgrade_declaration from it, so hand back the parsed intent.

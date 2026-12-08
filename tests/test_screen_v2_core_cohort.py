@@ -110,6 +110,7 @@ def test_core_cohort_collects_existing_and_new_members_and_recovers_pointers(tmp
     assert recovered["new_beta"]["cohort"]["status"] == "redundant"
 
 
+@pytest.mark.usefixtures("historical_class_a_screening")
 @pytest.mark.parametrize("kind", ["A", "B"])
 def test_rolling_scores_wait_for_all_members_and_publish_without_rescoring(tmp_path, monkeypatch, kind):
     from fx.operations.batches import BatchOperations

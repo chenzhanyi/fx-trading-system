@@ -133,6 +133,7 @@ def test_native_freeze_keeps_its_own_metadata_and_wire_identity(tmp_path, monkey
     assert remote_worker.frozen_identity(normal)["freeze_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+@pytest.mark.usefixtures("historical_class_a_screening")
 @pytest.mark.parametrize("receipt_state", ["deleted", "corrupt"])
 def test_missing_legacy_qualification_cannot_reuse_a_prior_winning_score(tmp_path, monkeypatch, receipt_state):
     spec, freeze_path, metadata = legacy_spec(tmp_path)

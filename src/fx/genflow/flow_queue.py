@@ -292,7 +292,7 @@ class FlowQueueMixin:
                 run = self._running[code]
                 run["step"] = step
                 run["log_dir"] = None
-                role = "sheet" if step == "ruling" else step
+                role = "sheet" if step in ("ruling", "tunable") else step
                 agent = run["agent_roles"].get(role)
                 profile = self.agent_profiles.get(agent, {})
                 provider = profile.get("provider", run["provider"])

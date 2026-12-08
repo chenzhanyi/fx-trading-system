@@ -174,7 +174,8 @@
     ["all", "全部", () => true],
     ["todo", "可篩選（已凍結、未篩選）", (r) => r.freeze?.status === "frozen" && r.record_state === "none" && !r.tune_required && !r.archived && r.eligible !== false],
     ["legacy", "舊版處理", (r) => Boolean(r.legacy_screen || r.legacy_disposition || r.archived)],
-    ["tune", "待調優（B 類正式流程）", (r) => Boolean(r.tune_required) && !r.tune_excluded],
+    ["tune", "待調優（B 類正式流程）", (r) => Boolean(r.tune_required) && !r.tune_excluded && !r.tune_convert],
+    ["convert", "待轉調參（參數全固定的舊版本）", (r) => Boolean(r.tune_convert)],
     ["excluded", "已排除（調優第一批不合格）", (r) => Boolean(r.tune_excluded)],
     ["stale", "需重篩（結果屬舊版本）", (r) => r.record_state === "stale"],
     ["batch_cancelled", "批次已取消", (r) => r.record_state === "current" && r.cohort_status === "batch_cancelled"],
@@ -306,7 +307,7 @@
           h("a", { href: tuningLink(row.code), "data-tuning-code": row.code,
             "aria-label": `${row.code} v${row.freeze.version} 正式調優 · ${tuning.label}` }, tuning.label),
           h("span.small.muted", null, tuning.message))
-          : h("span.badge", { title: row.tune_required }, row.tune_excluded ? "已排除" : "待調優"),
+          : h("span.badge", { title: row.tune_required }, row.tune_excluded ? "已排除" : row.tune_convert ? "待轉調參" : "待調優"),
         reason ? h("span.small", { title: "未經調優、用預設參數跑出的舊篩選數字，僅供參考" }, " ", reason) : null);
     }
     if (!reason) return disposition || "—";
