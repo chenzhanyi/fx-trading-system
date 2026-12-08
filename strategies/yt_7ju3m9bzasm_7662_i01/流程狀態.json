@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_7ju3m9bzasm_7662_i01.md",
  "created": "2026-11-15T13:39:17+00:00",
- "state": "frozen",
- "state_note": "已凍結 v1",
- "last_step": null,
+ "state": "tunable_failed",
+ "state_note": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
+ "last_step": "tunable",
  "steps": [
   {
    "n": 1,
@@ -217,6 +217,60 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "05-freeze-20261115-144656"
+  },
+  {
+   "n": 6,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T11:29:23+00:00",
+   "finished": "2026-12-08T11:30:15+00:00",
+   "seconds": 52.0,
+   "outcome": "ok",
+   "message": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
+   "log": "06-tunable-20261208-112923",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7304,
+     "staged_sha256": "62bf3daf015161007b40ed6dea4f6a429b58fdf89d9c8fe66d7e4c22b5e77895",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 85681,
+      "cached_input_tokens": 64640,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2058,
+      "reasoning_output_tokens": 1288
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 52.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 85681,
+    "cached_input_tokens": 64640,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 2058,
+    "reasoning_output_tokens": 1288
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 52.0,
+   "denials": 0
   }
  ],
  "lint": {
@@ -339,10 +393,12 @@
   "plan": "p20261115-133917-184769",
   "title": "失效订单块(OB)反转为破位块(Breaker Block)的SMC过滤策略"
  },
- "updated": "2026-11-15T14:46:56+00:00",
+ "updated": "2026-12-08T11:30:15+00:00",
  "queued_step": null,
- "resume_state": "sheet_failed",
- "resume_note": "規則單有 3 個錯誤",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "running_step": null,
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null
 }
