@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_ewste5irxba_e3c8_i01.md",
  "created": "2026-12-01T14:40:48+00:00",
- "state": "interrupted",
- "state_note": "平台關閉，子程序已停止並回收；可從這一步繼續\n抽樣失敗：抽樣子程序\ncancelled：子程序已停止並回收；輸出尾段如下",
+ "state": "review_failed",
+ "state_note": "平台計算失敗：計算程序失敗",
  "last_step": "review",
  "steps": [
   {
@@ -771,6 +771,58 @@
     "params_sha256": "eb09377b7eb6892301e7242abe1df592d210b0beb546554197c80435e5c9f538",
     "verify_record_sha256": "3ac9432b9241538e838845a9abf4e70869d697d827c01fcb360657239db17aeb"
    }
+  },
+  {
+   "n": 15,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-08T18:17:26+00:00",
+   "finished": "2026-12-08T18:33:05+00:00",
+   "seconds": 939.0,
+   "outcome": "ok",
+   "message": "平台計算失敗：計算程序失敗",
+   "log": "15-review-20261208-181726",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 2168035,
+      "cached_input_tokens": 2069760,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 32806,
+      "reasoning_output_tokens": 8477
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 703.3,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2168035,
+    "cached_input_tokens": 2069760,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 32806,
+    "reasoning_output_tokens": 8477
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 703.3,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "50f1729b508796e2bc6a08eb0bf9437a5c8e44f957e474136a8a50fdda13726d",
+    "code_sha256": "f61f4c15bc246bf8e8d8ab36ffae16edc70b004cc449b9d0dd5dbaaac2aa2a5e",
+    "params_sha256": "eb09377b7eb6892301e7242abe1df592d210b0beb546554197c80435e5c9f538",
+    "verify_record_sha256": "3ac9432b9241538e838845a9abf4e70869d697d827c01fcb360657239db17aeb",
+    "result_sha256": "ee02f7ecc600335021a750f10ad4f8a69087948c9ae50571c75dbaaa1edece8e"
+   }
   }
  ],
  "lint": {
@@ -828,7 +880,20 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "sample": "抽查-v1-20261208-182112.md",
+  "verdicts": [],
+  "overall": "平台計算未成功，無法形成抽查結論",
+  "calculation": {
+   "state": "error",
+   "sha256": "b63d532fc10395b46cd022862803e25896618965dda843f83f46eabfe1292f3d",
+   "returncode": 1,
+   "duration_s": 0.208,
+   "error": "計算程序失敗",
+   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "stderr_sha256": "893e2fcc6c6dfd268cb044c051cb880c6d034c1d36216a5c1684b21f1f3f1ed0"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -878,10 +943,10 @@
   "prepared_sha256": "f0acfb73222fc7db2e41df1bd034ed0903dbf4c7cb4f2ee370011367abd2ff48",
   "prepared_size_bytes": 6802
  },
- "updated": "2026-12-08T12:58:20+00:00",
+ "updated": "2026-12-08T18:33:05+00:00",
  "queued_step": null,
  "resume_state": "interrupted",
- "resume_note": "平台關閉，這一步可以繼續",
+ "resume_note": "平台關閉，子程序已停止並回收；可從這一步繼續\n抽樣失敗：抽樣子程序\ncancelled：子程序已停止並回收；輸出尾段如下",
  "running_step": null,
  "rerun_note": null,
  "mismatch_rounds": 2,
