@@ -1,0 +1,56 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T12:59:09.410087+00:00",
+  "development_only": true,
+  "family_id": "main_2csdccoi_iu_i01_8ee4b7e5a9b4",
+  "from_code_sha256": "0da6cc85e7694ea468886b6f8150f908b8b95342fe618ba7ea28af6ee7ab40ff",
+  "from_frozen_at": "2026-12-02T00:40:00.914004+00:00",
+  "from_sheet_sha256": "7698b36813d653173adccb13bfc01f6c64e19e933f4e48b0618b7b9607499472",
+  "from_strategy_code": "yt_2csdccoi_iu_6fe1_i01",
+  "from_version": 1,
+  "from_version_id": "yt_2csdccoi_iu_6fe1_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "0da6cc85e7694ea468886b6f8150f908b8b95342fe618ba7ea28af6ee7ab40ff",
+    "from_kind": "A",
+    "from_sheet_sha256": "7698b36813d653173adccb13bfc01f6c64e19e933f4e48b0618b7b9607499472",
+    "from_version": 1,
+    "notes": {
+      "macd_fast": "在預設 12 根兩側調整快線的反應速度，上限仍低於慢線下限。",
+      "macd_signal": "在預設 9 根兩側調整信號線的平滑程度，保留多根 EMA 平滑。",
+      "macd_slow": "在預設 26 根兩側調整慢線的平滑程度，下限仍高於快線上限。",
+      "size_factor": "允許使用基礎倉位的 50% 至 100%，保留預設全額並符合引擎縮減倉位比例的限制。",
+      "stop_buffer": "0.1 至 0.5 點對應 EURUSD 價差 0.00001 至 0.00005，涵蓋 1 至 5 個最末報價位，使止損維持在擺點外側。",
+      "swing_span": "左右各取 1 至 4 根，形成 3 至 9 根的對稱擺點窗口，可調整擺點尺度與確認延遲。",
+      "target_rr": "以預設 2 倍為基準測試 1.5 至 3 倍的固定目標，目標距離全程高於信號時計算的初始風險距離。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "2c960aefc77e765ffbc547bce685b67e79b063c033fdc5e8459ffc6254eef1c6",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "macd_fast": "8–16",
+      "macd_signal": "5–13",
+      "macd_slow": "20–34",
+      "size_factor": "0.5–1.0",
+      "stop_buffer": "0.1–0.5",
+      "swing_span": "1–4",
+      "target_rr": "1.5–3.0"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_2csdccoi_iu_6fe1_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：macd_fast=8–16、macd_signal=5–13、macd_slow=20–34、size_factor=0.5–1.0、stop_buffer=0.1–0.5、swing_span=1–4、target_rr=1.5–3.0；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（size_factor 1.0、target_rr 2.0，數值不變）"
+}
