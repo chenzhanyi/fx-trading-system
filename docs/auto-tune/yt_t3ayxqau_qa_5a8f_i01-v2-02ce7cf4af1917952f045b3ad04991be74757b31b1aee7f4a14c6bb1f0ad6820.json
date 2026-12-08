@@ -1,0 +1,88 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_t3ayxqau_qa_5a8f_i01-v2-02ce7cf4af1917952f045b3ad04991be74757b31b1aee7f4a14c6bb1f0ad6820",
+  "strategies": [
+    {
+      "code": "yt_t3ayxqau_qa_5a8f_i01",
+      "version": 2,
+      "sheet_sha256": "e0ffecc70b657a7f5ace2a1cdf505afe612d6d988551e8019581d6b2f83b22c3",
+      "code_sha256": "fa94c6ede91be9f6109fd477eb9513598905a73656120731556a9cec462195af",
+      "symbol": "XAUUSD",
+      "core": {
+        "range_bars": [
+          400,
+          500,
+          600
+        ],
+        "min_reward_risk": [
+          1.5,
+          1.875,
+          2.25
+        ],
+        "stop_cap": [
+          20,
+          25,
+          30
+        ]
+      },
+      "non_core_scan": {
+        "atr_period": [
+          10,
+          14,
+          20
+        ],
+        "range_atr_mult": [
+          9,
+          12,
+          16
+        ],
+        "swing_span": [
+          1,
+          2,
+          3
+        ],
+        "leg_tolerance": [
+          0.15,
+          0.25,
+          0.35
+        ],
+        "stop_pad": [
+          0.1,
+          0.3,
+          0.5
+        ],
+        "target_lookback": [
+          300,
+          400,
+          600
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "range_bars": "原文",
+        "atr_period": "AI補完",
+        "range_atr_mult": "AI補完",
+        "swing_span": "AI補完",
+        "leg_tolerance": "AI補完",
+        "min_reward_risk": "原文",
+        "stop_pad": "AI補完",
+        "stop_cap": "原文",
+        "target_lookback": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "805249d5a70219e061ad3e78d4d431af301df8be93dc49599f366fead8d4a01c"
+}
