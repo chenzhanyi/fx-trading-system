@@ -7,7 +7,7 @@
  "source_file": "yt_b60b_zn_3ne_639d_i01.md",
  "created": "2026-11-15T13:39:17+00:00",
  "state": "tunable_failed",
- "state_note": "校驗沒有全部通過",
+ "state_note": "不能凍結：原版不能改列新的兩輪制家族：固定黃金舊制錨點，依現行規則保留原判，永不補作 A/B 或重判",
  "last_step": "tunable",
  "steps": [
   {
@@ -521,6 +521,77 @@
    "num_turns": null,
    "ai_seconds": 125.9,
    "denials": 0
+  },
+  {
+   "n": 11,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T17:37:52+00:00",
+   "finished": "2026-12-08T18:27:51+00:00",
+   "seconds": 2999.0,
+   "outcome": "ok",
+   "message": "不能凍結：原版不能改列新的兩輪制家族：固定黃金舊制錨點，依現行規則保留原判，永不補作 A/B 或重判",
+   "log": "11-tunable-20261208-173752",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 15896,
+     "staged_sha256": "125c16c4cf63e55db5bccc49a0c520b8eca3870bfa7d1581f4c322839fb0cb58",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 52332,
+      "cached_input_tokens": 24192,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1858,
+      "reasoning_output_tokens": 1138
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 47.0,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 120420,
+      "cached_input_tokens": 89856,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1788,
+      "reasoning_output_tokens": 998
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 47.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 172752,
+    "cached_input_tokens": 114048,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3646,
+    "reasoning_output_tokens": 2136
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 94.9,
+   "denials": 0
   }
  ],
  "lint": {
@@ -622,7 +693,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": false,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -632,7 +703,7 @@
   "plan": "p20261115-133917-184769",
   "title": "黄金（XAU/USD）4小时图纯机械化主摆动突破策略（MT5 EA全规则+5年逐Tick回测翻4倍）：\"前12根+后8根K线极值定义主摆动高/低点（12-Left / 8-Right Major Swing High/Low）+ 反向回撤至少0.65%激活挂单（Armed Threshold）+ 原摆动极值挂Buy/Sell Stop + 0.50%止损（或前日开盘价0.50%）+ 1:6风险回报比（+6R止盈）+ 浮盈达+1R自动推保本（Break-Even Trail at +1R）\""
  },
- "updated": "2026-12-08T17:22:51+00:00",
+ "updated": "2026-12-08T18:27:51+00:00",
  "queued_step": null,
  "resume_state": "tunable_failed",
  "resume_note": "校驗沒有全部通過",
