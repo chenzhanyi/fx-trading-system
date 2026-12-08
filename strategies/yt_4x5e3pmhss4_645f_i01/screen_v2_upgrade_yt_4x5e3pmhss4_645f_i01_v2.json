@@ -1,0 +1,54 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T13:02:48.103388+00:00",
+  "development_only": true,
+  "family_id": "main_4x5e3pmhss4_i01_ff511700c87d",
+  "from_code_sha256": "bf8f96c1a7d69dec327376543fba2502ec9bf7b25cace53f429b59c404394706",
+  "from_frozen_at": "2026-12-04T09:43:56.756589+00:00",
+  "from_sheet_sha256": "e0c6b2e33b67dc3b3bf3cdb243c0d9024ee13f1a8a8a80d49f85647753d3a0e5",
+  "from_strategy_code": "yt_4x5e3pmhss4_645f_i01",
+  "from_version": 1,
+  "from_version_id": "yt_4x5e3pmhss4_645f_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "bf8f96c1a7d69dec327376543fba2502ec9bf7b25cace53f429b59c404394706",
+    "from_kind": "A",
+    "from_sheet_sha256": "e0c6b2e33b67dc3b3bf3cdb243c0d9024ee13f1a8a8a80d49f85647753d3a0e5",
+    "from_version": 1,
+    "notes": {
+      "ote_entry": "以原掛單比例 0.705 為中心調整，整段範圍均位於作者指定的 OTZ 內。",
+      "size_factor": "允許使用一半至全部基礎倉位，上限符合引擎允許的比例。",
+      "stop_buffer": "在原有 2 點周圍試驗數點的緩衝，所有取值都將止損設於波段起點外。",
+      "swing_span": "每側使用 1 至 4 根已收盤 K 線，形成 3 至 9 根的局部擺點確認窗口。",
+      "tp_final": "在原有 -0.618 周圍調整，任何取值與第二段的任何取值搭配時，都保有更遠的最終目標。",
+      "tp_second": "在原有 -0.27 周圍調整，第二段目標始終沿波段方向越過終點。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "4cfaaf0eb170e3f2267df3a08d335fe90e11948bd3f9b6ba124c63725929e824",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "ote_entry": "0.68–0.73",
+      "size_factor": "0.5–1.0",
+      "stop_buffer": "1–4",
+      "swing_span": "1–4",
+      "tp_final": "-0.75–-0.5",
+      "tp_second": "-0.35–-0.2"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_4x5e3pmhss4_645f_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：ote_entry=0.68–0.73、size_factor=0.5–1.0、stop_buffer=1–4、swing_span=1–4、tp_final=-0.75–-0.5、tp_second=-0.35–-0.2；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（size_factor 1.0，數值不變）"
+}
