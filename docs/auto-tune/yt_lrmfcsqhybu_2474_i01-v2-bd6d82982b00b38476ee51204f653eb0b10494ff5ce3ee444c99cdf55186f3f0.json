@@ -1,0 +1,100 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_lrmfcsqhybu_2474_i01-v2-bd6d82982b00b38476ee51204f653eb0b10494ff5ce3ee444c99cdf55186f3f0",
+  "strategies": [
+    {
+      "code": "yt_lrmfcsqhybu_2474_i01",
+      "version": 2,
+      "sheet_sha256": "cb1cedb1a0ea8ec97c3c7e1c314198e8d76a902caf80f9283583f48af74e0997",
+      "code_sha256": "745d4e6290f512ea80f9334ff34c6b199160227bf7ec2b0d02d161b5d604d1e7",
+      "symbol": "EURUSD",
+      "core": {
+        "min_tests": [
+          2,
+          3,
+          4
+        ],
+        "stop_atr_multiple": [
+          0.5,
+          1.0,
+          1.5
+        ],
+        "target_risk_multiple": [
+          1.1,
+          1.4,
+          1.8
+        ]
+      },
+      "non_core_scan": {
+        "daily_lookback": [
+          126,
+          252,
+          378
+        ],
+        "daily_pivot_span": [
+          1,
+          2,
+          4
+        ],
+        "entry_pivot_span": [
+          1,
+          2,
+          3
+        ],
+        "atr_period": [
+          10,
+          14,
+          21
+        ],
+        "zone_atr_tolerance": [
+          0.25,
+          0.5,
+          0.75
+        ],
+        "hammer_main_wick_ratio": [
+          1.5,
+          2.0,
+          3.0
+        ],
+        "hammer_other_wick_ratio": [
+          0.25,
+          1.0,
+          1.25
+        ],
+        "base_size_fraction": [
+          0.5,
+          0.75,
+          1.0
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "daily_lookback": "AI補完",
+        "daily_pivot_span": "AI補完",
+        "entry_pivot_span": "AI補完",
+        "atr_period": "AI補完",
+        "zone_atr_tolerance": "AI補完",
+        "min_tests": "原文",
+        "hammer_main_wick_ratio": "AI補完",
+        "hammer_other_wick_ratio": "AI補完",
+        "stop_atr_multiple": "原文",
+        "target_risk_multiple": "原文",
+        "base_size_fraction": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "f9ab517dd79ace529ee45ea6f8b3924e30cb7c1d3d20267e53c439dcbbe07a3d"
+}
