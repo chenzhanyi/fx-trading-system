@@ -264,8 +264,11 @@ class DropIntake:
         skipped = [{"key": r["key"], "why": ("已導入" if r.get("code") else "標記不做" if r.get("mark") == "skip"
                                              else (r.get("dependency") or {}).get("label") or "暫不可生成")}
                    for r in rows if r["key"] not in keys]
+        kinds = {f.get("rel"): f.get("kind") for f in (getattr(self.inbox, "_index", None) or {}).get("files", [])}
+        not_packets = sorted(r for r in rels if kinds.get(r) not in (None, "packet"))
         self._log("scanned", files=sorted(rels), ideas=len(rows), eligible=keys, skipped=skipped,
-                  reason="新檔已進收件，重新掃描")
+                  not_packets=not_packets,
+                  reason="新檔已進收件，重新掃描" + (f"；{len(not_packets)} 份不是交接包格式，沒有產生想法" if not_packets else ""))
         if not keys or not self.auto_plan:
             return {"scanned": True, "planned": None}
         try:

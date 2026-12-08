@@ -445,7 +445,9 @@
       if (row.action === "moved") return `→ ${row.rel || row.to}`;
       if (row.action === "scanned") {
         const skipped = (row.skipped || []).map((x) => `${x.key}（${x.why}）`).join("、");
-        return `${row.ideas || 0} 個想法，${(row.eligible || []).length} 個可轉換${skipped ? `；未排入：${skipped}` : ""}`;
+        const odd = (row.not_packets || []).length;
+        return `${row.ideas || 0} 個想法，${(row.eligible || []).length} 個可轉換${skipped ? `；未排入：${skipped}` : ""}` +
+          (odd ? `；${odd} 份不是交接包格式，沒有產生想法` : "");
       }
       if (row.action === "planned") return `${(row.keys || []).length} 個想法${row.created ? "（新建計劃）" : ""}` +
         ((row.blocked || []).length ? `；${row.blocked.length} 個暫不可生成` : "");

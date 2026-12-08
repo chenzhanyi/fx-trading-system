@@ -178,7 +178,7 @@ def test_new_ideas_are_scanned_and_planned_and_appended_to_running_plan(tmp_path
         assert len(plan2["items"]) == 2 and plan2["items"][0]["key"] == first
         scanned = [r for r in _log(tmp_path) if r["action"] == "scanned"][-1]
         assert len(scanned["eligible"]) == 1 and len(scanned["skipped"]) == 1
-        assert "COT" in scanned["skipped"][0]["why"]
+        assert "COT" in scanned["skipped"][0]["why"] and scanned["not_packets"] == []
         assert not list((tmp_path / "投遞").iterdir())
     finally:
         inbox.shutdown()
@@ -203,3 +203,14 @@ def test_scan_busy_is_retried_next_round(tmp_path):
     intake.process_once()
     assert intake.process_once()["scanned"] is False
     assert intake.process_once()["scanned"] is True and inbox.scans == 1
+
+
+def test_free_form_note_is_moved_but_reported_as_not_a_packet(tmp_path):
+    inbox = FakeInbox(tmp_path / "收件")
+    intake = _intake(inbox, tmp_path)
+    (intake.drop_dir / "筆記.md").write_text("# 研究筆記\n\n只是一般筆記，不是交接包。\n", encoding="utf-8")
+    intake.process_once()
+    intake.process_once()
+    scanned = _log(tmp_path)[-1]
+    assert scanned["action"] == "scanned" and len(scanned["not_packets"]) == 1
+    assert "不是交接包" in scanned["reason"]
