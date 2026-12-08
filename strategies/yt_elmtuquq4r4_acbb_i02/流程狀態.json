@@ -510,6 +510,74 @@
    "num_turns": null,
    "ai_seconds": 54.9,
    "denials": 0
+  },
+  {
+   "n": 11,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T12:07:27+00:00",
+   "finished": "2026-12-08T12:08:12+00:00",
+   "seconds": 45.0,
+   "outcome": "ok",
+   "message": "參數 wick_body_ratio 是整數參數，範圍兩端也要寫整數",
+   "log": "11-tunable-20261208-120727",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 12960,
+     "staged_sha256": "07d29596df7c2a4260cc2f21cf4dee9e24be7ba8c12d3587a7770726bdc82f9a",
+     "archive_sha256": "8068d552b3b7d9f906563589ea624fe8ff1110f877ff1de84084a3a5f4368269",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261202-000504.md",
+     "staged_size_bytes": 888,
+     "staged_sha256": "18e405d3cdc41bc9560d4a3721afa38104aaa0d4765a972f4fa68ed57a226c9a",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-054642.md",
+     "staged_size_bytes": 890,
+     "staged_sha256": "f1bbee716701de3d3f1e5d92bdb4603f59029f7da2e1a7750270b5ef12e6b89a",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 54994,
+      "cached_input_tokens": 45824,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1763,
+      "reasoning_output_tokens": 951
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 44.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 54994,
+    "cached_input_tokens": 45824,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1763,
+    "reasoning_output_tokens": 951
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 44.5,
+   "denials": 0
   }
  ],
  "lint": {
@@ -595,7 +663,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -631,10 +699,10 @@
   "prepared_sha256": "07d29596df7c2a4260cc2f21cf4dee9e24be7ba8c12d3587a7770726bdc82f9a",
   "prepared_size_bytes": 12960
  },
- "updated": "2026-12-08T11:59:40+00:00",
+ "updated": "2026-12-08T12:08:12+00:00",
  "queued_step": null,
- "resume_state": "frozen",
- "resume_note": "已凍結 v1",
+ "resume_state": "tunable_failed",
+ "resume_note": "參數 wick_body_ratio 是整數參數，範圍兩端也要寫整數",
  "retry_plan_id": null,
  "running_step": null,
  "rerun_note": null,
