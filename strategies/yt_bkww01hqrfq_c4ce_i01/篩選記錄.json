@@ -2235,7 +2235,7 @@
   },
   "A4": {
    "status": "not_reached",
-   "cohort_id": "26e602d4045356bbd8b14c344df968fefe814ca1fc5cbc98aa1cc6cf8f806a63",
+   "cohort_id": "aa71e8de32b257cfc7c592e965c286f095a2297c3bbc5b68107011a2488a0ba7",
    "candidate": false,
    "reason": "統計門未通過",
    "selected_by": null,
@@ -2249,7 +2249,7 @@
  "statistical_passed": false,
  "candidate_passed": false,
  "cohort": {
-  "cohort_id": "26e602d4045356bbd8b14c344df968fefe814ca1fc5cbc98aa1cc6cf8f806a63",
+  "cohort_id": "aa71e8de32b257cfc7c592e965c286f095a2297c3bbc5b68107011a2488a0ba7",
   "rules_hash": "0108b7269e8cb83aa8cf84f484c3adbd8129231416f022510ae05d76ec01e8ac",
   "symbol": "EURUSD",
   "classification": "A",

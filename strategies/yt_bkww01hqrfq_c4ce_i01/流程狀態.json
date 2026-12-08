@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_bkww01hqrfq_c4ce_i01.md",
  "created": "2026-12-01T14:45:23+00:00",
- "state": "frozen",
- "state_note": "已凍結 v1",
- "last_step": null,
+ "state": "tunable_failed",
+ "state_note": "參數 pin_tail_ratio 是整數參數，範圍兩端也要寫整數",
+ "last_step": "tunable",
  "steps": [
   {
    "n": 1,
@@ -260,6 +260,60 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "05-freeze-20261202-054052"
+  },
+  {
+   "n": 6,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T11:35:13+00:00",
+   "finished": "2026-12-08T11:35:58+00:00",
+   "seconds": 45.0,
+   "outcome": "ok",
+   "message": "參數 pin_tail_ratio 是整數參數，範圍兩端也要寫整數",
+   "log": "06-tunable-20261208-113513",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 12200,
+     "staged_sha256": "8543cbd4003c1a640fa9cea14d995868a81c5d74249af72efe9783d90c1cf70a",
+     "archive_sha256": "ba28761dbfe39418a136d1f260bb87c7d1069c5b92d06d117e80a7d6cc6825b8",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 54403,
+      "cached_input_tokens": 24192,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1785,
+      "reasoning_output_tokens": 1006
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 45.4,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 54403,
+    "cached_input_tokens": 24192,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1785,
+    "reasoning_output_tokens": 1006
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 45.4,
+   "denials": 0
   }
  ],
  "lint": {
@@ -431,11 +485,13 @@
   "prepared_sha256": "8543cbd4003c1a640fa9cea14d995868a81c5d74249af72efe9783d90c1cf70a",
   "prepared_size_bytes": 12200
  },
- "updated": "2026-12-02T05:40:52+00:00",
+ "updated": "2026-12-08T11:35:58+00:00",
  "queued_step": null,
- "resume_state": "error",
- "resume_note": "當次 Codex 任務無法讀取策略原文和模板，未建立規則單。",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "running_step": null,
  "gap_reasons": [],
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null
 }
