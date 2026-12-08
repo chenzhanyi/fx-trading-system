@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_z9y8x7w6v5u_5c8c_i01.md",
  "created": "2026-11-22T16:46:49+00:00",
- "state": "cancelled",
- "state_note": "已取消",
- "last_step": "ruling",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題；舊實現（strategy.py、校驗記錄.json、抽查）是按舊規則單寫的，已封存到 .versions/superseded/06-ruling-20261208-092352，接下來重新寫實現",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -410,6 +410,81 @@
     "params_sha256": "eb938a0c7547ddd97ca8a86b52766c801b82a6e702ce5cedca486e20ae48a5b1",
     "verify_record_sha256": "25002547e551d53b7c4e8bb1cd071814aa048f66525ff7fd43e6d5ae94852834"
    }
+  },
+  {
+   "n": 6,
+   "step": "ruling",
+   "label": "併入裁定",
+   "started": "2026-12-08T09:23:52+00:00",
+   "finished": "2026-12-08T09:28:23+00:00",
+   "seconds": 271.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題；舊實現（strategy.py、校驗記錄.json、抽查）是按舊規則單寫的，已封存到 .versions/superseded/06-ruling-20261208-092352，接下來重新寫實現",
+   "log": "06-ruling-20261208-092352",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 5924,
+     "staged_sha256": "246773dfadd6a98d0111c8ebb2b2522c6f36e4a2990665b618b063a28c194f21",
+     "archive_sha256": "57d06a3ffa33ec71d928ce75f12dbbd526087d88601c066371efeeb5f171b994",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261208-061851.md",
+     "staged_size_bytes": 840,
+     "staged_sha256": "2a2a669f414dfa439596cbe95eaf1a86a02e71efddfa710868eb970f7c816b92",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 398137,
+      "cached_input_tokens": 334720,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 12612,
+      "reasoning_output_tokens": 5412
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 271.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 398137,
+    "cached_input_tokens": 334720,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 12612,
+    "reasoning_output_tokens": 5412
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 271.1,
+   "denials": 0,
+   "superseded": {
+    "dir": ".versions/superseded/06-ruling-20261208-092352",
+    "files": [
+     "strategy.py",
+     "校驗記錄.json",
+     "抽查"
+    ]
+   },
+   "artifact_fingerprints": {
+    "sheet_sha256": "caaf6417263b76a8409db86f823163c70c8969996ae06fe3d9c4d1af43f99949",
+    "code_sha256": null,
+    "params_sha256": "eb938a0c7547ddd97ca8a86b52766c801b82a6e702ce5cedca486e20ae48a5b1",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -417,97 +492,19 @@
   "errors": [],
   "n_warnings": 2,
   "warnings": [
-   "strategy.py 第 21 行：DEFAULTS 之外出現字面數字 300；可調的數字應進參數表",
-   "strategy.py 第 20 行：DEFAULTS 之外出現字面數字 0.0001；可調的數字應進參數表"
+   "規則單第 35 行（D5）：正文直接寫了數字「5」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 38 行（D6）：正文直接寫了數字「5」；可調的數字應進參數表、正文用反引號引用參數名"
   ],
   "open_questions": [],
   "question_levels": {},
-  "has_code": true,
+  "has_code": false,
   "version": 1
  },
- "verify": {
-  "passed": true,
-  "n_trades": 1473,
-  "zero_trades": false,
-  "text": "PROGRESS phase=truncation cut_index=3 cut_total=11 cut_time=2017-10-12T05:45:00+00:00 event=end elapsed_seconds=19.125 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=21.533 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T00:19:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T00:19:00+00:00 event=end elapsed_seconds=32.053 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=42.571 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-10-04T16:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-10-04T16:25:00+00:00 event=end elapsed_seconds=43.698 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T23:11:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T23:11:00+00:00 event=end elapsed_seconds=52.636 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=63.252 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-12-23T04:51:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-12-23T04:51:00+00:00 event=end elapsed_seconds=75.614 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-24T02:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-24T02:25:00+00:00 event=end elapsed_seconds=83.932 passed=true\n  通過：截斷測試——11 個截斷點全部一致（其中 5 個切在持倉中、1 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=465.419\n  通過：試跑成交數——1473 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.000\n結論：全部通過。共 1473 筆成交（多 791、空 682），出場原因：止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_z9y8x7w6v5u_5c8c_i01/校驗記錄.json",
-  "outcome": "completed",
-  "checks": [
-   {
-    "name": "參數表每個參數取允許範圍兩端都能構造策略",
-    "passed": true,
-    "detail": "全部 7 個參數、13 種取值都正常"
-   },
-   {
-    "name": "超出允許範圍的參數在構造時被拒絕",
-    "passed": true,
-    "detail": "全部被拒"
-   },
-   {
-    "name": "重跑兩次成交逐筆相同",
-    "passed": true,
-    "detail": "兩次都是 1473 筆成交、892 條被拒指令"
-   },
-   {
-    "name": "截斷測試",
-    "passed": true,
-    "detail": "11 個截斷點全部一致（其中 5 個切在持倉中、1 個切在入場信號已出而尚未成交時）"
-   },
-   {
-    "name": "試跑成交數",
-    "passed": true,
-    "detail": "1473 筆成交"
-   }
-  ],
-  "range": [
-   "2017-01-01",
-   "2020-01-01"
-  ]
- },
+ "verify": null,
  "blocked_issues": [
   "抽查判不符合：成交 #1：E5：信號K線中間價 開1.05174/高1.051745/低1.051725/收1.051735，看跌Pin Bar上影線占振幅25%（取整後50%）低於0.6，看跌吞沒的c開收取整後相等，兩種形態都不成立；記錄快照pin=True與重算不符"
  ],
- "review": {
-  "report": "抽查報告-20261123-083442.md",
-  "sample": "抽查-v1-20261123-083414.md",
-  "verdicts": [
-   {
-    "trade": "1",
-    "verdict": "不符合",
-    "reason": "E5：信號K線中間價 開1.05174/高1.051745/低1.051725/收1.051735，看跌Pin Bar上影線占振幅25%（取整後50%）低於0.6，看跌吞沒的c開收取整後相等，兩種形態都不成立；記錄快照pin=True與重算不符"
-   },
-   {
-    "trade": "4",
-    "verdict": "符合",
-    "reason": "向上推動、T=c、看漲Pin Bar下影線占0.619、止損1.0521、止盈1.05381、出場止損及手數1.75皆重算一致"
-   },
-   {
-    "trade": "30",
-    "verdict": "符合",
-    "reason": "向上推動、c為T的下一根、看漲Pin Bar下影線占0.727、止損1.07842、止盈1.07917、止損出場及手數3.83皆重算一致"
-   },
-   {
-    "trade": "253",
-    "verdict": "符合",
-    "reason": "向下推動、c為T的下一根、看跌Pin Bar上影線占0.623、止損1.15247、止盈1.15157、止損出場及手數2.31皆重算一致"
-   },
-   {
-    "trade": "957",
-    "verdict": "符合",
-    "reason": "向上推動、T=c、看漲Pin Bar下影線占0.684、止損1.12299、止盈1.12362、止盈出場及手數1.27皆重算一致"
-   },
-   {
-    "trade": "1025",
-    "verdict": "符合",
-    "reason": "向上推動、T=c（觸及邊界相等成立）、看漲吞沒（c開=前收邊界相等成立）、止損1.12362、止盈1.12452、止損出場及手數0.78皆重算一致"
-   },
-   {
-    "trade": "1219",
-    "verdict": "符合",
-    "reason": "向下推動（門檻邊界相等成立）、c為T的下一根、看跌吞沒（c開=前收邊界相等成立）、止損1.0975、止盈1.09573、止盈出場及手數0.25皆重算一致"
-   }
-  ],
-  "overall": "7筆中6筆符合；成交1的信號K線不是Pin Bar也不是吞沒，違反E5（D5/D6），其餘規則和止損止盈出場手數都能重算一致。我的全區間重放序號與平台記錄在成交1之後逐步拉開，平台多出的成交只有成交1能指出確切原因，其餘未抽樣不歸責。"
- },
+ "review": null,
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -557,15 +554,20 @@
   "prepared_sha256": "246773dfadd6a98d0111c8ebb2b2522c6f36e4a2990665b618b063a28c194f21",
   "prepared_size_bytes": 5924
  },
- "updated": "2026-12-08T06:18:52+00:00",
+ "updated": "2026-12-08T09:28:23+00:00",
  "queued_step": null,
- "resume_state": "review_mismatch",
- "resume_note": "1 筆不符合規則單；已取消排隊；已取消排隊",
- "running_step": null,
- "rerun_note": "抽查發現不符合規則單的成交：\n- 第 1 筆：E5：信號K線中間價 開1.05174/高1.051745/低1.051725/收1.051735，看跌Pin Bar上影線占振幅25%（取整後50%）低於0.6，看跌吞沒的c開收取整後相等，兩種形態都不成立；記錄快照pin=True與重算不符",
+ "resume_state": "cancelled",
+ "resume_note": "已取消",
+ "running_step": "impl",
+ "rerun_note": null,
  "mismatch_rounds": 2,
  "auto_next_at": null,
  "pending_ruling": "裁定-20261208-061851.md",
  "pending_extra": "- 抽查判不符合：成交 #1：E5：信號K線中間價 開1.05174/高1.051745/低1.051725/收1.051735，看跌Pin Bar上影線占振幅25%（取整後50%）低於0.6，看跌吞沒的c開收取整後相等，兩種形態都不成立；記錄快照pin=True與重算不符",
- "rule_fill_rounds": 1
+ "rule_fill_rounds": 1,
+ "repair_pending_verify": false,
+ "repair_pending_impl": false,
+ "repair_verify_range": null,
+ "data_gap": null,
+ "gap_reasons": []
 }
