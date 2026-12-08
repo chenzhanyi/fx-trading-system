@@ -1,0 +1,50 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T16:44:10.476513+00:00",
+  "development_only": true,
+  "family_id": "main_d-5e_ssqwqc_i01_3ceef8a821aa",
+  "from_code_sha256": "b4de408c3643d4fb30627f4122d6fe53faf09000ec8e25b1e8d3a317faf8c501",
+  "from_frozen_at": "2026-12-02T07:20:21.429591+00:00",
+  "from_sheet_sha256": "be68db27bad79f0c5b9e4954450d41e1b5bc496fc4927dd09302ea053dd58e2a",
+  "from_strategy_code": "yt_d_5e_ssqwqc_6140_i01",
+  "from_version": 1,
+  "from_version_id": "yt_d_5e_ssqwqc_6140_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "b4de408c3643d4fb30627f4122d6fe53faf09000ec8e25b1e8d3a317faf8c501",
+    "from_kind": "A",
+    "from_sheet_sha256": "be68db27bad79f0c5b9e4954450d41e1b5bc496fc4927dd09302ea053dd58e2a",
+    "from_version": 1,
+    "notes": {
+      "reward_ratio": "以原文的一比一為下限，將記錄用目標位延伸至初始風險的兩倍。",
+      "size_factor": "開倉可使用基礎倉位的半額至全額，符合引擎的倉位比例上限。",
+      "stop_offset": "以原文指定的往前第二根為中心，向前後各放寬一根，供初始及追蹤止損取價。",
+      "swing_width": "轉折根兩側各比較一至四根 M1，讓結構判定涵蓋不同尺度的分鐘級高低點。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "36d58640dd59c9211d88889af30983902c82523e2727c05f39a8c2fa0e4ee60f",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "reward_ratio": "1–2",
+      "size_factor": "0.5–1.0",
+      "stop_offset": "1–3",
+      "swing_width": "1–4"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_d_5e_ssqwqc_6140_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：reward_ratio=1–2、size_factor=0.5–1.0、stop_offset=1–3、swing_width=1–4；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（size_factor 1.0，數值不變）"
+}
