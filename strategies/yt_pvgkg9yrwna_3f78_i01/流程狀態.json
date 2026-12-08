@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_pvgkg9yrwna_3f78_i01.md",
  "created": "2026-12-03T00:39:05+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
+ "state": "freezable",
+ "state_note": "不能凍結：已經凍結為 v1，文件沒有改動，不需要重複凍結",
  "last_step": "freeze",
  "steps": [
   {
@@ -533,6 +533,17 @@
     "verify_record_sha256": "6114a53d7c674cee83eb65ae76e7c63533da1130c7c6deec3da78b4a5dd5ef6f",
     "result_sha256": "ecb95bbafccfcc1ab6563d695fd8e424ba84bf06eb972b53262bb76151577c01"
    }
+  },
+  {
+   "n": 11,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-08T21:25:56+00:00",
+   "finished": "2026-12-08T21:25:56+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "不能凍結：已經凍結為 v1，文件沒有改動，不需要重複凍結",
+   "log": "11-freeze-20261208-212556"
   }
  ],
  "lint": {
@@ -698,12 +709,12 @@
   "prepared_sha256": "9a954fac211c571ee9af89760358430302a2291ec20805c382d364098a4c1229",
   "prepared_size_bytes": 15072
  },
- "updated": "2026-12-08T21:25:55+00:00",
+ "updated": "2026-12-08T21:25:56+00:00",
  "queued_step": null,
  "resume_state": "review_failed",
  "resume_note": "平台計算失敗：計算程序失敗",
  "retry_plan_id": null,
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-004801.md",
  "pending_extra": "- D3 要求價格比較前取整，S4 在引擎尚未把止損設到成交價時才發出保本指令，X3 則從該次改單判定時刻起算。若原始止損與成交價取整相同、原值不同，應按原值判定仍須改單，等改單生效後啟動 X3，還是按取整結果視為已保本？若採後者，X3 應從開倉指令判定時刻、首次觸及浮盈門檻的判定時刻，還是其他時刻起算？",
