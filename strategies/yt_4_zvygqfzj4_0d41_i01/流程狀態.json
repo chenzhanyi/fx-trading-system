@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_4_zvygqfzj4_0d41_i01.md",
  "created": "2026-11-19T12:03:38+00:00",
- "state": "impl_blocked",
- "state_note": "規則單有 1 處需要澄清",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
  "last_step": "impl",
  "steps": [
   {
@@ -645,6 +645,80 @@
     "params_sha256": "b7dfc3144027256bda9183d8234192b2f1856311c91a08c1e688c6b583ee8cfc",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 11,
+   "step": "ruling",
+   "label": "併入裁定",
+   "started": "2026-12-08T04:35:53+00:00",
+   "finished": "2026-12-08T04:38:28+00:00",
+   "seconds": 155.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "11-ruling-20261208-043553",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 13551,
+     "staged_sha256": "1e00f423784e1d913235ccf1d37968b1f68532511ec235f3ab833a1e3bd7f25f",
+     "archive_sha256": "e635ae2df16c4a02314c6aa299bbce544d1e83b853f5a8bb1f15089d23fcc56b",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261122-190310.md",
+     "staged_size_bytes": 1334,
+     "staged_sha256": "37ca147384528da82f0f6f902bcedfa5ed2bd24ba8e4b1fa15d8bd6a45886343",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-041300.md",
+     "staged_size_bytes": 1405,
+     "staged_sha256": "8b2e3942a089de7c765e153d7c2bf6a00482d1722e86c8a60e51d506cc148486",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 275909,
+      "cached_input_tokens": 229120,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 6968,
+      "reasoning_output_tokens": 2657
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 154.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 275909,
+    "cached_input_tokens": 229120,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 6968,
+    "reasoning_output_tokens": 2657
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 154.8,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "25208a6458951eda3e9fd42570bcca072cd0e53203ec67e436ff343c5f1d4b61",
+    "code_sha256": null,
+    "params_sha256": "b7dfc3144027256bda9183d8234192b2f1856311c91a08c1e688c6b583ee8cfc",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -711,14 +785,12 @@
    "suffix": ".docx"
   }
  },
- "updated": "2026-11-23T08:31:23+00:00",
+ "updated": "2026-12-08T04:38:28+00:00",
  "queued_step": null,
  "resume_state": "impl_blocked",
- "resume_note": "規則單有 5 處需要澄清",
- "running_step": null,
- "gap_reasons": [
-  "引擎無法取得 CFTC COT 歐元非商業淨持倉及發布時間，必要方向過濾無法執行；EURUSD 價格資料沒有等義替代。"
- ],
+ "resume_note": "規則單有 1 處需要澄清",
+ "running_step": "impl",
+ "gap_reasons": [],
  "source_capture": {
   "kind": "inbox",
   "key": "4_zVygQfzj4:I01",
@@ -765,7 +837,10 @@
   "prepared_size_bytes": 13551
  },
  "rerun_note": null,
- "pending_ruling": "裁定-20261122-190310.md",
- "pending_extra": "- {'rule': 'F2 / D5（COT 資料契約）', 'problem': 'src/fx/backtest/strategy.py 的 Context 沒有 cot 屬性（__slots__ 無此項），而 lint 允許的 ctx.* 清單也不含 cot；任務要求使用 ctx.cot.as_of / ctx.cot.history，兩者互相矛盾。as_of/history 的回傳結構和 COT_REQUIREMENTS 的宣告格式也沒有任何說明。', 'options': ['引擎補上 ctx.cot 並把 cot 加入 lint 白名單，同時提供回傳結構與宣告格式說明', '指明 COT 在引擎裡的其他取用方式', '放棄 F2（規則單明確不採用）']}\n- {'rule': '寫完後運行 lint / verify', 'problem': \"Bash 工具在本次無人值守運行中被拒絕（don't ask mode），無法運行 python -m fx strategy lint / verify，因此沒有產出 strategy.py，也沒有任何 lint / verify 結果。\", 'options': ['開放 Bash 權限後重跑', '改由其他方式運行校驗']}",
- "impl_fill_used": true
+ "pending_ruling": "裁定-20261208-041300.md",
+ "pending_extra": "- verify 在第一次完整回測就拋出 CotContextError：COT eur_legacy_futures_only_noncommercial 的報告序列不連續，不能滿足連續 2 份要求。契約 minimum_history_reports=2，規則單 F2 / D5 也要求最新一份加前一期共兩份，策略已按此用 ctx.cot.history(..., lookback_reports=2) 讀取。請確認：(1) 2017–2020 調優段的 EUR 非商業 COT 資料是否缺期，需補資料或調整 cot_warmup；(2) 還是引擎在序列不連續時應改為回傳「不可用」而不是拋異常。我看不到 src/fx/data/cot_context.py（權限限制），無法自行判斷原因；也沒有用 try/except 吞掉異常或改小 lookback，因為這會改變規則或違反 COT 接口約定。strategy.py 已寫完且 lint 通過（0 錯誤；警告：來源/ 目錄為空，以及 POINT=0.0001 字面數字，因參數表沒有對應的點值參數）。資料或引擎修好後重跑 verify 即可，不需改 strategy.py。",
+ "impl_fill_used": true,
+ "rule_fill_rounds": 1,
+ "auto_next_at": null,
+ "data_gap": null
 }
