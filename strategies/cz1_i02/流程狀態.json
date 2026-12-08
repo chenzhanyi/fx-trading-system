@@ -1,0 +1,53 @@
+{
+ "code": "cz1_i02",
+ "title": "CZ1（用戶口述系統）新版重做",
+ "symbol": "EURUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "cz1_i02.md",
+ "created": "2026-12-08T07:34:21+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": false,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "source_archive": {
+   "sha256": "bc863797006f5d3460da83b48e686070a8d6b95d0b69ba2e6a80f5c4abc5bfdd",
+   "size_bytes": 20460,
+   "archive_ref": "bc/bc863797006f5d3460da83b48e686070a8d6b95d0b69ba2e6a80f5c4abc5bfdd.md",
+   "filename": "cz1_i02.md",
+   "suffix": ".md"
+  }
+ },
+ "source_capture": {
+  "kind": "manual",
+  "raw_sha256": "bc863797006f5d3460da83b48e686070a8d6b95d0b69ba2e6a80f5c4abc5bfdd",
+  "received_utf8_sha256": "bc863797006f5d3460da83b48e686070a8d6b95d0b69ba2e6a80f5c4abc5bfdd",
+  "archive": {
+   "sha256": "bc863797006f5d3460da83b48e686070a8d6b95d0b69ba2e6a80f5c4abc5bfdd",
+   "size_bytes": 20460,
+   "archive_ref": "bc/bc863797006f5d3460da83b48e686070a8d6b95d0b69ba2e6a80f5c4abc5bfdd.md",
+   "filename": "cz1_i02.md",
+   "suffix": ".md"
+  },
+  "prepared_sha256": "bc863797006f5d3460da83b48e686070a8d6b95d0b69ba2e6a80f5c4abc5bfdd",
+  "prepared_size_bytes": 20460,
+  "cot": {
+   "blocked": false,
+   "label": null,
+   "reason": "未識別到必要 COT 外部數據依賴",
+   "source": "manual_text",
+   "evidence": []
+  }
+ },
+ "updated": "2026-12-08T07:34:21+00:00"
+}
