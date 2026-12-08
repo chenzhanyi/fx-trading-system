@@ -13,8 +13,9 @@ DEFAULTS = {
     "swing_wing": 2,
     "equilibrium_fraction": 0.5,
     "stop_buffer_points": 1,
-    "position_fraction": 1,
+    "position_fraction": 1.0,
 }
+RANGES = {'range_bars': (96, 192), 'swing_wing': (1, 4), 'stop_buffer_points': (1, 3), 'position_fraction': (0.5, 1.0)}
 # [S2] 規則單指定的點與價格換算單位，並非可調參數。
 POINT = float("0.0001")
 
@@ -38,12 +39,30 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數：{sorted(unknown)}")
-        # [D2] [D3] [S2] [P1] 全部參數固定；布林不冒充數值。
-        for name, value in params.items():
-            if (isinstance(value, bool) or not isinstance(value, (int, float))
-                    or value != DEFAULTS[name]):
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
         self.params = dict(DEFAULTS)
+        # [D2] [D3] [S2] [P1] 依參數表檢查型別與允許值。
+        for name, default in DEFAULTS.items():
+            value = params.get(name, default)
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 只接受布林值")
+            elif isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{name} 只接受數值")
+
+            bounds = RANGES.get(name)
+            if bounds is None:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            lower, upper = bounds
+            if (isinstance(lower, int) and isinstance(upper, int)
+                    and not isinstance(value, int)):
+                raise ValueError(f"{name} 只接受整數")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 和 {upper} 之間")
+            self.params[name] = value
+
         # [D2] 只保存已見資料及最新分形，不重掃歷史候選。
         self.index = -1
         self.last_time = None
@@ -239,3 +258,4 @@ class Strategy:
                           stop=stop, target=target,
                           size_factor=self.params["position_fraction"],
                           indicators=snap)
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
