@@ -1,0 +1,52 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T21:26:31.451111+00:00",
+  "development_only": true,
+  "family_id": "main_qufaaww3ku0_i03_618158fb5f3c",
+  "from_code_sha256": "6f30f722a2177f990e1d700b528f3f3651a7bb74f07881a7dbf0e751aa7abcec",
+  "from_frozen_at": "2026-12-02T16:07:22.347427+00:00",
+  "from_sheet_sha256": "c278e9634dabe5c63cb7acea5b6a073a34871df1ff648d85fc9043401b56bb77",
+  "from_strategy_code": "yt_qufaaww3ku0_35df_i03",
+  "from_version": 1,
+  "from_version_id": "yt_qufaaww3ku0_35df_i03:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "6f30f722a2177f990e1d700b528f3f3651a7bb74f07881a7dbf0e751aa7abcec",
+    "from_kind": "A",
+    "from_sheet_sha256": "c278e9634dabe5c63cb7acea5b6a073a34871df1ff648d85fc9043401b56bb77",
+    "from_version": 1,
+    "notes": {
+      "atr_period": "以 14 根為基準，在 10 至 20 根之間調整 H4 真實波幅簡單平均的反應速度。",
+      "move_atr": "以突破前根 ATR 的 2 至 4 倍調整推進門檻，保留突破前須先完成一段推進的條件。",
+      "size_ratio": "允許使用基礎倉位的一半至全量，符合引擎的倉位比例上限。",
+      "stop_atr": "以確認根 ATR 的半倍至一倍半調整緩衝，止損始終設在假突破極值之外。",
+      "swing_side": "涵蓋 3 至 9 根 H4 的局部擺點，並保留兩側對稱、等右側收盤後才確認的做法。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "30fffe39f1384abb30fc455d066482620d76898f5852eb0e968cd93009895346",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "atr_period": "10–20",
+      "move_atr": "2.0–4.0",
+      "size_ratio": "0.5–1.0",
+      "stop_atr": "0.5–1.5",
+      "swing_side": "1–4"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_qufaaww3ku0_35df_i03:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：atr_period=10–20、move_atr=2.0–4.0、size_ratio=0.5–1.0、stop_atr=0.5–1.5、swing_side=1–4；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）"
+}
