@@ -12,12 +12,12 @@ from fx.indicators import ema, rma
 
 
 DEFAULTS = {
-    "ema_period": 200,
+    "ema_period": 150,
     "st_atr_period": 10,
     "st_multiplier": 3,
     "stop_atr_period": 14,
-    "stop_atr_multiplier": 2.0,
-    "reward_multiple": 2.0,
+    "stop_atr_multiplier": 1.5,
+    "reward_multiple": 1.5,
 }
 RANGES = {'ema_period': (150, 250), 'st_atr_period': (7, 14), 'st_multiplier': (2, 4), 'stop_atr_period': (10, 20), 'stop_atr_multiplier': (1.5, 2.5), 'reward_multiple': (1.5, 2.5)}
 PIVOT_NAMES = ("pivot", "pivot_r1", "pivot_r2", "pivot_r3", "pivot_s1", "pivot_s2", "pivot_s3")
