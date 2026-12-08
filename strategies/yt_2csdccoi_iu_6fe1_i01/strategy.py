@@ -10,9 +10,9 @@ from fx.indicators import ema
 
 
 DEFAULTS = {
-    "swing_span": 2,
-    "macd_fast": 12,
-    "macd_slow": 26,
+    "swing_span": 4,
+    "macd_fast": 16,
+    "macd_slow": 34,
     "macd_signal": 9,
     "stop_buffer": 0.1,
     "target_rr": 2.0,
