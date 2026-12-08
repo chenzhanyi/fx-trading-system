@@ -14,6 +14,7 @@ DEFAULTS = {
     "stop_buffer": 0.3,
     "rr_multiple": 1.5,
 }
+RANGES = {'signal_minutes': (2, 4), 'ema_period': (40, 60), 'stop_buffer': (0.1, 0.5), 'rr_multiple': (1.2, 1.8)}
 
 MINUTE = np.timedelta64(1, "m")
 POINT_PRICE = float("0.0001")
@@ -56,33 +57,51 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if (
-                isinstance(value, (bool, np.bool_))
-                or not isinstance(value, (int, float, np.integer, np.floating))
-                or value != DEFAULTS[name]
-            ):
-                raise ValueError(f"{name} 的固定值為 {DEFAULTS[name]}，收到 {value!r}")
 
-        self.signal_minutes = DEFAULTS["signal_minutes"]
+        resolved = DEFAULTS.copy()
+        for name, value in params.items():
+            default = DEFAULTS[name]
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須為布林值，收到 {value!r}")
+            elif (
+                isinstance(value, (bool, np.bool_, np.timedelta64))
+                or not isinstance(value, (int, float, np.integer, np.floating))
+            ):
+                raise ValueError(f"{name} 必須為數值，收到 {value!r}")
+
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 的固定值為 {default}，收到 {value!r}")
+                continue
+
+            lower, upper = RANGES[name]
+            integer_range = isinstance(lower, int) and isinstance(upper, int)
+            if integer_range and not isinstance(value, (int, np.integer)):
+                raise ValueError(f"{name} 必須為整數，收到 {value!r}")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 和 {upper}，收到 {value!r}")
+            resolved[name] = int(value) if integer_range else float(value)
+
+        self.signal_minutes = resolved["signal_minutes"]
         self.window_duration = self.signal_minutes * MINUTE
         self.close_offsets = np.arange(1 - self.signal_minutes, 1) * MINUTE
         self.open_offsets = self.close_offsets - MINUTE
         self.last_complete_close = None
         self.previous_bar = None
 
-        self.ema_period = DEFAULTS["ema_period"]
+        self.ema_period = resolved["ema_period"]
         self.ema_alpha = 2 / (self.ema_period + 1)
         self.ema_seed_closes = []
         self.ema_value = None
 
-        self.vwap_reset_offset = np.timedelta64(DEFAULTS["vwap_reset_hour"], "h")
+        self.vwap_reset_offset = np.timedelta64(resolved["vwap_reset_hour"], "h")
         self.vwap_segment = None
         self.vwap_weight = 0.0
         self.vwap_value_sum = 0.0
 
-        self.stop_buffer_price = DEFAULTS["stop_buffer"] * POINT_PRICE  # [S3]
-        self.rr_multiple = DEFAULTS["rr_multiple"]
+        self.stop_buffer_price = resolved["stop_buffer"] * POINT_PRICE  # [S3]
+        self.rr_multiple = resolved["rr_multiple"]
 
     def update_ema(self, mid_close: float) -> float | None:
         # [D2] 首批完整根以 SMA 起算，此後按規則公式沿用前值。
