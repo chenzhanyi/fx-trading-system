@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_elmtuquq4r4_acbb_i02.md",
  "created": "2026-12-01T23:57:35+00:00",
- "state": "impl_blocked",
- "state_note": "規則單有 1 處需要澄清",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
  "last_step": "impl",
  "steps": [
   {
@@ -235,6 +235,80 @@
     "params_sha256": "231e1d61a71b0ced457d21d1b21f7062cb9ef9cfea84f0a0e68cb05dcea7249a",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 5,
+   "step": "ruling",
+   "label": "併入裁定",
+   "started": "2026-12-08T06:07:11+00:00",
+   "finished": "2026-12-08T06:09:45+00:00",
+   "seconds": 154.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "05-ruling-20261208-060711",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 12960,
+     "staged_sha256": "07d29596df7c2a4260cc2f21cf4dee9e24be7ba8c12d3587a7770726bdc82f9a",
+     "archive_sha256": "8068d552b3b7d9f906563589ea624fe8ff1110f877ff1de84084a3a5f4368269",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261202-000504.md",
+     "staged_size_bytes": 888,
+     "staged_sha256": "18e405d3cdc41bc9560d4a3721afa38104aaa0d4765a972f4fa68ed57a226c9a",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-054642.md",
+     "staged_size_bytes": 890,
+     "staged_sha256": "f1bbee716701de3d3f1e5d92bdb4603f59029f7da2e1a7750270b5ef12e6b89a",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 266979,
+      "cached_input_tokens": 227328,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 6906,
+      "reasoning_output_tokens": 2209
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 153.7,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 266979,
+    "cached_input_tokens": 227328,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 6906,
+    "reasoning_output_tokens": 2209
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 153.7,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "15b5d38f5e0a7e30dfce44924a0dc2c68f87f49ebc8fbcf6a406a89ab2af6923",
+    "code_sha256": null,
+    "params_sha256": "bba289a30fc05f7c3317a150fffd247b9a90b5c68c8d5c14bce721767bb24090",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
@@ -242,12 +316,12 @@
   "errors": [],
   "n_warnings": 6,
   "warnings": [
-   "規則單第 27 行（D1）：正文直接寫了數字「27」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 27 行（D1）：正文直接寫了數字「08」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 27 行（D1）：正文直接寫了數字「51」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 56 行（X1）：正文直接寫了數字「13」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 56 行（X1）：正文直接寫了數字「48」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 56 行（X1）：正文直接寫了數字「29」；可調的數字應進參數表、正文用反引號引用參數名"
+   "規則單第 28 行（D1）：正文直接寫了數字「27」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 28 行（D1）：正文直接寫了數字「08」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 28 行（D1）：正文直接寫了數字「51」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 57 行（X1）：正文直接寫了數字「13」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 57 行（X1）：正文直接寫了數字「48」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 57 行（X1）：正文直接寫了數字「29」；可調的數字應進參數表、正文用反引號引用參數名"
   ],
   "open_questions": [],
   "question_levels": {},
@@ -308,14 +382,18 @@
   "prepared_sha256": "07d29596df7c2a4260cc2f21cf4dee9e24be7ba8c12d3587a7770726bdc82f9a",
   "prepared_size_bytes": 12960
  },
- "updated": "2026-12-02T00:08:48+00:00",
+ "updated": "2026-12-08T06:09:45+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "retry_plan_id": "p20261201-235735-745919",
- "running_step": null,
+ "resume_state": "impl_blocked",
+ "resume_note": "規則單有 1 處需要澄清",
+ "retry_plan_id": null,
+ "running_step": "impl",
  "rerun_note": null,
- "pending_ruling": "裁定-20261202-000504.md",
- "pending_extra": "- D8「用截至當前收盤的 signal_lookback 根可用 H4 辨識雙底及雙頂」未說明回看窗是否也限制 D3 的擺點確認。若一個已確認擺點的中心恰好是窗內最早一根，且不早於觸區根，但確認時所用的左側兩根在窗外，應按中心時間保留這個擺點，還是要求中心及左右確認 K 線全部在窗內才納入？兩種做法會改變最近兩個擺點的選取及頸線穿越訊號。",
- "impl_fill_used": true
+ "pending_ruling": "裁定-20261208-054642.md",
+ "pending_extra": "- D4 的「用其前 daily_lookback 根可用 D1 中、截至上一根收盤已確認的擺點」及 D5 的「用 D4 同一歷史窗及確認時點」未說明：若某個日線擺點的中心根在窗內，但 D3 所需的左側確認根有一部分已滑出窗外，應保留先前已確認的擺點，還是只有中心根與全部確認根都在窗內才納入？D8 已明定 H4 可用窗外左側根，D4、D5 的日線窗未明定這一點。",
+ "impl_fill_used": true,
+ "rule_fill_rounds": 1,
+ "auto_next_at": null,
+ "data_gap": null,
+ "gap_reasons": []
 }
