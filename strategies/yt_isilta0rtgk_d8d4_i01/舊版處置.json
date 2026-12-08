@@ -1,0 +1,59 @@
+{
+  "code": "yt_isilta0rtgk_d8d4_i01",
+  "history": [
+    {
+      "action": "defer",
+      "at": "2026-12-04T11:17:15.994267+00:00",
+      "basis": "18045dd76c009198e6742761a2e14a713b468d46005d1d123f4d02e8a4359ee5",
+      "category": "zero_trades",
+      "classification": null,
+      "code": "yt_isilta0rtgk_d8d4_i01",
+      "code_sha256": "8a07e7237b2245551f69efa9235fbad7511a3bf64138d9a14881d9e13f111ffa",
+      "evidence": {
+        "family_id": "main_isilta0rtgk_i01_4f9d26077bf9",
+        "files": {
+          "strategy.py": "8a07e7237b2245551f69efa9235fbad7511a3bf64138d9a14881d9e13f111ffa",
+          "來源/01-原始說明.md": "d06ddf960ba0d97f22d4c5efaa2a0c6e87d8ce0aa048750f5ae47aff0f5da0d5",
+          "凍結.json": "2fe552bfd867cda7f033d826818369d944325d6ab8264789ddf195d6a260fde7",
+          "校驗記錄.json": "7997db17850056be55961614a6d53ce16d6b1de5a4ec18cec97c8feba75a4980",
+          "流程狀態.json": "fc3ddb633aca57ec34388a836f32d750e80a479c469392cab391430faea175b7",
+          "規則單.md": "a84554e3762acce5595de0be6fae515b1456f4f15ea02407b31ca18afacff338"
+        },
+        "historical": {
+          "anchor_reference": null,
+          "archive_available": true,
+          "archived_record": null,
+          "current_record": null,
+          "fixed_anchor": false,
+          "holdout_uses": [],
+          "issues": [],
+          "validation_pending": false,
+          "validation_uses": []
+        },
+        "source_fingerprint": "6d5806226167fa158a333280d1f1a7e302f5a1efb4e49f9f086ce1a3e2217d75",
+        "source_key": "isilta0rtgk:I01",
+        "source_packet_sha256": "c2cd9faa16109ecde0032d782583692ec8b92d8e89c6709f0a3f0f933ddbb0ac",
+        "source_plan": "p20261202-235351-886543",
+        "trade_count": 0,
+        "trades_sha256": "d28defc1323eb89c7648aa4a8c18730ce37b3633528e7572f12a2d4737eed338",
+        "validation_used": false,
+        "verify_end": "2020-01-01T00:00:00+00:00",
+        "verify_passed": true,
+        "verify_start": "2017-01-01T00:00:00+00:00",
+        "verify_time": "2026-12-03T17:53:09+00:00"
+      },
+      "family_id": "main_isilta0rtgk_i01_4f9d26077bf9",
+      "note": "依本版校驗收據暫緩首輪。原版於校驗區間 2017-01-01 至 2020-01-01（不含終點）零成交，缺少可抽查成交",
+      "previous": null,
+      "reason": "原版於校驗區間 2017-01-01 至 2020-01-01（不含終點）零成交，缺少可抽查成交",
+      "revision": "efe44ac79d415eac173608783271e151dfc93c8a12ec4d537ae2fb6d687c8de3",
+      "sha256": "c6a6277d3cfadc7680d588332d44a62f5df62be8b25c770279e8c09845913406",
+      "sheet_sha256": "05a08ad5e3f0ecd77bf28c2bddd7a8c0491a30772f3900ff806cf1915db452e6",
+      "source_fingerprint": "6d5806226167fa158a333280d1f1a7e302f5a1efb4e49f9f086ce1a3e2217d75",
+      "source_key": "isilta0rtgk:I01",
+      "status": "deferred",
+      "version": 1
+    }
+  ],
+  "schema": 1
+}

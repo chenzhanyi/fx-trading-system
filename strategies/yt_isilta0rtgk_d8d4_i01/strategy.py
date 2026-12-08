@@ -16,8 +16,9 @@ DEFAULTS = {
     "rsi_oversold": 30,
     "rsi_overbought": 70,
     "stop_buffer": 5,
-    "size_ratio": 1,
+    "size_ratio": 1.0,
 }
+RANGES = {'pivot_span': (1, 3), 'd1_history': (40, 90), 'rsi_period': (10, 20), 'rsi_oversold': (25, 35), 'rsi_overbought': (65, 75), 'stop_buffer': (2, 10), 'size_ratio': (0.5, 1.0)}
 
 POINT_PRICE = float("0.0001")  # [S2] EURUSD 的固定點值
 RSI_SCALE = float("100")  # [D4] RSI 的百分尺度
@@ -229,16 +230,39 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if (isinstance(value, (bool, np.timedelta64))
-                    or not isinstance(value, (int, float, np.integer, np.floating))
-                    or value != DEFAULTS[name]):
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
 
-        self.span = DEFAULTS["pivot_span"]
-        self.daily_history = DEFAULTS["d1_history"]
+        self.params = DEFAULTS.copy()
+        for name, value in params.items():
+            default = DEFAULTS[name]
+            bounds = RANGES.get(name)
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 須為布林值")
+                if bounds is None and value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                self.params[name] = value
+                continue
+
+            if (isinstance(value, (bool, np.timedelta64))
+                    or not isinstance(value, (int, float, np.integer, np.floating))):
+                raise ValueError(f"{name} 須為數值")
+            if bounds is None:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            lower, upper = bounds
+            integer_range = isinstance(lower, int) and isinstance(upper, int)
+            if integer_range and not isinstance(value, (int, np.integer)):
+                raise ValueError(f"{name} 須為整數")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 須介於 {lower} 和 {upper} 之間")
+            self.params[name] = int(value) if integer_range else float(value)
+
+        self.span = self.params["pivot_span"]
+        self.daily_history = self.params["d1_history"]
         self.daily_window = self.daily_history + self.span + 1
-        self.rsi_period = DEFAULTS["rsi_period"]
+        self.rsi_period = self.params["rsi_period"]
         self.pivot_window = 2 * self.span + 1
         self.h4_window = max(self.rsi_period + 1, self.pivot_window)
         self.last_decision = None
@@ -433,7 +457,7 @@ class Strategy:
         if rsi_a is None or rsi_b is None or c.candle.rsi is None:
             return None
         limit = "rsi_oversold" if is_long else "rsi_overbought"
-        threshold = price_value(ctx, DEFAULTS[limit])
+        threshold = price_value(ctx, self.params[limit])
         sign = 1 if is_long else -1
         if not (sign * rsi_a.rounded < sign * threshold.rounded
                 and sign * b.extreme.rounded < sign * a.extreme.rounded
@@ -464,7 +488,7 @@ class Strategy:
 
         # [S1] [S2] [X1] [X2] 指令價用原值；[E5] 夾界檢查使用取整值。
         shape_extreme = min((b.extreme, c.extreme), key=lambda value: sign * value.raw)
-        stop = price_value(ctx, shape_extreme.raw - sign * DEFAULTS["stop_buffer"] * POINT_PRICE)
+        stop = price_value(ctx, shape_extreme.raw - sign * self.params["stop_buffer"] * POINT_PRICE)
         target = self.target_high if is_long else self.target_low
         quote = price_value(ctx, candle.ask_close if is_long else candle.bid_close)
         if not sign * stop.rounded < sign * quote.rounded < sign * target.rounded:
@@ -497,7 +521,7 @@ class Strategy:
         self.used_center = c.candle.number  # [E5]
         # [P1] 使用回測設定的基礎倉位乘固定比例。
         return Open(breakout.direction, stop.raw, target.raw, indicators=snapshot,
-                    size_factor=DEFAULTS["size_ratio"])  # [E5]
+                    size_factor=self.params["size_ratio"])  # [E5]
 
     def on_bar(self, ctx):
         # [D1] [F2] 每次 H4 收盤先更新新收盤的 D1，再判當前 H4。
@@ -533,3 +557,4 @@ class Strategy:
 
         self.last_decision = now
         return self.entry(ctx, self.h4_bars[-1])
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
