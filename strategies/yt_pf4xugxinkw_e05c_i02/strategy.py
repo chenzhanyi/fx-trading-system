@@ -12,28 +12,13 @@ from fx.indicators import bollinger
 
 DEFAULTS = {
     "bb_period": 20,
-    "bb_deviation": 2,
+    "bb_deviation": 2.0,
     "rsi_period": 14,
     "rsi_low": 30,
     "rsi_high": 70,
     "stop_buffer": 0.1,
 }
-RANGES = {}
-
-FIXED_BB_PERIOD = 20
-FIXED_BB_DEVIATION = 2
-FIXED_RSI_PERIOD = 14
-FIXED_RSI_LOW = 30
-FIXED_RSI_HIGH = 70
-FIXED_STOP_BUFFER = 0.1
-FIXED_PARAMS = {
-    "bb_period": FIXED_BB_PERIOD,
-    "bb_deviation": FIXED_BB_DEVIATION,
-    "rsi_period": FIXED_RSI_PERIOD,
-    "rsi_low": FIXED_RSI_LOW,
-    "rsi_high": FIXED_RSI_HIGH,
-    "stop_buffer": FIXED_STOP_BUFFER,
-}
+RANGES = {'bb_period': (15, 30), 'bb_deviation': (1.5, 2.5), 'rsi_period': (10, 20), 'rsi_low': (25, 35), 'rsi_high': (65, 75), 'stop_buffer': (0.1, 0.5)}
 
 EURUSD_POINT = 0.0001  # [S1] EURUSD 每點的價格差
 RSI_SCALE = 100  # [D4] RSI 刻度上限
@@ -77,14 +62,28 @@ def touch_snapshot(ctx, price_name, price, prices, band_name, band, band_prev):
 
 class Strategy:
     def __init__(self, **params):
-        unknown = set(params) - set(FIXED_PARAMS)
+        unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
         values = {**DEFAULTS, **params}
-        for name, fixed in FIXED_PARAMS.items():
+        for name, default in DEFAULTS.items():
             value = values[name]
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != fixed:
-                raise ValueError(f"{name} 固定為 {fixed}，收到 {value!r}")
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須是布林值，收到 {value!r}")
+            elif isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{name} 必須是數值，收到 {value!r}")
+
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default!r}，收到 {value!r}")
+                continue
+
+            minimum, maximum = RANGES[name]
+            if isinstance(minimum, int) and isinstance(maximum, int) and not isinstance(value, int):
+                raise ValueError(f"{name} 必須是整數，收到 {value!r}")
+            if not minimum <= value <= maximum:
+                raise ValueError(f"{name} 必須介於 {minimum} 和 {maximum}，收到 {value!r}")
 
         self.bb_period = int(values["bb_period"])
         self.bb_deviation = values["bb_deviation"]

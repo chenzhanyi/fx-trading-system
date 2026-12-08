@@ -7,7 +7,7 @@
  "source_file": "yt_pf4xugxinkw_e05c_i02.md",
  "created": "2026-12-05T21:38:11+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v2（bb_deviation 1.5–2.5、bb_period 15–30、rsi_high 65–75、rsi_low 25–35、rsi_period 10–20、stop_buffer 0.1–0.5），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -201,6 +201,77 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "04-freeze-20261205-220655"
+  },
+  {
+   "n": 5,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T18:33:06+00:00",
+   "finished": "2026-12-08T18:37:35+00:00",
+   "seconds": 269.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（bb_deviation 1.5–2.5、bb_period 15–30、rsi_high 65–75、rsi_low 25–35、rsi_period 10–20、stop_buffer 0.1–0.5），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "05-tunable-20261208-183306",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 4678,
+     "staged_sha256": "6d5bbf15e954dddc46ae2d54fcb2dfd1eb8fc5a5291d8cdc1c26a40f96517bbe",
+     "archive_sha256": "adaf7b8fbc1430bfefb0438cfa6335d83be8f9d8e2b386f3779279709faf0af3",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 52764,
+      "cached_input_tokens": 35328,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1146,
+      "reasoning_output_tokens": 612
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 31.0,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 122335,
+      "cached_input_tokens": 98560,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2309,
+      "reasoning_output_tokens": 1285
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 57.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 175099,
+    "cached_input_tokens": 133888,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3455,
+    "reasoning_output_tokens": 1897
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 88.1,
+   "denials": 0
   }
  ],
  "lint": {
@@ -369,13 +440,83 @@
   "prepared_sha256": "6d5bbf15e954dddc46ae2d54fcb2dfd1eb8fc5a5291d8cdc1c26a40f96517bbe",
   "prepared_size_bytes": 4678
  },
- "updated": "2026-12-05T22:06:55+00:00",
+ "updated": "2026-12-08T18:37:35+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "retry_plan_id": "p20261204-113537-359159",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
+ "retry_plan_id": null,
  "running_step": null,
  "data_gap": null,
  "gap_reasons": [],
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "d06e52878eed2274c8e466d6da063d39b711a95ac101b33421a8384f6d572809",
+  "from_code_sha256": "7037cd4027867706994316f11b2f5d94992561d3b32c4960e8a48f82a0b9d1d2",
+  "ranges": {
+   "bb_deviation": "1.5–2.5",
+   "bb_period": "15–30",
+   "rsi_high": "65–75",
+   "rsi_low": "25–35",
+   "rsi_period": "10–20",
+   "stop_buffer": "0.1–0.5"
+  },
+  "notes": {
+   "bb_deviation": "以 2 倍標準差為中心，讓候選觸軌與對側外軌出場都能測試不同帶寬。",
+   "bb_period": "以 20 根為基準，涵蓋 3 小時 45 分至 7 小時 30 分鐘的 M15 K 線，保留短週期布林帶的用途。",
+   "rsi_high": "在 70 上下各留 5 個 RSI 單位，保留高位反轉候選的判定，且全範圍均高於多方門檻。",
+   "rsi_low": "在 30 上下各留 5 個 RSI 單位，保留低位反轉候選的判定。",
+   "rsi_period": "以 14 筆價格變化為基準，讓 Wilder RSI 測試更快與更平滑的反應。",
+   "stop_buffer": "相當於 EURUSD 價格差 0.00001 至 0.00005，讓止損維持在候選至確認區間極值之外一至五個最小報價單位的範圍。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": true,
+  "original_screening": {
+   "screened": true,
+   "validation_seen": true,
+   "nine_year_window": true,
+   "record_ruleset": "two_round_v2",
+   "record_sha256": "c69f26f401e81990cb9dd67a6297cd6095b2d41b7f7d3c789ad34a4064406f52"
+  },
+  "counts_toward_upgrade_limit": false,
+  "reason_doc": "strategies/yt_pf4xugxinkw_e05c_i02/screen_v2_upgrade_yt_pf4xugxinkw_e05c_i02_v2.json",
+  "sheet_sha256": "0f1ec8e96b5ccb221e90f6c5f97250b10da20697f4be1c521400ddcffb43f487",
+  "code_sha256": "a093e05f3d951ae8f3ca2441ada2679a47ee8c5bde3f589d2efb19b01214ee21",
+  "trades_sha256": "5e78d3b075b425d12e154cb005f5b182fe1a8529a63dd9e3412073e21ddd51ce",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_pf4xugxinkw_e05c_i02",
+  "symbol": "EURUSD",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "bb_deviation": "1.5–2.5",
+   "bb_period": "15–30",
+   "rsi_high": "65–75",
+   "rsi_low": "25–35",
+   "rsi_period": "10–20",
+   "stop_buffer": "0.1–0.5"
+  },
+  "validation_seen": true,
+  "reason_doc": "strategies/yt_pf4xugxinkw_e05c_i02/screen_v2_upgrade_yt_pf4xugxinkw_e05c_i02_v2.json",
+  "reason_commit": "81c494e01df8a657ca3ec51eb01d9f78a8569692",
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_pf4xugxinkw_e05c_i02/20261208T183337914970Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }
