@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_2r_mup9a79y_0c1b_i01.md",
  "created": "2026-12-02T02:59:13+00:00",
- "state": "frozen",
- "state_note": "已凍結 v1",
- "last_step": null,
+ "state": "tunable_failed",
+ "state_note": "參數 base_fraction 是整數參數，範圍兩端也要寫整數",
+ "last_step": "tunable",
  "steps": [
   {
    "n": 1,
@@ -269,6 +269,60 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "05-freeze-20261202-055541"
+  },
+  {
+   "n": 6,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T11:20:22+00:00",
+   "finished": "2026-12-08T11:20:56+00:00",
+   "seconds": 34.0,
+   "outcome": "ok",
+   "message": "參數 base_fraction 是整數參數，範圍兩端也要寫整數",
+   "log": "06-tunable-20261208-112022",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 6848,
+     "staged_sha256": "ea3af01b594ffaa19fa63dbfa5218fc3c4802b424c0996d85abf2a849876b08c",
+     "archive_sha256": "23c351950c44ed00533a4b8140a56d27e34e3d7c200725562c23054ddd76ecec",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 52761,
+      "cached_input_tokens": 35072,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1222,
+      "reasoning_output_tokens": 807
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 34.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 52761,
+    "cached_input_tokens": 35072,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1222,
+    "reasoning_output_tokens": 807
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 34.0,
+   "denials": 0
   }
  ],
  "lint": {
@@ -428,11 +482,13 @@
   "prepared_sha256": "ea3af01b594ffaa19fa63dbfa5218fc3c4802b424c0996d85abf2a849876b08c",
   "prepared_size_bytes": 6848
  },
- "updated": "2026-12-02T05:55:42+00:00",
+ "updated": "2026-12-08T11:20:56+00:00",
  "queued_step": null,
- "resume_state": "review_failed",
- "resume_note": "3 筆成交算不出來，需完成核實後才能凍結",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "retry_plan_id": null,
  "running_step": null,
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null
 }
