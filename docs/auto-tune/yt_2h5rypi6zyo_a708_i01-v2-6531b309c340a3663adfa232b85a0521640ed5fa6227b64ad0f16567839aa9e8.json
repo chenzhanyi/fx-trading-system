@@ -1,0 +1,70 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_2h5rypi6zyo_a708_i01-v2-6531b309c340a3663adfa232b85a0521640ed5fa6227b64ad0f16567839aa9e8",
+  "strategies": [
+    {
+      "code": "yt_2h5rypi6zyo_a708_i01",
+      "version": 2,
+      "sheet_sha256": "f929880479741af5926f6aca3953ae4a2d0739eea9b1c094455be339a7f8e38b",
+      "code_sha256": "39ff87411ae93322cc4cfc2cc24d1be93fc38a4e55e0a39d62fde647adab6cf0",
+      "symbol": "EURUSD",
+      "core": {
+        "pullback_bars": [
+          2,
+          3,
+          4
+        ],
+        "atr_period": [
+          10,
+          14,
+          20
+        ],
+        "stop_atr_mult": [
+          0.75,
+          1.0,
+          1.25
+        ]
+      },
+      "non_core_scan": {
+        "pullback_atr_mult": [
+          0.75,
+          1.0,
+          1.5
+        ],
+        "merge_atr_mult": [
+          0.05,
+          0.1,
+          0.2
+        ],
+        "target_pivot_side": [
+          1,
+          2,
+          3
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "pullback_bars": "原文",
+        "atr_period": "原文",
+        "stop_atr_mult": "原文",
+        "pullback_atr_mult": "AI補完",
+        "merge_atr_mult": "AI補完",
+        "target_pivot_side": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "a068325d041bff55ee795f33a9e4e43b0df5a7a3134691cea60f8bc697138330"
+}
