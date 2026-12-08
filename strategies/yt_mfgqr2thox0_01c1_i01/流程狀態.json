@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_mfgqr2thox0_01c1_i01.md",
  "created": "2026-11-22T15:58:11+00:00",
- "state": "cancelled",
- "state_note": "已取消",
- "last_step": "ruling",
+ "state": "sheet_failed",
+ "state_note": "規則單有 11 個錯誤",
+ "last_step": "sheet",
  "steps": [
   {
    "n": 1,
@@ -520,13 +520,101 @@
     "params_sha256": "630c089057125f419e4bdbb3391cce104bddb36e19947f24e5ea85e1f8f9f6c0",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 10,
+   "step": "ruling",
+   "label": "併入裁定",
+   "started": "2026-12-08T08:28:23+00:00",
+   "finished": "2026-12-08T08:32:30+00:00",
+   "seconds": 247.0,
+   "outcome": "ok",
+   "message": "規則單有 11 個錯誤",
+   "log": "10-ruling-20261208-082823",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 6290,
+     "staged_sha256": "2974eeb5e620c446ac80af387624da9e1faed8a369fd9417c127b7cbb4e46e3c",
+     "archive_sha256": "6627f003303c0f1ec420a50883f9abd6b94cc30dd611a2bc2ee8c53192606c9c",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261201-141017.md",
+     "staged_size_bytes": 687,
+     "staged_sha256": "eefe3a2f6e0eb46bfaf6f6cd4177dd52c844df20dc1e93ea74e3bb9ad6a9bac1",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-061844.md",
+     "staged_size_bytes": 714,
+     "staged_sha256": "6f10e64347e44a4a321209c743cb70e9fc90d0358cdf6f1b403d5a56b41770b9",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 345544,
+      "cached_input_tokens": 294016,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 11479,
+      "reasoning_output_tokens": 4527
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 246.7,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 345544,
+    "cached_input_tokens": 294016,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 11479,
+    "reasoning_output_tokens": 4527
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 246.7,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "29078773b1b4c74e3491e3b371c91b477440296130472153c6e661e75dcc44d2",
+    "code_sha256": null,
+    "params_sha256": "a0e4cf2138b714f9bb9e2e320ef2d0fc34e52257b5a81ba0749645dc30cf39f2",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
-  "ok": true,
-  "errors": [],
-  "n_warnings": 0,
-  "warnings": [],
+  "ok": false,
+  "errors": [
+   "規則單第 53 行（S1）：反引號裡的 `sl_points` 不在參數表裡",
+   "規則單第 53 行（S1）：反引號裡的 `sl_points` 不在參數表裡",
+   "規則單第 53 行（S1）：反引號裡的 `sl_points` 不在參數表裡",
+   "規則單第 58 行（X1）：反引號裡的 `tp_points` 不在參數表裡",
+   "規則單第 58 行（X1）：反引號裡的 `tp_points` 不在參數表裡",
+   "規則單第 79 行（`sl_points`）：參數名「`sl_points`」只能用小寫英文、數字、底線（英文開頭）",
+   "規則單第 80 行（`tp_points`）：參數名「`tp_points`」只能用小寫英文、數字、底線（英文開頭）",
+   "規則單第 79 行（`sl_points`）：參數 `sl_points` 沒有被任何規則或所需數據引用",
+   "規則單第 80 行（`tp_points`）：參數 `tp_points` 沒有被任何規則或所需數據引用",
+   "規則單第 79 行（`sl_points`）：參數 `sl_points` 標了〔AI補完〕，但「AI 補完記錄」裡沒有對應條目",
+   "規則單第 80 行（`tp_points`）：參數 `tp_points` 標了〔AI補完〕，但「AI 補完記錄」裡沒有對應條目"
+  ],
+  "n_warnings": 1,
+  "warnings": [
+   "規則單第 27 行（D1）：正文直接寫了數字「3」；可調的數字應進參數表、正文用反引號引用參數名"
+  ],
   "open_questions": [],
   "question_levels": {},
   "has_code": false,
@@ -586,10 +674,10 @@
   "prepared_sha256": "2974eeb5e620c446ac80af387624da9e1faed8a369fd9417c127b7cbb4e46e3c",
   "prepared_size_bytes": 6290
  },
- "updated": "2026-12-08T06:18:45+00:00",
+ "updated": "2026-12-08T08:32:30+00:00",
  "queued_step": null,
- "resume_state": "impl_blocked",
- "resume_note": "規則單有 1 處需要澄清",
+ "resume_state": "cancelled",
+ "resume_note": "已取消",
  "running_step": null,
  "rerun_note": null,
  "repair_pending_verify": false,
