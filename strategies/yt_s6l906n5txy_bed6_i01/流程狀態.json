@@ -272,6 +272,47 @@
    "num_turns": null,
    "ai_seconds": 132.0,
    "denials": 0
+  },
+  {
+   "n": 6,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T22:38:55+00:00",
+   "finished": "2026-12-08T22:43:03+00:00",
+   "seconds": 248.0,
+   "outcome": "ok",
+   "message": "校驗沒有全部通過：參數表每個參數取允許範圍兩端都能構造策略",
+   "log": "06-tunable-20261208-223855",
+   "calls": [
+    {
+     "provider": null,
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 241365,
+      "cached_input_tokens": 179200,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 4130,
+      "reasoning_output_tokens": 2877
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 95.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 241365,
+    "cached_input_tokens": 179200,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4130,
+    "reasoning_output_tokens": 2877
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 95.9,
+   "denials": 0
   }
  ],
  "lint": {
@@ -394,7 +435,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -430,10 +471,10 @@
   "prepared_sha256": "f209dddde7a2d5a33fb5b2501efd3e2ccbb474f18a4552fb2d493d2f862aa5bb",
   "prepared_size_bytes": 7565
  },
- "updated": "2026-12-08T22:04:33+00:00",
+ "updated": "2026-12-08T22:43:03+00:00",
  "queued_step": null,
- "resume_state": "interrupted",
- "resume_note": "平台重啟時這一步還在排隊中，已中斷；可從「轉調參」重跑",
+ "resume_state": "tunable_failed",
+ "resume_note": "校驗沒有全部通過：參數表每個參數取允許範圍兩端都能構造策略",
  "retry_plan_id": null,
  "running_step": null,
  "data_gap": null,
