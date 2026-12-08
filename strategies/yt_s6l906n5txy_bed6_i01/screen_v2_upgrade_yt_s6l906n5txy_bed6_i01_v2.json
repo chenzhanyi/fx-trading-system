@@ -1,0 +1,46 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T22:01:29.489245+00:00",
+  "development_only": true,
+  "family_id": "main_s6l906n5txy_i01_aa7b7b17b7d0",
+  "from_code_sha256": "f405765b4258961c9b64b23908cc18260a7a700cdfacee2628fc4e77bff0ed68",
+  "from_frozen_at": "2026-12-05T14:43:17.343191+00:00",
+  "from_sheet_sha256": "b5f653b4f1ca421ae48fc5d1dd9aaa6c4fe2604ef2ac0f14e832bf6f4cf5e8b9",
+  "from_strategy_code": "yt_s6l906n5txy_bed6_i01",
+  "from_version": 1,
+  "from_version_id": "yt_s6l906n5txy_bed6_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "f405765b4258961c9b64b23908cc18260a7a700cdfacee2628fc4e77bff0ed68",
+    "from_kind": "A",
+    "from_sheet_sha256": "b5f653b4f1ca421ae48fc5d1dd9aaa6c4fe2604ef2ac0f14e832bf6f4cf5e8b9",
+    "from_version": 1,
+    "notes": {
+      "entry_sd": "原始說明列出第 1 至第 3 級外延線作為入場候選，三者向外一級的止損均落在第 4 級以內。",
+      "target_step": "依 X1、X2，止盈可向內移至同側外延線或區間邊界，調參時只採用 target_step ≤ entry_sd 的組合。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "e8f61b3b692b562d43ca7e1827f9d2d0b902e851026f666aac2e91ca5cf78602",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "entry_sd": "1–3",
+      "target_step": "1–3"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_s6l906n5txy_bed6_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：entry_sd=1–3、target_step=1–3；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）"
+}
