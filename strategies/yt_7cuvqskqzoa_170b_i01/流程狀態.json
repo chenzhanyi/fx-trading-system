@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_7cuvqskqzoa_170b_i01.md",
  "created": "2026-12-05T19:14:08+00:00",
- "state": "tunable_failed",
- "state_note": "參數 stop_atr_multiplier 是整數參數，範圍兩端也要寫整數",
- "last_step": "tunable",
+ "state": "frozen",
+ "state_note": "已轉成可調參數 v2（ema_period 150–250、reward_multiple 1.5–2.5、st_atr_period 7–14、st_multiplier 2–4、stop_atr_multiplier 1.5–2.5、stop_atr_period 10–20），預設值下成交與原版逐筆相同；接著自動登記調參",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -475,6 +475,77 @@
    "num_turns": null,
    "ai_seconds": 27.0,
    "denials": 0
+  },
+  {
+   "n": 10,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T13:14:43+00:00",
+   "finished": "2026-12-08T13:22:22+00:00",
+   "seconds": 459.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（ema_period 150–250、reward_multiple 1.5–2.5、st_atr_period 7–14、st_multiplier 2–4、stop_atr_multiplier 1.5–2.5、stop_atr_period 10–20），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "10-tunable-20261208-131443",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 5477,
+     "staged_sha256": "7cdf7fd82a18c6782c71f2f16aa0f584eaa6b7b16cc72b70fe40783284fa3187",
+     "archive_sha256": "5f5565c67984611da8ade2537e6b30492df22a51bfc438ca89c121a69f3d6362",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 52162,
+      "cached_input_tokens": 23936,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1293,
+      "reasoning_output_tokens": 752
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 37.9,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 195466,
+      "cached_input_tokens": 145536,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1850,
+      "reasoning_output_tokens": 759
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 56.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 247628,
+    "cached_input_tokens": 169472,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3143,
+    "reasoning_output_tokens": 1511
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 94.5,
+   "denials": 0
   }
  ],
  "lint": {
@@ -617,7 +688,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 2,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -653,15 +724,83 @@
   "prepared_sha256": "7cdf7fd82a18c6782c71f2f16aa0f584eaa6b7b16cc72b70fe40783284fa3187",
   "prepared_size_bytes": 5477
  },
- "updated": "2026-12-08T11:51:48+00:00",
+ "updated": "2026-12-08T13:22:22+00:00",
  "queued_step": null,
- "resume_state": "tunable_failed",
- "resume_note": "參數 stop_atr_multiplier 是整數參數，範圍兩端也要寫整數",
+ "resume_state": "frozen",
+ "resume_note": "轉調參已自動重試 2 次仍未成功，原凍結版本保留：參數 stop_atr_multiplier 是整數參數，範圍兩端也要寫整數",
  "retry_plan_id": null,
  "running_step": null,
  "data_gap": null,
  "gap_reasons": [],
  "rerun_note": null,
  "auto_next_at": null,
- "tunable_blocked": null
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "65cec0f8cd18c133fb19c88b9b82e5503c07c0a980a6afdae664b4f6391bf9a3",
+  "from_code_sha256": "c41d8bee3dbcb755854e2f4a2f8cbb3f3a77574faf32014a47868bd03e598ea2",
+  "ranges": {
+   "ema_period": "150–250",
+   "reward_multiple": "1.5–2.5",
+   "st_atr_period": "7–14",
+   "st_multiplier": "2–4",
+   "stop_atr_multiplier": "1.5–2.5",
+   "stop_atr_period": "10–20"
+  },
+  "notes": {
+   "ema_period": "以 200 根為中心，在上下各 50 根內調整平滑程度，保留 H1 長週期方向過濾的用途。",
+   "reward_multiple": "以 2 倍初始風險距離為中心調整固定止盈，範圍內的目標距離均大於初始風險距離。",
+   "st_atr_period": "在 10 根兩側調整 SuperTrend 對近期波動的反應，維持短週期 ATR 設定。",
+   "st_multiplier": "以 3 倍 ATR 為中心調整 SuperTrend 軌道寬度，讓轉向判定的敏感度有可調空間。",
+   "stop_atr_multiplier": "以 2 倍 ATR 為中心調整初始止損寬度，兩端各偏離半個 ATR。",
+   "stop_atr_period": "在 14 根兩側調整止損 ATR 的平滑程度，保留以信號根 ATR 設定初始止損的做法。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": true,
+  "original_screening": {
+   "screened": true,
+   "validation_seen": true,
+   "nine_year_window": true,
+   "record_ruleset": "two_round_v2",
+   "record_sha256": "2fbdc8ab701421e50ecb0c8904c8ca80b8cbbd25579ab86ee2a08d61ff57c1db"
+  },
+  "counts_toward_upgrade_limit": false,
+  "reason_doc": "strategies/yt_7cuvqskqzoa_170b_i01/screen_v2_upgrade_yt_7cuvqskqzoa_170b_i01_v2.json",
+  "sheet_sha256": "e6bc9bbffa1bcf01da5d7945a14b69870bb4fd2c9793fe9c2787dd170325a750",
+  "code_sha256": "d00a609c1721141ff9ce900419a0a7a177f9e09a18998018cd3b77a85b11bf04",
+  "trades_sha256": "197cb7c2c2b212f980db16d2ac7e13370bfa16d2b0cd1a2f674d3e92c65332a4",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_7cuvqskqzoa_170b_i01",
+  "symbol": "EURUSD",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "ema_period": "150–250",
+   "reward_multiple": "1.5–2.5",
+   "st_atr_period": "7–14",
+   "st_multiplier": "2–4",
+   "stop_atr_multiplier": "1.5–2.5",
+   "stop_atr_period": "10–20"
+  },
+  "validation_seen": true,
+  "reason_doc": "strategies/yt_7cuvqskqzoa_170b_i01/screen_v2_upgrade_yt_7cuvqskqzoa_170b_i01_v2.json",
+  "reason_commit": "258accf7488573014f3db684e3a6d0ae303190e9",
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_7cuvqskqzoa_170b_i01/20261208T131521672147Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }

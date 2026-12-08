@@ -16,10 +16,10 @@ DEFAULTS = {
     "st_atr_period": 10,
     "st_multiplier": 3,
     "stop_atr_period": 14,
-    "stop_atr_multiplier": 2,
-    "reward_multiple": 2,
+    "stop_atr_multiplier": 2.0,
+    "reward_multiple": 2.0,
 }
-RANGES = {}  # 參數表各項均固定。
+RANGES = {'ema_period': (150, 250), 'st_atr_period': (7, 14), 'st_multiplier': (2, 4), 'stop_atr_period': (10, 20), 'stop_atr_multiplier': (1.5, 2.5), 'reward_multiple': (1.5, 2.5)}
 PIVOT_NAMES = ("pivot", "pivot_r1", "pivot_r2", "pivot_r3", "pivot_s1", "pivot_s2", "pivot_s3")
 
 
@@ -138,17 +138,36 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            fixed = DEFAULTS[name]
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != fixed:
-                raise ValueError(f"{name} 固定為 {fixed}，收到 {value!r}")
 
-        self.ema_period = DEFAULTS["ema_period"]
-        self.st_atr_period = DEFAULTS["st_atr_period"]
-        self.st_multiplier = DEFAULTS["st_multiplier"]
-        self.stop_atr_period = DEFAULTS["stop_atr_period"]
-        self.stop_atr_multiplier = DEFAULTS["stop_atr_multiplier"]
-        self.reward_multiple = DEFAULTS["reward_multiple"]
+        values = {**DEFAULTS, **params}
+        for name, value in values.items():
+            if name not in RANGES:
+                fixed = DEFAULTS[name]
+                if isinstance(fixed, bool):
+                    valid = value is fixed
+                else:
+                    valid = (
+                        isinstance(value, (int, float))
+                        and not isinstance(value, bool)
+                        and value == fixed
+                    )
+                if not valid:
+                    raise ValueError(f"{name} 固定為 {fixed}，收到 {value!r}")
+                continue
+
+            lower, upper = RANGES[name]
+            expected_type = int if isinstance(lower, int) and isinstance(upper, int) else (int, float)
+            if isinstance(value, bool) or not isinstance(value, expected_type):
+                raise ValueError(f"{name} 的參數型別不符，收到 {value!r}")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須在 {lower} 至 {upper} 之間，收到 {value!r}")
+
+        self.ema_period = values["ema_period"]
+        self.st_atr_period = values["st_atr_period"]
+        self.st_multiplier = values["st_multiplier"]
+        self.stop_atr_period = values["stop_atr_period"]
+        self.stop_atr_multiplier = values["stop_atr_multiplier"]
+        self.reward_multiple = values["reward_multiple"]
         self.initial_hours = max(self.ema_period, self.st_atr_period, self.stop_atr_period)
         self.last_hour_close_time = None
         self.last_hour = None
