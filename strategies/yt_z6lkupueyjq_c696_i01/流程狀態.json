@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_z6lkupueyjq_c696_i01.md",
  "created": "2026-12-05T13:38:00+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，14 筆成交",
+ "state": "review_mismatch",
+ "state_note": "1 筆不符合規則單",
  "last_step": "review",
  "steps": [
   {
@@ -453,6 +453,75 @@
     "verify_record_sha256": "49f98009fcbb27c733a3575588167f77e355ae624ecec1259e86c3298979f018",
     "result_sha256": "d80af03b696cf4cf553dc277815aefdfa39a48b31ae773df9596beefc3bb0fbf"
    }
+  },
+  {
+   "n": 9,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-08T10:54:01+00:00",
+   "finished": "2026-12-08T11:15:48+00:00",
+   "seconds": 1307.0,
+   "outcome": "ok",
+   "message": "1 筆不符合規則單",
+   "log": "09-review-20261208-105401",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 2622472,
+      "cached_input_tokens": 2532096,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 45624,
+      "reasoning_output_tokens": 10161
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 971.8,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1164930,
+      "cached_input_tokens": 1068800,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 13324,
+      "reasoning_output_tokens": 3489
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 293.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 3787402,
+    "cached_input_tokens": 3600896,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 58948,
+    "reasoning_output_tokens": 13650
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1264.8,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "a57b0ec5792b98a4d5f99fed0f536e31393d27e774581527e0ea6966c4e99a11",
+    "code_sha256": "e95de15601b2945252414401372c1316aa01439c39391c30ebd59f066414aac2",
+    "params_sha256": "6285e9fb08e996c92227306323b6247a791c2d9a9b117677d7b5e935d6aca594",
+    "verify_record_sha256": "49f98009fcbb27c733a3575588167f77e355ae624ecec1259e86c3298979f018",
+    "result_sha256": "5e293ef78c2ba972249ff265183b34b285b3f8a0a938ebe3e5c66d748e4f59e6"
+   }
   }
  ],
  "lint": {
@@ -529,7 +598,56 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261208-105442.md",
+  "sample": "抽查-v1-20261208-105407.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "空方入場組合與 F1–F4 成立，0.05 手按首根 M1 開盤成交，固定保護價及首次止盈與記錄一致。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "空方方向、水平阻力與雙問成立，0.03 手的入場、固定保護價及首次止盈均與記錄一致。"
+   },
+   {
+    "trade": "4",
+    "verdict": "符合",
+    "reason": "多方方向、水平支撐與雙問成立，週末後按首根 M1 開盤買入 0.06 手，首次止損成交於 1.17712425。"
+   },
+   {
+    "trade": "11",
+    "verdict": "符合",
+    "reason": "空方入場組合與全額 0.07 手均成立，跨日持倉後首次止損成交於 1.1401665。"
+   },
+   {
+    "trade": "12",
+    "verdict": "符合",
+    "reason": "空方入場組合與全額 0.08 手均成立，賣價最低 1.11913 首次觸及原值止盈 1.119130975。"
+   },
+   {
+    "trade": "13",
+    "verdict": "符合",
+    "reason": "空方入場組合與全額 0.10 手均成立，固定保護價、首次止盈時點與價格均與記錄一致。"
+   },
+   {
+    "trade": "14",
+    "verdict": "不符合",
+    "reason": "E5、E6 與 F4 的重放顯示 #13 後應先於 2019-11-21 22:00 UTC 以 1.10580 做空 0.12 手，成交索引下一筆卻是 2019-11-24 22:00 UTC 以 1.10170 做空 0.08 手。"
+   }
+  ],
+  "overall": "7 筆中 6 筆符合、1 筆不符合。#14 本身的訊號、成交與出場數值一致，差異出在前一個合格空單缺列。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "174139a8eac71b824e81c51b2cd9b3a2f96c9f434b072de4ece61d603a71d406",
+   "returncode": 0,
+   "duration_s": 0.677,
+   "stdout_sha256": "732e33bb77578e107c3b22a25f1598551ddc53decdea3d15d34722e3259606dc",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -579,15 +697,15 @@
   "prepared_sha256": "a18914d1100f4ff9bf53082ab1087ec52b7f6e3eb6b94b01e531bc340bf5ed4a",
   "prepared_size_bytes": 16450
  },
- "updated": "2026-12-08T10:54:01+00:00",
+ "updated": "2026-12-08T11:15:48+00:00",
  "queued_step": null,
  "resume_state": "review_mismatch",
  "resume_note": "1 筆不符合規則單",
  "retry_plan_id": null,
- "running_step": "review",
+ "running_step": null,
  "data_gap": null,
  "gap_reasons": [],
- "rerun_note": null,
+ "rerun_note": "抽查發現不符合規則單的成交：\n- 第 14 筆：E5、E6 與 F4 的重放顯示 #13 後應先於 2019-11-21 22:00 UTC 以 1.10580 做空 0.12 手，成交索引下一筆卻是 2019-11-24 22:00 UTC 以 1.10170 做空 0.08 手。",
  "mismatch_rounds": 2,
  "auto_next_at": null
 }
