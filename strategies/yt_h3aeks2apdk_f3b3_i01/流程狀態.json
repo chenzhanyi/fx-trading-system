@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_h3aeks2apdk_f3b3_i01.md",
  "created": "2026-12-01T14:49:09+00:00",
- "state": "review_failed",
- "state_note": "平台計算失敗：計算程序失敗",
+ "state": "eliminated",
+ "state_note": "已淘汰（停在「抽查沒有結論」）：抽查沒有結論，已自動重試 2 次（上限 2）仍未通過。最後的訊息：平台計算失敗：計算程序失敗；已取消排隊",
  "last_step": "review",
  "steps": [
   {
@@ -591,7 +591,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -627,10 +627,19 @@
   "prepared_sha256": "572c83b95a841e2b766b60d9ed6860f600c04fad345cdaa7e0026f3d9f4f9774",
   "prepared_size_bytes": 6076
  },
- "updated": "2026-12-04T16:02:32+00:00",
+ "updated": "2026-12-08T06:18:44+00:00",
  "queued_step": null,
  "resume_state": "review_failed",
  "resume_note": "平台計算失敗：計算程序失敗",
  "running_step": null,
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "eliminated": {
+  "stage": "review_failed",
+  "stage_label": "抽查沒有結論",
+  "reason": "抽查沒有結論，已自動重試 2 次（上限 2）仍未通過",
+  "issues": [],
+  "last_note": "平台計算失敗：計算程序失敗；已取消排隊",
+  "at": "2026-12-08T06:18:44+00:00"
+ }
 }
