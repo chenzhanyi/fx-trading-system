@@ -1,0 +1,54 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T14:27:40.367982+00:00",
+  "development_only": true,
+  "family_id": "yt_macxr4jojjq_8023",
+  "from_code_sha256": "7f6378aac7f6fbd91d399c49a4eb14335d542fe867ee35a11e148a50f626ae00",
+  "from_frozen_at": "2026-12-02T09:46:06.293065+00:00",
+  "from_sheet_sha256": "73953f5835dc3791ba721dd6f679cb256e0a5b96dd2b9133bab00bc98a3e7233",
+  "from_strategy_code": "yt_macxr4jojjq_8023_i01",
+  "from_version": 1,
+  "from_version_id": "yt_macxr4jojjq_8023_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "7f6378aac7f6fbd91d399c49a4eb14335d542fe867ee35a11e148a50f626ae00",
+    "from_kind": "A",
+    "from_sheet_sha256": "73953f5835dc3791ba721dd6f679cb256e0a5b96dd2b9133bab00bc98a3e7233",
+    "from_version": 1,
+    "notes": {
+      "atr_period": "以 14 根為預設，在相近的 M1 時間尺度調整 ATR 平滑程度。",
+      "ema_fast": "以 50 根為中心調整 M1 回踩參考線的反應速度。",
+      "ema_slow": "以 200 根為中心調整 M1 趨勢窗口，下限仍高於快線上限。",
+      "history_bars": "以凍結版的 1000 根為下限，最多增加 200 根以檢查指標初始化對窗口長度的敏感度。",
+      "reward_risk": "涵蓋預設的 1.5 倍，所有取值都維持目標止盈距離大於初始止損距離。",
+      "stop_atr": "在預設的 2 倍 ATR 兩側各放寬半倍，測試初始止損距離。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "ff91bfc2bdc8ccc30b1309c76a1ae0d2df380a37093e42a141f6348dac024057",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "atr_period": "10–20",
+      "ema_fast": "35–65",
+      "ema_slow": "160–240",
+      "history_bars": "1000–1200",
+      "reward_risk": "1.2–2.0",
+      "stop_atr": "1.5–2.5"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_macxr4jojjq_8023_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：atr_period=10–20、ema_fast=35–65、ema_slow=160–240、history_bars=1000–1200、reward_risk=1.2–2.0、stop_atr=1.5–2.5；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（stop_atr 2.0，數值不變）"
+}
