@@ -7,8 +7,8 @@
  "source_file": "yt_qltq73btpba_a2c0_i03.md",
  "created": "2026-12-03T01:23:31+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，65 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -323,6 +323,75 @@
     "verify_record_sha256": "799c610b327e6a03a85cfb9866f4d551b12636a002591b45ed2570343e203b1d",
     "result_sha256": "7f2213d5a816515ab0adf6905d93a01dfd01a92e5ac4845df3dccd4384a841f5"
    }
+  },
+  {
+   "n": 7,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-08T06:20:53+00:00",
+   "finished": "2026-12-08T06:39:36+00:00",
+   "seconds": 1123.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "07-review-20261208-062053",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1903680,
+      "cached_input_tokens": 1815296,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 36484,
+      "reasoning_output_tokens": 8718
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 782.6,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 977407,
+      "cached_input_tokens": 894848,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 12616,
+      "reasoning_output_tokens": 1870
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 288.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2881087,
+    "cached_input_tokens": 2710144,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 49100,
+    "reasoning_output_tokens": 10588
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1071.1,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "f53afa3a819a90ad6efb8bb9a408b15dd3863712144d88863912bcf2ce218aaa",
+    "code_sha256": "57a088963c1192628d7b13f0a0cba39988c4fd15924168997242a47882836b23",
+    "params_sha256": "724af1e9b5e1ff79f1aa13325ef4095d65c82a17cc2f1c4d49277c3439fc05e1",
+    "verify_record_sha256": "799c610b327e6a03a85cfb9866f4d551b12636a002591b45ed2570343e203b1d",
+    "result_sha256": "48d7e690681de237aa0be3601bc713ced82ad87b7ab6fd2368a60a1bf8b739a5"
+   }
   }
  ],
  "lint": {
@@ -385,7 +454,60 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261208-062140.md",
+  "sample": "抽查-v1-20261208-062108.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "多方第三次觸線在取整後等於觸線帶外緣，改單後於 08:03 按原值止損，0.51 手與記錄相同。"
+   },
+   {
+    "trade": "3",
+    "verdict": "符合",
+    "reason": "空方第三次觸線成立，27 次改單含跨週末生效時點均相符，首度破線後以 1.05934 全平，開倉 0.27 手相符。"
+   },
+   {
+    "trade": "16",
+    "verdict": "符合",
+    "reason": "空方第三次觸線成立，三次改單相符，首度破線後以 1.18669 全平，開倉 0.43 手相符。"
+   },
+   {
+    "trade": "34",
+    "verdict": "符合",
+    "reason": "空方第四次觸線成立，改單後於 12:38 按原值止損，0.53 手與記錄相同。"
+   },
+   {
+    "trade": "36",
+    "verdict": "符合",
+    "reason": "多方按 D6 選較長錨距的支撐線，兩次改單相符，首度破線後以 1.16830 全平，開倉 0.52 手相符。"
+   },
+   {
+    "trade": "37",
+    "verdict": "符合",
+    "reason": "多方按 D6 選較長錨距的支撐線，對面線依 X4 不予保存，首度破線後以 1.15687 全平，開倉 0.39 手相符。"
+   },
+   {
+    "trade": "57",
+    "verdict": "符合",
+    "reason": "多方第四次觸線成立，下一根 H4 收盤前於 08:40 按初始止損原值出場，1.02 手與記錄相同。"
+   }
+  ],
+  "overall": "7 筆樣本均符合適用規則，入場與出場時價、止損改單及手數均與成交記錄一致。4 筆依 X2 全平，3 筆由 M1 硬止損出場。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "2edbd54668cd0d3a51bc1e856b95ba2e590bddd60a08fc5b54a4b15b88327700",
+   "returncode": 0,
+   "duration_s": 4.329,
+   "stdout_sha256": "905e50e5595c6359bace8ab9f26108cd9ba35f5704661d1cfaab3ce8f300f19c",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 2.0
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -435,12 +557,12 @@
   "prepared_sha256": "955df9fb9341542ccf8572b9bcce59457335fbd58590aa1925bc69210648f3e1",
   "prepared_size_bytes": 8251
  },
- "updated": "2026-12-08T06:20:53+00:00",
+ "updated": "2026-12-08T06:39:36+00:00",
  "queued_step": null,
  "resume_state": "review_mismatch",
  "resume_note": "7 筆不符合規則單",
  "retry_plan_id": null,
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-013058.md",
  "pending_extra": "- S1 要求初始止損嚴格位於安全線背面，S2 指定以原價計算止損，E5 要求訊號成立時發開倉指令。當止損原價在安全線背面、但取整後與安全線相等時，須裁定是按原價判定 S1 並開倉，還是按取整值判定 S1 並略過該筆訊號。",
