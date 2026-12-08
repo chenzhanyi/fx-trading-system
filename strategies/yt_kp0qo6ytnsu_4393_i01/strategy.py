@@ -25,10 +25,10 @@ DEFAULTS = {
     "stop_atr": 1.0,
     "fib_major": 1.27,
     "fib_minor": 1.414,
-    "first_r": 1,
+    "first_r": 1.0,
     "first_fraction": 0.5,
 }
-RANGES = {}
+RANGES = {'pivot_span': (1, 3), 'wide_span': (4, 7), 'week_bars': (20, 36), 'range_weeks': (5, 10), 'day_bars': (90, 160), 'setup_bars': (96, 160), 'atr_period': (10, 20), 'rsi_period': (10, 20), 'rsi_low': (25, 35), 'rsi_high': (65, 75), 'test_count': (2, 4), 'zone_atr': (0.35, 0.75), 'stop_atr': (0.75, 1.25), 'fib_major': (1.22, 1.32), 'fib_minor': (1.36, 1.47), 'first_r': (0.8, 1.2), 'first_fraction': (0.4, 0.6)}
 
 NEW_YORK = "America/New_York"
 WEEK_LENGTH = np.timedelta64(1, "W")
@@ -367,12 +367,32 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if not isinstance(value, (int, float, np.integer, np.floating)) or isinstance(value, bool):
-                raise ValueError(f"{name} 必須是數值")
-            if value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
         self.params = DEFAULTS.copy()
+        for name, value in {**DEFAULTS, **params}.items():
+            default = DEFAULTS[name]
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須是布林值")
+            elif isinstance(value, (bool, np.timedelta64)) or not isinstance(
+                value, (int, float, np.integer, np.floating)
+            ):
+                raise ValueError(f"{name} 必須是數值")
+
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            if isinstance(value, np.integer):
+                value = int(value)
+            elif isinstance(value, np.floating):
+                value = float(value)
+            lower, upper = RANGES[name]
+            if isinstance(lower, int) and isinstance(upper, int) and not isinstance(value, int):
+                raise ValueError(f"{name} 必須是整數")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 和 {upper} 之間（含邊界）")
+            self.params[name] = value
         self.day_lookback = max(self.params["day_bars"], WEEK_DAYS * (self.params["week_bars"] + 2))
         self.short_fractals = Fractals()
         self.wide_fractals = Fractals()
