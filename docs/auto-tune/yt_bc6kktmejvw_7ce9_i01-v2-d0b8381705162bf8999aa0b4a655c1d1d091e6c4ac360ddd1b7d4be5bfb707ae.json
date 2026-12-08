@@ -1,0 +1,87 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_bc6kktmejvw_7ce9_i01-v2-d0b8381705162bf8999aa0b4a655c1d1d091e6c4ac360ddd1b7d4be5bfb707ae",
+  "strategies": [
+    {
+      "code": "yt_bc6kktmejvw_7ce9_i01",
+      "version": 2,
+      "sheet_sha256": "91a9c700d32b58790716c90154c2e7ca99f3a8b6b9cac2093d4063b94919934e",
+      "code_sha256": "46dd2f4f82da697e2900c95e76450ecbe9644baef88fc7492abbb0e8d0e1e3a4",
+      "symbol": "EURUSD",
+      "core": {
+        "reward_risk": [
+          2,
+          3
+        ],
+        "swing_side": [
+          1,
+          2,
+          4
+        ],
+        "range_period": [
+          8,
+          14,
+          24
+        ]
+      },
+      "non_core_scan": {
+        "wide_ratio": [
+          1.5,
+          2.0,
+          3.0
+        ],
+        "narrow_ratio": [
+          0.25,
+          0.5,
+          0.75
+        ],
+        "wick_ratio": [
+          0.55,
+          0.6,
+          0.75
+        ],
+        "stop_buffer": [
+          0.5,
+          1.0,
+          1.5
+        ],
+        "narrow_buffer": [
+          2,
+          3,
+          4
+        ],
+        "size_factor": [
+          0.5,
+          0.75,
+          1.0
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "swing_side": "AI補完",
+        "range_period": "AI補完",
+        "wide_ratio": "AI補完",
+        "narrow_ratio": "AI補完",
+        "wick_ratio": "AI補完",
+        "stop_buffer": "AI補完",
+        "narrow_buffer": "AI補完",
+        "reward_risk": "原文",
+        "size_factor": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "b3194967e8d8c940b3293f26e6a30360253c48cd2e8131ec93ca08940076c39a"
+}
