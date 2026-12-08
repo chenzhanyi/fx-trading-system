@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_2h5rypi6zyo_a708_i01.md",
  "created": "2026-12-04T13:11:00+00:00",
- "state": "review_failed",
- "state_note": "平台計算失敗：計算程序失敗",
+ "state": "review_unclear",
+ "state_note": "1 筆成交算不出來，其中 1 筆因規則含糊：規則 D6：高週期初始化時，用第一根高週期 ATR 可用 K 線的 H、L 當種子上、下界。；抽查建議補完：校驗起點前的已收盤高週期 K 線用於暖機 D5 的 ATR，D6 至 D9 自開盤時間不早於校驗起點且 ATR 可用的第一根已收盤高週期 K 線開始，取該根 H、L 當種子上、下界，後續逐根推進結構。（成交 #1）",
  "last_step": "review",
  "steps": [
   {
@@ -601,6 +601,75 @@
     "verify_record_sha256": "11c6548edab51d69488dd36d7891a51bcf727c51eba011f492a182720161431f",
     "result_sha256": "d2792e73f3a3a8dd508bfa03db2a9564f47ff745b629847dfc97bdcba7b3ab8f"
    }
+  },
+  {
+   "n": 11,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-08T05:49:05+00:00",
+   "finished": "2026-12-08T06:07:11+00:00",
+   "seconds": 1086.0,
+   "outcome": "ok",
+   "message": "1 筆成交算不出來，其中 1 筆因規則含糊：規則 D6：高週期初始化時，用第一根高週期 ATR 可用 K 線的 H、L 當種子上、下界。；抽查建議補完：校驗起點前的已收盤高週期 K 線用於暖機 D5 的 ATR，D6 至 D9 自開盤時間不早於校驗起點且 ATR 可用的第一根已收盤高週期 K 線開始，取該根 H、L 當種子上、下界，後續逐根推進結構。（成交 #1）",
+   "log": "11-review-20261208-054905",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1362281,
+      "cached_input_tokens": 1288320,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 31525,
+      "reasoning_output_tokens": 7105
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 692.6,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1108390,
+      "cached_input_tokens": 990720,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 15904,
+      "reasoning_output_tokens": 3487
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 344.7,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2470671,
+    "cached_input_tokens": 2279040,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 47429,
+    "reasoning_output_tokens": 10592
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1037.3,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "b3ff3d793224c9945053e9e4097edf92486fd707e5cb3b8f74595c56052010d8",
+    "code_sha256": "2c85a2c406ac305f52ee449facfa187f97cdd2a39b8f861a40bc1d7187c9e65a",
+    "params_sha256": "03445eecffd93f1513956e652874e7271f023323e84d6bdd166b52bb4f5a44a7",
+    "verify_record_sha256": "11c6548edab51d69488dd36d7891a51bcf727c51eba011f492a182720161431f",
+    "result_sha256": "2e563ecb72d6932e883069745cf7fd3d6170b319ffc8763a93e108b2b3695403"
+   }
   }
  ],
  "lint": {
@@ -664,19 +733,60 @@
    "2020-01-01"
   ]
  },
- "blocked_issues": [],
+ "blocked_issues": [
+  "規則 D6：高週期初始化時，用第一根高週期 ATR 可用 K 線的 H、L 當種子上、下界。；抽查建議補完：校驗起點前的已收盤高週期 K 線用於暖機 D5 的 ATR，D6 至 D9 自開盤時間不早於校驗起點且 ATR 可用的第一根已收盤高週期 K 線開始，取該根 H、L 當種子上、下界，後續逐根推進結構。（成交 #1）"
+ ],
  "review": {
-  "sample": "抽查-v1-20261208-042124.md",
-  "verdicts": [],
-  "overall": "平台計算未成功，無法形成抽查結論",
+  "report": "抽查報告-20261208-054953.md",
+  "sample": "抽查-v1-20261208-054923.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "算不出來",
+    "reason": "2017-01-12 17:00 的樣本為多單，暖機期推進 H4 結構時重放為空頭且沒有多頭型態，從校驗起點才建結構時則重現同時刻的多頭確認。",
+    "cause": "規則含糊",
+    "clause": "D6：高週期初始化時，用第一根高週期 ATR 可用 K 線的 H、L 當種子上、下界。",
+    "suggestion": "校驗起點前的已收盤高週期 K 線用於暖機 D5 的 ATR，D6 至 D9 自開盤時間不早於校驗起點且 ATR 可用的第一根已收盤高週期 K 線開始，取該根 H、L 當種子上、下界，後續逐根推進結構。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "多頭雙底及入場過濾成立，2017-01-18 20:00 以 1.06720 進場 0.29 手，20:23 依固定止損 1.06386682 出場。"
+   },
+   {
+    "trade": "21",
+    "verdict": "符合",
+    "reason": "多頭雙底及入場過濾成立，2017-06-08 15:00 以 1.12214 進場 0.22 手，翌日 08:32 依固定止損 1.11744717 出場。"
+   },
+   {
+    "trade": "23",
+    "verdict": "符合",
+    "reason": "多頭雙底及入場過濾成立，2017-07-26 06:00 以 1.16390 進場 0.61 手，06:34 依固定止損 1.16221296 出場。"
+   },
+   {
+    "trade": "38",
+    "verdict": "符合",
+    "reason": "空頭雙頂及入場過濾成立，2018-04-24 13:00 以 1.22066 進場 0.32 手，16:55 依固定止損 1.22381596 出場。"
+   },
+   {
+    "trade": "52",
+    "verdict": "符合",
+    "reason": "空頭雙頂及入場過濾成立，2018-08-14 08:00 以 1.14225 進場 0.36 手，15:16 依固定止盈 1.136505 出場。"
+   },
+   {
+    "trade": "56",
+    "verdict": "符合",
+    "reason": "跨週末的多頭雙底及入場過濾成立，2018-09-23 23:00 以 1.17465 進場 0.36 手，翌日 13:10 依固定止盈 1.180285 出場。"
+   }
+  ],
+  "overall": "七筆樣本中六筆符合，一筆因 H4 結構初始化口徑未明而算不出來。七筆樣本的實際進出場均可依提交的保護價及引擎成交規則核對。",
   "calculation": {
-   "state": "error",
-   "sha256": "c354e4fdb67ef3888a3ac0b5810d4795921feb0a3b6bda284dbe6fdff6233bc5",
-   "returncode": 1,
-   "duration_s": 0.156,
-   "error": "計算程序失敗",
-   "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-   "stderr_sha256": "a7ec332da4ce487dd229399ea921ba2e4ff4e9f01c71d866f96f0bccaed40466"
+   "state": "ok",
+   "sha256": "56b54adc2fe900a4a207f23ecbf0eb1f45d2c0f515fa539af23b71f1d7f8eeb1",
+   "returncode": 0,
+   "duration_s": 0.608,
+   "stdout_sha256": "a8d8cf58b3db1b402fa86a158cc8796d7b54c937dc8f4c28a2ed8c87134c8686",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
  },
  "ruling_mode": "ai",
@@ -692,7 +802,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -728,10 +838,10 @@
   "prepared_sha256": "87c338d62d9dbf8b4a246ec2df9c6e8cb16108c695ec7cc11b85b1a025700f13",
   "prepared_size_bytes": 17323
  },
- "updated": "2026-12-08T04:35:14+00:00",
+ "updated": "2026-12-08T06:07:11+00:00",
  "queued_step": null,
- "resume_state": "review_mismatch",
- "resume_note": "1 筆不符合規則單",
+ "resume_state": "review_failed",
+ "resume_note": "平台計算失敗：計算程序失敗；已取消排隊",
  "retry_plan_id": null,
  "running_step": null,
  "data_gap": null,
