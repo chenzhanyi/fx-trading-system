@@ -1,0 +1,54 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T17:28:53.345900+00:00",
+  "development_only": true,
+  "family_id": "main_dspoxf3ll3m_i01_05e123ef1bc3",
+  "from_code_sha256": "2fb59a3e83c67a136c12b0008c16b5a53d33d5bc6aea8285ca86d55f059a83b5",
+  "from_frozen_at": "2026-12-02T15:08:38.433759+00:00",
+  "from_sheet_sha256": "e03b18493f8bc2b938f6201e46a7afd6401590b39f0e348b56c2b3ed130a5d52",
+  "from_strategy_code": "yt_dspoxf3ll3m_f99a_i01",
+  "from_version": 1,
+  "from_version_id": "yt_dspoxf3ll3m_f99a_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "2fb59a3e83c67a136c12b0008c16b5a53d33d5bc6aea8285ca86d55f059a83b5",
+    "from_kind": "A",
+    "from_sheet_sha256": "e03b18493f8bc2b938f6201e46a7afd6401590b39f0e348b56c2b3ed130a5d52",
+    "from_version": 1,
+    "notes": {
+      "fib_primary": "在原始 38.2% 附近微調，保留淺回撤與支阻區重合的判定。",
+      "fib_secondary": "在原始 50% 附近微調，且全段高於優先回撤比例的上限。",
+      "pivot_side": "每側比較 1 至 4 根 M15，讓擺動點在中心根收盤後等待 15 至 60 分鐘的 K 線確認。",
+      "size_factor": "允許使用平台基礎倉位的 50% 至 100%，上限保留原預設的全額基礎倉位。",
+      "stop_buffer": "按 XAUUSD 每點等於 0.01 美元報價差換算，區域外緩衝為 0.001 至 0.10 美元報價差。",
+      "structure_bars": "以 96 根為中心，讓 M15 結構窗口涵蓋名義上 18 至 30 小時。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "2cde9d85f41e16291f372e16cd9a52364d44cc369da2ecfd10fb8dc74c01d0a3",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "fib_primary": "0.36–0.41",
+      "fib_secondary": "0.47–0.53",
+      "pivot_side": "1–4",
+      "size_factor": "0.5–1.0",
+      "stop_buffer": "0.1–10.0",
+      "structure_bars": "72–120"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "XAUUSD",
+  "target_version_id": "yt_dspoxf3ll3m_f99a_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：fib_primary=0.36–0.41、fib_secondary=0.47–0.53、pivot_side=1–4、size_factor=0.5–1.0、stop_buffer=0.1–10.0、structure_bars=72–120；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（size_factor 1.0，數值不變）"
+}
