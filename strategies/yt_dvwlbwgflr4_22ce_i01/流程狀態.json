@@ -7,7 +7,7 @@
  "source_file": "yt_dvwlbwgflr4_22ce_i01.md",
  "created": "2026-11-16T10:45:09+00:00",
  "state": "tunable_failed",
- "state_note": "寫實現的代理無法只改參數處理：參數實作已交付。全數校驗通過的條件仍待平台確認。",
+ "state_note": "寫實現的代理無法只改參數處理：實作已交付，lint、verify 與預設參數逐筆成交一致性待平台確認。",
  "last_step": "tunable",
  "steps": [
   {
@@ -298,6 +298,47 @@
    "num_turns": null,
    "ai_seconds": 68.5,
    "denials": 0
+  },
+  {
+   "n": 7,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T12:13:10+00:00",
+   "finished": "2026-12-08T12:14:08+00:00",
+   "seconds": 58.0,
+   "outcome": "ok",
+   "message": "寫實現的代理無法只改參數處理：實作已交付，lint、verify 與預設參數逐筆成交一致性待平台確認。",
+   "log": "07-tunable-20261208-121310",
+   "calls": [
+    {
+     "provider": null,
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 125459,
+      "cached_input_tokens": 101120,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2042,
+      "reasoning_output_tokens": 1203
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 55.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 125459,
+    "cached_input_tokens": 101120,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 2042,
+    "reasoning_output_tokens": 1203
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 55.9,
+   "denials": 0
   }
  ],
  "lint": {
@@ -401,7 +442,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -411,10 +452,10 @@
   "plan": "p20261116-063416-037343",
   "title": "XAUUSD 前日 K 线极值 Fib 突破策略"
  },
- "updated": "2026-12-08T11:56:18+00:00",
+ "updated": "2026-12-08T12:14:08+00:00",
  "queued_step": null,
  "resume_state": "tunable_failed",
- "resume_note": "寫實現的代理無法只改參數處理：參數修改已交付，lint、verify 與逐筆成交一致性仍待平台確認。",
+ "resume_note": "寫實現的代理無法只改參數處理：參數實作已交付。全數校驗通過的條件仍待平台確認。",
  "running_step": null,
  "rerun_note": null,
  "auto_next_at": null,
