@@ -18,6 +18,7 @@ DEFAULTS = {
     "atr_period": 14,
     "atr_mult": 1.0,
 }
+RANGES = {'rsi_period': (10, 20), 'rsi_upper': (65, 75), 'rsi_lower': (25, 35), 'swing_span': (8, 15), 'atr_period': (10, 20), 'atr_mult': (0.75, 1.5)}
 
 
 @dataclass(frozen=True)
@@ -128,17 +129,25 @@ class Strategy:
         unknown = params.keys() - DEFAULTS.keys()
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != DEFAULTS[name]:
+        values = {**DEFAULTS, **params}
+        for name, value in values.items():
+            expected_type = (int, float) if name == "atr_mult" else int
+            if isinstance(value, bool) or not isinstance(value, expected_type):
+                raise ValueError(f"{name} 的參數型別不符")
+            if name in RANGES:
+                lower, upper = RANGES[name]
+                if not lower <= value <= upper:
+                    raise ValueError(f"{name} 須介於 {lower} 和 {upper} 之間（含端點）")
+            elif value != DEFAULTS[name]:
                 raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
 
-        self.rsi_period = DEFAULTS["rsi_period"]
-        self.rsi_upper = DEFAULTS["rsi_upper"]
-        self.rsi_lower = DEFAULTS["rsi_lower"]
-        self.rsi_scale = DEFAULTS["rsi_scale"]
-        self.swing_span = DEFAULTS["swing_span"]
-        self.atr_period = DEFAULTS["atr_period"]
-        self.atr_mult = DEFAULTS["atr_mult"]
+        self.rsi_period = values["rsi_period"]
+        self.rsi_upper = values["rsi_upper"]
+        self.rsi_lower = values["rsi_lower"]
+        self.rsi_scale = values["rsi_scale"]
+        self.swing_span = values["swing_span"]
+        self.atr_period = values["atr_period"]
+        self.atr_mult = values["atr_mult"]
         self.swing_window = 2 * self.swing_span + 1
         self.lookback = max(self.swing_window, self.rsi_period + 2, self.atr_period)
 
