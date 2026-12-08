@@ -254,6 +254,60 @@
    "num_turns": null,
    "ai_seconds": 100.5,
    "denials": 0
+  },
+  {
+   "n": 6,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T11:41:00+00:00",
+   "finished": "2026-12-08T11:42:31+00:00",
+   "seconds": 91.0,
+   "outcome": "ok",
+   "message": "參數 impulse_atr 是整數參數，範圍兩端也要寫整數",
+   "log": "06-tunable-20261208-114100",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 10533,
+     "staged_sha256": "14e162fe888e3f10280739e50915b6caa9bb03c71d375c672706c18b4f53de2a",
+     "archive_sha256": "ba28761dbfe39418a136d1f260bb87c7d1069c5b92d06d117e80a7d6cc6825b8",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 88227,
+      "cached_input_tokens": 59264,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 4044,
+      "reasoning_output_tokens": 2901
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 91.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 88227,
+    "cached_input_tokens": 59264,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4044,
+    "reasoning_output_tokens": 2901
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 91.1,
+   "denials": 0
   }
  ],
  "lint": {
@@ -368,7 +422,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -404,10 +458,10 @@
   "prepared_sha256": "14e162fe888e3f10280739e50915b6caa9bb03c71d375c672706c18b4f53de2a",
   "prepared_size_bytes": 10533
  },
- "updated": "2026-12-08T11:37:39+00:00",
+ "updated": "2026-12-08T11:42:31+00:00",
  "queued_step": null,
- "resume_state": "frozen",
- "resume_note": "已凍結 v1",
+ "resume_state": "tunable_failed",
+ "resume_note": "參數 impulse_atr 是整數參數，範圍兩端也要寫整數",
  "retry_plan_id": null,
  "running_step": null,
  "rerun_note": null,
