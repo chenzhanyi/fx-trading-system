@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "doc_b7cf_i01.md",
  "created": "2026-11-16T06:34:16+00:00",
- "state": "frozen",
- "state_note": "已凍結 v1",
- "last_step": null,
+ "state": "tunable_failed",
+ "state_note": "參數 body_atr_multiple 是整數參數，範圍兩端也要寫整數",
+ "last_step": "tunable",
  "steps": [
   {
    "n": 1,
@@ -645,6 +645,67 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "12-freeze-20261208-071334"
+  },
+  {
+   "n": 13,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T11:19:36+00:00",
+   "finished": "2026-12-08T11:20:14+00:00",
+   "seconds": 38.0,
+   "outcome": "ok",
+   "message": "參數 body_atr_multiple 是整數參數，範圍兩端也要寫整數",
+   "log": "13-tunable-20261208-111936",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 5794,
+     "staged_sha256": "e48439f07c9e646ded52b044990382a725de8758050e84da6e159f79d7833db8",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-043553.md",
+     "staged_size_bytes": 946,
+     "staged_sha256": "b9214bd87bd6cac5071c00d7885018631dc1c19f20085f32bc23d5b2870053ff",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 82918,
+      "cached_input_tokens": 63360,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1313,
+      "reasoning_output_tokens": 582
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 36.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 82918,
+    "cached_input_tokens": 63360,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1313,
+    "reasoning_output_tokens": 582
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 36.9,
+   "denials": 0
   }
  ],
  "lint": {
@@ -767,10 +828,10 @@
   "plan": "p20261116-063416-037343",
   "title": "4H 历史高点突破与 ATR 动态防守策略"
  },
- "updated": "2026-12-08T07:13:34+00:00",
+ "updated": "2026-12-08T11:20:14+00:00",
  "queued_step": null,
- "resume_state": "cancelled",
- "resume_note": "已取消",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "running_step": null,
  "rerun_note": null,
  "mismatch_rounds": 1,
@@ -782,5 +843,6 @@
  "repair_pending_impl": false,
  "repair_verify_range": null,
  "data_gap": null,
- "gap_reasons": []
+ "gap_reasons": [],
+ "tunable_blocked": null
 }
