@@ -390,12 +390,34 @@ def _automatic_axes(rows, defaults, limits, discrete):
     return core, scans
 
 
+def _check_module(directory, defaults, points, limits):
+    """strategy.py 載入後的 DEFAULTS 須與參數表一致，且接受每個登記取值（不載入行情）。"""
+    module = load_module(directory)
+    if set(defaults) != set(module.DEFAULTS) or any(type(module.DEFAULTS[k]) is not type(v)
+                                                     or module.DEFAULTS[k] != v for k, v in defaults.items()):
+        raise TuneRegistrationError("strategy.py 載入後的 DEFAULTS 與凍結參數表不一致")
+    for point in points:
+        params = {**defaults, **point}
+        if not all(tune_batch.eval_constraint(expr, params) for expr in limits):
+            raise TuneRegistrationError(f"取值 {point} 不符合已知參數約束")
+        try:
+            module.Strategy(**params)  # Validate the same request as the optimizer, without loading bars.
+        except Exception as exc:
+            raise TuneRegistrationError(f"strategy.py 拒絕取值 {point}（{exc}），請覆審範圍或約束") from exc
+
+
 def _entry(directory, override):
     identity = _freeze(directory)
     sheet, source, defaults, rows = _parameters(directory)
     adjustable = {r["name"] for r in rows if r["adjustable"]}
     if not adjustable:
-        raise TuneRegistrationError("凍結規則單沒有可建立高原的數值參數，請覆審固定值或類別開關")
+        # 用戶 2026-12-08 裁定：沒有可調數值參數（全是固定值或類別開關）不滯留，
+        # 登記為空網格，只以凍結預設值在調參段回測一次，再照常走後續流程送篩。
+        if override is not None:
+            raise TuneRegistrationError("凍結規則單沒有可調數值參數，不接受人工網格；系統會以凍結預設值回測一次")
+        _check_module(directory, defaults, [{}], [])
+        return {"code": directory.name, **identity, "symbol": sheet.info_value("品種"),
+                "core": {}, "non_core_scan": {}, "constraints": [], "range_source": {}}
     limits, unclear, discrete = _document_limits(sheet, rows, defaults)
     python_limits, python_unclear = _python_limits(source, defaults)
     limits.extend(python_limits)
@@ -437,18 +459,7 @@ def _entry(directory, override):
     count = math.prod(len(vals) for vals in core.values()) + int(any(defaults[n] not in vs for n, vs in core.items()))
     if count > tune_batch.MAX_CASES:
         raise TuneRegistrationError(f"核心網格連基準最多 {tune_batch.MAX_CASES} 組")
-    module = load_module(directory)
-    if set(defaults) != set(module.DEFAULTS) or any(type(module.DEFAULTS[k]) is not type(v)
-                                                     or module.DEFAULTS[k] != v for k, v in defaults.items()):
-        raise TuneRegistrationError("strategy.py 載入後的 DEFAULTS 與凍結參數表不一致")
-    for point in itertools.chain(({},), _points(core, scans)):
-        params = {**defaults, **point}
-        if not all(tune_batch.eval_constraint(expr, params) for expr in limits):
-            raise TuneRegistrationError(f"取值 {point} 不符合已知參數約束")
-        try:
-            module.Strategy(**params)  # Validate the same request as the optimizer, without loading bars.
-        except Exception as exc:
-            raise TuneRegistrationError(f"strategy.py 拒絕取值 {point}（{exc}），請覆審範圍或約束") from exc
+    _check_module(directory, defaults, itertools.chain(({},), _points(core, scans)), limits)
     return {"code": directory.name, **identity, "symbol": sheet.info_value("品種"),
             "core": core, "non_core_scan": scans, "constraints": limits,
             "range_source": {r["name"]: r["source"] for r in rows if r["adjustable"]}}
@@ -543,6 +554,9 @@ def register(repo_root, directory, freeze, *, override=None, research_candidate=
                     "workers": ["local", "windows-office", "windows-mt4"],
                     "registration": "reviewed" if override is not None else "automatic",
                     "selection_policy": "依人工複審的網格與約束。" if override is not None else
+                                        "凍結版本無可調數值參數，只在調參段跑凍結預設值一次；"
+                                        "基準筆數達下限且每筆期望大於 0 即照原版送篩，否則第一批不合格。"
+                                        if not entry["core"] else
                                         "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。"
                                         "最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。"
                                         "超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。"

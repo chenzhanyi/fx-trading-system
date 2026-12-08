@@ -21,6 +21,7 @@
   "strategies": [
     {"code": "...", "version": 1, "symbol": "EURUSD",
      "core": {"p1": [..], "p2": [..]},              # 核心參數網格（2–3 個；每份最多 32 組含基準）
+                                                    # 空 {}＝無可調數值參數：只跑凍結預設值一組，基準賺錢即送篩
      "non_core_scan": {"p3": [..]},                 # 非核心參數單獨掃描值（其他參數在凍結預設值）
      "constraints": ["min_box_bars < max_box_bars"],
      "range_source": {"p1": "原作者", "p2": "AI補完"},
@@ -290,11 +291,14 @@ def validate_manifest(data: dict) -> None:
             raise TuneBatchError(f"{code} 須同時登記規則單與策略的 SHA-256")
         for key in ("core", "non_core_scan"):
             axes = item.get(key, {} if key == "non_core_scan" else None)
-            if not isinstance(axes, dict) or (key == "core" and not axes):
+            if not isinstance(axes, dict):
                 raise TuneBatchError(f"{code} 的 {key} 應為 {{參數: [取值...]}}")
             for name, values in axes.items():
                 if not isinstance(values, list) or not values:
                     raise TuneBatchError(f"{code} 的 {key}.{name} 應為非空清單")
+        # 核心為空＝凍結版本沒有可調數值參數，只跑凍結預設值一次；此時不能另有獨立掃描（2026-12-08 裁定）。
+        if not item["core"] and item.get("non_core_scan"):
+            raise TuneBatchError(f"{code} 的 core 為空（固定參數）時不能登記 non_core_scan")
         if not isinstance(item.get("constraints", []), list) or not all(
                 isinstance(c, str) for c in item.get("constraints", [])):
             raise TuneBatchError(f"{code} 的 constraints 應為字串清單")
@@ -368,6 +372,8 @@ def preflight(entry: dict, *, strategies_dir, repo_root) -> dict:
         return out
 
     core, scan = axes_of("core"), axes_of("non_core_scan")
+    if not core and scan:
+        raise TuneBatchError(f"{code}：核心為空（固定參數）時不能登記非核心掃描")
     if set(core) & set(scan):
         raise TuneBatchError(f"{code}：{sorted(set(core) & set(scan))} 同時在核心與非核心")
     if any(len(v) < 2 for v in core.values()):
@@ -905,17 +911,20 @@ class TuneBatchRunner:
                 self._failed_job(st["grid"], "核心網格調優", {"phase": "grid", "job": "grid"})
             if st["grid"]["state"] != "done":
                 return changed
-            from ..tuning.plateau import select_plateau_centre
+            from ..tuning.plateau import select_registered
             r = self.rules
             defaults = st["preflight"]["defaults"]
-            result = select_plateau_centre(entry["core"], [c for c in st["grid"]["cases"] if c["status"] == "done"],
-                                           default=defaults, min_trades=r["min_trades"], radius=r["radius"],
-                                           min_fraction=r["min_fraction"])
+            # 核心為空（固定參數）時網格只有凍結預設值一組，改以基準是否賺錢判定，不找高原。
+            result = select_registered(entry["core"], [c for c in st["grid"]["cases"] if c["status"] == "done"],
+                                       default=defaults, min_trades=r["min_trades"], radius=r["radius"],
+                                       min_fraction=r["min_fraction"])
             st["plateau"] = result
             if result["status"] != "selected":
                 st["phase"] = "first_batch_fail"
                 self._save()
-                self._event(code, "first_batch_fail", message="沒有符合高原條件的組合")
+                self._event(code, "first_batch_fail", message=(
+                    "固定參數基準不合格：凍結預設值在調參段筆數不足或每筆期望不大於 0" if not entry["core"]
+                    else "沒有符合高原條件的組合"))
                 return True
             nomination = self.manifest.get("research_candidate")
             if nomination and any(nomination["params"].get(k) != v for k, v in result["params"].items()):
@@ -980,7 +989,8 @@ class TuneBatchRunner:
                             or original["version"] != target or _hashes(original) != expected):
                         raise TuneBatchError("調參前的凍結指紋與原始登記不符")
             if not changes:
-                st["retune"] = {"skipped": True, "reason": "高原中心就是凍結預設值，不升版"}
+                st["retune"] = {"skipped": True, "reason": "高原中心就是凍結預設值，不升版" if entry["core"]
+                                else "無可調數值參數，以凍結預設值送篩，不升版"}
             else:
                 if adopted:
                     st["retune"] = {"adopted": True, "from_version": target, "to_version": target + 1, "params": changes}

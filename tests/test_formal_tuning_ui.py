@@ -192,3 +192,21 @@ findText(panel, "button", "比較候選參數").click(); await flush();
 assert.deepEqual(posts, [[api,{mode:"auto", start:"2015-01-01", end:"2021-01-01", worker:null}]]);
 panel.destroy();
 ''')
+
+
+def test_fixed_parameter_plan_says_it_runs_the_frozen_defaults():
+    run_dom("common.js", "screen.js", code=SCREEN + r'''
+current = {...current, state:"grid", label:"等待調優空位", message:"無可調參數，已登記以凍結預設值回測一次",
+  reviewable:false, parameters:[], selected_params:null, plan:{core:{}, non_core_scan:{}, constraints:[]}};
+location.hash = "#/screen/alpha?view=tuning";
+FX.route();
+await flush();
+const section = main.querySelector(".screen-tuning");
+assert.equal(section.hidden, false);
+assert.match(text(section.querySelector("details")), /無可調參數，以凍結預設值回測/);
+assert.doesNotMatch(text(section), /選定參數/);
+current = {...current, state:"screen", label:"送篩中", message:"無可調參數，以凍結預設值回測合格", selected_params:{}};
+await advance(15000);
+assert.doesNotMatch(text(section), /選定參數/);
+assert.equal(posts.length, 0);
+''')

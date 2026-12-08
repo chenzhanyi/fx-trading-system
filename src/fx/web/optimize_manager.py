@@ -311,7 +311,7 @@ class Optimizer:
         code, worker = batch["strategy"], batch["worker"]
         prefix = f"opt-{batch['id']}-"
         cases = batch["cases"]
-        if not isinstance(cases, list) or not 2 <= len(cases) <= MAX_CASES:
+        if not isinstance(cases, list) or not 1 <= len(cases) <= MAX_CASES:
             return None
         first = cases[0]["request"]
         shared = {k: v for k, v in first.items() if k != "params"}
@@ -547,7 +547,10 @@ class Optimizer:
                 raise ApiError(400, "類別型參數（開關、出場方式切換等）不調")
             lots = self._screen_lots()
         cases = make_cases(info["params"], info["timeframes"], info["tf"], body)
-        if len(cases) < 2:
+        # 事前登記的固定參數網格（核心為空）：只以凍結預設值回測一次（2026-12-08 裁定）。
+        baseline_only = (basis == "screen" and body.get("values") == {} and isinstance(client_ref, str)
+                         and re.fullmatch(rf"tb-[0-9a-f]{{12}}-{re.escape(code)}-grid", client_ref) is not None)
+        if len(cases) < 2 and not baseline_only:
             raise ApiError(400, "至少選一個與基準不同的可調組合")
         bt = settings()["backtest"]
         batch_id = uuid.uuid4().hex[:12]
@@ -571,7 +574,7 @@ class Optimizer:
                 if case["baseline"]:
                     raise
                 case.update(status="failed", message=exc.message)
-        if not any(case["status"] == "queued" and not case["baseline"] for case in cases):
+        if not baseline_only and not any(case["status"] == "queued" and not case["baseline"] for case in cases):
             raise ApiError(400, "候選組合均未通過策略參數檢查")
         batch = {"id": batch_id, "strategy": code, "version": frozen["version"], "worker": worker,
                  "sheet_sha256": frozen["sheet_sha256"], "code_sha256": frozen["code_sha256"],

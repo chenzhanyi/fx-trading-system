@@ -879,3 +879,72 @@ def test_runner_publishes_owner_note_only_while_holding_the_lock(tmp_path):
     with runner._runner_lock() as acquired:
         assert acquired and json.loads(owner.read_text())["pid"] > 0
     assert not owner.exists()
+
+
+# ── 無可調數值參數（空核心）：只跑凍結預設值一次（2026-12-08 裁定） ──────────
+def test_manifest_accepts_empty_core_only_without_scans():
+    from fx.operations.tune_batch import validate_manifest
+
+    base = {"schema": "tune_batch_manifest_v1", "manifest_id": "fixed"}
+    validate_manifest({**base, "strategies": [entry("c", core={}, non_core_scan={}, constraints=[])]})
+    validate_manifest({**base, "strategies": [{"code": "c", "version": 1, "core": {}}]})
+    with pytest.raises(TuneBatchError, match="固定參數"):
+        validate_manifest({**base, "strategies": [entry("c", core={}, non_core_scan={"rr": [1.5, 3.0]})]})
+    with pytest.raises(TuneBatchError, match="core"):
+        validate_manifest({**base, "strategies": [{"code": "c", "version": 1}]})
+
+
+def test_real_preflight_accepts_empty_core_and_rejects_scans_without_core(demo_repo):
+    info = preflight(demo_entry(core={}, non_core_scan={}, constraints=[]),
+                     strategies_dir=demo_repo / "strategies", repo_root=demo_repo)
+    assert info["core"] == {} and info["non_core_scan"] == {} and info["defaults"] == {}
+    with pytest.raises(TuneBatchError, match="核心為空"):
+        preflight(demo_entry(core={}), strategies_dir=demo_repo / "strategies", repo_root=demo_repo)
+
+
+def test_fixed_parameters_run_baseline_once_and_screen_without_retune(tmp_path):
+    root, path = make_repo(tmp_path, [entry("c", core={}, non_core_scan={}, constraints=[])])
+    client = FakeClient({"c": lambda p: (1.5, 40)})
+    retunes = []
+    r = runner_for(root, path, client, retunes)
+    status = r.run(poll_seconds=0)
+    assert status["strategies"]["c"]["phase"] == "done" and retunes == []
+    assert [(code, body["values"], body["client_ref"]) for code, body in client.submits] == [
+        ("c", {}, f"tb-{r.sha[:12]}-c-grid")]
+    st = r.state["strategies"]["c"]
+    assert len(st["grid"]["cases"]) == 1 and st["grid"]["cases"][0]["baseline"]
+    assert st["plateau"]["status"] == "selected" and st["plateau"]["params"] == {}
+    assert st["plateau"]["centre"]["n_trades"] == 40 and st["plateau"]["rules"]["fixed_baseline"]
+    assert st["scans"] == {} and st["expand"]["params"] == []
+    assert st["retune"]["skipped"] and "無可調數值參數" in st["retune"]["reason"]
+    assert client.screens == [[{"code": "c", "version": 1}]]
+    # 續跑冪等：再跑一次不重送調優或送篩
+    status = runner_for(root, path, client, retunes).run(poll_seconds=0)
+    assert len(client.submits) == 1 and len(client.screens) == 1
+
+
+@pytest.mark.parametrize("score", [(-0.5, 80), (2.0, 5), (0.0, 80)])
+def test_fixed_parameters_unprofitable_baseline_fails_first_batch(tmp_path, score):
+    root, path = make_repo(tmp_path, [entry("c", core={}, non_core_scan={}, constraints=[])])
+    client = FakeClient({"c": lambda p: score})
+    r = runner_for(root, path, client, [])
+    status = r.run(poll_seconds=0)
+    st = r.state["strategies"]["c"]
+    assert status["strategies"]["c"]["phase"] == "first_batch_fail" and client.screens == []
+    assert st["plateau"]["status"] == "first_batch_fail" and st["plateau"]["params"] is None
+    events = (root / ".cache" / "tb" / "events.jsonl").read_text(encoding="utf-8")
+    assert "固定參數基準不合格" in events
+
+
+def test_fixed_parameters_resume_adopts_submitted_baseline_by_client_ref(tmp_path):
+    root, path = make_repo(tmp_path, [entry("c", core={}, non_core_scan={}, constraints=[])])
+    client = FakeClient({"c": lambda p: (1.5, 40)}, polls=5)
+    r = runner_for(root, path, client, [])
+    r.run(poll_seconds=0, once=True)
+    state_path = root / ".cache" / "tb" / "state.json"
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    state["strategies"]["c"]["grid"].update(state="submitting")
+    del state["strategies"]["c"]["grid"]["batch_id"]
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    status = runner_for(root, path, client, []).run(poll_seconds=0)
+    assert status["strategies"]["c"]["phase"] == "done" and len(client.submits) == 1

@@ -260,11 +260,65 @@ def test_frozen_production_rule_sheets(tmp_path, code, axis, bad):
     for name in ("規則單.md", "strategy.py", "凍結.json"):
         shutil.copyfile(original / name, d / name)
     if axis is None:
-        with pytest.raises(reg.TuneRegistrationError, match="類別開關"):
-            reg.build_entry(d)
+        # 2026-12-08 裁定：沒有可調數值參數不滯留，登記為空網格，只以凍結預設值回測一次。
+        e = reg.build_entry(d)
+        assert (e["core"], e["non_core_scan"], e["constraints"], e["range_source"]) == ({}, {}, [], {})
         assert not any(row["adjustable"] for row in reg.sheet_parameters(d))
+        with pytest.raises(reg.TuneRegistrationError, match="不接受人工網格"):
+            reg.build_entry(d, override={"core": {}, "non_core_scan": {}, "constraints": []})
     else:
         e = reg.build_entry(d)
         assert axis in e["core"]
         defaults = {r["name"]: r["default"] for r in reg.sheet_parameters(d)}
         assert not all(eval_constraint(expr, {**defaults, **bad}) for expr in e["constraints"])
+
+
+def fixed_only(tmp_path):
+    """參數表只有固定值與開關：沒有可調數值參數。"""
+    d = tmp_path / "strategies/probe"
+    d.mkdir(parents=True)
+    (d / "規則單.md").write_text("\n".join([
+        "# 登記測試", "## 基本信息", "| 項目 | 內容 |", "|---|---|", "| 品種 | EURUSD |",
+        "## 參數表", "| 名稱 | 預設值 | 允許範圍 | 含義 | 出處 |", "|---|---|---|---|---|",
+        "| switch | true | false–true | 開關 | 〔AI補完〕 |", "| fixed | 3 | 固定 | 固定值 | 〔原文〕 |",
+        "| mode | 2 | 1–3 | 出場模式編號，1=追蹤、2=固定、3=反手 | 〔原文〕 |", ""]))
+    (d / "strategy.py").write_text(
+        'DEFAULTS = {"switch": True, "fixed": 3, "mode": 2}\n'
+        "class Strategy:\n    def __init__(self, **params):\n        self.p = {**DEFAULTS, **params}\n"
+        '    def on_bar(self, ctx):\n        raise AssertionError("登記不能跑回測")\n')
+    sh, cs = current_hashes(d)
+    freeze = {"version": 1, "sheet_sha256": sh, "code_sha256": cs, "screen_v2": {"classification": "B"}}
+    (d / "凍結.json").write_text(json.dumps({"current": freeze}))
+    return d, freeze
+
+
+def test_fixed_parameters_register_an_empty_grid_that_runs_the_frozen_defaults(tmp_path):
+    from fx.operations.tune_batch import validate_manifest
+
+    d, freeze = fixed_only(tmp_path)
+    assert not any(r["adjustable"] for r in reg.sheet_parameters(d))
+    entry = reg.build_entry(d)
+    assert (entry["core"], entry["non_core_scan"], entry["constraints"], entry["range_source"]) == ({}, {}, [], {})
+    assert entry["sheet_sha256"] == freeze["sheet_sha256"] and entry["symbol"] == "EURUSD"
+    with pytest.raises(reg.TuneRegistrationError, match="不接受人工網格"):
+        reg.build_entry(d, override={"core": {"fixed": [3, 4]}})
+    initial_commit(tmp_path)
+    path = reg.register(tmp_path, d, freeze)
+    manifest, _ = load_manifest(path, tmp_path)
+    validate_manifest(manifest)
+    assert manifest["strategies"] == [entry]
+    assert "無可調數值參數" in manifest["selection_policy"] and manifest["registration"] == "automatic"
+    info = preflight(entry, strategies_dir=d.parent, repo_root=tmp_path)
+    assert info["core"] == {} and info["defaults"] == {}
+    assert reg.register(tmp_path, d, freeze) == path
+
+
+def test_fixed_parameters_still_need_a_constructor_that_accepts_the_defaults(tmp_path):
+    d, _ = fixed_only(tmp_path)
+    code = d / "strategy.py"
+    code.write_text(code.read_text().replace("self.p = {**DEFAULTS, **params}", 'raise ValueError("壞")'))
+    sh, cs = current_hashes(d)
+    (d / "凍結.json").write_text(json.dumps({"current": {"version": 1, "sheet_sha256": sh, "code_sha256": cs,
+                                                         "screen_v2": {"classification": "B"}}}))
+    with pytest.raises(reg.TuneRegistrationError, match="拒絕取值"):
+        reg.build_entry(d)

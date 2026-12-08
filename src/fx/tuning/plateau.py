@@ -145,3 +145,37 @@ def select_plateau_centre(axes: dict, cases: list[dict], *, default: dict | None
         return {"status": FIRST_BATCH_FAIL, "params": None, "centre": None, "points": points, "rules": rules}
     best = min(eligible, key=lambda p: (-p["neighbourhood_mean_pips"], p["distance_to_default"], tuple(p["index"])))
     return {"status": SELECTED, "params": dict(best["params"]), "centre": best, "points": points, "rules": rules}
+
+
+def select_fixed_baseline(cases: list[dict], *, min_trades: int = 20, radius: int = 2,
+                          min_fraction: float = 0.7) -> dict:
+    """凍結版本沒有可調數值參數（登記的核心網格為空）時的選參：只看凍結預設值那一組基準。
+
+    用戶 2026-12-08 裁定：不滯留，直接以凍結預設值在調參段回測一次。判準與高原的「賺錢」相同
+    （筆數 ≥ ``min_trades`` 且每筆期望 > 0）：賺錢 ⟹ 選定、參數不變（params 為空）；否則第一批不合格。
+    沒有鄰居可言，所以不看 ``min_fraction``；返回結構與 :func:`select_plateau_centre` 相同。
+    """
+    if len(cases) > 1 or any(not case.get("baseline") for case in cases):
+        raise ValueError("固定參數只應有凍結預設值的基準一組成績")
+    row = cases[0] if cases else None
+    own = _profitable(row, min_trades)
+    point = {"params": {}, "index": [],
+             "expectancy_pips": None if row is None else row.get("expectancy_pips"),
+             "n_trades": None if row is None else row.get("n_trades"),
+             "missing": row is None, "profitable": own, "n_neighbours": 0, "n_profitable_neighbours": 0,
+             "profitable_fraction": None, "neighbourhood_mean_pips": _avg_value(row, min_trades),
+             "distance_to_default": 0.0, "eligible": own}
+    rules = {"radius": radius, "axis_radius": {}, "min_fraction": min_fraction, "min_trades": min_trades,
+             "fixed_baseline": True}
+    if not own:
+        return {"status": FIRST_BATCH_FAIL, "params": None, "centre": None, "points": [point], "rules": rules}
+    return {"status": SELECTED, "params": {}, "centre": point, "points": [point], "rules": rules}
+
+
+def select_registered(axes: dict, cases: list[dict], *, default: dict | None = None,
+                      min_trades: int = 20, radius: int = 2, min_fraction: float = 0.7) -> dict:
+    """事前登記的核心網格選參：核心為空（固定參數）走基準判準，否則走高原中心。"""
+    if isinstance(axes, dict) and not axes:
+        return select_fixed_baseline(cases, min_trades=min_trades, radius=radius, min_fraction=min_fraction)
+    return select_plateau_centre(axes, cases, default=default, min_trades=min_trades, radius=radius,
+                                 min_fraction=min_fraction)

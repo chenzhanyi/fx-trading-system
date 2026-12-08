@@ -194,3 +194,18 @@ def test_screen_basis_case_records_pip_metrics_from_screen_function(queue, monke
         assert case["request"]["commission_usd_per_lot"] == 0.0
         assert case["request"]["trade_through_pips"] == 0.0
     assert want["expectancy_pips"] == pytest.approx(1.25)        # 1 手 EURUSD：每點 10 美元；(30−5)÷2÷10
+
+
+def test_registered_fixed_parameter_grid_runs_only_the_frozen_baseline(queue):
+    """空核心（無可調數值參數）的事前登記網格：只排凍結預設值一組；續送同 client_ref 沿用原批次。"""
+    ref = "tb-0123456789ab-ma_cross_demo-grid"
+    out = queue.submit("ma_cross_demo", {**BODY, "values": {}, "client_ref": ref})
+    batch = json.loads((queue.root / out["id"] / "batch.json").read_text(encoding="utf-8"))
+    assert [(c["baseline"], c["status"], c["params"]["fast"]) for c in batch["cases"]] == [(True, "queued", 10)]
+    assert queue.submit("ma_cross_demo", {**BODY, "values": {}, "client_ref": ref})["id"] == out["id"]
+    for body in ({**BODY, "values": {}, "client_ref": None},
+                 {**BODY, "values": {}, "client_ref": "tb-0123456789ab-ma_cross_demo-scan-rr"},
+                 {**BODY, "values": {}, "client_ref": "tb-0123456789ab-other-grid"},
+                 {**BODY, "values": {}, "basis": "usd", "client_ref": "research-1"}):
+        with pytest.raises(ApiError, match="至少選一個"):
+            queue.submit("ma_cross_demo", body)

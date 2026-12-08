@@ -189,3 +189,21 @@ def test_three_level_axes_use_radius_one_so_better_region_wins():
     r5 = select_plateau_centre(five, [{"params": {"a": v}, "expectancy_pips": 1.0, "n_trades": 50} for v in five["a"]],
                                default={"a": 3})
     assert r5["rules"]["axis_radius"] == {"a": 2}
+
+
+def test_fixed_baseline_uses_the_same_profitable_rule_without_neighbours():
+    from fx.tuning.plateau import select_fixed_baseline, select_registered
+
+    base = {"params": {"x": 1}, "baseline": True, "expectancy_pips": 1.2, "n_trades": 30}
+    r = select_registered({}, [base])
+    assert r["status"] == SELECTED and r["params"] == {} and r["centre"]["eligible"]
+    assert r["rules"]["fixed_baseline"] and r["points"][0]["n_neighbours"] == 0
+    for bad in ({"n_trades": 19}, {"expectancy_pips": 0}, {"expectancy_pips": None, "n_trades": 0}):
+        r = select_fixed_baseline([{**base, **bad}])
+        assert r["status"] == FIRST_BATCH_FAIL and r["params"] is None and r["centre"] is None
+    assert select_fixed_baseline([])["status"] == FIRST_BATCH_FAIL
+    with pytest.raises(ValueError, match="基準"):
+        select_fixed_baseline([base, {**base, "baseline": False}])
+    with pytest.raises(ValueError):
+        select_plateau_centre({}, [base])   # 高原中心本身仍要求至少一個搜尋軸
+    assert select_registered({"a": [1, 2, 3]}, rows_1d("a", [1, 2, 3], [1, 1, 1]))["status"] == SELECTED

@@ -4,6 +4,7 @@ import os
 from threading import Event
 from types import SimpleNamespace
 
+import pytest
 import yaml
 
 from fx.operations.batches import BatchOperations
@@ -70,7 +71,11 @@ def test_registration_waits_for_worker_and_review_is_bound_to_frozen_identity(sc
     assert ordinary['label'] == '等待調優空位', ordinary
     assert view('ordinary')['plan']['core'] and not view('ordinary')['reviewable']
     assert not list(server.optimizer._batches())
-    assert view('fixed_only')['state'] == 'review' and not view('fixed_only')['reviewable']
+    # 2026-12-08 裁定：無可調數值參數不滯留在複審，登記空網格，以凍結預設值回測一次。
+    fixed_view = view('fixed_only')
+    assert fixed_view['state'] == 'grid' and fixed_view['label'] == '等待調優空位' and not fixed_view['reviewable']
+    assert fixed_view['plan']['core'] == {} and fixed_view['plan']['non_core_scan'] == {}
+    assert '無可調參數' in fixed_view['message']
     detail = view('ambiguous')
     assert detail['state'] == 'review' and detail['reviewable']
     assert 'stop_pips' in {p['name'] for p in detail['parameters'] if p['adjustable']}
@@ -85,7 +90,7 @@ def test_registration_waits_for_worker_and_review_is_bound_to_frozen_identity(sc
     assert status == 200 and received['plan']['core'] == body['core']
     assert not received['reviewable'] and _request(server, 'POST', path, body, 'screen-token')[0] == 409
     server.formal_tuning.scan([normal, review, fixed], [], {})
-    assert len(list((directory.parent/'docs/auto-tune').glob('*.json'))) == 2
+    assert len(list((directory.parent/'docs/auto-tune').glob('*.json'))) == 3
     assert not list(server.optimizer._batches())
 
 
@@ -135,6 +140,41 @@ def test_active_batch_adopts_ordinary_b_tuning_at_the_idle_dispatcher(idle_queue
     assert dispatcher.detail(d.name)["state"] == "done"
     assert manager.submit_available(dispatcher.native_candidates([d], members), hosts, batch_members=members) == []
     assert len(scores.submits) == 1 and len(manager.listing()["jobs"]) == 1
+
+
+@pytest.mark.parametrize("profitable", [True, False])
+def test_fixed_parameter_strategy_runs_the_frozen_defaults_once_then_screens(idle_queue, monkeypatch, profitable):
+    """無可調數值參數：自動登記空網格→只回測凍結預設值一次→基準賺錢則送篩，否則第一批不合格。"""
+    manager, hosts = idle_queue
+    d = add_frozen(manager.strategies_dir, "fixed_member", only_switch=True)
+    member = {"batch": "b" * 64, "plan": "p1", "key": "idea", "family": d.name,
+              "fingerprint": "a" * 64, "ready": True}
+    (d / "流程狀態.json").write_text(json.dumps({"origin": {
+        "key": member["key"], "plan": member["plan"], "family_id": member["family"],
+        "fingerprint": member["fingerprint"]}}))
+    members = {d.name: member}
+    monkeypatch.setattr(BatchOperations, "screen_members", lambda root: members)
+    commit_strategies(d.parent.parent)
+    enable_two_rounds()
+    monkeypatch.setitem(DEFAULTS, d.name, {"entry_hour": 8, "stop_pips": 20.0, "hold": 1})
+    scores = FakeClient({d.name: lambda params: (1.0, 30) if profitable else (-1.0, 30)}, polls=0)
+    server = SimpleNamespace(app=SimpleNamespace(strategies_dir=d.parent), screen_jobs=manager,
+                             optimizer=SimpleNamespace(occupied_workers=set, submit=scores.optimize_submit,
+                                                       get=scores.optimize_get, describe=scores.optimize_describe),
+                             gen=None, compute_pool=SimpleNamespace(can_start=lambda *args, **kw: True),
+                             _workstation_stop=Event(), _admission_closed=False)
+    dispatcher = formal.FormalTuning(server)
+    dispatcher.scan([d], hosts, members)
+    assert [body["values"] for _, body in scores.submits] == [{}]
+    detail = dispatcher.detail(d.name)
+    assert detail["plan"]["core"] == {} and "無可調參數" in detail["message"]
+    if profitable:
+        assert detail["state"] == "screen" and detail["selected_params"] == {}
+        assert manager.listing()["jobs"] == []
+    else:
+        assert detail["state"] == "first_batch_fail"
+    dispatcher.scan([d], hosts, members)
+    assert len(scores.submits) == 1
 
 
 def test_detail_distinguishes_failed_candidates_and_shows_scan_progress(screen_site, monkeypatch):

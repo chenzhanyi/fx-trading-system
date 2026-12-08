@@ -151,6 +151,23 @@ def test_legacy_upgrade_uses_both_committed_freezes_and_selected_defaults(root):
     assert untuned_b_reason(d, 2) == REASON
 
 
+def test_fixed_parameter_registration_admits_profitable_baseline_and_excludes_losing(root):
+    """空核心（無可調數值參數）：基準賺錢即放行原版送篩，否則第一批不合格。"""
+    d = root / "b_untuned"
+    state = mark_tuned(d, fixed=True)
+    stage = json.loads(state.read_bytes())["strategies"][d.name]
+    assert stage["plateau"]["status"] == "selected" and stage["plateau"]["params"] == {}
+    assert untuned_b_reason(d, 1) is None
+    failed = _mark_b(make_strategy(root, "b_fixed_failed"))
+    mark_tuned(failed, fixed=True, failed=True)
+    assert untuned_b_reason(failed, 1) == EXCLUDED_REASON
+    # 偽造的選定收據（成績不賺錢卻寫 selected）不能放行。
+    data = json.loads(state.read_bytes())
+    data["strategies"][d.name]["grid"]["cases"][0]["expectancy_pips"] = -1
+    state.write_text(json.dumps(data))
+    assert untuned_b_reason(d, 1) == REASON
+
+
 def test_two_registered_results_do_not_choose_a_second_plan(root):
     from fx.screen.v2_rules import canonical_hash
 

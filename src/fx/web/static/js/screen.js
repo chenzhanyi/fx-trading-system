@@ -1629,6 +1629,10 @@
       }
     }
     for (const relation of plan.constraints || []) rows.push(h("li", null, "參數關係 ", h("code", null, relation)));
+    // 核心為空：凍結版本無可調數值參數，只以凍結預設值回測一次。
+    if (plan.core && !Object.keys(plan.core).length && !Object.keys(plan.non_core_scan || {}).length) {
+      rows.unshift(h("li", null, "無可調參數，以凍結預設值回測"));
+    }
     return rows.length ? h("details", null,
       h("summary", null, plan.version ? `查看 v${plan.version} 登記的搜尋方案` : "查看搜尋方案"), h("ul", null, rows)) : null;
   }

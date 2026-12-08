@@ -603,12 +603,15 @@ class FormalTuning:
             if phase == "error" and stage.get("resume"):
                 out["message"] = (f"{reason} 部分候選暫時失敗，自動重試已用完；失敗候選重新排隊後"
                                   "（例如調優頁的「重試記憶體不足」），會從原批次接續，不需重新登記。")
+            # 核心為空＝凍結版本無可調數值參數，只以凍結預設值在調參段回測一次（2026-12-08 裁定）。
+            fixed = isinstance(entry.get("core"), dict) and not entry["core"]
             if phase == "first_batch_fail":
-                out["message"] = "第一批資料未找到符合條件的參數高原。"
+                out["message"] = ("無可調參數，凍結預設值在調參段回測未達筆數下限或每筆期望不大於 0。" if fixed
+                                  else "第一批資料未找到符合條件的參數高原。")
             if phase == "screen" or phase == "done":
                 plateau, screen = stage.get("plateau") or {}, stage.get("screen") or {}
                 if (plateau.get("status") != "selected" or not isinstance(plateau.get("params"), dict)
-                        or not plateau["params"] or screen.get("version") != current["version"]
+                        or (not plateau["params"] and not fixed) or screen.get("version") != current["version"]
                         or any(k in screen and screen[k] != current.get(k) for k in FINGERPRINT)
                         or (phase == "done" and not (screen.get("state") == "recorded" or
                             screen.get("state") == "submitted" and JOB_ID_RE.fullmatch(str(screen.get("job_id")))))):
@@ -617,12 +620,15 @@ class FormalTuning:
                     record = api._read_json(directory / "篩選記錄.json")
                     if not isinstance(record, dict) or _identity(record) != _identity(current):
                         return _status("error", "送篩收據找不到相符的原始篩選記錄。"), entry
-                out["message"] = f"選定 v{screen['version']} 的參數，沿用正式篩選與驗證門檻。"
+                out["message"] = (f"無可調參數，以凍結預設值回測合格，v{screen['version']} 沿用正式篩選與驗證門檻。"
+                                  if fixed else f"選定 v{screen['version']} 的參數，沿用正式篩選與驗證門檻。")
                 if phase == "screen" and (stuck := tune_batch.screen_stuck(screen)):
                     return {**_status("held", stuck), "selected_params": plateau["params"]}, entry
             grid = stage.get("grid") or {}
             if phase == "grid" and not grid.get("batch_id"):
-                out.update(label="等待調優空位", message=reason or "搜尋方案已登記，等待可接調優的工作站或本機。")
+                out.update(label="等待調優空位", message=reason or (
+                    "無可調參數，已登記以凍結預設值回測一次，等待可接調優的工作站或本機。" if fixed
+                    else "搜尋方案已登記，等待可接調優的工作站或本機。"))
             out["selected_params"] = (stage.get("plateau") or {}).get("params")
             if phase == "scan" and detailed and stage.get("scans"):
                 scans = stage["scans"]

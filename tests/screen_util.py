@@ -140,11 +140,14 @@ def edit_file(p: Path, old: str, new: str) -> None:
     Path(p).write_text(s.replace(old, new, 1), encoding="utf-8")
 
 
-def mark_tuned(d: Path, version: int = 1, *, failed=False, legacy=False) -> Path:
-    """Create a committed screening-basis plan and its scored grid in the fixture's own repo."""
+def mark_tuned(d: Path, version: int = 1, *, failed=False, legacy=False, fixed=False) -> Path:
+    """Create a committed screening-basis plan and its scored grid in the fixture's own repo.
+
+    ``fixed``：登記為空核心（無可調數值參數），網格只有凍結預設值的基準一組。
+    """
     import subprocess
     from fx.screen.v2_rules import canonical_hash
-    from fx.tuning.plateau import select_plateau_centre
+    from fx.tuning.plateau import select_registered
 
     d = Path(d)
     root = d.parent.parent
@@ -155,7 +158,7 @@ def mark_tuned(d: Path, version: int = 1, *, failed=False, legacy=False) -> Path
     freeze_path = d / "凍結.json"
     current = json.loads(freeze_path.read_bytes())["current"]
     hashes = {} if legacy else {k: current[k] for k in ("sheet_sha256", "code_sha256")}
-    axes = {"entry_hour": [7, 8, 9]}
+    axes = {} if fixed else {"entry_hour": [7, 8, 9]}
     manifest_id = f"{d.name}-v{version}"
     entry = {"code": d.name, "version": version, "core": axes, **hashes}
     manifest = {"schema": "tune_batch_manifest_v1", "manifest_id": manifest_id, "strategies": [entry]}
@@ -169,15 +172,15 @@ def mark_tuned(d: Path, version: int = 1, *, failed=False, legacy=False) -> Path
     if subprocess.run([*git, "diff", "--cached", "--quiet", "--", *paths]).returncode:
         subprocess.run([*git, "commit", "-qm", "Fixture plan and freeze", "--", *paths], check=True)
 
-    default = {"entry_hour": 8}
-    cases = [{"status": "done", "params": {"entry_hour": v}, "baseline": v == default["entry_hour"],
+    default = {} if fixed else {"entry_hour": 8}
+    cases = [{"status": "done", "params": {"entry_hour": v}, "baseline": v == 8,
               "expectancy_pips": -1 if failed else 1,
-              "n_trades": 24} for v in axes["entry_hour"]]
+              "n_trades": 24} for v in (axes or {"entry_hour": [8]})["entry_hour"]]
     stage = {"phase": "first_batch_fail" if failed else "screen",
              "preflight": {"defaults": default, "core": axes, **hashes},
              "grid": {"batch_id": "012345abcdef", "state": "done", "values": axes, "cases": cases,
                       "client_ref": f"tb-{digest[:12]}-{d.name}-grid"},
-             "plateau": select_plateau_centre(axes, cases, default=default)}
+             "plateau": select_registered(axes, cases, default=default)}
     if not failed:
         stage.update(to_version=version, retune={"skipped": True}, screen={"version": version, "state": "new", **hashes})
     path = root / ".cache" / "tune-batch" / digest[:12] / "state.json"

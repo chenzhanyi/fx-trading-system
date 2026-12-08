@@ -13,7 +13,7 @@ from pathlib import Path
 from ..operations import tune_batch
 from ..operations.batches import _canonical_sha
 from ..stratgen.retune import RetuneRefused, read_defaults
-from ..tuning.plateau import select_plateau_centre
+from ..tuning.plateau import select_registered
 
 REASON = "B 類策略要先跑調優批次，由調優選出參數後自動送篩"
 EXCLUDED_REASON = "調優沒找到穩定的參數區，第一批不合格，已排除"
@@ -130,8 +130,9 @@ def _checked_plateau(stage, entry, original_hashes, digest, rules):
         if (type(count) is not int or count < 0 or
                 not ((type(pips) in (int, float) and math.isfinite(pips)) or count == 0 and pips is None)):
             raise ValueError("候選成績缺少有效成交或點數")
-    selected = select_plateau_centre(axes, completed, default=defaults,
-                                     **{k: rules[k] for k in ("min_trades", "radius", "min_fraction")})
+    # 核心為空（無可調數值參數）時與執行器同一判準：只看凍結預設值基準是否賺錢。
+    selected = select_registered(axes, completed, default=defaults,
+                                 **{k: rules[k] for k in ("min_trades", "radius", "min_fraction")})
     if selected["status"] != plateau.get("status") or selected["params"] != plateau.get("params"):
         raise ValueError("高原收據與已登記的候選成績不符")
     return selected
