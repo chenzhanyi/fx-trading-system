@@ -1,0 +1,54 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T13:15:21.716106+00:00",
+  "development_only": true,
+  "family_id": "main_7cuvqskqzoa_i01_6f9e70887f3b",
+  "from_code_sha256": "c41d8bee3dbcb755854e2f4a2f8cbb3f3a77574faf32014a47868bd03e598ea2",
+  "from_frozen_at": "2026-12-08T05:46:17.953235+00:00",
+  "from_sheet_sha256": "65cec0f8cd18c133fb19c88b9b82e5503c07c0a980a6afdae664b4f6391bf9a3",
+  "from_strategy_code": "yt_7cuvqskqzoa_170b_i01",
+  "from_version": 1,
+  "from_version_id": "yt_7cuvqskqzoa_170b_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "c41d8bee3dbcb755854e2f4a2f8cbb3f3a77574faf32014a47868bd03e598ea2",
+    "from_kind": "A",
+    "from_sheet_sha256": "65cec0f8cd18c133fb19c88b9b82e5503c07c0a980a6afdae664b4f6391bf9a3",
+    "from_version": 1,
+    "notes": {
+      "ema_period": "以 200 根為中心，在上下各 50 根內調整平滑程度，保留 H1 長週期方向過濾的用途。",
+      "reward_multiple": "以 2 倍初始風險距離為中心調整固定止盈，範圍內的目標距離均大於初始風險距離。",
+      "st_atr_period": "在 10 根兩側調整 SuperTrend 對近期波動的反應，維持短週期 ATR 設定。",
+      "st_multiplier": "以 3 倍 ATR 為中心調整 SuperTrend 軌道寬度，讓轉向判定的敏感度有可調空間。",
+      "stop_atr_multiplier": "以 2 倍 ATR 為中心調整初始止損寬度，兩端各偏離半個 ATR。",
+      "stop_atr_period": "在 14 根兩側調整止損 ATR 的平滑程度，保留以信號根 ATR 設定初始止損的做法。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "2fbdc8ab701421e50ecb0c8904c8ca80b8cbbd25579ab86ee2a08d61ff57c1db",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "ema_period": "150–250",
+      "reward_multiple": "1.5–2.5",
+      "st_atr_period": "7–14",
+      "st_multiplier": "2–4",
+      "stop_atr_multiplier": "1.5–2.5",
+      "stop_atr_period": "10–20"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_7cuvqskqzoa_170b_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：ema_period=150–250、reward_multiple=1.5–2.5、st_atr_period=7–14、st_multiplier=2–4、stop_atr_multiplier=1.5–2.5、stop_atr_period=10–20；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（reward_multiple 2.0、stop_atr_multiplier 2.0，數值不變）"
+}
