@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_kpcoixl_cae_48c7_i01.md",
  "created": "2026-12-06T01:00:06+00:00",
- "state": "running",
- "state_note": "8 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -714,6 +714,17 @@
     "verify_record_sha256": "176ac7b13a80a77a5d19666255286dada7d667123d04ddeb291cb60c84e41460",
     "result_sha256": "9b51aef41dc1c2942a834109377f593fafb8902364f47dcc9fb110ed47a4d7fd"
    }
+  },
+  {
+   "n": 13,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-08T08:28:22+00:00",
+   "finished": "2026-12-08T08:28:23+00:00",
+   "seconds": 1.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "13-freeze-20261208-082822"
   }
  ],
  "lint": {
@@ -893,12 +904,12 @@
   "prepared_sha256": "054e06bba76f881068a0e3f72561115d671eab31c5ca9af71cfd40a5335b362a",
   "prepared_size_bytes": 5751
  },
- "updated": "2026-12-08T08:28:22+00:00",
+ "updated": "2026-12-08T08:28:23+00:00",
  "queued_step": null,
  "resume_state": "cancelled",
  "resume_note": "已取消，子程序已停止並回收；可從這一步重跑\n抽樣失敗：抽樣子程序\ncancelled：子程序已停止並回收；輸出尾段如下",
  "retry_plan_id": null,
- "running_step": "freeze",
+ "running_step": null,
  "data_gap": null,
  "gap_reasons": [],
  "rerun_note": null,
