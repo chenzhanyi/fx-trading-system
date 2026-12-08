@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_nojfyk31_xi_3f53_i01.md",
  "created": "2026-12-03T16:08:21+00:00",
- "state": "engine_gap",
- "state_note": "需要人工裁定：引文沒有指出該類行情是作者的必要條件",
+ "state": "eliminated",
+ "state_note": "已淘汰（停在「資料需求待人工確認」）：引擎做不到規則單的要求（AI 補完模式不等人工裁定）。相關條款：引文沒有指出該類行情是作者的必要條件。最後的訊息：需要人工裁定：引文沒有指出該類行情是作者的必要條件",
  "last_step": "sheet",
  "steps": [
   {
@@ -220,5 +220,15 @@
  "data_gap": null,
  "repair_pending_impl": false,
  "repair_pending_verify": false,
- "repair_verify_range": null
+ "repair_verify_range": null,
+ "eliminated": {
+  "stage": "engine_gap",
+  "stage_label": "資料需求待人工確認",
+  "reason": "引擎做不到規則單的要求（AI 補完模式不等人工裁定）",
+  "issues": [
+   "引文沒有指出該類行情是作者的必要條件"
+  ],
+  "last_note": "需要人工裁定：引文沒有指出該類行情是作者的必要條件",
+  "at": "2026-12-08T22:00:30+00:00"
+ }
 }
