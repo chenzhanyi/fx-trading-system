@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_zm2cyprd5uk_d5f2_i01.md",
  "created": "2026-11-16T14:44:19+00:00",
- "state": "running",
- "state_note": "8 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -617,6 +617,17 @@
     "verify_record_sha256": "9d0c79ec3f9f94ae86e46901efe354f85a8e04e2f62cf173a0c0008c505e88be",
     "result_sha256": "f3e39d3c28443c973d86c23adc805bb2b47252bdf48dca90e3d21c2b5efbb57c"
    }
+  },
+  {
+   "n": 12,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-08T09:56:38+00:00",
+   "finished": "2026-12-08T09:56:38+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "12-freeze-20261208-095638"
   }
  ],
  "lint": {
@@ -749,11 +760,11 @@
   "plan": "p20261116-063416-037343",
   "title": "大周期折价/溢价FVG叠加小周期FVG限价入场策略"
  },
- "updated": "2026-12-08T09:56:37+00:00",
+ "updated": "2026-12-08T09:56:38+00:00",
  "queued_step": null,
  "resume_state": "eliminated",
  "resume_note": "已淘汰（停在「抽查沒有結論」）：抽查沒有結論，已自動重試 2 次（上限 2）仍未通過。最後的訊息：1 筆成交算不出來，需完成核實後才能凍結；已取消排隊",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261116-145757.md",
  "pending_extra": "- X3：「若按品種手數步長向下取整後的分批手數低於最小手，改為市價全平。」目前 ctx 不提供最小手數及手數步長，Close 的既定行為則是不足最小手時拒單，無法忠實實現。需明定採用哪種方案：在規則單及參數表提供固定的最小手數與步長；或擴充引擎，支援分批不足最小手時自動全平。若改成拒單後下一次判定才全平，則須修改 X3，因為平倉時間與價格會不同。",
