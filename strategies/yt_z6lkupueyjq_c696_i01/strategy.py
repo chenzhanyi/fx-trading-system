@@ -386,13 +386,15 @@ class Strategy:
             swing for swing in swings
             if sign * swing.price.rounded > sign * bar.close.rounded
         ]
-        return min(ahead, key=lambda swing: (
+        reference = min(ahead, key=lambda swing: (
             sign * swing.price.rounded, -swing.center.index, sign * swing.price.raw,
         ), default=None)
+        return reference, swings
 
     def snapshot(self, ctx, bar, previous, quote, quote_prev,
                  size_floor, size_floor_prev, size_now, size_prev, tail, tail_prev,
-                 stop, target, extreme, reference, zones, tested, overlaps, bullish):
+                 stop, target, extreme, reference, target_candidates,
+                 zones, tested, overlaps, bullish):
         snap = {
             "bar_index": bar.index,
             "direction": "long" if bullish else "short",
@@ -418,6 +420,11 @@ class Strategy:
         )
         add_band(snap, "ma", bar.ma)
         add_band(snap, "ma", previous.ma, "_prev")
+        snap["target_candidates"] = [
+            {"center": swing.center.index, "price": swing.price.raw,
+             "price_r": swing.price.rounded}
+            for swing in target_candidates
+        ]
 
         end = bar.low if bullish else bar.high
         prev_end = previous.low if bullish else previous.high
@@ -538,7 +545,7 @@ class Strategy:
         zones, tested, overlaps = self.value_zone(ctx, now, bullish, hits[0 if bullish else 1])
         if not zones:  # [E3] [E4]
             return None
-        reference = self.target_reference(now, bullish)
+        reference, target_candidates = self.target_reference(now, bullish)
         if reference is None:  # [F4] [X2]
             return None
 
@@ -564,7 +571,7 @@ class Strategy:
         snap = self.snapshot(
             ctx, now, previous, quote, price(ctx, quotes[-2]),
             floor, price(ctx, sizes[:-2].mean() * scale), size, size_prev,
-            tail, price(ctx, edge_prev), stop, target, extreme, reference,
+            tail, price(ctx, edge_prev), stop, target, extreme, reference, target_candidates,
             zones, tested, overlaps, bullish,
         )
         # [D1] [E5] [E6] [S3] [X3] [P1] 由引擎開倉並執行固定保護價。
@@ -579,9 +586,9 @@ class Strategy:
         if len(bars) < self.lookback:  # [F4]
             return None
 
-        # [D2] [E5] [E6] 只在平台交付信號根的收盤時刻判定一次。
+        # [D2] [E5] [E6] 平台在 D1 收盤呼叫 on_bar，收盤時間用來辨識新根。
         close_times = bars["close_time"].to_numpy()
-        if ctx.now != close_times[-1] or self.last_close_time == close_times[-1]:
+        if self.last_close_time == close_times[-1]:
             return None
 
         columns = {
@@ -657,6 +664,7 @@ class Strategy:
         if result is not None:
             open_times = bars["open_time"].to_numpy()
             result.indicators.update(
+                signal_time=str(ctx.now),
                 bar_open_time=str(open_times[-1]), bar_open_time_prev=str(open_times[-2]),
                 bar_close_time=str(close_times[-1]), bar_close_time_prev=str(close_times[-2]),
             )
