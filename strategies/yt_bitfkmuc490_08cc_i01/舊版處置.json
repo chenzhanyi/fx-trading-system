@@ -1,0 +1,59 @@
+{
+  "code": "yt_bitfkmuc490_08cc_i01",
+  "history": [
+    {
+      "action": "review",
+      "at": "2026-12-04T11:17:17.725823+00:00",
+      "basis": "955db6aa630bf79d52f9201ed8120a56d09809e7cd14697885cbf63169eb8294",
+      "category": "unproven",
+      "classification": null,
+      "code": "yt_bitfkmuc490_08cc_i01",
+      "code_sha256": "931f3ce100ae1684845e53c6040e9f05258ec086f9c46244cc13f0491533ad27",
+      "evidence": {
+        "family_id": "main_bitfkmuc490_i01_1446f19995e8",
+        "files": {
+          "strategy.py": "931f3ce100ae1684845e53c6040e9f05258ec086f9c46244cc13f0491533ad27",
+          "來源/01-原始說明.md": "bdc05aa76afd1b24ab9a500398f9f2cdef1a3c2517e183db5cd42b03870842b2",
+          "凍結.json": "1fe2c43e6f936b4fc3a9accd3636d3907d4fc5dbd0b9b6a28f8c3d87586eb953",
+          "校驗記錄.json": "42f22cba3b0836db75509b7f957910f93cd0fdcb5f7b7e8fa84760e77c49207f",
+          "流程狀態.json": "4015e603132961d6be744a3427ce27c016b494434d258c98a091f7614637398f",
+          "規則單.md": "ed4711acf886a5df8dba570042df4fb46b232ae39f0386392247a6949551d261"
+        },
+        "historical": {
+          "anchor_reference": null,
+          "archive_available": true,
+          "archived_record": null,
+          "current_record": null,
+          "fixed_anchor": false,
+          "holdout_uses": [],
+          "issues": [],
+          "validation_pending": false,
+          "validation_uses": []
+        },
+        "source_fingerprint": "c243f4de7184c3b840026e8a8d7cdca18cd9a7c1a3b2c2f734fa71b1bcc4c21e",
+        "source_key": "bItfkMUC490:I01",
+        "source_packet_sha256": "9a3d21bcff73761785a5a85296f08afc3c7cd1d37e8c06468f77e59212e62c6e",
+        "source_plan": "p20261201-235735-745919",
+        "trade_count": 31,
+        "trades_sha256": "2b1eba75b83756f031051c113f16d78c5c063edd1089a6d02399af221b37058b",
+        "validation_used": false,
+        "verify_end": "2020-01-01T00:00:00+00:00",
+        "verify_passed": true,
+        "verify_start": "2017-01-01T00:00:00+00:00",
+        "verify_time": "2026-12-03T04:40:13+00:00"
+      },
+      "family_id": "main_bitfkmuc490_i01_1446f19995e8",
+      "note": "請人工核對原版證據。證據核對未通過：生成過程有未通過的 sheet 步驟，無從證明沒有依結果修改",
+      "previous": null,
+      "reason": "證據核對未通過：生成過程有未通過的 sheet 步驟，無從證明沒有依結果修改",
+      "revision": "9d31c87c2c2d57291ce2a565d26dbad0be46e6e8861a149211d468458d75f4e9",
+      "sha256": "b8e8f2b1b511786383765bd9e1cacbc6f7e3730cb635edc4db8c4cb2e9516b57",
+      "sheet_sha256": "dc3a63f14550ede9c3fad214c93353127532610da0a00a0b206676e91d5cbc43",
+      "source_fingerprint": "c243f4de7184c3b840026e8a8d7cdca18cd9a7c1a3b2c2f734fa71b1bcc4c21e",
+      "source_key": "bItfkMUC490:I01",
+      "status": "review",
+      "version": 1
+    }
+  ],
+  "schema": 1
+}
