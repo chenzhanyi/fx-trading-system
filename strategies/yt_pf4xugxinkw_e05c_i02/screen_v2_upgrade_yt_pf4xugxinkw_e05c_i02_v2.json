@@ -1,0 +1,54 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T18:33:37.937661+00:00",
+  "development_only": true,
+  "family_id": "main_pf4xugxinkw_i02_a083a2bea283",
+  "from_code_sha256": "7037cd4027867706994316f11b2f5d94992561d3b32c4960e8a48f82a0b9d1d2",
+  "from_frozen_at": "2026-12-05T22:06:55.589930+00:00",
+  "from_sheet_sha256": "d06e52878eed2274c8e466d6da063d39b711a95ac101b33421a8384f6d572809",
+  "from_strategy_code": "yt_pf4xugxinkw_e05c_i02",
+  "from_version": 1,
+  "from_version_id": "yt_pf4xugxinkw_e05c_i02:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "7037cd4027867706994316f11b2f5d94992561d3b32c4960e8a48f82a0b9d1d2",
+    "from_kind": "A",
+    "from_sheet_sha256": "d06e52878eed2274c8e466d6da063d39b711a95ac101b33421a8384f6d572809",
+    "from_version": 1,
+    "notes": {
+      "bb_deviation": "以 2 倍標準差為中心，讓候選觸軌與對側外軌出場都能測試不同帶寬。",
+      "bb_period": "以 20 根為基準，涵蓋 3 小時 45 分至 7 小時 30 分鐘的 M15 K 線，保留短週期布林帶的用途。",
+      "rsi_high": "在 70 上下各留 5 個 RSI 單位，保留高位反轉候選的判定，且全範圍均高於多方門檻。",
+      "rsi_low": "在 30 上下各留 5 個 RSI 單位，保留低位反轉候選的判定。",
+      "rsi_period": "以 14 筆價格變化為基準，讓 Wilder RSI 測試更快與更平滑的反應。",
+      "stop_buffer": "相當於 EURUSD 價格差 0.00001 至 0.00005，讓止損維持在候選至確認區間極值之外一至五個最小報價單位的範圍。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "c69f26f401e81990cb9dd67a6297cd6095b2d41b7f7d3c789ad34a4064406f52",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "bb_deviation": "1.5–2.5",
+      "bb_period": "15–30",
+      "rsi_high": "65–75",
+      "rsi_low": "25–35",
+      "rsi_period": "10–20",
+      "stop_buffer": "0.1–0.5"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_pf4xugxinkw_e05c_i02:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：bb_deviation=1.5–2.5、bb_period=15–30、rsi_high=65–75、rsi_low=25–35、rsi_period=10–20、stop_buffer=0.1–0.5；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（bb_deviation 2.0，數值不變）"
+}
