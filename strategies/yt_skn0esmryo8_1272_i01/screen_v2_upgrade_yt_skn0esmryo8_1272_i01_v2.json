@@ -1,0 +1,46 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T18:33:57.645301+00:00",
+  "development_only": true,
+  "family_id": "main_skn0esmryo8_i01_eab9acbea109",
+  "from_code_sha256": "cfad98439adb8d64a3bd7a395a58e699701adbbe9c09367f59686457c2a56b5f",
+  "from_frozen_at": "2026-12-05T23:49:59.583894+00:00",
+  "from_sheet_sha256": "6fe58594d9b8051389225c0fe1a352275e189d38a561607e5a8ca4d7dce54aa2",
+  "from_strategy_code": "yt_skn0esmryo8_1272_i01",
+  "from_version": 1,
+  "from_version_id": "yt_skn0esmryo8_1272_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "cfad98439adb8d64a3bd7a395a58e699701adbbe9c09367f59686457c2a56b5f",
+    "from_kind": "A",
+    "from_sheet_sha256": "6fe58594d9b8051389225c0fe1a352275e189d38a561607e5a8ca4d7dce54aa2",
+    "from_version": 1,
+    "notes": {
+      "stop_buffer": "0.1 至 0.5 點對應 EURUSD 價格距離 0.00001 至 0.00005，涵蓋 1 至 5 個最小報價增量，止損仍貼著清掃極值外側。",
+      "swing_span": "兩側各 1 至 4 根可調整擺點的確認尺度，保留兩側根數對稱及嚴格高低比較。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "034506be725f46a04190211277c639b0093c898ae32aac9053531cdc01bc278a",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "stop_buffer": "0.1–0.5",
+      "swing_span": "1–4"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_skn0esmryo8_1272_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：stop_buffer=0.1–0.5、swing_span=1–4；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）"
+}
