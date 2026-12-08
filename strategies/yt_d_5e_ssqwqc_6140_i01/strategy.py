@@ -6,7 +6,8 @@ from math import isfinite
 from fx.backtest.strategy import Modify, Open
 
 
-DEFAULTS = {"swing_width": 1, "stop_offset": 2, "reward_ratio": 1, "size_factor": 1}
+DEFAULTS = {"swing_width": 1, "stop_offset": 2, "reward_ratio": 1, "size_factor": 1.0}
+RANGES = {'swing_width': (1, 4), 'stop_offset': (1, 3), 'reward_ratio': (1, 2), 'size_factor': (0.5, 1.0)}
 BAR_SUFFIXES = ("_prev2", "_prev", "")
 PRICE_FIELDS = ("high", "low", "close")
 
@@ -59,15 +60,33 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未定義參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if type(value) not in (int, float) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
 
-        self.swing_width = DEFAULTS["swing_width"]
+        values = DEFAULTS | params
+        for name, value in values.items():
+            default = DEFAULTS[name]
+            bounds = RANGES.get(name)
+            if type(default) is bool:
+                allowed_types = (bool,)
+            elif bounds is not None and all(type(limit) is int for limit in bounds):
+                allowed_types = (int,)
+            else:
+                allowed_types = (int, float)
+            if type(value) not in allowed_types:
+                raise ValueError(f"{name} 的參數型別無效")
+
+            if bounds is None:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+            else:
+                lower, upper = bounds
+                if not lower <= value <= upper:
+                    raise ValueError(f"{name} 必須介於 {lower} 與 {upper} 之間")
+
+        self.swing_width = values["swing_width"]
         self.swing_window = 2 * self.swing_width + 1
-        self.stop_offset = DEFAULTS["stop_offset"]
-        self.reward_ratio = DEFAULTS["reward_ratio"]
-        self.size_factor = DEFAULTS["size_factor"]
+        self.stop_offset = values["stop_offset"]
+        self.reward_ratio = values["reward_ratio"]
+        self.size_factor = values["size_factor"]
         self.lookback = max(self.swing_window, self.stop_offset + 1, len(BAR_SUFFIXES))
         self.last_close_time = None
         self.segment = None
@@ -286,3 +305,4 @@ class Strategy:
             direction, stop=candidate, indicators=snapshot,
             size_factor=self.size_factor,  # [P1]
         )
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
