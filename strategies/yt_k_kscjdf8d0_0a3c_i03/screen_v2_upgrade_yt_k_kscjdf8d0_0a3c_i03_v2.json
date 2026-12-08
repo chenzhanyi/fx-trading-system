@@ -1,0 +1,50 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T18:59:16.940825+00:00",
+  "development_only": true,
+  "family_id": "main_k_kscjdf8d0_i03_446cc07d0e2f",
+  "from_code_sha256": "936a4a12fd8052ea2406aa35cd7baf29d0cc8ab5f1eb85039a2ebd5a83fdde60",
+  "from_frozen_at": "2026-12-03T00:25:47.226999+00:00",
+  "from_sheet_sha256": "1ac46855000e8f8c195b2c2cc097e9a8c31eafe8a3a6a23cb78fad2f56df4fe5",
+  "from_strategy_code": "yt_k_kscjdf8d0_0a3c_i03",
+  "from_version": 1,
+  "from_version_id": "yt_k_kscjdf8d0_0a3c_i03:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "936a4a12fd8052ea2406aa35cd7baf29d0cc8ab5f1eb85039a2ebd5a83fdde60",
+    "from_kind": "A",
+    "from_sheet_sha256": "1ac46855000e8f8c195b2c2cc097e9a8c31eafe8a3a6a23cb78fad2f56df4fe5",
+    "from_version": 1,
+    "notes": {
+      "atr_period": "在預設 10 根兩側調整 Wilder ATR 的平滑週期，涵蓋反應較快與較慢的設定。",
+      "ema_period": "以原文的 200 根為中心上下各調整 20%，維持 M15 長週期趨勢過濾。",
+      "size_factor": "允許使用半額至全額基礎倉位，符合平台對倉位比例的限制。",
+      "st_multiplier": "以預設 3 倍為中心上下各調整 1 倍 ATR，涵蓋 SuperTrend 翻轉與初始止損所用的軌道寬度。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "f54b5f26976fc20ba37da4db071df98df08eb77f9f3e05c1c7a9d0089aebcf7b",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "atr_period": "7–14",
+      "ema_period": "160–240",
+      "size_factor": "0.5–1.0",
+      "st_multiplier": "2–4"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_k_kscjdf8d0_0a3c_i03:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：atr_period=7–14、ema_period=160–240、size_factor=0.5–1.0、st_multiplier=2–4；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（size_factor 1.0，數值不變）"
+}
