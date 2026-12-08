@@ -358,6 +358,60 @@
    "num_turns": null,
    "ai_seconds": 41.6,
    "denials": 0
+  },
+  {
+   "n": 8,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T11:54:22+00:00",
+   "finished": "2026-12-08T11:55:09+00:00",
+   "seconds": 47.0,
+   "outcome": "ok",
+   "message": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
+   "log": "08-tunable-20261208-115422",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7273,
+     "staged_sha256": "d7c47a84001f2131129f9512a24771d20c99e87fa7d17087d5bfba4667988066",
+     "archive_sha256": "5c50f17475a87b4a7d798e87ab4f04876133dc4665e25a835f3b473a5b2a76b7",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 82141,
+      "cached_input_tokens": 73600,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1841,
+      "reasoning_output_tokens": 1237
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 47.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 82141,
+    "cached_input_tokens": 73600,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1841,
+    "reasoning_output_tokens": 1237
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 47.0,
+   "denials": 0
   }
  ],
  "lint": {
@@ -477,7 +531,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -513,10 +567,10 @@
   "prepared_sha256": "d7c47a84001f2131129f9512a24771d20c99e87fa7d17087d5bfba4667988066",
   "prepared_size_bytes": 7273
  },
- "updated": "2026-12-08T11:46:11+00:00",
+ "updated": "2026-12-08T11:55:09+00:00",
  "queued_step": null,
- "resume_state": "frozen",
- "resume_note": "已凍結 v1",
+ "resume_state": "tunable_failed",
+ "resume_note": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
  "retry_plan_id": null,
  "running_step": null,
  "rerun_note": null,
