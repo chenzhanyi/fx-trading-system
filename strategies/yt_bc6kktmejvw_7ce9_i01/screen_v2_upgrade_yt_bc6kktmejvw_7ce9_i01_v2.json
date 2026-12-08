@@ -1,0 +1,60 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T16:11:17.378830+00:00",
+  "development_only": true,
+  "family_id": "main_bc6kktmejvw_i01_7052c8f2a8b8",
+  "from_code_sha256": "07a424419e8b0f5a6934d5e1a0aef39646bc8d241d4a334fb9751cfd0f29856a",
+  "from_frozen_at": "2026-12-03T15:15:31.383187+00:00",
+  "from_sheet_sha256": "a4dcb829b7aa0b810df92c60514b8f8e1f62e252489e207fa2d2f80ba719ee47",
+  "from_strategy_code": "yt_bc6kktmejvw_7ce9_i01",
+  "from_version": 1,
+  "from_version_id": "yt_bc6kktmejvw_7ce9_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "07a424419e8b0f5a6934d5e1a0aef39646bc8d241d4a334fb9751cfd0f29856a",
+    "from_kind": "A",
+    "from_sheet_sha256": "a4dcb829b7aa0b810df92c60514b8f8e1f62e252489e207fa2d2f80ba719ee47",
+    "from_version": 1,
+    "notes": {
+      "narrow_buffer": "以 2 至 4 點測試加寬幅度，最小值仍高於非窄區緩衝的最大值。",
+      "narrow_ratio": "以 H1 波幅基準的 0.25 至 0.75 倍界定窄區，上限仍低於寬區門檻的最小值。",
+      "range_period": "取 8 至 24 根 H1 真實波幅，涵蓋反應較快到平滑程度較高的日內波幅基準。",
+      "reward_risk": "以作者原話的 2R 為預設及下限，測試至 3R，各倍數均在送出開倉指令時一次設定。",
+      "size_factor": "使用基礎倉位的 50% 至 100%，涵蓋減半至全額的倉位配置。",
+      "stop_buffer": "以 0.5 至 1.5 點測試區外的正緩衝，全段低於窄區緩衝。",
+      "swing_side": "單側取 1 至 4 根 D1，形成 3 至 9 根的擺動點確認窗口，可調整確認速度。",
+      "wick_ratio": "引線至少佔全幅 55% 至 75%，各門檻都要求指定方向的引線佔全幅過半。",
+      "wide_ratio": "以 H1 波幅基準的 1.5 至 3 倍界定須回踩中線的寬區。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "7e40f7fb404690dcb585d44c419c15dca0c87aa7040616fee4913c2d5c28fc96",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "narrow_buffer": "2–4",
+      "narrow_ratio": "0.25–0.75",
+      "range_period": "8–24",
+      "reward_risk": "2–3",
+      "size_factor": "0.5–1.0",
+      "stop_buffer": "0.5–1.5",
+      "swing_side": "1–4",
+      "wick_ratio": "0.55–0.75",
+      "wide_ratio": "1.5–3.0"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_bc6kktmejvw_7ce9_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：narrow_buffer=2–4、narrow_ratio=0.25–0.75、range_period=8–24、reward_risk=2–3、size_factor=0.5–1.0、stop_buffer=0.5–1.5、swing_side=1–4、wick_ratio=0.55–0.75、wide_ratio=1.5–3.0；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（size_factor 1.0、stop_buffer 1.0、wide_ratio 2.0，數值不變）"
+}
