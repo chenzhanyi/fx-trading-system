@@ -12,14 +12,15 @@ from fx.indicators import atr
 DEFAULTS = {
     "swing_side": 2,
     "atr_period": 20,
-    "stop_atr_mult": 1,
+    "stop_atr_mult": 1.0,
     "zone_count": 2,
     "zone_atr_mult": 0.3,
-    "hammer_wick_mult": 2,
+    "hammer_wick_mult": 2.0,
     "hammer_close_fraction": 0.25,
     "target_atr_mult": 0.15,
-    "size_factor": 1,
+    "size_factor": 1.0,
 }
+RANGES = {'swing_side': (1, 3), 'atr_period': (14, 28), 'stop_atr_mult': (0.75, 1.5), 'zone_atr_mult': (0.15, 0.45), 'hammer_wick_mult': (1.5, 3.0), 'hammer_close_fraction': (0.15, 0.35), 'target_atr_mult': (0.05, 0.25), 'size_factor': (0.5, 1.0)}
 
 
 @dataclass(frozen=True)
@@ -133,15 +134,37 @@ class SwingHistory:
 
 class Strategy:
     def __init__(self, **params):
+        self.params = dict(DEFAULTS)
         for name, value in params.items():
             if name not in DEFAULTS:
                 raise ValueError(f"未知參數 {name}")
-            if (isinstance(value, (bool, np.bool_, np.timedelta64))
-                    or not isinstance(value, (int, float, np.integer, np.floating))
-                    or value != DEFAULTS[name]):
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
+            default = DEFAULTS[name]
+            if isinstance(default, bool):
+                valid_type = isinstance(value, bool)
+            else:
+                valid_type = (
+                    isinstance(value, (int, float, np.integer, np.floating))
+                    and not isinstance(value, (bool, np.bool_, np.timedelta64))
+                )
+            if name not in RANGES:
+                if not valid_type or value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
 
-        self.params = dict(DEFAULTS)
+            if not valid_type:
+                raise ValueError(f"{name} 的型別不符")
+            lower, upper = RANGES[name]
+            if not isinstance(value, bool):
+                if isinstance(value, (int, np.integer)):
+                    value = int(value)
+                elif isinstance(lower, int) and isinstance(upper, int):
+                    raise ValueError(f"{name} 必須為整數")
+                else:
+                    value = float(value)
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 和 {upper} 之間")
+            self.params[name] = value
+
         self.swing_window = 2 * self.params["swing_side"] + 1  # [D3]
         self.atr_window = self.params["atr_period"] + 1  # [D4]
         self.lookback = max(self.swing_window, self.atr_window)  # [D1] [F3]
@@ -382,3 +405,4 @@ class Strategy:
 def intersects(bar, zone):
     return (bar.date > zone.date and bar.low.rounded <= zone.upper.rounded
             and bar.high.rounded >= zone.lower.rounded)  # [E6]
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
