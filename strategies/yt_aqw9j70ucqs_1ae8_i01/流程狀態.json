@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_aqw9j70ucqs_1ae8_i01.md",
  "created": "2026-12-01T14:21:15+00:00",
- "state": "frozen",
- "state_note": "已凍結 v1",
- "last_step": null,
+ "state": "tunable_failed",
+ "state_note": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
+ "last_step": "tunable",
  "steps": [
   {
    "n": 1,
@@ -268,6 +268,60 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "06-freeze-20261202-060851"
+  },
+  {
+   "n": 7,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T11:31:00+00:00",
+   "finished": "2026-12-08T11:32:05+00:00",
+   "seconds": 65.0,
+   "outcome": "ok",
+   "message": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
+   "log": "07-tunable-20261208-113100",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7033,
+     "staged_sha256": "6d38a1922aaad5ba9416d70b1e732dad511f0ad564f56b7724b8b820cee257af",
+     "archive_sha256": "facde70d79179f3db7e59e7e8c84642732565bb3654bd8aabf4003ba7b80d169",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 116445,
+      "cached_input_tokens": 105728,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2640,
+      "reasoning_output_tokens": 1523
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 65.2,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 116445,
+    "cached_input_tokens": 105728,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 2640,
+    "reasoning_output_tokens": 1523
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 65.2,
+   "denials": 0
   }
  ],
  "lint": {
@@ -339,7 +393,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -375,11 +429,13 @@
   "prepared_sha256": "6d38a1922aaad5ba9416d70b1e732dad511f0ad564f56b7724b8b820cee257af",
   "prepared_size_bytes": 7033
  },
- "updated": "2026-12-02T06:08:51+00:00",
+ "updated": "2026-12-08T11:32:05+00:00",
  "queued_step": null,
- "resume_state": "error",
- "resume_note": "當次 Codex 任務無法讀取策略原文和模板，未建立規則單。",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "running_step": null,
  "gap_reasons": [],
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null
 }

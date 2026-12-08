@@ -1,0 +1,59 @@
+{
+  "code": "yt_aqw9j70ucqs_1ae8_i01",
+  "history": [
+    {
+      "action": "defer",
+      "at": "2026-12-04T11:17:14.406007+00:00",
+      "basis": "426750bd54f960a539fc70abd693259c8fdf4803475cd83e4587ed025426a773",
+      "category": "zero_trades",
+      "classification": null,
+      "code": "yt_aqw9j70ucqs_1ae8_i01",
+      "code_sha256": "151b5d1289dcb598f244529c20d89393f544ee4c718730d9a41186d9c0e3a698",
+      "evidence": {
+        "family_id": "main_aqw9j70ucqs_i01_71d341b0d762",
+        "files": {
+          "strategy.py": "151b5d1289dcb598f244529c20d89393f544ee4c718730d9a41186d9c0e3a698",
+          "來源/01-原始說明.md": "6d38a1922aaad5ba9416d70b1e732dad511f0ad564f56b7724b8b820cee257af",
+          "凍結.json": "8009cf15de7ab396a8062e63635a0174fa246819977d0b6eaa472d3399ce396a",
+          "校驗記錄.json": "65e5e98193dc7083dcb0b790a25d9c789301ff2feca1be2baa6cd82a72057327",
+          "流程狀態.json": "9e71bc1739d3b4ff07b3bda8589388c871a75ee053d9b13039132b407e2b4a03",
+          "規則單.md": "fe1df3cf986fdf61d748a8bfb74084de200844795fc09908cf1136693a153b55"
+        },
+        "historical": {
+          "anchor_reference": null,
+          "archive_available": true,
+          "archived_record": null,
+          "current_record": null,
+          "fixed_anchor": false,
+          "holdout_uses": [],
+          "issues": [],
+          "validation_pending": false,
+          "validation_uses": []
+        },
+        "source_fingerprint": "78754ee99c2bba4fc1dd0d6b8146278f10eae41b37a64c4e91cd880ea1f6b02b",
+        "source_key": "aQW9J70UCQs:I01",
+        "source_packet_sha256": "facde70d79179f3db7e59e7e8c84642732565bb3654bd8aabf4003ba7b80d169",
+        "source_plan": "p20261123-090635-200076",
+        "trade_count": 0,
+        "trades_sha256": "d28defc1323eb89c7648aa4a8c18730ce37b3633528e7572f12a2d4737eed338",
+        "validation_used": false,
+        "verify_end": "2020-01-01T00:00:00+00:00",
+        "verify_passed": true,
+        "verify_start": "2017-01-01T00:00:00+00:00",
+        "verify_time": "2026-12-02T06:08:51+00:00"
+      },
+      "family_id": "main_aqw9j70ucqs_i01_71d341b0d762",
+      "note": "依本版校驗收據暫緩首輪。原版於校驗區間 2017-01-01 至 2020-01-01（不含終點）零成交，缺少可抽查成交",
+      "previous": null,
+      "reason": "原版於校驗區間 2017-01-01 至 2020-01-01（不含終點）零成交，缺少可抽查成交",
+      "revision": "138664322973cbca63b8ac12318878be8a6c60c7b43bb4e9388269e84e2680e8",
+      "sha256": "5306179e0e78f52fa0a9352ba46c08b4e77216cfc7c383782221afcb7b519acd",
+      "sheet_sha256": "1d42a3d500974d69294f34c751cd04d6ef104b8b2b4f933abfd6a2c86fca7dce",
+      "source_fingerprint": "78754ee99c2bba4fc1dd0d6b8146278f10eae41b37a64c4e91cd880ea1f6b02b",
+      "source_key": "aQW9J70UCQs:I01",
+      "status": "deferred",
+      "version": 1
+    }
+  ],
+  "schema": 1
+}
