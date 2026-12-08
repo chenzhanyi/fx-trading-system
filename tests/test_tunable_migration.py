@@ -83,11 +83,13 @@ def test_check_proposal_rules(tmp_path):
     out = check_proposal(sheet, {"fast": "5–15", "atr_mult": "1.0 – 3.0", "rr": "固定"})
     assert out == {"fast": {"range": "5–15", "bounds": (5, 15)},
                    "atr_mult": {"range": "1.0–3.0", "bounds": (1.0, 3.0)}}
-    for bad, msg in (({"fast": "11–15"}, "預設值"), ({"fast": "5.5–15"}, "整數"), ({"fast": "15–5"}, "小於"),
+    for bad, msg in (({"fast": "11–15"}, "預設值"), ({"fast": "15–5"}, "小於"),
                      ({"nope": "1–2"}, "不在參數表"), ({"fast": "5-15"}, "格式"), ({"rr": "固定"}, "至少"),
                      ({}, "沒有收到")):
         with pytest.raises(TunableRefused, match=msg):
             check_proposal(sheet, bad)
+    # 預設值寫成整數、範圍給小數（如盈虧比 2 → 1.5–3.0）：按小數參數處理，不再拒收（12-08 實跑 22 份因此卡住）。
+    assert check_proposal(sheet, {"fast": "5.5–15"}) == {"fast": {"range": "5.5–15.0", "bounds": (5.5, 15.0)}}
     edit(d, "| fast | 10 | 固定 |", "| fast | 10 | 5–15 |")
     with pytest.raises(TunableRefused, match="不是「固定」"):
         check_proposal(parse(d / "規則單.md"), {"fast": "4–16"})
@@ -258,7 +260,7 @@ def a_repo(tmp_path, monkeypatch):
 def _a1_record(d, current):
     record = {"code": d.name, "version": 1, "sheet_sha256": current["sheet_sha256"],
               "code_sha256": current["code_sha256"], "ruleset_id": "two_round_v2",
-              "lineage": {"classification": "A"}, "ranges": {"development": ["2015-01-01", "2024-01-01"]},
+              "lineage": {"classification": "A"}, "ranges": {"tune": ["2015-01-01", "2021-01-01"], "validate": ["2021-01-01", "2024-01-01"]},
               "gates": {"A1": {"status": "fail"}}, "passed": False}
     (d / "篩選記錄.json").write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
 
@@ -398,8 +400,10 @@ def test_next_step_and_labels_for_conversion():
     assert stt.label({"state": "running", "running_step": "tunable"}) == "轉調參中"
 
 
-def test_flow_tunable_step_runs_both_agents_and_converts(a_repo, tmp_path, monkeypatch):
-    """生成流程的「轉調參」步驟：規則單代理給範圍 → 寫實現代理只改參數處理 → 預設值成交相同 → 升版凍結為 B。"""
+@pytest.mark.parametrize("impl_status", ["done", "blocked_but_edited", "blocked_untouched"])
+def test_flow_tunable_step_runs_both_agents_and_converts(a_repo, tmp_path, monkeypatch, impl_status):
+    """生成流程的「轉調參」步驟：規則單代理給範圍 → 寫實現代理只改參數處理 → 預設值成交相同 → 升版凍結為 B。
+    代理交回了改過的 strategy.py 卻報 blocked（12-08 實跑見過「校驗待平台執行」）時照樣交平台核對；沒改才算受阻。"""
     from fx.genflow import claude as cl
     from fx.genflow import state as gen_state
     from fx.genflow.flow import Flow, GenConfig
@@ -420,16 +424,24 @@ def test_flow_tunable_step_runs_both_agents_and_converts(a_repo, tmp_path, monke
     def fake_call(dd, role, step, task, base, ws, log_dir, allow, prof, **_):
         calls.append((role, step, list(allow)))
         body = ({"status": "done", "ranges": {"fast": "5–15", "rr": "1.0–3.0"}, "notes": {"fast": "常見範圍"}}
-                if role == "sheet" else {"status": "done"})
+                if role == "sheet" else
+                {"status": "done"} if impl_status == "done" else {"status": "blocked", "issues": ["校驗待平台執行"]})
         if role == "impl":
             # 寫實現的代理看得到平台已補好的範圍，不動 DEFAULTS。
-            assert "'fast': (5, 15)" in (ws / "strategies" / dd.name / "strategy.py").read_text(encoding="utf-8")
+            target = ws / "strategies" / dd.name / "strategy.py"
+            assert "'fast': (5, 15)" in target.read_text(encoding="utf-8")
+            if impl_status == "blocked_but_edited":
+                target.write_text(target.read_text(encoding="utf-8") + "\n# 參數處理已改\n", encoding="utf-8")
         return cl.RunResult(rc=0, outcome="ok", result_text=f"好了\n```結論JSON\n{json.dumps(body)}\n```\n")
     monkeypatch.setattr(f, "_call", fake_call)
     monkeypatch.setattr(f, "_copy_safe_sources", lambda *a, **k: (set(), []))
     f._step_tunable(d)
     st = gen_state.read(d)
     assert [c[:2] for c in calls] == [("sheet", "tunable"), ("impl", "tunable")]
+    if impl_status == "blocked_untouched":
+        assert st["state"] == "tunable_failed" and "無法只改參數處理" in st["state_note"]
+        assert read_freeze(d)["current"]["version"] == 1 and candidate_reason(d) == "A"
+        return
     assert calls[0][2] == [] and f"Edit(strategies/{d.name}/strategy.py)" in calls[1][2]
     assert st["state"] == "frozen" and st["tunable_converted"]["to_version"] == 2, st.get("state_note")
     new = read_freeze(d)["current"]

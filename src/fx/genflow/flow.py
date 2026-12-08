@@ -2072,9 +2072,13 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                 if res.outcome != "ok":
                     raise _ProviderFailed(res)
                 block = prompts.parse_result_block(res.result_text) or {}
-                if block.get("status") == "blocked":
+                changed = (wd2 / "strategy.py").is_file() and \
+                    (wd2 / "strategy.py").read_bytes() != (d / "strategy.py").read_bytes()
+                if block.get("status") == "blocked" and not changed:
                     issues = [str(x)[:300] for x in (block.get("issues") or []) if str(x).strip()][:5]
                     raise tunable.TunableRefused("寫實現的代理無法只改參數處理：" + "；".join(issues or ["沒有列出原因"]))
+                # 代理已交回改過的 strategy.py 卻報 blocked（常見於「校驗待平台執行」）：照樣交平台核對，
+                # 預設值不變、lint、原區間校驗與成交逐筆相同才算數。
                 if not _safe_copy_text(wd2 / "strategy.py", d / "strategy.py", generated_impl=True):
                     raise tunable.TunableRefused("寫實現的代理沒有交回 strategy.py")
             finally:

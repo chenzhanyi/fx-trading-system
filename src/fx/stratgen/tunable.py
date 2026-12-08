@@ -100,7 +100,7 @@ def candidate_reason(code_dir) -> str | None:
 
 def check_proposal(sheet, proposal) -> dict:
     """驗證 AI 給的範圍：{名稱: "最小–最大" 或 "false–true"}。只接受目前「固定」的參數；
-    預設值須落在範圍內、整數參數兩端寫整數、最小值小於最大值。至少要有一個數字參數變成可調。
+    預設值須落在範圍內、最小值小於最大值；兩端都是整數才按整數參數處理。至少要有一個數字參數變成可調。
 
     返回 {名稱: {"range": 規整後文字, "bounds": (最小, 最大)}}。
     """
@@ -135,9 +135,9 @@ def check_proposal(sheet, proposal) -> dict:
             raise TunableRefused(f"參數 {name} 的範圍最小值須小於最大值")
         if not lo <= dv <= hi:
             raise TunableRefused(f"參數 {name} 的預設值 {dv} 不在範圍 {text} 內（預設值不能改）")
-        if isinstance(dv, int) and not (isinstance(lo, int) and isinstance(hi, int)):
-            raise TunableRefused(f"參數 {name} 是整數參數，範圍兩端也要寫整數")
-        is_int = isinstance(dv, int)
+        # 預設值寫成整數（例如倍數 1、盈虧比 2）不代表參數只能取整數：範圍兩端是整數才按整數參數處理，
+        # 否則按小數參數處理（預設值文字照舊不動）。
+        is_int = isinstance(dv, int) and isinstance(lo, int) and isinstance(hi, int)
         lo, hi = (int(lo), int(hi)) if is_int else (float(lo), float(hi))
         out[name] = {"range": f"{format_value(lo, is_int)}–{format_value(hi, is_int)}", "bounds": (lo, hi)}
     if not any(_is_number(param_default(params[n])) for n in out):
@@ -191,7 +191,7 @@ def _validation_seen(code_dir: Path, current: dict) -> dict:
     gates = record.get("gates") if isinstance(record.get("gates"), dict) else {}
     lineage = record.get("lineage") or {}
     nine_year = (record.get("ruleset_id") == "two_round_v2" and lineage.get("classification") == "A"
-                 and "development" in (record.get("ranges") or {}))
+                 and bool({"development", "validate"} & set(record.get("ranges") or {})))  # A1 九年＝調參段＋驗證段
     gate_used = any((gates.get(g) or {}).get("status") in ("pass", "fail") for g in ("5", "A5"))
     return {"screened": True, "validation_seen": bool(nine_year or gate_used or record.get("validation_use")),
             "nine_year_window": bool(nine_year), "record_ruleset": record.get("ruleset_id"),

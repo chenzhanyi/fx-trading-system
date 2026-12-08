@@ -257,12 +257,12 @@ def task_tunable_impl(code: str, ranges: dict, start: str, end: str) -> str:
 {listed}
 
 請只改 `strategies/{code}/strategy.py` 的**參數處理**：
-1. 構造時接受 `RANGES` 範圍內的值（整數參數只收整數、開關只收布林），越界或型別不對就拋錯；仍寫「固定」的參數照舊只收預設值。
+1. 構造時接受 `RANGES` 範圍內的值（`RANGES` 兩端都是整數的參數只收整數；兩端有小數的參數要接受小數，即使預設值寫成整數；開關只收布林），越界或型別不對就拋錯；仍寫「固定」的參數照舊只收預設值。
 2. 交易邏輯改用傳入的參數值（例如 `self.params[...]`），不要再直接讀 `DEFAULTS` 裡已有範圍的參數。
 3. **不要改 `DEFAULTS`、`RANGES`、規則編號標註和任何交易邏輯**；不傳參數時的行為必須與原版完全相同——平台會在原校驗區間核對成交逐筆相同，不同就整個轉換作廢。
 4. 規則單只讀不改。改完運行（逐字照寫）：`python -m fx strategy lint {code}`、`python -m fx strategy verify {code} --start {start} --end {end}`，改到零錯誤、校驗全過。
 
-交付：回覆末尾附語言標記 `{RESULT_FENCE}` 的 `{{"status":"done"}}`；做不到時回 `{{"status":"blocked","issues":["…"]}}`。
+交付：回覆末尾附語言標記 `{RESULT_FENCE}` 的 `{{"status":"done"}}`（改好了就回 done，平台會再核對一次）；只有確實改不了時才回 `{{"status":"blocked","issues":["…"]}}`。
 """
 
 
