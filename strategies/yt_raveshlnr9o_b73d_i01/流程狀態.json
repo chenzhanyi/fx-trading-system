@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_raveshlnr9o_b73d_i01.md",
  "created": "2026-12-01T14:22:48+00:00",
- "state": "review_mismatch",
- "state_note": "2 筆不符合規則單",
- "last_step": "review",
+ "state": "cancelled",
+ "state_note": "已取消",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -308,6 +308,45 @@
     "verify_record_sha256": "e6415fdeff99e6695b365997f5d82c785d833f175fefa26a596fe4d71a852f06",
     "result_sha256": "82cbb6d377033d322c90d6de73cc2f4fd0e9acf2e50f55b7f6584f633b441fd2"
    }
+  },
+  {
+   "n": 6,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-08T06:18:46+00:00",
+   "finished": "2026-12-08T06:18:47+00:00",
+   "seconds": 1.0,
+   "outcome": "cancelled",
+   "message": "已取消",
+   "log": "06-impl-20261208-061846",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "cancelled",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 1.2,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1.2,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "0848a4e7a0db8d86ff0899ee9b91877ac49e492c8d150dd7d962de35e1b8dd0d",
+    "code_sha256": "dfe81d78abd092664928e8dc7e7aa803c023d3b56bca8df48b2f6477b3e5bc94",
+    "params_sha256": "7dc3b74e7e73893f15d60a1b32e3ac8da8f3fd25ed7507b19f548f2d87b2c32c",
+    "verify_record_sha256": "e6415fdeff99e6695b365997f5d82c785d833f175fefa26a596fe4d71a852f06"
+   }
   }
  ],
  "lint": {
@@ -458,10 +497,12 @@
   "prepared_sha256": "11af420e48297286cae82da20b5e337a687df956ff5cde6b4e6030da0f400adf",
   "prepared_size_bytes": 12611
  },
- "updated": "2026-12-02T10:52:52+00:00",
+ "updated": "2026-12-08T06:18:47+00:00",
  "queued_step": null,
- "resume_state": "error",
- "resume_note": "當次 Codex 任務無法讀取策略原文和模板，未建立規則單。",
+ "resume_state": "review_mismatch",
+ "resume_note": "2 筆不符合規則單；已取消排隊",
  "running_step": null,
- "rerun_note": "抽查發現不符合規則單的成交：\n- 第 2 筆：D5 重算 ATR 後，S1 初始止損應為 1.091349153242，成交記錄為 1.09137366。\n- 第 3 筆：D5 重算 ATR 後，S2 初始止損應為 1.044519315497，成交記錄為 1.04451415。"
+ "rerun_note": "抽查發現不符合規則單的成交：\n- 第 2 筆：D5 重算 ATR 後，S1 初始止損應為 1.091349153242，成交記錄為 1.09137366。\n- 第 3 筆：D5 重算 ATR 後，S2 初始止損應為 1.044519315497，成交記錄為 1.04451415。",
+ "mismatch_rounds": 2,
+ "auto_next_at": null
 }
