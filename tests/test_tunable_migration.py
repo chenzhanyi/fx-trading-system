@@ -480,3 +480,35 @@ def test_convert_int_written_default_with_fractional_range(a_repo_int_rr, tmp_pa
     assert "| rr | 2.0 | 1.5–3.0 |" in (d / "規則單.md").read_text(encoding="utf-8")
     assert not [i for i in lint(d).issues if i.level == "error"]
     assert read_freeze(d)["current"]["trades_sha256"] == current["trades_sha256"]
+
+
+def test_rerun_reuses_committed_declaration_even_if_judgement_changed(a_repo, tmp_path, monkeypatch):
+    """首跑已提交申報（當時判定口徑較舊），重跑時現行判定不同：沿用已提交的申報，不再撞「理由不可覆寫」（12-08 實跑 3hcrddqrnq4）。"""
+    import fx.stratgen.tunable as tun
+    root, d, current, family_source = a_repo
+    ledger_path = Path(config.settings()["screen_v2"]["family_ledger"])
+    if not ledger_path.is_absolute():
+        ledger_path = config.ROOT / ledger_path
+    db = LineageLedger(ledger_path)
+    fp = {"sheet_sha256": current["sheet_sha256"], "code_sha256": current["code_sha256"]}
+    db.register_family("EURUSD", "alpha", "A", family_source, version_evidence=A_EVIDENCE,
+                       strategy_code=d.name, version_id=f"{d.name}:v1", freeze_fingerprints=fp)
+    _a1_record(d, current)
+    git(root, "add", "-A")
+    git(root, "commit", "-m", "A1 record")
+
+    real_seen = tun._validation_seen
+    monkeypatch.setattr(tun, "_validation_seen", lambda *a: {**real_seen(*a), "validation_seen": False})  # 舊口徑
+
+    def changed(code_dir, *a):
+        rec = synth_verify(code_dir, lint_report=lint(code_dir))
+        return {**rec, "trades_sha256": "f" * 64}
+    with pytest.raises(TunableRefused):
+        convert(d, {"fast": "5–15"}, verify_fn=changed, backup_root=tmp_path / "bk", progress=lambda *_: None)
+    assert declared_migration(d, 2)["validation_seen"] is False
+
+    monkeypatch.setattr(tun, "_validation_seen", real_seen)              # 現行口徑判為已看過
+    summary = convert(d, {"fast": "4–16"}, verify_fn=synth_verify, backup_root=tmp_path / "bk2", progress=lambda *_: None)
+    assert summary["to_version"] == 2 and summary["validation_seen"] is True
+    assert "已看過驗證段" in (d / "規則單.md").read_text(encoding="utf-8")
+    assert declared_migration(d, 2)["ranges"] == {"fast": "5–15"}      # 沿用首跑申報的範圍

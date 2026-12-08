@@ -305,6 +305,15 @@ def convert(code_dir, proposal: dict, *, notes: dict | None = None, repo_root=No
                  "notes": notes, "date": today,
                  "validation_seen": bool(seen.get("validation_seen")), "original_screening": seen,
                  "counts_toward_upgrade_limit": False}
+    if prior is not None:
+        # 已提交的申報文件不可改寫：重跑一律沿用當時寫下的遷移內容與試驗描述（判定口徑後來修正過也一樣；
+        # 驗證段曝光以家族帳本為準，帳本可另行更正）。
+        prior_doc = _read_json(code_dir / f"screen_v2_upgrade_{code_dir.name}_v{int(new_version)}.json") or {}
+        migration = dict(prior)
+        if isinstance(prior_doc.get("tested_variant"), str) and prior_doc["tested_variant"].strip():
+            variant = prior_doc["tested_variant"]
+        if seen.get("validation_seen") and not migration.get("validation_seen"):
+            progress("提示：原申報記的驗證段曝光為否，現行判定為是；以家族帳本為準")
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     backup_dir = Path(backup_root or root / ".cache" / "tunable-backups") / code_dir.name / f"{stamp}-v{old_version}"
@@ -339,7 +348,7 @@ def convert(code_dir, proposal: dict, *, notes: dict | None = None, repo_root=No
     qn = next_question_number(sheet, payload)
     listed = "、".join(f"{k} {v['range']}" for k, v in sorted(changes.items()))
     seen_note = "原版九年整段評估已看過驗證段的整體結果，已記入家族帳本供日後判讀；保留段（2024 起）未被使用。" \
-        if migration["validation_seen"] else ""
+        if (migration["validation_seen"] or seen.get("validation_seen")) else ""
     ruling = (f"- **Q{qn}**（{today}）轉調參升版 v{old_version}→v{new_version}：按用戶 2026-12-08 裁定「調參是每個策略必經的一步」，"
               f"參數表原寫「{FIXED_WORD}」的允許範圍改為 {listed}（範圍由 AI 依參數含義給出）；預設值、規則正文與交易邏輯不變，"
               f"校驗區間成交與 v{old_version} 逐筆相同。" + seen_note
@@ -404,6 +413,6 @@ def convert(code_dir, proposal: dict, *, notes: dict | None = None, repo_root=No
     progress(f"已凍結 {code_dir.name} v{rec['version']}（可調參數）")
     return {"code": code_dir.name, "symbol": symbol, "from_kind": kind, "from_version": old_version,
             "to_version": int(rec["version"]), "ranges": {k: v["range"] for k, v in sorted(changes.items())},
-            "validation_seen": migration["validation_seen"], "reason_doc": reason_doc,
+            "validation_seen": bool(migration["validation_seen"] or seen.get("validation_seen")), "reason_doc": reason_doc,
             "reason_commit": reason_commit, "backup_dir": str(backup_dir), "verify_range": [start, end],
             "ruling_id": f"Q{qn}", "classification": (rec.get("screen_v2") or {}).get("classification")}
