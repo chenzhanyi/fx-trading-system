@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_w3nwil4kv_8_a12f_i03.md",
  "created": "2026-12-03T10:16:29+00:00",
- "state": "review_mismatch",
- "state_note": "7 筆不符合規則單",
+ "state": "running",
+ "state_note": "格式檢查、校驗通過，60 筆成交",
  "last_step": "review",
  "steps": [
   {
@@ -240,6 +240,24 @@
     "verify_record_sha256": "3c31af151c14786adfb0ad60df0fa89d17a2e811436945297b7ee58e501dc94a",
     "result_sha256": "f32ce4bb78409ce7bffcbe6aed672e25144cfccb57ec84ca603046ea4cfe699c"
    }
+  },
+  {
+   "n": 5,
+   "step": "verify",
+   "label": "重新校驗",
+   "started": "2026-12-08T06:39:36+00:00",
+   "finished": "2026-12-08T06:40:23+00:00",
+   "seconds": 47.0,
+   "outcome": null,
+   "message": "格式檢查、校驗通過，60 筆成交",
+   "log": "05-verify-20261208-063936",
+   "artifact_fingerprints": {
+    "sheet_sha256": "3ac5456c7296df087a5b86e2853ac604291702fcaf54455e4694d50525efcafb",
+    "code_sha256": "776c66c279a599c2357e107171bae62106bb2dd8db4a6a3a4825a65009637516",
+    "params_sha256": "429158784c77d1928ab87238d8f0c14a78b718340478ef31a852c49c5d33b19b",
+    "verify_record_sha256": "37dbd133c7d3d4a68d105e540dbb91f28b670671005896ee1bf9d2d10eafaac8",
+    "result_sha256": "81f8d3391b94879a59588b361914ac75cf6c8629af4286431bc140bdc7113a2f"
+   }
   }
  ],
  "lint": {
@@ -258,8 +276,12 @@
   "passed": true,
   "n_trades": 60,
   "zero_trades": false,
-  "text": "PROGRESS phase=truncation cut_index=3 cut_total=11 cut_time=2017-07-28T13:00:00+00:00 event=end elapsed_seconds=1.058 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=1.535 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T00:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T00:59:00+00:00 event=end elapsed_seconds=2.320 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-07-10T05:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-07-10T05:00:00+00:00 event=end elapsed_seconds=2.724 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=2.956 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T22:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T22:01:00+00:00 event=end elapsed_seconds=3.665 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=4.494 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-11-12T06:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-11-12T06:00:00+00:00 event=end elapsed_seconds=4.923 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-17T14:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-17T14:00:00+00:00 event=end elapsed_seconds=5.227 passed=true\n  通過：截斷測試——11 個截斷點全部一致（其中 6 個切在持倉中、1 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=30.763\n  通過：試跑成交數——60 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.001\n結論：全部通過。共 60 筆成交（多 30、空 30），出場原因：數據結束強平、止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_w3nwil4kv_8_a12f_i03/校驗記錄.json",
+  "text": "PROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=1.558 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T00:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T00:59:00+00:00 event=end elapsed_seconds=2.304 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-07-10T05:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-07-10T05:00:00+00:00 event=end elapsed_seconds=2.689 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=2.952 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T22:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T22:01:00+00:00 event=end elapsed_seconds=3.879 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=4.863 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-11-12T06:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-11-12T06:00:00+00:00 event=end elapsed_seconds=5.279 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-17T14:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-17T14:00:00+00:00 event=end elapsed_seconds=5.277 passed=true\n  通過：截斷測試——11 個截斷點全部一致（其中 6 個切在持倉中、1 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=31.713\n  通過：試跑成交數——60 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.001\n校驗基礎倉位為每筆風險 2.0%（P2〔AI補完〕／risk_pct〔AI補完〕）。\n結論：全部通過。共 60 筆成交（多 30、空 30），出場原因：數據結束強平、止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_w3nwil4kv_8_a12f_i03/校驗記錄.json",
   "outcome": "completed",
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 2.0
+  },
   "checks": [
    {
     "name": "參數表每個參數取允許範圍兩端都能構造策略",
@@ -293,56 +315,7 @@
   ]
  },
  "blocked_issues": [],
- "review": {
-  "report": "抽查報告-20261203-193135.md",
-  "sample": "抽查-v1-20261203-193111.md",
-  "verdicts": [
-   {
-    "trade": "1",
-    "verdict": "不符合",
-    "reason": "P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.15 手，與樣本相同。"
-   },
-   {
-    "trade": "2",
-    "verdict": "不符合",
-    "reason": "P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.20 手，與樣本相同。"
-   },
-   {
-    "trade": "12",
-    "verdict": "不符合",
-    "reason": "P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.07 手，與樣本相同。"
-   },
-   {
-    "trade": "22",
-    "verdict": "不符合",
-    "reason": "P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.10 手，與樣本相同。"
-   },
-   {
-    "trade": "33",
-    "verdict": "不符合",
-    "reason": "P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.24 手，與樣本相同。"
-   },
-   {
-    "trade": "34",
-    "verdict": "不符合",
-    "reason": "P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.12 手，與樣本相同。"
-   },
-   {
-    "trade": "60",
-    "verdict": "不符合",
-    "reason": "P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.15 手，與樣本相同。"
-   }
-  ],
-  "overall": "7 筆均因 P2 的倉位風險比率不符。逐筆的訊號、過濾、成交、止損與止盈設定均與平台重算一致，成交 60 的出場符合引擎的數據結束強平慣例。",
-  "calculation": {
-   "state": "ok",
-   "sha256": "5eac77838dc9092a90504a8328d0dc53ba10f5de158943440d2c4c205bc6cd18",
-   "returncode": 0,
-   "duration_s": 0.585,
-   "stdout_sha256": "e1e21fb4ab1eb186c50156b98a8a3b9dec8498e25a27165a83bd046ec0f43946",
-   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-  }
- },
+ "review": null,
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -356,7 +329,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -392,11 +365,15 @@
   "prepared_sha256": "5ed37da3243601bc742bf2ae3faf41b3fd24d5883970d63af5edb7ebad9d7299",
   "prepared_size_bytes": 12690
  },
- "updated": "2026-12-03T19:47:41+00:00",
+ "updated": "2026-12-08T06:40:23+00:00",
  "queued_step": null,
- "resume_state": "impl_failed",
- "resume_note": "格式檢查有 1 個錯誤",
- "retry_plan_id": "p20261202-235351-886543",
- "running_step": null,
- "rerun_note": "抽查發現不符合規則單的成交：\n- 第 1 筆：P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.15 手，與樣本相同。\n- 第 2 筆：P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.20 手，與樣本相同。\n- 第 12 筆：P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.07 手，與樣本相同。\n- 第 22 筆：P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.10 手，與樣本相同。\n- 第 33 筆：P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.24 手，與樣本相同。\n- 第 34 筆：P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.12 手，與樣本相同。\n- 第 60 筆：P2 要求按 risk_pct=2% 設定基礎倉位，平台實按 1% 計得 0.15 手，與樣本相同。"
+ "resume_state": "review_mismatch",
+ "resume_note": "7 筆不符合規則單",
+ "retry_plan_id": null,
+ "running_step": "review",
+ "rerun_note": null,
+ "auto_next_at": null,
+ "manual_verify_range": null,
+ "repair_pending_verify": false,
+ "repair_verify_range": null
 }
