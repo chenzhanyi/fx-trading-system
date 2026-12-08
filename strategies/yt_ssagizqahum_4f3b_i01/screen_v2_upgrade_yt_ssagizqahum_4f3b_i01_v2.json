@@ -1,0 +1,54 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T22:46:35.540857+00:00",
+  "development_only": true,
+  "family_id": "main_ssagizqahum_i01_2f198c034a85",
+  "from_code_sha256": "3b2bc0ad8efaf2b0297de6509a591dbd9c2097c44b83ce0176b0b518a63afa30",
+  "from_frozen_at": "2026-12-03T07:46:36.542325+00:00",
+  "from_sheet_sha256": "14d328fb81f5147bfb7416dc9bf9a1be79fcfe8ebc627aeac40c138f37415db0",
+  "from_strategy_code": "yt_ssagizqahum_4f3b_i01",
+  "from_version": 1,
+  "from_version_id": "yt_ssagizqahum_4f3b_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "3b2bc0ad8efaf2b0297de6509a591dbd9c2097c44b83ce0176b0b518a63afa30",
+    "from_kind": "A",
+    "from_sheet_sha256": "14d328fb81f5147bfb7416dc9bf9a1be79fcfe8ebc627aeac40c138f37415db0",
+    "from_version": 1,
+    "notes": {
+      "base_fraction": "使用基礎倉位的 50% 至 100%，可縮減倉位並保留完整基礎倉位的預設設定。",
+      "poi_penetration": "要求刺入區寬的 35% 至 75%，各門檻都要求價格進入區內，並保留原規則對遠端的限制。",
+      "pool_distance": "把池價到 M15 區近端的最大距離限定在 5 至 15 點（0.00050 至 0.00150），仍須在同一次清掃中首觸該區。",
+      "pool_tolerance": "從取整後同價到價差上限 2 點（0.00020），維持兩個擺點構成等高或等低池的要求。",
+      "stop_buffer": "在極端區外保留 1 至 4 點（0.00010 至 0.00040）的正緩衝。",
+      "swing_wing": "M1 與 M15 的擺點都以左右各 1 至 4 根已收盤 K 線確認，總窗口為 3 至 9 根。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "32c4db2ddc4f6862e11701f134b998e3744bcd716b1517cdd24f35e22aa76052",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "base_fraction": "0.5–1.0",
+      "poi_penetration": "0.35–0.75",
+      "pool_distance": "5–15",
+      "pool_tolerance": "0–2",
+      "stop_buffer": "1–4",
+      "swing_wing": "1–4"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_ssagizqahum_4f3b_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：base_fraction=0.5–1.0、poi_penetration=0.35–0.75、pool_distance=5–15、pool_tolerance=0–2、stop_buffer=1–4、swing_wing=1–4；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（base_fraction 1.0，數值不變）"
+}
