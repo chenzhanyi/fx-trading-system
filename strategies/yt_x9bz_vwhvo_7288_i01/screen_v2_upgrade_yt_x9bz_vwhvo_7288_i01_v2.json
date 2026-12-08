@@ -1,0 +1,58 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-08T22:05:24.876621+00:00",
+  "development_only": true,
+  "family_id": "main_x9bz--vwhvo_i01_a3e6ba826508",
+  "from_code_sha256": "f9230f38ebfd3594b80e9e3fdcf2e3d6aec5e3e62ed2088212194aed82b14159",
+  "from_frozen_at": "2026-12-03T12:03:47.301809+00:00",
+  "from_sheet_sha256": "7be08796fb9cdfeeee61f596c69e413ca791f524abafe900cdc005e911dd857e",
+  "from_strategy_code": "yt_x9bz_vwhvo_7288_i01",
+  "from_version": 1,
+  "from_version_id": "yt_x9bz_vwhvo_7288_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-08",
+    "from_code_sha256": "f9230f38ebfd3594b80e9e3fdcf2e3d6aec5e3e62ed2088212194aed82b14159",
+    "from_kind": "A",
+    "from_sheet_sha256": "7be08796fb9cdfeeee61f596c69e413ca791f524abafe900cdc005e911dd857e",
+    "from_version": 1,
+    "notes": {
+      "level_lookback": "以 96 根為中心，涵蓋 12 至 36 小時的 M15 棒數，維持日內支阻的觀察尺度。",
+      "level_tolerance": "容許測試極值距候選線 1 至 4 點，調整同一水平的判定容差。",
+      "min_touches": "至少 2 次才符合多次驗證，最高可要求 4 次，含候選擺動根。",
+      "min_wick_ratio": "刺穿側影線須至少占全長一半，最高可要求占四分之三，保留長影線拒絕形態。",
+      "risk_reward": "以作者的 2 倍為中心上下各調 0.5 倍，每組設定仍按初始風險距離計算固定止盈。",
+      "size_factor": "允許使用平台基礎倉位的 50% 至 100%，維持正倉位且受平台基礎倉位約束。",
+      "stop_buffer": "向信號極值外移 1 至 5 個 EURUSD 最小報價間距，讓止損維持在極值外且貼近極值。",
+      "swing_side": "每側比較 1 至 4 根，可調整局部轉折的確認尺度，並維持兩側嚴格比較。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "dc43e1f90b4150b9eafd576f7ca54d29ee5cb9a981183029b3653eaef869059e",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "level_lookback": "48–144",
+      "level_tolerance": "1–4",
+      "min_touches": "2–4",
+      "min_wick_ratio": "0.5–0.75",
+      "risk_reward": "1.5–2.5",
+      "size_factor": "0.5–1.0",
+      "stop_buffer": "0.1–0.5",
+      "swing_side": "1–4"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_x9bz_vwhvo_7288_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：level_lookback=48–144、level_tolerance=1–4、min_touches=2–4、min_wick_ratio=0.5–0.75、risk_reward=1.5–2.5、size_factor=0.5–1.0、stop_buffer=0.1–0.5、swing_side=1–4；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（risk_reward 2.0、size_factor 1.0，數值不變）"
+}
