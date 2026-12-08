@@ -1,0 +1,76 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_isilta0rtgk_d8d4_i01-v2-2915951366abdcf9058a3b027e0172ca45b10706485a49e257ef0c68b259041e",
+  "strategies": [
+    {
+      "code": "yt_isilta0rtgk_d8d4_i01",
+      "version": 2,
+      "sheet_sha256": "ca6f2c4a1ac0179ae8b60131ca47155dec8480223de3cf5fcc63cb3d3fc21b6a",
+      "code_sha256": "76c884cf4f2f0be6d4108e3570f624d760ee80173321da757fd344b3103924c5",
+      "symbol": "EURUSD",
+      "core": {
+        "rsi_oversold": [
+          25,
+          30,
+          35
+        ],
+        "rsi_overbought": [
+          65,
+          70,
+          75
+        ],
+        "pivot_span": [
+          1,
+          2,
+          3
+        ]
+      },
+      "non_core_scan": {
+        "d1_history": [
+          40,
+          60,
+          90
+        ],
+        "rsi_period": [
+          10,
+          14,
+          20
+        ],
+        "stop_buffer": [
+          2,
+          5,
+          10
+        ],
+        "size_ratio": [
+          0.5,
+          0.75,
+          1.0
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "pivot_span": "AI補完",
+        "d1_history": "AI補完",
+        "rsi_period": "AI補完",
+        "rsi_oversold": "原文",
+        "rsi_overbought": "原文",
+        "stop_buffer": "AI補完",
+        "size_ratio": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "895dded8ca7a5fb8fd4664a601f45bfa0dd73bfc012ee8e9b1bf54555b10ae4d"
+}
