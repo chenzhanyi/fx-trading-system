@@ -10,13 +10,14 @@ from fx.backtest.strategy import CancelOrder, Close, Modify, PlaceOrder
 DEFAULTS = {
     "swing_side": 2,
     "m15_minutes": 15,
-    "bin_width": 1,
+    "bin_width": 1.0,
     "value_area_fraction": 0.7,
     "stop_buffer": 0.2,
     "first_exit_r": 5,
     "first_exit_fraction": 0.5,
-    "size_factor": 1,
+    "size_factor": 1.0,
 }
+RANGES = {'swing_side': (1, 4), 'bin_width': (0.5, 2.0), 'value_area_fraction': (0.6, 0.8), 'stop_buffer': (0.1, 0.5), 'first_exit_r': (4, 6), 'first_exit_fraction': (0.35, 0.65), 'size_factor': (0.5, 1.0)}
 
 PRICE_SCALE = int("100000")  # EURUSD 每單位價格的最小報價增量數
 POINT_SCALE = int("10000")   # EURUSD 每單位價格的點數
@@ -93,7 +94,7 @@ def decimal_ratio(value):
     return significand // divisor, denominator // divisor
 
 
-def volume_weights(value, low, high, band_ticks):
+def volume_weights(value, low, high, band_grid):
     # [D5] 用整數報價增量計算重疊長度，用分數累計權重。
     try:
         volume = float(value)
@@ -103,7 +104,9 @@ def volume_weights(value, low, high, band_ticks):
         return None
     if volume == 0:
         return ()
-    low_tick, high_tick = round(low * PRICE_SCALE), round(high * PRICE_SCALE)
+    band_ticks, tick_multiplier = band_grid
+    low_tick = round(low * PRICE_SCALE) * tick_multiplier
+    high_tick = round(high * PRICE_SCALE) * tick_multiplier
     first = low_tick // band_ticks
     last = (high_tick - 1) // band_ticks
     if isinstance(value, (int, np.integer)):
@@ -141,7 +144,7 @@ class Profile:
         self.valid = True
         self.weights = {}
 
-    def extend(self, history, end, band_ticks):
+    def extend(self, history, end, band_grid):
         # [D5] 共用逐根追加的 M1 觀測。首次從擺點開始，續算時跳過已累計的根。
         if not self.valid or (self.last_end is not None and self.last_end >= end):
             return
@@ -157,7 +160,7 @@ class Profile:
                 self.valid = False
                 return
             if bar.weights is UNPROJECTED:
-                bar.weights = volume_weights(bar.volume, bar.low[0], bar.high[0], band_ticks)
+                bar.weights = volume_weights(bar.volume, bar.low[0], bar.high[0], band_grid)
             if bar.weights is None:
                 self.valid = False
                 return
@@ -178,9 +181,9 @@ class Profile:
                 divisor = gcd(combined_num, combined_den)
                 weights[band] = (combined_num // divisor, combined_den // divisor)
 
-    def levels(self, history, end, band_ticks, fraction):
+    def levels(self, history, end, band_grid, fraction):
         # [D5] 使用共同分母判定權重相等及是否達到價值區門檻。
-        self.extend(history, end, band_ticks)
+        self.extend(history, end, band_grid)
         if not self.valid or not self.weights:
             return None
         denominator = 1
@@ -202,9 +205,11 @@ class Profile:
             else:
                 high += 1
                 weight += above
-        val = low * band_ticks / PRICE_SCALE
-        poc = (peak + peak + 1) * band_ticks / (2 * PRICE_SCALE)
-        vah = (high + 1) * band_ticks / PRICE_SCALE
+        band_ticks, tick_multiplier = band_grid
+        grid_scale = PRICE_SCALE * tick_multiplier
+        val = low * band_ticks / grid_scale
+        poc = (peak + peak + 1) * band_ticks / (2 * grid_scale)
+        vah = (high + 1) * band_ticks / grid_scale
         return val, poc, vah
 
 
@@ -332,20 +337,42 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數：{sorted(unknown)}")
-        for name, value in params.items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]!r}，收到 {value!r}")
+        values = {**DEFAULTS, **params}
+        for name, value in values.items():
+            default = DEFAULTS[name]
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須是布林值，收到 {value!r}")
+            elif isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{name} 必須是數值，收到 {value!r}")
 
-        side = DEFAULTS["swing_side"]
+            bounds = RANGES.get(name)
+            if bounds is None:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default!r}，收到 {value!r}")
+                values[name] = default
+                continue
+            lower, upper = bounds
+            if isinstance(lower, int) and isinstance(upper, int) and not isinstance(value, int):
+                raise ValueError(f"{name} 必須是整數，收到 {value!r}")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須在 {lower} 到 {upper} 之間，收到 {value!r}")
+
+        side = values["swing_side"]
+        m15_minutes = values["m15_minutes"]
         self.swing_window = 2 * side + 1
-        self.minute_lookback = max(self.swing_window, (side + 2) * DEFAULTS["m15_minutes"])
-        self.quarter_span = int(np.timedelta64(DEFAULTS["m15_minutes"], "m") / np.timedelta64(1, "ns"))
-        self.band_ticks = DEFAULTS["bin_width"] * PRICE_SCALE // POINT_SCALE
-        self.value_fraction = decimal_ratio(DEFAULTS["value_area_fraction"])
-        self.stop_distance = DEFAULTS["stop_buffer"] / POINT_SCALE
-        self.first_exit_r = DEFAULTS["first_exit_r"]
-        self.first_exit_fraction = DEFAULTS["first_exit_fraction"]
-        self.size_factor = DEFAULTS["size_factor"]
+        self.minute_lookback = max(self.swing_window, (side + 2) * m15_minutes)
+        self.quarter_span = int(np.timedelta64(m15_minutes, "m") / np.timedelta64(1, "ns"))
+        # 將帶寬和報價增量換成共同的整數單位，保留不足一個報價增量的帶寬。
+        width_num, width_den = decimal_ratio(values["bin_width"])
+        tick_num, tick_den = width_num * PRICE_SCALE, width_den * POINT_SCALE
+        divisor = gcd(tick_num, tick_den)
+        self.band_grid = (tick_num // divisor, tick_den // divisor)
+        self.value_fraction = decimal_ratio(values["value_area_fraction"])
+        self.stop_distance = values["stop_buffer"] / POINT_SCALE
+        self.first_exit_r = values["first_exit_r"]
+        self.first_exit_fraction = values["first_exit_fraction"]
+        self.size_factor = values["size_factor"]
         self.minute = Structure(side)
         self.quarter = Structure(side)
         self.minute_columns = None
@@ -441,7 +468,7 @@ class Strategy:
             if wave.ob is not None:
                 self.quarter_ob = wave.ob
                 pois["m15_ob"] = (wave.ob.low, wave.ob.high)
-            levels = wave.profile.levels(self.history, breakout.current.end, self.band_ticks, self.value_fraction)
+            levels = wave.profile.levels(self.history, breakout.current.end, self.band_grid, self.value_fraction)
             if levels is not None:
                 for name, level in zip(("m15_val", "m15_poc", "m15_vah"), levels):
                     pair = price_pair(level, round_price)
@@ -463,7 +490,7 @@ class Strategy:
         lower, upper = max(fvg_low, ob.low), min(fvg_high, ob.high)
         if lower[0] > upper[0]:
             return None
-        levels = wave.profile.levels(self.history, breakout.current.end, self.band_ticks, self.value_fraction)
+        levels = wave.profile.levels(self.history, breakout.current.end, self.band_grid, self.value_fraction)
         if levels is None:
             return None
         round_price = ctx.round_price
@@ -624,3 +651,4 @@ class Strategy:
             self.clear_retest()
             return self.entry_order(ctx, breakout, retest, retest_previous)
         return None
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
