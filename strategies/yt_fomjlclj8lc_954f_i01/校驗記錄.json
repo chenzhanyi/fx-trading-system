@@ -1,9 +1,9 @@
 {
  "code": "yt_fomjlclj8lc_954f_i01",
  "version": 1,
- "time": "2026-12-05T21:23:16+00:00",
+ "time": "2026-12-08T07:46:00+00:00",
  "sheet_sha256": "14ddbceead4e836b5a356a596e073679e8f8082e79dd8ae543a7a9229bc375c3",
- "code_sha256": "d13146b2d5238918bcb680e7b85d4492f1d4fa0f58c5f8efd165b11e436228b9",
+ "code_sha256": "0b1aa67f296184977c1d6f21d04e334de5567cc2814d695f4ea4d06595ab9ae5",
  "symbol": "EURUSD",
  "timeframe": "H1",
  "verification_sizing": {
@@ -124,7 +124,7 @@
  "truncation_order_cuts": 0,
  "n_orders": 0,
  "n_partial_exits": 0,
- "trades_sha256": "19e5c048b33a26cb4f750b486162346e096ffc444bc01f10156ee5c88f10f176",
+ "trades_sha256": "e5171b727f281ef63ddbea3b81583457045e7ec815a45413a6999742e3ffe342",
  "deps": {
   "files": {
    "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
@@ -172,94 +172,94 @@
     "index": 1,
     "total": 11,
     "cut": "2017-06-06T02:00:00+00:00",
-    "seconds": 1.2542417079675943,
+    "seconds": 1.88255466602277,
     "passed": true
    },
    {
     "index": 2,
     "total": 11,
     "cut": "2017-09-19T18:00:00+00:00",
-    "seconds": 2.1027658749953844,
+    "seconds": 3.596528624999337,
     "passed": true
    },
    {
     "index": 3,
     "total": 11,
     "cut": "2017-09-19T19:00:00+00:00",
-    "seconds": 2.0618368749856018,
+    "seconds": 2.7397297919960693,
     "passed": true
    },
    {
     "index": 4,
     "total": 11,
     "cut": "2017-11-08T07:57:00+00:00",
-    "seconds": 2.420390957966447,
+    "seconds": 3.2715928750112653,
     "passed": true
    },
    {
     "index": 5,
     "total": 11,
     "cut": "2018-04-16T00:59:00+00:00",
-    "seconds": 3.5403234160039574,
+    "seconds": 5.148751458036713,
     "passed": true
    },
    {
     "index": 6,
     "total": 11,
     "cut": "2018-09-18T04:25:00+00:00",
-    "seconds": 4.672019374964293,
+    "seconds": 6.79632408299949,
     "passed": true
    },
    {
     "index": 7,
     "total": 11,
     "cut": "2018-11-13T07:00:00+00:00",
-    "seconds": 5.024244875006843,
+    "seconds": 7.465341083006933,
     "passed": true
    },
    {
     "index": 8,
     "total": 11,
     "cut": "2019-02-21T23:01:00+00:00",
-    "seconds": 5.911246917035896,
+    "seconds": 9.523471167078242,
     "passed": true
    },
    {
     "index": 9,
     "total": 11,
     "cut": "2019-07-29T01:04:00+00:00",
-    "seconds": 7.086585415992886,
+    "seconds": 13.130491916905157,
     "passed": true
    },
    {
     "index": 10,
     "total": 11,
     "cut": "2019-11-01T03:00:00+00:00",
-    "seconds": 7.706762041954789,
+    "seconds": 13.121160416980274,
     "passed": true
    },
    {
     "index": 11,
     "total": 11,
     "cut": "2019-11-25T17:00:00+00:00",
-    "seconds": 7.8903042080346495,
+    "seconds": 11.338402625056915,
     "passed": true
    }
   ],
   "baseline_seconds": 0.0,
   "baseline_reused": true,
-  "cuts_seconds": 49.67072166490834
+  "cuts_seconds": 78.01434870809317
  },
  "timings_seconds": {
-  "lint": 9.160139597952366e-07,
-  "prepare": 0.24977500003296882,
-  "parameter_checks": 0.0005449160235002637,
-  "full_run_1": 8.216010667034425,
-  "cut_points": 3.964388082968071,
-  "full_run_2": 7.943365750019439,
-  "truncation": 49.6751273329719,
-  "total_before_record_write": 70.0671989590046,
-  "write_record": 0.0004124579718336463,
-  "total": 70.06762491702102
+  "lint": 3.7497375160455704e-07,
+  "prepare": 0.45208345900755376,
+  "parameter_checks": 0.0018269580323249102,
+  "full_run_1": 15.765750707942061,
+  "cut_points": 6.549856291967444,
+  "full_run_2": 14.400578957982361,
+  "truncation": 78.03078550007194,
+  "total_before_record_write": 115.2251158329891,
+  "write_record": 0.000705125043168664,
+  "total": 115.22583916597068
  }
 }

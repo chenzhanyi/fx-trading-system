@@ -87,9 +87,13 @@ class Strategy:
         self.history_size = max(values["slow"], values["fast"] + 1,
                                 values["atr_period"] + 1, values["swing_lookback"] + 2)
         self.last_close_time = None
+        self.atr_first_close_time = None
+        self.atr_run_start_time = None
+        self.atr_seed_close_time = None
         self.atr_previous_close = None
-        self.atr_seed_count = 0
-        self.atr_seed_sum = 0.0
+        self.atr_seed_ranges = []
+        self.atr_previous_range = None
+        self.atr_current_range = None
         self.atr_previous = None
         self.atr_current = None
         self.structure_index = -1
@@ -100,28 +104,37 @@ class Strategy:
         self.pending_pivots = {1: {}, -1: {}}
         self.conversions = {1: [], -1: []}
 
-    def advance_atr(self, high, low, close):
-        # [D3] 缺任一所需價格時重置。下一根完整 H1 以自身高低差起算。
+    def advance_atr(self, time, high, low, close):
+        # [D3] 首次可取的歷史和後續新根共用同一遞迴序列。
         self.atr_previous = self.atr_current
-        if not all(isfinite(value) for value in (high, low, close)):
+        self.atr_previous_range = self.atr_current_range
+        if not (isfinite(high) and isfinite(low) and isfinite(close)):
+            # [D3] 缺值中斷序列，下一根完整 H1 的 TR 從高低差起算。
+            self.atr_run_start_time = None
+            self.atr_seed_close_time = None
             self.atr_previous_close = None
-            self.atr_seed_count = 0
-            self.atr_seed_sum = 0.0
+            self.atr_seed_ranges.clear()
+            self.atr_current_range = None
             self.atr_current = None
             return
 
         true_range = high - low
-        if self.atr_previous_close is not None:
+        if self.atr_previous_close is None:
+            self.atr_run_start_time = time
+        else:
             true_range = max(true_range, abs(high - self.atr_previous_close),
                              abs(low - self.atr_previous_close))
         self.atr_previous_close = close
+        self.atr_current_range = true_range
 
+        # [D3] 首值為前 atr_period 個有效 TR 的平均，之後用規則指定的遞迴式。
         period = self.params["atr_period"]
         if self.atr_current is None:
-            self.atr_seed_count += 1
-            self.atr_seed_sum += true_range
-            if self.atr_seed_count == period:
-                self.atr_current = self.atr_seed_sum / period
+            self.atr_seed_ranges.append(true_range)
+            if len(self.atr_seed_ranges) == period:
+                self.atr_current = float(np.mean(self.atr_seed_ranges))
+                self.atr_seed_close_time = time
+                self.atr_seed_ranges.clear()
         else:
             self.atr_current = (self.atr_current * (period - 1) + true_range) / period
 
@@ -190,10 +203,10 @@ class Strategy:
             return None
         times = bars["close_time"].to_numpy(dtype="datetime64[ns]")
         signal_time = times[-1]
-        if signal_time != ctx.now.to_datetime64():  # [D1] 訊號根須在本次判定時刻收盤。
-            return None
         first = 0
-        if self.last_close_time is not None:
+        if self.last_close_time is None:
+            self.atr_first_close_time = times[0]  # [D3]
+        else:
             first = times.searchsorted(self.last_close_time, side="right")
         if first == len(times):
             return None
@@ -209,13 +222,16 @@ class Strategy:
         highs, lows = mids["high"], mids["low"]
         closes = (bid_close[tail] + ask_close[tail]) / 2
         for i in range(first - start, len(closes)):
-            self.advance_atr(float(highs[i]), float(lows[i]), float(closes[i]))  # [D3]
+            self.advance_atr(times[start + i], float(highs[i]), float(lows[i]),
+                             float(closes[i]))  # [D3]
             if i >= 2:  # [D4] [D5] 辨識窗末根在當前收盤之前兩根。
                 j = i - 2
                 self.advance_structure(ctx, times[start + j], float(highs[j]),
                                        float(lows[j]), float(closes[j]))
         self.last_close_time = signal_time
 
+        if signal_time != ctx.now.to_datetime64():  # [D1] 訊號根須在本次判定時刻收盤。
+            return None
         # [D1] [E5] [S2] [X2] 持倉交由隨單提交的固定止損和止盈管理。
         if ctx.position is not None or len(times) < self.history_size:
             return None
@@ -321,6 +337,11 @@ class Strategy:
             "atr_method": "wilder",
             "atr_seed": "sma_of_initial_true_ranges",
             "atr_reset": "restart_at_next_complete_hlc",
+            "atr_first_close_time": str(self.atr_first_close_time),
+            "atr_run_start_time": str(self.atr_run_start_time),
+            "atr_seed_close_time": str(self.atr_seed_close_time),
+            "true_range": self.atr_current_range,
+            "true_range_prev": self.atr_previous_range,
             "slow": slow_now,
             "slow_r": slow_r,
             "key_price": pivot.price,
