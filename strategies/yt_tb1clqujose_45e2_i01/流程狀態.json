@@ -7,7 +7,7 @@
  "source_file": "yt_tb1clqujose_45e2_i01.md",
  "created": "2026-12-02T20:21:58+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v2（atr_period 14–28、close_edge_fraction 0.15–0.35、range_atr_limit 0.25–0.75、size_factor 0.5–1.0、stop_atr_mult 0.75–1.5、swing_lookback 80–160、swing_side 1–3、target_atr_offset 0.05–0.3、touch_min 2–4、wick_body_ratio 1.5–3.0、zone_atr_pad 0.15–0.45），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -247,6 +247,77 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "05-freeze-20261203-074459"
+  },
+  {
+   "n": 6,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T23:11:36+00:00",
+   "finished": "2026-12-08T23:16:06+00:00",
+   "seconds": 270.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（atr_period 14–28、close_edge_fraction 0.15–0.35、range_atr_limit 0.25–0.75、size_factor 0.5–1.0、stop_atr_mult 0.75–1.5、swing_lookback 80–160、swing_side 1–3、target_atr_offset 0.05–0.3、touch_min 2–4、wick_body_ratio 1.5–3.0、zone_atr_pad 0.15–0.45），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "06-tunable-20261208-231136",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 16901,
+     "staged_sha256": "5a72614c6c82f0b97170bff79cdbbfb172a7d7dce5f1e80fc0054c0f4b37b970",
+     "archive_sha256": "1f7683ef8c1525dff6e4f4fbd1949c570e8f185f3360e32091af68c3cd8a0034",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 91064,
+      "cached_input_tokens": 66176,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2669,
+      "reasoning_output_tokens": 1657
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 64.3,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 231319,
+      "cached_input_tokens": 205440,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1924,
+      "reasoning_output_tokens": 942
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 52.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 322383,
+    "cached_input_tokens": 271616,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4593,
+    "reasoning_output_tokens": 2599
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 116.8,
+   "denials": 0
   }
  ],
  "lint": {
@@ -397,11 +468,92 @@
   "prepared_sha256": "5a72614c6c82f0b97170bff79cdbbfb172a7d7dce5f1e80fc0054c0f4b37b970",
   "prepared_size_bytes": 16901
  },
- "updated": "2026-12-03T07:44:59+00:00",
+ "updated": "2026-12-08T23:16:06+00:00",
  "queued_step": null,
- "resume_state": "error",
- "resume_note": "AI 運行出錯：workspace routing discovery failed",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "retry_plan_id": null,
  "running_step": null,
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "7756522b0ed90fbcf7b919edd6c182c680b2fb0698928ca81801e2594aac5a40",
+  "from_code_sha256": "2755ddf21150973d0991780f52ece9c9f43ec1abdbd3f1f89e6ff014d174129a",
+  "ranges": {
+   "atr_period": "14–28",
+   "close_edge_fraction": "0.15–0.35",
+   "range_atr_limit": "0.25–0.75",
+   "size_factor": "0.5–1.0",
+   "stop_atr_mult": "0.75–1.5",
+   "swing_lookback": "80–160",
+   "swing_side": "1–3",
+   "target_atr_offset": "0.05–0.3",
+   "touch_min": "2–4",
+   "wick_body_ratio": "1.5–3.0",
+   "zone_atr_pad": "0.15–0.45"
+  },
+  "notes": {
+   "atr_period": "以 14 至 28 根調整真實波幅簡單平均的反應速度，涵蓋作者的 20 根設定。",
+   "close_edge_fraction": "收盤須落在指定極值向內的 15% 至 35% 振幅內，始終位於指定方向的半邊。",
+   "range_atr_limit": "同類兩擺點的容許價差取四分之一至四分之三倍 H4 ATR，維持兩頂和兩底各自聚集的條件。",
+   "size_factor": "允許使用半數至全數基礎倉位，符合引擎的倉位比例上限。",
+   "stop_atr_mult": "在形態極值外保留四分之三至一倍半 ATR 的緩衝，仍以形態極值為止損基準。",
+   "swing_lookback": "在 120 根的三分之二至三分之四之間調整搜尋窗，候選區仍取窗內最近的同側擺點。",
+   "swing_side": "每側 1 至 3 根對應 3 至 7 根分型，可調整擺點的確認延遲與局部尺度。",
+   "target_atr_offset": "從最近相反側擺點向內偏移 0.05 至 0.30 倍 ATR，維持止盈貼近該擺點的設計。",
+   "touch_min": "至少兩根維持多觸點定義，提高至三或四根可要求更多已確認觸點。",
+   "wick_body_ratio": "影線門檻從實體的 1.5 至 3 倍調整，整段範圍都要求拒絕側影線長於實體。",
+   "zone_atr_pad": "每側延伸中心根 ATR 的 0.15 至 0.45 倍，讓帶寬可調並以該擺點的實體邊緣與影線極值為基準。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": false,
+  "original_screening": {
+   "screened": false,
+   "validation_seen": false
+  },
+  "counts_toward_upgrade_limit": false,
+  "sheet_sha256": "cc2790b76a6e43b9ee1f336a5d9c3aa47b70173e3b94e648e5b2c041ce8cc63b",
+  "code_sha256": "985e042666f8382638e7fd58b767a67f910d502b95b9993207043a5b67654780",
+  "trades_sha256": "6d20d28377361ced46421f9e500f357f39bb96735969b38c86d4d7086b1e8a29",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_tb1clqujose_45e2_i01",
+  "symbol": "EURUSD",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "atr_period": "14–28",
+   "close_edge_fraction": "0.15–0.35",
+   "range_atr_limit": "0.25–0.75",
+   "size_factor": "0.5–1.0",
+   "stop_atr_mult": "0.75–1.5",
+   "swing_lookback": "80–160",
+   "swing_side": "1–3",
+   "target_atr_offset": "0.05–0.3",
+   "touch_min": "2–4",
+   "wick_body_ratio": "1.5–3.0",
+   "zone_atr_pad": "0.15–0.45"
+  },
+  "validation_seen": false,
+  "reason_doc": null,
+  "reason_commit": null,
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_tb1clqujose_45e2_i01/20261208T231244568111Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }

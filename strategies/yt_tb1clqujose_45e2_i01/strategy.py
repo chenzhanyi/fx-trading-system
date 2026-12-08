@@ -16,13 +16,14 @@ DEFAULTS = {
     "zone_atr_pad": 0.30,
     "touch_min": 2,
     "range_atr_limit": 0.50,
-    "wick_body_ratio": 2,
+    "wick_body_ratio": 2.0,
     "close_edge_fraction": 0.25,
     "atr_period": 20,
-    "stop_atr_mult": 1,
+    "stop_atr_mult": 1.0,
     "target_atr_offset": 0.15,
-    "size_factor": 1,
+    "size_factor": 1.0,
 }
+RANGES = {'swing_lookback': (80, 160), 'swing_side': (1, 3), 'zone_atr_pad': (0.15, 0.45), 'touch_min': (2, 4), 'range_atr_limit': (0.25, 0.75), 'wick_body_ratio': (1.5, 3.0), 'close_edge_fraction': (0.15, 0.35), 'atr_period': (14, 28), 'stop_atr_mult': (0.75, 1.5), 'target_atr_offset': (0.05, 0.3), 'size_factor': (0.5, 1.0)}
 
 TUNING_TIMEFRAMES = ("H4", "D1")  # [D1]
 
@@ -367,10 +368,28 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}，收到 {value!r}")
         self.params = DEFAULTS.copy()
+        for name, value in params.items():
+            default = DEFAULTS[name]
+            bounds = RANGES.get(name)
+            if isinstance(default, bool):
+                valid_type = isinstance(value, bool)
+            elif bounds is not None and all(isinstance(bound, int) for bound in bounds):
+                valid_type = isinstance(value, int) and not isinstance(value, bool)
+            else:
+                valid_type = isinstance(value, (int, float)) and not isinstance(value, bool)
+            if not valid_type:
+                raise ValueError(f"{name} 參數型別不符，收到 {value!r}")
+
+            if bounds is None:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}，收到 {value!r}")
+                continue
+
+            minimum, maximum = bounds
+            if not minimum <= value <= maximum:
+                raise ValueError(f"{name} 須在 {minimum} 至 {maximum} 之間，收到 {value!r}")
+            self.params[name] = value
         self.execution = SwingWindow()
         self.daily = SwingWindow()
 
@@ -453,3 +472,4 @@ class Strategy:
         # [E1] [X3] [P1] 下一個可用 M1 開盤市價成交，止損及單一整筆止盈使用原價。
         return Open("long" if direction == 1 else "short", stop=stop.raw, target=target.raw,
                     indicators=snapshot, size_factor=params["size_factor"])
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
