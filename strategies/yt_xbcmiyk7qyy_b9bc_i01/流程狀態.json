@@ -7,8 +7,8 @@
  "source_file": "yt_xbcmiyk7qyy_b9bc_i01.md",
  "created": "2026-11-12T11:24:14+00:00",
  "state": "running",
- "state_note": "格式檢查、校驗通過，2114 筆成交",
- "last_step": "review",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -119,6 +119,75 @@
     "verify_record_sha256": "205812aaaafc2a814262ef8b637525d809daf959da02c41ba54769c6fb289287",
     "result_sha256": "74faa49d9761a9da1b130d28d60f3d51538e47bc4716cef73d6ae0948aa29021"
    }
+  },
+  {
+   "n": 6,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-08T06:44:12+00:00",
+   "finished": "2026-12-08T07:01:56+00:00",
+   "seconds": 1064.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "06-review-20261208-064412",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 950624,
+      "cached_input_tokens": 870400,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 30869,
+      "reasoning_output_tokens": 9338
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 653.0,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1129671,
+      "cached_input_tokens": 1034368,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 12086,
+      "reasoning_output_tokens": 2340
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 341.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2080295,
+    "cached_input_tokens": 1904768,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 42955,
+    "reasoning_output_tokens": 11678
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 994.8,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "2051384cdcf28e3f1957666a7cf4f767d4792a393c1f42dd3f1dfe756679ca50",
+    "code_sha256": "8fc4daab3ff413a2084f0b6f59475615ae7fec99c8b04805a327d334f3aa7fb3",
+    "params_sha256": "a1851102f3e9cb274dc09d0f033d848e22b833c6d8897b29ff67f456a9924a4d",
+    "verify_record_sha256": "205812aaaafc2a814262ef8b637525d809daf959da02c41ba54769c6fb289287",
+    "result_sha256": "d392a67d30e537bc799164edf723f89c061eddbde8510d4487522217721fda5d"
+   }
   }
  ],
  "lint": {
@@ -189,7 +258,60 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261208-064509.md",
+  "sample": "抽查-v1-20261208-064443.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "看跌吞沒與 EMA、RSI 空方條件成立，M1 開盤入場與跨午夜後首次觸及止盈的紀錄一致。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "當前開盤與前根收盤取整後相等仍符合看跌吞沒，空單在預期時點入場並按原止損價全平。"
+   },
+   {
+    "trade": "268",
+    "verdict": "符合",
+    "reason": "看漲吞沒與 EMA、RSI 多方條件成立，多單按賣價開盤入場，買價首次觸及原止盈時全平。"
+   },
+   {
+    "trade": "1161",
+    "verdict": "符合",
+    "reason": "多方入場組合成立，買價首次觸及止損的 M1 開盤未越過止損，按原定價全平。"
+   },
+   {
+    "trade": "1351",
+    "verdict": "符合",
+    "reason": "空方入場組合、固定倉位及止損止盈價一致，賣價首次觸及止損時按原定價全平。"
+   },
+   {
+    "trade": "2004",
+    "verdict": "符合",
+    "reason": "空方入場組合成立，持倉遇到反向訊號後續持，跨午夜後首次觸及原止盈時全平。"
+   },
+   {
+    "trade": "2114",
+    "verdict": "符合",
+    "reason": "空方入場組合與固定倉位成立，持倉全程未觸及止損或止盈，依引擎第 5 條按最後一根 M1 賣價收盤強平。"
+   }
+  ],
+  "overall": "7 筆樣本均符合各自適用的規則及引擎成交慣例。平台獨立重放逐序比對 2,114 筆入場及截止內可比的最終結算，首差為無。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "5dc0354cd955288531776cc7f4bd00a803f512e0121d4feaeb3df0af1808631b",
+   "returncode": 0,
+   "duration_s": 12.348,
+   "stdout_sha256": "d7f3e21bb1c29c74808ed6bc611388977246ad882985b68e119cc2242df1759f",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "verification_sizing": {
+   "mode": "fixed",
+   "lots": 0.01
+  }
+ },
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
@@ -203,11 +325,11 @@
   "plan": "p20261112-105922-627391",
   "title": "EMA+RSI+Engulfing 趋势跟随日内剥头皮策略"
  },
- "updated": "2026-12-08T06:44:12+00:00",
+ "updated": "2026-12-08T07:01:56+00:00",
  "queued_step": null,
  "resume_state": "review_mismatch",
  "resume_note": "7 筆不符合規則單",
- "running_step": "review",
+ "running_step": "freeze",
  "rerun_note": null,
  "auto_next_at": null,
  "manual_verify_range": null,
