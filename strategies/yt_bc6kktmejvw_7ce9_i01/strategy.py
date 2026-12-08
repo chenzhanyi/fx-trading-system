@@ -12,14 +12,15 @@ from fx.indicators import atr
 DEFAULTS = {
     "swing_side": 2,
     "range_period": 14,
-    "wide_ratio": 2,
+    "wide_ratio": 2.0,
     "narrow_ratio": 0.5,
     "wick_ratio": 0.6,
-    "stop_buffer": 1,
+    "stop_buffer": 1.0,
     "narrow_buffer": 2,
     "reward_risk": 2,
-    "size_factor": 1,
+    "size_factor": 1.0,
 }
+RANGES = {'swing_side': (1, 4), 'range_period': (8, 24), 'wide_ratio': (1.5, 3.0), 'narrow_ratio': (0.25, 0.75), 'wick_ratio': (0.55, 0.75), 'stop_buffer': (0.5, 1.5), 'narrow_buffer': (2, 4), 'reward_risk': (2, 3), 'size_factor': (0.5, 1.0)}
 
 # 基本信息所定的 EURUSD 每點價格。
 EURUSD_POINT = float("0.0001")
@@ -100,10 +101,24 @@ class Strategy:
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
         for name, value in params.items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
+            if name in RANGES:
+                lower, upper = RANGES[name]
+                integer_range = isinstance(lower, int) and isinstance(upper, int)
+                allowed_type = int if integer_range else (int, float)
+                if isinstance(value, bool) or not isinstance(value, allowed_type):
+                    raise ValueError(f"{name} 須為整數" if integer_range else f"{name} 須為數值")
+                if not lower <= value <= upper:
+                    raise ValueError(f"{name} 須介於 {lower} 和 {upper} 之間")
+            else:
+                default = DEFAULTS[name]
+                if isinstance(default, bool):
+                    valid_type = isinstance(value, bool)
+                else:
+                    valid_type = isinstance(value, (int, float)) and not isinstance(value, bool)
+                if not valid_type or value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
 
-        self.params = DEFAULTS.copy()
+        self.params = {**DEFAULTS, **params}
         self.daily_lookback = 2 * self.params["swing_side"] + 1
         self.hourly_lookback = max(self.params["range_period"] + 1, 2 + 1)
         self.last_daily_close = None
@@ -380,3 +395,4 @@ class Strategy:
         a = candle_at(-(2 + 1), times, ohlc, rounding)
         self.register_zone(rounding, a, previous, current, (highs, lows, closes))  # [D3] [D7]
         return instruction
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
