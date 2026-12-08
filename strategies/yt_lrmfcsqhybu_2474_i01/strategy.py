@@ -16,12 +16,13 @@ DEFAULTS = {
     "atr_period": 14,
     "zone_atr_tolerance": 0.5,
     "min_tests": 2,
-    "hammer_main_wick_ratio": 2,
-    "hammer_other_wick_ratio": 1,
-    "stop_atr_multiple": 1,
+    "hammer_main_wick_ratio": 2.0,
+    "hammer_other_wick_ratio": 1.0,
+    "stop_atr_multiple": 1.0,
     "target_risk_multiple": 1.4,
-    "base_size_fraction": 1,
+    "base_size_fraction": 1.0,
 }
+RANGES = {'daily_lookback': (126, 378), 'daily_pivot_span': (1, 4), 'entry_pivot_span': (1, 3), 'atr_period': (10, 21), 'zone_atr_tolerance': (0.25, 0.75), 'min_tests': (2, 4), 'hammer_main_wick_ratio': (1.5, 3.0), 'hammer_other_wick_ratio': (0.25, 1.25), 'stop_atr_multiple': (0.5, 1.5), 'target_risk_multiple': (1.1, 1.8), 'base_size_fraction': (0.5, 1.0)}
 
 POSITION_PRIORITY = ("flip", "origin", "countertrend")
 QUOTE_COLUMNS = (
@@ -356,12 +357,30 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if (isinstance(value, bool) or not isinstance(value, (int, float))
-                    or value != DEFAULTS[name]):
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]!r}，收到 {value!r}")
 
         self.params = dict(DEFAULTS)
+        for name, value in params.items():
+            default = DEFAULTS[name]
+            bounds = RANGES.get(name)
+            if isinstance(default, bool):
+                valid_type = isinstance(value, bool)
+            elif bounds is not None and all(isinstance(bound, int) for bound in bounds):
+                valid_type = isinstance(value, int) and not isinstance(value, bool)
+            else:
+                valid_type = isinstance(value, (int, float)) and not isinstance(value, bool)
+
+            if bounds is None:
+                if not valid_type or value != default:
+                    raise ValueError(f"{name} 固定為 {default!r}，收到 {value!r}")
+                continue
+
+            lower, upper = bounds
+            if not valid_type:
+                raise ValueError(f"{name} 的參數型別不合法，收到 {value!r}")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 須介於 {lower!r} 與 {upper!r}，收到 {value!r}")
+            self.params[name] = value
+
         daily_lookback = self.params["daily_lookback"]
         atr_period = self.params["atr_period"]
         h4_span = self.params["entry_pivot_span"]
@@ -688,3 +707,4 @@ class Strategy:
                 triggered, trigger = self.advance_formations(ctx, candle, previous)
                 return self.entry(ctx, candle, previous, triggered, trigger)
         return None
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
