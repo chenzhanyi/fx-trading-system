@@ -11,7 +11,7 @@
     ? GATE_STATUS_LABELS[status] : (status == null || status === "" ? "未知" : String(status));
 
   FX.LIFECYCLE_COLOR = {
-    sheet_only: "--faint", load_error: "--fault", mismatch: "--fault", unfrozen: "--accent", frozen: "--run",
+    sheet_only: "--faint", load_error: "--fault", mismatch: "--fault", unfrozen: "--seg-validate", frozen: "--run",
     historical: "--faint", pending_cohort: "--warn", redundant: "--idle", batch_cancelled: "--idle",
     undecided: "--warn", passed: "--ok", eliminated: "--idle", builtin: "--line-strong",
   };
@@ -127,21 +127,82 @@
         h("span.seg-key", { style: { background: `var(${FX.LIFECYCLE_COLOR[x.key]})` } }), x.label, h("span.n", null, fmtInt(x.n))))));
   }
 
-  function genPanel(g) {
-    if (!g.enabled) return FX.empty("策略生成沒有啟用");
-    const r = (n, label, level, title) => h("a.readout" + (n ? "" : ".dim"), { href: "#/gen", title },
-      h("div.v", null, fmtInt(n)), h("div.l", null, FX.dot(n ? level : "idle"), label));
-    return h("div", null,
-      g.paused ? h("a.ann.fault", { href: "#/gen", style: { marginBottom: "10px" } }, FX.dot("fault"),
-        h("div", null, h("b", null, "隊列已暫停"), h("span", null, g.pause_reason || "額度用盡；到策略生成頁點「恢復隊列」"))) : null,
-      h("div.readouts", null,
-        r(g.running, "運行中", "run", "正在調用 AI 的任務"),
-        r(g.queued, "排隊", "idle", `同時最多 ${g.max_parallel} 條在跑，其餘排隊`),
-        r(g.awaiting, "等裁定", "warn", `共 ${g.awaiting_questions} 題，其中必答 ${g.awaiting_required} 題`),
-        r(g.failed, "失敗／中斷", "fault", "可在詳情頁重跑那一步")),
-      h("p.small.muted", { style: { margin: "8px 0 0" } }, `共 ${g.total} 條任務；`,
-        g.awaiting ? `等裁定 ${g.awaiting} 條（${g.awaiting_questions} 題，其中必答 ${g.awaiting_required}）；` : "",
-        g.freezable ? `可凍結 ${g.freezable} 條；` : "", `已凍結 ${g.frozen} 條。`));
+  // 數字：主體等寬大字，單位小一號
+  const figure = (n, unit, cls) => h("span.ov-figure" + (cls ? "." + cls : ""), null,
+    h("b", null, n == null ? "—" : fmtInt(n)), unit ? h("small", null, unit) : null);
+  const pctText = (part, whole) => whole ? FX.num(part / whole * 100, 1) + "%" : "—";
+
+  // 主角卡：策略生成的產出（已凍結）＋任務狀態分佈
+  function heroCard(g, st) {
+    if (!g || !g.enabled) {
+      return h("section.ov-hero", null, h("div.ov-hero-main", null,
+        h("div.ov-hero-eyebrow", null, "策略庫"),
+        h("a.ov-hero-value", { href: "#/strategies" }, figure(st?.total, "份")),
+        h("div.ov-hero-caption", null, "策略生成沒有啟用；這裡顯示策略庫的總數")));
+    }
+    const total = Number(g.total) || 0, frozen = Number(g.frozen) || 0;
+    const share = total ? frozen / total : 0;
+    const states = Object.entries(g.by_state || {}).filter(([, n]) => n > 0).sort((x, y) => y[1] - x[1]);
+    const peak = states.length ? states[0][1] : 0;
+    return h("section.ov-hero", { "aria-label": "策略生成產出" },
+      h("div.ov-hero-main", null,
+        h("div.ov-hero-eyebrow", null, "策略生成 · 已凍結"),
+        h("a.ov-hero-value", { href: "#/gen", title: "打開策略生成" }, figure(frozen, "條")),
+        h("div.ov-hero-caption", null, `佔全部 ${fmtInt(total)} 條生成任務的 ${pctText(frozen, total)}`),
+        g.paused ? h("a.ov-hero-alert", { href: "#/gen" }, FX.dot("fault"),
+          h("span", null, h("b", null, "隊列已暫停"), " ", g.pause_reason || "額度用盡；到策略生成頁點「恢復隊列」")) : null,
+        h("div.ov-hero-minis", null,
+          h("div.ov-hero-mini", null, h("span.l", null, "生成任務"), figure(total, "條"),
+            h("span.s", null, g.by_state?.superseded ? `含 ${fmtInt(g.by_state.superseded)} 條已被新版取代` : "全部生成任務")),
+          h("div.ov-hero-mini", null, h("span.l", null, "可凍結"), figure(g.freezable || 0, "條"), h("span.s", null, "實現與抽查都已通過")))),
+      h("div.ov-hero-side", null,
+        h("div.ov-hero-side-head", null, h("span", null, "任務狀態"), h("span.s", null, `同時最多 ${fmtInt(g.max_parallel)} 條在跑`)),
+        states.length ? h("ul.ov-hero-states", null, states.map(([key, n]) => h("li", null,
+          h("span.k", null, FX.stateLabel(key)),
+          h("span.bar", { "aria-hidden": "true" }, h("i", { style: { width: Math.max(2, n / peak * 100) + "%" } })),
+          h("span.n", null, fmtInt(n))))) : h("p.ov-hero-empty", null, "還沒有生成任務"),
+        h("div.ov-hero-progress", { role: "img", "aria-label": `已凍結 ${fmtInt(frozen)} / ${fmtInt(total)}，${pctText(frozen, total)}` },
+          h("div.ov-hero-progress-head", null, h("span", null, "凍結進度"), h("span", null, `${fmtInt(frozen)} / ${fmtInt(total)} · ${pctText(frozen, total)}`)),
+          h("div.ov-hero-track", null, h("i", { style: { width: (share * 100) + "%" } })))));
+  }
+
+  // 右側 2×2 小數字卡
+  function statCards(g) {
+    if (!g || !g.enabled) return h("div.ov-stats", null, h("div.ov-stat.dim", null, h("span.l", null, "策略生成"), figure(null), h("span.s", null, "沒有啟用")));
+    const card = (label, n, unit, level, note, href, title) => h("a.ov-stat" + (n ? "." + level : ".dim"), { href, title },
+      h("span.l", null, FX.dot(n ? level : "idle"), label), figure(n || 0, unit), h("span.s", null, note));
+    const needs = g.needs_you ?? g.awaiting ?? 0;
+    return h("div.ov-stats", null,
+      card("等你決定", needs, "條", "warn",
+        g.awaiting ? `等裁定 ${fmtInt(g.awaiting)} 條（${fmtInt(g.awaiting_questions)} 題，其中必答 ${fmtInt(g.awaiting_required)}）` : "受阻、抽查不符或待裁定的任務",
+        "#/gen", "停下來等你處理的生成任務"),
+      card("失敗／中斷", g.failed, "條", "fault", "可在詳情頁重跑那一步", "#/gen", "可在詳情頁重跑那一步"),
+      card("運行中", g.running, "條", "run", `正在調用 AI · 上限 ${fmtInt(g.max_parallel)} 條`, "#/gen", "正在調用 AI 的任務"),
+      card("排隊", g.queued, "條", "idle", "空出位置後自動開始", "#/gen", `同時最多 ${g.max_parallel} 條在跑，其餘排隊`));
+  }
+
+  // 轉化漏斗：生成 → 凍結 → 送篩 → 通過；取不到的層不畫
+  const SCREENED_KEYS = ["passed", "eliminated", "undecided", "pending_cohort", "redundant", "batch_cancelled"];
+  function funnelPanel(g, st) {
+    const lc = Array.isArray(st?.lifecycle) ? st.lifecycle : [];
+    const lcn = (k) => { const x = lc.find((y) => y.key === k); return x ? Number(x.n) || 0 : null; };
+    const screened = lc.some((x) => SCREENED_KEYS.includes(x.key)) ? SCREENED_KEYS.reduce((a, k) => a + (lcn(k) || 0), 0) : null;
+    const layers = [
+      g?.enabled ? { label: "生成任務", n: g.total, href: "#/gen", note: "生成隊列全部任務" } : null,
+      g?.enabled ? { label: "已凍結", n: g.frozen, href: "#/gen", note: "生成隊列中已凍結" } : null,
+      screened == null ? null : { label: "已送篩", n: screened, href: "#/screen", note: "策略庫中有篩選定論" },
+      lcn("passed") == null ? null : { label: "篩選通過", n: lcn("passed"), href: "#/strategies?lifecycle=passed", note: "策略庫中篩選通過" },
+    ].filter((x) => x && x.n != null);
+    if (!layers.length) return h("p.small.muted", null, "還沒有可畫的轉化數據。");
+    const top = Math.max(...layers.map((x) => Number(x.n) || 0), 1);
+    return h("div.ov-funnel", null,
+      h("ol.ov-funnel-layers", null, layers.map((x, i) => h("li", null,
+        h("a.ov-funnel-bar", { href: x.href, title: x.note, style: { width: Math.max(18, (Number(x.n) || 0) / top * 100) + "%" } }, h("span", null, x.label)),
+        h("div.ov-funnel-num", null, figure(x.n),
+          h("span.s", null, i ? `環節轉化 ${pctText(Number(x.n) || 0, Number(layers[i - 1].n) || 0)}` : x.note))))),
+      layers.length > 1 ? h("div.ov-funnel-foot", null,
+        h("span", null, `${layers[0].label} → ${layers[layers.length - 1].label} `, h("b", null, pctText(Number(layers[layers.length - 1].n) || 0, Number(layers[0].n) || 0)))) : null,
+      h("p.ov-funnel-note", null, "生成與凍結按生成隊列計；送篩與通過按策略庫計（也包含不是生成來的策略），兩邊口徑不同，環節轉化只作參考。"));
   }
 
   function usagePanel(u) {
@@ -189,14 +250,14 @@
         stopped.length ? h("p.small.muted", { style: { margin: "4px 0 0" } }, "影子停在（", FX.tzLabel(), "）：", stopSummary) : null) : null;
       topContent.append(
         ...(networkNotice ? [networkNotice] : []),
-        h("div.overview-primary-grid", null,
-          h("section.panel.overview-data-panel", null, plate("歷史行情", ["#/data", "查看數據"]), dataPanel(o.data, o.segments)),
-          h("section.panel.overview-attention-panel", null, plate(o.attention.length ? `待處理事項 · ${o.attention.length} 項` : "待處理事項"), attentionPanel(o.attention || []))),
-        h("div.grid-2.overview-key-grid", null,
+        h("div.ov-top", null, heroCard(o.gen, o.strategies), statCards(o.gen)),
+        h("div.ov-row", null,
+          h("section.panel.overview-attention-panel", null, plate(o.attention.length ? `待處理事項 · ${o.attention.length} 項` : "待處理事項"), attentionPanel(o.attention || [])),
+          h("section.panel.ov-funnel-panel", null, plate("轉化漏斗", ["#/screen", "打開策略篩選"]), funnelPanel(o.gen, o.strategies)),
+          h("section.panel.overview-data-panel", null, plate("歷史行情", ["#/data", "查看數據"]), dataPanel(o.data, o.segments))),
+        h("div.ov-row.ov-row-2", null,
           h("section.panel", null, plate("策略庫", ["#/strategies", "打開策略庫"]), strategyPanel(o.strategies)),
-          h("div.overview-queue-stack", null,
-            h("section.panel", null, plate("生成隊列", ["#/gen", "打開策略生成"]), genPanel(o.gen)),
-            h("section.panel", null, plate("保留段與驗證段"), usagePanel(o.usage)))),
+          h("section.panel", null, plate("保留段與驗證段"), usagePanel(o.usage))),
       );
       lowerContent.append(
         h("section.panel.overview-section", null, plate("開發階段", ["#/system", "系統信息"]), track(o.roadmap)),
