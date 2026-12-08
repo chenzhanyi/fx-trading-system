@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_xbcmiyk7qyy_b9bc_i01.md",
  "created": "2026-11-12T11:24:14+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -188,6 +188,17 @@
     "verify_record_sha256": "205812aaaafc2a814262ef8b637525d809daf959da02c41ba54769c6fb289287",
     "result_sha256": "d392a67d30e537bc799164edf723f89c061eddbde8510d4487522217721fda5d"
    }
+  },
+  {
+   "n": 7,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-08T07:01:57+00:00",
+   "finished": "2026-12-08T07:01:57+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "07-freeze-20261208-070157"
   }
  ],
  "lint": {
@@ -325,11 +336,11 @@
   "plan": "p20261112-105922-627391",
   "title": "EMA+RSI+Engulfing 趋势跟随日内剥头皮策略"
  },
- "updated": "2026-12-08T07:01:56+00:00",
+ "updated": "2026-12-08T07:01:57+00:00",
  "queued_step": null,
  "resume_state": "review_mismatch",
  "resume_note": "7 筆不符合規則單",
- "running_step": "freeze",
+ "running_step": null,
  "rerun_note": null,
  "auto_next_at": null,
  "manual_verify_range": null,
