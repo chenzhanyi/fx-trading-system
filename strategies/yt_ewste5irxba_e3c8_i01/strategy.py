@@ -7,10 +7,8 @@ from fx.backtest.strategy import PlaceOrder
 
 
 DEFAULTS = {"fractal_side": 2, "stop_buffer": 0.1, "position_fraction": 1}
-RANGES = {"fractal_side": (2, 2), "stop_buffer": (0.1, 0.1), "position_fraction": (1, 1)}
+RANGES = {}
 POINT_PRICE = 0.01
-MINUTE_NS = int(np.timedelta64(1, "m") / np.timedelta64(1, "ns"))
-HOUR_NS = int(np.timedelta64(1, "h") / np.timedelta64(1, "ns"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,7 +35,7 @@ class Fractal:
         self.level = level
         self.level_r = level_r
         self.used = False
-        self.extreme_close = confirmed
+        self.extreme_close = None
 
 
 class Zone:
@@ -237,9 +235,11 @@ class Structure:
         for side, fractal in self.swings.items():
             if fractal is None:
                 continue
-            # [E3] 記錄該分形確認以來最靠外的收盤，供反向參考分形核對。
-            if side * bar.close_r > side * fractal.extreme_close.close_r:
-                fractal.extreme_close = bar
+            # [E3] 從確認後第一根開始，保存最靠外的收盤。
+            if bar.close_time > fractal.confirmed:
+                extreme = fractal.extreme_close
+                if extreme is None or side * bar.close_r > side * extreme.close_r:
+                    fractal.extreme_close = bar
             # [D3] 常規 BOS 只登記該分形的首次同向穿越。
             if not fractal.used and crosses(side, previous, bar, fractal):
                 fractal.used = True
@@ -357,17 +357,15 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數：{sorted(unknown)}")
-        values = {**DEFAULTS, **params}
-        for name, (lower, upper) in RANGES.items():
-            value = values[name]
+        for name, value in params.items():
+            fixed = DEFAULTS[name]
             if (isinstance(value, bool) or not isinstance(value, (int, float, np.integer, np.floating))
-                    or not lower <= value <= upper):
-                raise ValueError(f"{name} 固定為 {lower}")
-            values[name] = type(lower)(value)
-        self.stop_buffer = values["stop_buffer"]
-        self.position_fraction = values["position_fraction"]
-        self.h1 = Structure(values["fractal_side"])
-        self.m1 = Structure(values["fractal_side"])
+                    or value != fixed):
+                raise ValueError(f"{name} 固定為 {fixed}")
+        self.stop_buffer = DEFAULTS["stop_buffer"]
+        self.position_fraction = DEFAULTS["position_fraction"]
+        self.h1 = Structure(DEFAULTS["fractal_side"])
+        self.m1 = Structure(DEFAULTS["fractal_side"])
         self.candidate = None
 
     def start_candidate(self, bos, bar, previous):
@@ -377,12 +375,13 @@ class Strategy:
         direction = -bos
         broken = self.m1.swings[bos]
         reference = self.m1.swings[direction]
-        if (reference is None
-                or not broken.center.close_time < reference.center.close_time < bar.close_time
-                or direction * reference.extreme_close.close_r > direction * reference.level_r):
-            self.candidate = None
-        else:
-            self.candidate = Candidate(direction, broken, reference, bar, previous)
+        self.candidate = None
+        if reference is None or not broken.center.close_time < reference.center.close_time < bar.close_time:
+            return
+        extreme = reference.extreme_close
+        if extreme is not None and direction * extreme.close_r > direction * reference.level_r:
+            return
+        self.candidate = Candidate(direction, broken, reference, bar, previous)
 
     def mark_touch(self, candidate, bar, previous):
         # [F1] 空單只觸供應區。
@@ -445,8 +444,10 @@ class Strategy:
         snapshot_fractal(snapshot, "bos_fractal", candidate.broken, -direction)
         snapshot_fractal(snapshot, "reference", candidate.reference, direction)
         extreme = candidate.reference_extreme
-        snapshot["reference_extreme_time"] = time_text(extreme.close_time)
-        snapshot_price(snapshot, "reference_extreme", extreme.close, extreme.close_r)
+        snapshot["reference_has_post_confirmation_close"] = extreme is not None
+        if extreme is not None:
+            snapshot["reference_extreme_time"] = time_text(extreme.close_time)
+            snapshot_price(snapshot, "reference_extreme", extreme.close, extreme.close_r)
         snapshot_candle(snapshot, "touch_", touch.bar)
         snapshot_price(snapshot, "touch_low_prev", touch.previous.low, touch.previous.low_r)
         snapshot_price(snapshot, "touch_high_prev", touch.previous.high, touch.previous.high_r)
@@ -496,20 +497,9 @@ class Strategy:
         return order
 
     def on_bar(self, ctx):
-        # [D5] 初次有資料便按收盤順序更新。同時收盤的 H1 先於 M1。
-        now_ns = ctx.now.value
-        last_hour = self.h1.last
-        hours = ()
-        # H1 重採樣的相鄰收盤邊界間隔一小時。遇休市缺根就繼續等第一根新收盤。
-        if last_hour is None or now_ns >= last_hour.close_time + HOUR_NS:
-            hours = collect_bars(ctx, "H1", self.h1.window_size, last_hour)
-
-        last_minute = self.m1.last
-        minute_count = self.m1.window_size
-        if last_minute is not None and now_ns == last_minute.close_time + MINUTE_NS:
-            # 先前處理過的根已在分形窗口內，只需取這次剛收盤的一根。
-            minute_count = 1
-        minutes = collect_bars(ctx, "M1", minute_count, last_minute)
+        # [D5] 以實際可讀的收盤時間合併兩週期。同時收盤的 H1 先於 M1。
+        hours = collect_bars(ctx, "H1", self.h1.window_size, self.h1.last)
+        minutes = collect_bars(ctx, "M1", self.m1.window_size, self.m1.last)
 
         if not hours and len(minutes) == 1:
             return self.advance_minute(ctx, minutes[0])
