@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_2h5rypi6zyo_a708_i01.md",
  "created": "2026-12-04T13:11:00+00:00",
- "state": "review_unclear",
- "state_note": "1 筆成交算不出來，其中 1 筆因規則含糊：規則 D6：高週期初始化時，用第一根高週期 ATR 可用 K 線的 H、L 當種子上、下界。；抽查建議補完：校驗起點前的已收盤高週期 K 線用於暖機 D5 的 ATR，D6 至 D9 自開盤時間不早於校驗起點且 ATR 可用的第一根已收盤高週期 K 線開始，取該根 H、L 當種子上、下界，後續逐根推進結構。（成交 #1）",
- "last_step": "review",
+ "state": "cancelled",
+ "state_note": "已取消",
+ "last_step": "ruling",
  "steps": [
   {
    "n": 1,
@@ -670,6 +670,75 @@
     "verify_record_sha256": "11c6548edab51d69488dd36d7891a51bcf727c51eba011f492a182720161431f",
     "result_sha256": "2e563ecb72d6932e883069745cf7fd3d6170b319ffc8763a93e108b2b3695403"
    }
+  },
+  {
+   "n": 12,
+   "step": "ruling",
+   "label": "併入裁定",
+   "started": "2026-12-08T06:18:38+00:00",
+   "finished": "2026-12-08T06:18:42+00:00",
+   "seconds": 4.0,
+   "outcome": "cancelled",
+   "message": "已取消",
+   "log": "12-ruling-20261208-061838",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 17323,
+     "staged_sha256": "87c338d62d9dbf8b4a246ec2df9c6e8cb16108c695ec7cc11b85b1a025700f13",
+     "archive_sha256": "667f343a48b324d45c8583e30c135281773f078bd96caaf56b74868c1b4039e1",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261204-161238.md",
+     "staged_size_bytes": 1096,
+     "staged_sha256": "681d6c1fe2132a79b79b5dc7418f7646244581acc622d0324b5c050c5d4ae9d6",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-060711.md",
+     "staged_size_bytes": 927,
+     "staged_sha256": "e64dbcbb3e382258a9bbd2098480025db6a0bfcfaca750e65d33b93bc2f66df1",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-061838.md",
+     "staged_size_bytes": 927,
+     "staged_sha256": "e64dbcbb3e382258a9bbd2098480025db6a0bfcfaca750e65d33b93bc2f66df1",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "cancelled",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 2.4,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 2.4,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "b3ff3d793224c9945053e9e4097edf92486fd707e5cb3b8f74595c56052010d8",
+    "code_sha256": "2c85a2c406ac305f52ee449facfa187f97cdd2a39b8f861a40bc1d7187c9e65a",
+    "params_sha256": "03445eecffd93f1513956e652874e7271f023323e84d6bdd166b52bb4f5a44a7",
+    "verify_record_sha256": "11c6548edab51d69488dd36d7891a51bcf727c51eba011f492a182720161431f"
+   }
   }
  ],
  "lint": {
@@ -838,10 +907,10 @@
   "prepared_sha256": "87c338d62d9dbf8b4a246ec2df9c6e8cb16108c695ec7cc11b85b1a025700f13",
   "prepared_size_bytes": 17323
  },
- "updated": "2026-12-08T06:07:11+00:00",
+ "updated": "2026-12-08T06:18:42+00:00",
  "queued_step": null,
- "resume_state": "review_failed",
- "resume_note": "平台計算失敗：計算程序失敗；已取消排隊",
+ "resume_state": "review_unclear",
+ "resume_note": "1 筆成交算不出來，其中 1 筆因規則含糊：規則 D6：高週期初始化時，用第一根高週期 ATR 可用 K 線的 H、L 當種子上、下界。；抽查建議補完：校驗起點前的已收盤高週期 K 線用於暖機 D5 的 ATR，D6 至 D9 自開盤時間不早於校驗起點且 ATR 可用的第一根已收盤高週期 K 線開始，取該根 H、L 當種子上、下界，後續逐根推進結構。（成交 #1）；已取消排隊",
  "retry_plan_id": null,
  "running_step": null,
  "data_gap": null,
@@ -850,9 +919,10 @@
  "repair_pending_verify": false,
  "repair_pending_impl": false,
  "repair_verify_range": null,
- "pending_ruling": "裁定-20261204-161238.md",
- "pending_extra": "- D5、D7、D9：已有可交易主位且下一段回調已鎖定時，若高週期 ATR 因缺值正在重建，而一根行情完整的 K 線收盤越過待突破位，D7 要確認延續突破，D9 卻需要突破當根的 ATR 判斷是否合併回踩區。此時應立即更新為單一主位的回踩區，還是等 ATR 恢復後再接受下一次突破？\n- D5、E3、E4、E5：首底或首頂已固定後，若有一根判定週期 K 線的收盤價缺失，便無法檢查每根收盤是否都守住影線外沿，也無法判定該根是否越界。缺值時應清空型態，還是保留型態、略過缺值根，並在 ATR 恢復後繼續判定？",
+ "pending_ruling": "裁定-20261208-061838.md",
+ "pending_extra": "- 規則 D6：高週期初始化時，用第一根高週期 ATR 可用 K 線的 H、L 當種子上、下界。；抽查建議補完：校驗起點前的已收盤高週期 K 線用於暖機 D5 的 ATR，D6 至 D9 自開盤時間不早於校驗起點且 ATR 可用的第一根已收盤高週期 K 線開始，取該根 H、L 當種子上、下界，後續逐根推進結構。（成交 #1）",
  "impl_fill_used": true,
  "mismatch_rounds": 1,
- "auto_next_at": null
+ "auto_next_at": null,
+ "rule_fill_rounds": 2
 }
