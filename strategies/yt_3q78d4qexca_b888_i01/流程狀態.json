@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_3q78d4qexca_b888_i01.md",
  "created": "2026-11-16T10:01:40+00:00",
- "state": "impl_blocked",
- "state_note": "規則單有 3 處需要澄清",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題",
  "last_step": "impl",
  "steps": [
   {
@@ -578,13 +578,89 @@
     "params_sha256": "c78a7713a4f36448c887f627b16c541844d787db81afb71aed6af9e2cacbb8fd",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 11,
+   "step": "ruling",
+   "label": "併入裁定",
+   "started": "2026-12-08T04:35:14+00:00",
+   "finished": "2026-12-08T04:38:01+00:00",
+   "seconds": 167.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題",
+   "log": "11-ruling-20261208-043514",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 13278,
+     "staged_sha256": "dc32acfd69c4dec1a575053390ff9ce9aaa2cb401aebea575f495f07ff55e5c8",
+     "archive_sha256": "f7c5a614227a5ba80af78c3bc535f0a605aa3a9c80fe97ae40189ebc4141d7f4",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261122-190653.md",
+     "staged_size_bytes": 1208,
+     "staged_sha256": "7973cba6b5ba810f0aba148b86341fe5437d02502cb363f77c7c4e03b9668d3b",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261208-041300.md",
+     "staged_size_bytes": 1156,
+     "staged_sha256": "cc884b862cb017c721fc1a93b5ffba1d20be95cb7ad128fc8dcc6af39e8508df",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 288353,
+      "cached_input_tokens": 239616,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 7608,
+      "reasoning_output_tokens": 2609
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 166.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 288353,
+    "cached_input_tokens": 239616,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 7608,
+    "reasoning_output_tokens": 2609
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 166.6,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "b70d5c84882775d3b4b8dd4c205f8f80e70865131a46e685535afa8ebac21513",
+    "code_sha256": null,
+    "params_sha256": "05946049d97091b3addd6159a53c455b8bca40a97f8cf8e5c3f95a9319a375e3",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
   "ok": true,
   "errors": [],
-  "n_warnings": 0,
-  "warnings": [],
+  "n_warnings": 1,
+  "warnings": [
+   "規則單第 89 行（P1）：正文直接寫了數字「1%」；可調的數字應進參數表、正文用反引號引用參數名"
+  ],
   "open_questions": [],
   "question_levels": {},
   "has_code": false,
@@ -649,14 +725,12 @@
    "suffix": ".docx"
   }
  },
- "updated": "2026-11-22T19:32:41+00:00",
+ "updated": "2026-12-08T04:38:01+00:00",
  "queued_step": null,
- "resume_state": "error",
- "resume_note": "已從收件庫重新取得來源（含 COT 授權綁定）",
- "running_step": null,
- "gap_reasons": [
-  "策略必須用新一期 COT 多頭口數及實際公開時間確認加多；現有引擎無此資料接口，價格訊號不能等價替代。"
- ],
+ "resume_state": "impl_blocked",
+ "resume_note": "規則單有 3 處需要澄清",
+ "running_step": "impl",
+ "gap_reasons": [],
  "source_capture": {
   "kind": "inbox",
   "key": "3Q78D4qexCA:I01",
@@ -707,7 +781,10 @@
   "prepared_size_bytes": 13278
  },
  "rerun_note": null,
- "pending_ruling": "裁定-20261122-190653.md",
- "pending_extra": "- 環境問題：Bash 工具被拒絕（don't ask 模式），無法運行 `python -m fx strategy lint yt_3q78d4qexca_b888_i01` 與 `verify`；請恢復 Bash 權限或改由有權限的環境運行。\n- 引擎能力問題：規則單 D7/F1/F2 與任務的 COT 資料契約要求透過 `ctx.cot.as_of(...)` / `ctx.cot.history(...)` 取 change_long，並在策略類上宣告 `COT_REQUIREMENTS`。但 `src/fx/backtest/strategy.py` 的 `Context` 沒有 `cot` 屬性，任務說明列出的 lint 白名單 `ctx.` 後也不含 `cot`，照寫會被 lint 擋下；另外找不到 `as_of`、`history` 回傳格式的任何說明。請確認是否有已支援 ctx.cot 的引擎與 lint 版本，並提供其回傳物件的欄位用法（change_long、統計日期怎麼取）。",
- "impl_fill_used": true
+ "pending_ruling": "裁定-20261208-041300.md",
+ "pending_extra": "- Bash 工具被拒絕（don't ask 模式），lint 和 verify 都沒能運行。strategy.py 已寫好並對照規則單自查過，但沒有任何靜態檢查或回測結果。請有權限的人運行 `python -m fx strategy lint yt_3q78d4qexca_b888_i01` 和 `python -m fx strategy verify yt_3q78d4qexca_b888_i01 --start 2017-01-01 --end 2020-01-01`，再決定是否放行。\n- 規則單沒有交代掛單價是否取整：我提交的掛單價（h乙原值加 entry_buffer）保留原值，與止損、止盈一致。若應取整後再提交，需要改一行。\n- 規則單基本信息寫 1 點 = 0.0001，但參數表沒有點值這一項；我用模組常量 POINT=0.0001，lint 可能報字面數字警告。",
+ "impl_fill_used": true,
+ "rule_fill_rounds": 1,
+ "auto_next_at": null,
+ "data_gap": null
 }
