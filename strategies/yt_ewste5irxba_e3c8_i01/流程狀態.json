@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_ewste5irxba_e3c8_i01.md",
  "created": "2026-12-01T14:40:48+00:00",
- "state": "impl_blocked",
- "state_note": "規則單有 1 處需要澄清",
+ "state": "running",
+ "state_note": "規則單通過，沒有未決問題；舊實現（strategy.py、校驗記錄.json、抽查）是按舊規則單寫的，已封存到 .versions/superseded/11-ruling-20261208-120252，接下來重新寫實現",
  "last_step": "impl",
  "steps": [
   {
@@ -584,81 +584,98 @@
     "params_sha256": "10451da4e49da27875383f00f5d3289fa0f020b5b6a2e1f4562bd0c957282a26",
     "verify_record_sha256": "237430b8bf56680531da0e4a5d15e1768872f12aeb8536e3b7657994b16df427"
    }
+  },
+  {
+   "n": 11,
+   "step": "ruling",
+   "label": "併入裁定",
+   "started": "2026-12-08T12:02:52+00:00",
+   "finished": "2026-12-08T12:05:12+00:00",
+   "seconds": 140.0,
+   "outcome": "ok",
+   "message": "規則單通過，沒有未決問題；舊實現（strategy.py、校驗記錄.json、抽查）是按舊規則單寫的，已封存到 .versions/superseded/11-ruling-20261208-120252，接下來重新寫實現",
+   "log": "11-ruling-20261208-120252",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 6802,
+     "staged_sha256": "f0acfb73222fc7db2e41df1bd034ed0903dbf4c7cb4f2ee370011367abd2ff48",
+     "archive_sha256": "47ace18c46d48d0c28b635fcad3d7598862e514ef3863ccbd8d0f853cce3ce64",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261208-120057.md",
+     "staged_size_bytes": 743,
+     "staged_sha256": "8b591ceb9b4e3acf43104ad1b540f2af234a6d4bf758a15152164fe213859ec1",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 349789,
+      "cached_input_tokens": 306176,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 6076,
+      "reasoning_output_tokens": 2636
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 139.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 349789,
+    "cached_input_tokens": 306176,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 6076,
+    "reasoning_output_tokens": 2636
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 139.9,
+   "denials": 0,
+   "superseded": {
+    "dir": ".versions/superseded/11-ruling-20261208-120252",
+    "files": [
+     "strategy.py",
+     "校驗記錄.json",
+     "抽查"
+    ]
+   },
+   "artifact_fingerprints": {
+    "sheet_sha256": "50f1729b508796e2bc6a08eb0bf9437a5c8e44f957e474136a8a50fdda13726d",
+    "code_sha256": null,
+    "params_sha256": "eb09377b7eb6892301e7242abe1df592d210b0beb546554197c80435e5c9f538",
+    "verify_record_sha256": null
+   }
   }
  ],
  "lint": {
   "ok": true,
   "errors": [],
-  "n_warnings": 1,
-  "warnings": [
-   "strategy.py 第 11 行：DEFAULTS 之外出現字面數字 0.01；可調的數字應進參數表"
-  ],
+  "n_warnings": 0,
+  "warnings": [],
   "open_questions": [],
   "question_levels": {},
-  "has_code": true,
+  "has_code": false,
   "version": 1
  },
- "verify": {
-  "passed": false,
-  "n_trades": null,
-  "zero_trades": false,
-  "text": "  ✓ 規則正文沒有含糊詞\n  ✓ 規則正文的可調數字都用參數名\n  ✓ 規則正文反引號裡的名字都在參數表\n  ✓ 參數表每個參數都被規則或所需數據引用\n  ✓ 參數表格式（名稱、預設值、允許範圍、出處）\n  ✓ 所需數據（週期、回看根數）\n  ✓ 未決問題\n  ✓ 標〔AI補完〕的規則和參數都有補完記錄\n  ✓ 標〔用戶裁定〕的規則和參數都有裁定記錄\n  ✓ 來源材料\n  ✓ 狀態與凍結記錄一致\n  ✓ 全文不用 pip、point、小點、微點等別的點數單位（模板寫法規定第 11 條）\n  ✓ strategy.py 能解析，有 Strategy 類和 DEFAULTS\n  ✓ 規則編號與代碼標註一一對應\n  ✓ DEFAULTS 與參數表逐項相同\n  ✓ 不訪問以底線開頭的屬性\n  ✓ 不用禁用的內置函數\n  ✓ import 只用白名單\n  ✓ 不用系統時間和隨機數\n  ✓ 不讀寫文件\n  ✓ 只用系統 prompt 列出的 ctx 屬性\n\n凍結狀態：未凍結\n結論：不通過（1 個錯誤）\nlint 有 1 個錯誤，校驗沒有往下跑",
-  "checks": [],
-  "outcome": "failed"
- },
+ "verify": null,
  "blocked_issues": [
   "規則單「參數表」把 fractal_side、stop_buffer 和 position_fraction 都列為「固定」，但平台 lint 要求至少一個可調數字參數。需要裁定是保留全固定並由平台允許此策略通過，還是指定至少一個可調參數並在規則單寫明其允許上下限。"
  ],
- "review": {
-  "report": "抽查報告-20261208-081533.md",
-  "sample": "抽查-v1-20261208-081525.md",
-  "verdicts": [
-   {
-    "trade": "1",
-    "verdict": "不符合",
-    "reason": "D5、F3、E6 重放的首筆是 2017-01-03 03:28 做空 1157.36（4.34 手），平台首筆卻是 2017-01-04 20:49 做多 1163.9795（4.16 手）。"
-   },
-   {
-    "trade": "2",
-    "verdict": "符合",
-    "reason": "向下破位後觸及有效 H1 需求區再向上轉向，16:23 以 1173.1815 成交 4.26 手，同根以 1172.9495 止損。"
-   },
-   {
-    "trade": "22",
-    "verdict": "符合",
-    "reason": "09:33 的多單信號及 H1 需求區過濾成立，14:37 首次觸價以 1210.6505 成交 3.08 手，同根以 1210.3875 止損。"
-   },
-   {
-    "trade": "163",
-    "verdict": "符合",
-    "reason": "空單通過 H1 供應區過濾，14:33 開盤觸發後按限價 1281.5555 成交 1.03 手，同根以 1281.7855 止損。"
-   },
-   {
-    "trade": "172",
-    "verdict": "符合",
-    "reason": "多單參考分形嚴格成立，觸及有效 H1 需求區才轉向，12:38 以 1263.223 成交 0.55 手，12:44 以 1264.3005 止盈。"
-   },
-   {
-    "trade": "236",
-    "verdict": "符合",
-    "reason": "空單通過 H1 供應區過濾並替換舊單，12:33 以 1274.115 成交 0.48 手，次根以固定目標 1273.454 止盈。"
-   },
-   {
-    "trade": "704",
-    "verdict": "符合",
-    "reason": "多單以 1317.4395 成交 0.01 手，13:40 同根觸及止損和止盈，依引擎慣例以 1317.2105 止損全平。"
-   }
-  ],
-  "overall": "七筆中六筆符合，一筆不符合。首筆在暖機狀態延續後的成交時間與方向出現首差，其餘六筆的逐筆條件及按平台成交索引核對的倉位均相符。",
-  "calculation": {
-   "state": "ok",
-   "sha256": "b4c5baa8f2706bc6d0ff41aa13cefd739445a5a065876a0afb337679faeb1d54",
-   "returncode": 0,
-   "duration_s": 3.606,
-   "stdout_sha256": "151b0143ebe8fcd45c83f88daaa3fa1686128e340613455a4b2ec1f4d5f2d072",
-   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-  }
- },
+ "review": null,
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -708,12 +725,20 @@
   "prepared_sha256": "f0acfb73222fc7db2e41df1bd034ed0903dbf4c7cb4f2ee370011367abd2ff48",
   "prepared_size_bytes": 6802
  },
- "updated": "2026-12-08T12:00:57+00:00",
+ "updated": "2026-12-08T12:05:12+00:00",
  "queued_step": null,
- "resume_state": "interrupted",
- "resume_note": "平台重啟時這一步還在排隊中，已中斷；可從「寫實現」重跑",
- "running_step": null,
+ "resume_state": "impl_blocked",
+ "resume_note": "規則單有 1 處需要澄清",
+ "running_step": "impl",
  "rerun_note": null,
  "mismatch_rounds": 2,
- "auto_next_at": null
+ "auto_next_at": null,
+ "pending_ruling": "裁定-20261208-120057.md",
+ "pending_extra": "- 規則單「參數表」把 fractal_side、stop_buffer 和 position_fraction 都列為「固定」，但平台 lint 要求至少一個可調數字參數。需要裁定是保留全固定並由平台允許此策略通過，還是指定至少一個可調參數並在規則單寫明其允許上下限。",
+ "rule_fill_rounds": 1,
+ "repair_pending_verify": false,
+ "repair_pending_impl": false,
+ "repair_verify_range": null,
+ "data_gap": null,
+ "gap_reasons": []
 }
