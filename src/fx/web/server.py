@@ -97,6 +97,7 @@ class Server(ThreadingHTTPServer):
         self._quiesce_token = self.admission_gate.owner_token()
         self._admission_closed = self._quiesce_token is not None
         self.inbox = None
+        self.inbox_drop = None
         from ..shadow.workstations import Workstations
         self.shadow_workers = Workstations()
         from .optimize_manager import Optimizer
@@ -365,6 +366,8 @@ class Server(ThreadingHTTPServer):
         optimizer = Thread(target=self.optimizer.close, daemon=True, name="optimizer-shutdown")
         prewarm.start()
         optimizer.start()
+        if self.inbox_drop is not None:
+            self.inbox_drop.shutdown()
         try:
             if self.inbox is None:
                 self.screen_jobs.shutdown()
@@ -1016,6 +1019,9 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET":
                 if path == "/api/inbox/summary":
                     return 200, inbox.summary()
+                if path == "/api/inbox/drop":
+                    drop = self.server.inbox_drop
+                    return 200, (drop.status() if drop is not None else {"enabled": False})
                 if path == "/api/inbox":
                     payload = inbox.list()
                     for idea in payload.get("ideas", []):
@@ -1761,6 +1767,16 @@ def serve(port: int = DEFAULT_PORT) -> None:
     auto_screen = (config.settings().get("console") or {}).get("auto_screen") is True
     srv = make_server(port, workstation_checks=True, auto_enroll=True, auto_screen=auto_screen, inbox_opts={"directory": ROOT / "收件",
                                       "plan_path": ROOT / ".cache" / "inbox" / "轉換計劃.json"})
+    drop_cfg = (config.settings().get("inbox") or {}).get("drop") or {}
+    if srv.inbox is not None and drop_cfg.get("enabled", True) and drop_cfg.get("dir"):
+        from ..inbox.drop import DropIntake
+        srv.inbox_drop = DropIntake(srv.inbox, Path(str(drop_cfg["dir"])).expanduser(),
+                                    log_path=ROOT / ".cache" / "inbox" / "投遞日誌.jsonl",
+                                    subdir=str(drop_cfg.get("subdir") or "視頻md"),
+                                    settle_s=float(drop_cfg.get("settle_seconds", 10)),
+                                    interval_s=float(drop_cfg.get("interval_seconds", 30)),
+                                    auto_plan=drop_cfg.get("auto_plan", True) is True,
+                                    should_run=lambda: not srv._admission_closed)
     from ..operations.batches import BatchOperations, ConsoleBatchScheduler
     scripts_dir = str(ROOT / "scripts")
     if scripts_dir not in sys.path:

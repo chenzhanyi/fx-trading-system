@@ -1,0 +1,278 @@
+"""投遞資料夾自動導入：把放進投遞處的交接包搬進 `收件/`，再自動掃描並把新想法排進生成計劃。
+
+每一輪（控制台背景執行緒定時呼叫 `process_once`）：
+1. 列出投遞處第一層的普通檔（跳過隱藏檔、Word 的 ~$ 鎖檔、子目錄、符號連結）。不認識的副檔名不動，只記一次。
+2. 檔案要「寫完」才處理：大小和修改時間連續兩輪一樣，且修改時間離現在至少 settle_s 秒。
+3. 取文字算內容指紋；與收件索引裡已有的檔相同 ⟹ 是重複，直接刪投遞處原檔並記錄。
+4. 否則複製到 `收件/視頻md/投遞-YYYY-MM-DD/`：先寫隱藏的暫存檔、落盤、核對 sha256 與原檔相同，再改成正式檔名；
+   核對前後原檔都沒被改過，才刪投遞處原檔。任何一步不對就保留原檔（暫存檔清掉），下輪再試，最多 3 次。
+5. 本輪有新檔進收件 ⟹ 重新掃描；新檔裡可生成、未導入、沒標「不做」的想法自動追加進收件生成計劃。
+
+收件裡的檔一律不刪（導入時要按原檔核對指紋）；只刪投遞處的原檔。處理日誌逐行寫 JSON（`log_path`）。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import sys
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import scan
+
+MAX_ATTEMPTS = 3
+LOG_KEEP = 2000                       # 日誌超過這麼多行就只留最近的
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def sha256_file(p: Path) -> str:
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _stamp(st) -> tuple:
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+
+
+class DropIntake:
+    def __init__(self, inbox, drop_dir: Path, *, log_path: Path, subdir: str = "視頻md",
+                 settle_s: float = 10.0, interval_s: float = 30.0, auto_plan: bool = True,
+                 clock=time.time, start_thread: bool = True, copy=shutil.copyfile, should_run=None):
+        self.inbox = inbox
+        self.drop_dir = Path(drop_dir).expanduser()
+        self.dest_root = Path(inbox.directory) / subdir
+        self.log_path = Path(log_path)
+        self.settle_s = float(settle_s)
+        self.auto_plan = bool(auto_plan)
+        self.clock = clock
+        self._copy = copy
+        self._should_run = should_run or (lambda: True)   # 控制台靜止（準備重啟）時暫停搬移與排計劃
+        self._lock = threading.Lock()
+        self._seen: dict[str, tuple] = {}            # 名稱 → 上一輪看到的 (size, mtime_ns)
+        self._attempts: dict[tuple, int] = {}         # (名稱, size, mtime_ns) → 失敗次數
+        self._ignored: set[str] = set()               # 已記過「不認識」的檔名
+        self._pending_scan = False
+        self._pending_rels: set[str] = set()          # 搬進來但還沒排進計劃的檔（相對收件）
+        self.last_run: str | None = None
+        self.last_error: str | None = None
+        self._stop = threading.Event()
+        self._thread = None
+        try:
+            self.drop_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            self.last_error = f"建立投遞資料夾失敗：{exc}"
+        if start_thread:
+            self._thread = threading.Thread(target=self._loop, args=(interval_s,), daemon=True, name="inbox-drop")
+            self._thread.start()
+
+    # ── 執行緒 ───────────────────────────────────────────
+    def _loop(self, interval_s):
+        while not self._stop.wait(interval_s):
+            try:
+                self.process_once()
+            except Exception as exc:                          # noqa: BLE001 - 背景循環不能死
+                self.last_error = f"{type(exc).__name__}: {exc}"
+                sys.stderr.write(f"投遞資料夾處理出錯：{self.last_error}\n")
+
+    def shutdown(self):
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=30)
+
+    # ── 日誌 ────────────────────────────────────────────
+    def _log(self, action: str, **fields):
+        row = {"at": _now_iso(), "action": action, **fields}
+        try:
+            self.log_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.log_path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        except OSError as exc:
+            self.last_error = f"寫處理日誌失敗：{exc}"
+        return row
+
+    def recent(self, n: int = 30) -> list[dict]:
+        try:
+            lines = self.log_path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return []
+        if len(lines) > LOG_KEEP:
+            try:
+                tmp = self.log_path.with_name(self.log_path.name + ".tmp")
+                tmp.write_text("\n".join(lines[-LOG_KEEP:]) + "\n", encoding="utf-8")
+                os.replace(tmp, self.log_path)
+            except OSError:
+                pass
+        out = []
+        for line in reversed(lines[-max(n * 3, n):]):
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                continue
+            if len(out) >= n:
+                break
+        return out
+
+    def status(self) -> dict:
+        return {"drop_dir": str(self.drop_dir), "dest_dir": str(self.dest_root), "auto_plan": self.auto_plan,
+                "last_run": self.last_run, "last_error": self.last_error, "recent": self.recent()}
+
+    # ── 一輪 ────────────────────────────────────────────
+    def process_once(self) -> dict:
+        if not self._should_run():
+            return {"moved": [], "duplicates": [], "paused": True}
+        with self._lock:
+            return self._process()
+
+    def _known_shas(self) -> set[str]:
+        index = getattr(self.inbox, "_index", None) or {}
+        return {f.get("sha") for f in index.get("files", []) if f.get("sha")}
+
+    def _process(self) -> dict:
+        moved, dups = [], []
+        try:
+            self.drop_dir.mkdir(parents=True, exist_ok=True)
+            entries = sorted(os.scandir(self.drop_dir), key=lambda e: e.name)
+        except OSError as exc:
+            self.last_error = f"讀不到投遞資料夾：{exc}"
+            return {"moved": moved, "duplicates": dups}
+        now = self.clock()
+        present = set()
+        known = None
+        for e in entries:
+            name = e.name
+            if name.startswith((".", "~$")) or e.is_symlink() or not e.is_file(follow_symlinks=False):
+                continue
+            present.add(name)
+            if not name.lower().endswith(scan.SUFFIXES):
+                if name not in self._ignored:
+                    self._ignored.add(name)
+                    self._log("ignored", file=name, reason="不是 Word、Markdown 或純文字檔，留在投遞處不動")
+                continue
+            try:
+                st = e.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            sig = (st.st_size, st.st_mtime_ns)
+            prev, self._seen[name] = self._seen.get(name), sig
+            if prev != sig or now - st.st_mtime_ns / 1e9 < self.settle_s:
+                continue                                     # 還在寫，或剛寫完不久
+            tries_key = (name, *sig)
+            if self._attempts.get(tries_key, 0) >= MAX_ATTEMPTS:
+                continue
+            if known is None:
+                known = self._known_shas()
+            res = self._handle(Path(e.path), st, known)
+            if res is None:
+                n = self._attempts[tries_key] = self._attempts.get(tries_key, 0) + 1
+                if n >= MAX_ATTEMPTS:
+                    self._log("gave_up", file=name, reason=f"連續 {n} 次沒能安全搬入，原檔留在投遞處")
+            elif res["action"] == "duplicate":
+                dups.append(res)
+            else:
+                moved.append(res)
+                known.add(res.get("sha") or "")
+        for name in set(self._seen) - present:
+            self._seen.pop(name, None)
+        self._ignored &= present
+        if moved:
+            self._pending_scan = True
+            self._pending_rels.update(m["rel"] for m in moved)
+        out = {"moved": moved, "duplicates": dups}
+        if self._pending_scan:
+            out.update(self._scan_and_plan())
+        self.last_run = _now_iso()
+        return out
+
+    def _handle(self, src: Path, st, known: set[str]) -> dict | None:
+        name = src.name
+        rec = scan.parse_file(src)
+        text_sha = rec.get("sha")
+        if text_sha and text_sha in known:
+            try:
+                if _stamp(src.stat()) != _stamp(st):
+                    return None
+                src.unlink()
+            except OSError as exc:
+                self._log("error", file=name, reason=f"重複檔刪除失敗：{exc}")
+                return None
+            return self._log("duplicate", file=name, sha=text_sha, deleted=str(src),
+                             reason="內容與收件裡已有的檔相同，刪除投遞處原檔")
+        dest_dir = self.dest_root / ("投遞-" + datetime.fromtimestamp(self.clock()).strftime("%Y-%m-%d"))
+        part = None
+        try:
+            raw_sha = sha256_file(src)
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            target = dest_dir / name
+            stem, suffix, k = target.stem, target.suffix, 2
+            while target.exists():
+                if target.is_file() and sha256_file(target) == raw_sha:
+                    break                                    # 上一輪複製好了但沒刪成原檔
+                target = dest_dir / f"{stem} ({k}){suffix}"
+                k += 1
+            if not target.exists():
+                part = dest_dir / f".{target.name}.part"
+                self._copy(src, part)
+                with open(part, "rb") as f:
+                    os.fsync(f.fileno())
+                copy_sha = sha256_file(part)
+                if copy_sha != raw_sha:
+                    self._log("verify_failed", file=name, reason="複製後校驗不一致，保留投遞處原檔",
+                              expected=raw_sha, got=copy_sha)
+                    return None
+                os.replace(part, target)
+                part = None
+            if _stamp(src.stat()) != _stamp(st) or sha256_file(src) != raw_sha:
+                self._log("changed", file=name, reason="複製期間原檔被改動，保留原檔下輪再搬")
+                return None
+            src.unlink()
+        except OSError as exc:
+            self._log("error", file=name, reason=f"搬移失敗，保留投遞處原檔：{exc}")
+            return None
+        finally:
+            if part is not None:
+                try:
+                    part.unlink()
+                except OSError:
+                    pass
+        rel = str(target.relative_to(Path(self.inbox.directory).parent))   # 與掃描索引的 path 同一口徑
+        return self._log("moved", file=name, to=str(target), rel=rel, raw_sha256=raw_sha, sha=text_sha,
+                         deleted=str(src), reason="已複製並校驗一致，刪除投遞處原檔")
+
+    def _scan_and_plan(self) -> dict:
+        from .plan import PlanError
+        try:
+            listing = self.inbox.rescan()
+        except PlanError as exc:
+            self._log("scan_deferred", reason=f"掃描暫時不能進行（{exc.message}），下輪再試")
+            return {"scanned": False}
+        self._pending_scan = False
+        rels, self._pending_rels = self._pending_rels, set()
+        paths = {i.get("key"): i.get("path") for i in (getattr(self.inbox, "_index", None) or {}).get("ideas", [])}
+        rows = [r for r in listing.get("ideas", []) if paths.get(r.get("key")) in rels]
+        keys = [r["key"] for r in rows if r.get("generation_eligible") and not r.get("code")
+                and r.get("mark") != "skip"]
+        skipped = [{"key": r["key"], "why": ("已導入" if r.get("code") else "標記不做" if r.get("mark") == "skip"
+                                             else (r.get("dependency") or {}).get("label") or "暫不可生成")}
+                   for r in rows if r["key"] not in keys]
+        self._log("scanned", files=sorted(rels), ideas=len(rows), eligible=keys, skipped=skipped,
+                  reason="新檔已進收件，重新掃描")
+        if not keys or not self.auto_plan:
+            return {"scanned": True, "planned": None}
+        try:
+            res = self.inbox.plan.enqueue(keys)
+        except Exception as exc:                              # noqa: BLE001 - 記下來，不讓背景循環停
+            self._log("plan_failed", keys=keys, reason=f"排進生成計劃失敗：{exc}")
+            return {"scanned": True, "planned": None}
+        self._log("planned", keys=res["added"], blocked=res["blocked"], plan=res["plan"], created=res["created"],
+                  reason=("新建生成計劃" if res["created"] else "追加進進行中的生成計劃"))
+        return {"scanned": True, "planned": res}

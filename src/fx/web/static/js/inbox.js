@@ -83,7 +83,8 @@
     const planBox = h("div");
     const catalog = h("section.panel.inbox-catalog");
     const preview = h("dialog.inbox-dialog", { "aria-label": "策略想法詳情" });
-    main.append(heading, summary, h("div.toolbar.inbox-scan", null, scanButton, scanStatus, toolLine), notice, planBox, catalog, preview);
+    const dropBox = h("div");
+    main.append(heading, summary, h("div.toolbar.inbox-scan", null, scanButton, scanStatus, toolLine), notice, planBox, dropBox, catalog, preview);
 
     const search = h("input", { type: "search", placeholder: "搜尋想法、影片或標籤", "aria-label": "搜尋想法" });
     const type = options({ all: "全部類型", ...TYPES }, "all", "想法類型");
@@ -434,6 +435,48 @@
         shortlist.length ? h("p.small.muted", null, `${shortlist.length} 個已凍結並列入待篩選`) : null));
     }
 
+    const DROP_ACTIONS = {
+      moved: "已搬入收件", duplicate: "與收件已有檔重複，已刪除", ignored: "不認識的格式，未動",
+      verify_failed: "複製後核對不一致，保留原檔", changed: "檔案仍在變動，稍後再搬", error: "搬移失敗，保留原檔",
+      gave_up: "多次未能搬入，已停止重試", scanned: "已重新掃描收件", scan_deferred: "收件正在掃描，稍後再掃",
+      planned: "已排進轉換計劃", plan_failed: "排進轉換計劃失敗",
+    };
+    function dropDetail(row) {
+      if (row.action === "moved") return `→ ${row.rel || row.to}`;
+      if (row.action === "scanned") {
+        const skipped = (row.skipped || []).map((x) => `${x.key}（${x.why}）`).join("、");
+        return `${row.ideas || 0} 個想法，${(row.eligible || []).length} 個可轉換${skipped ? `；未排入：${skipped}` : ""}`;
+      }
+      if (row.action === "planned") return `${(row.keys || []).length} 個想法${row.created ? "（新建計劃）" : ""}` +
+        ((row.blocked || []).length ? `；${row.blocked.length} 個暫不可生成` : "");
+      return row.reason || "";
+    }
+    let renderedDrop = "", lastDropScan = null;
+    async function refreshDrop() {
+      const drop = await FX.get("/api/inbox/drop");
+      if (!alive) return;
+      const signature = JSON.stringify(drop);
+      if (signature === renderedDrop) return;
+      renderedDrop = signature;
+      if (drop.enabled === false) { FX.clear(dropBox); return; }
+      const recent = drop.recent || [];
+      const scan = recent.find((row) => row.action === "scanned");
+      if (scan && lastDropScan !== null && scan.at !== lastDropScan) refreshCatalog().catch(() => {});
+      if (scan) lastDropScan = scan.at; else if (lastDropScan === null) lastDropScan = "";
+      const rows = recent.slice(0, 15).map((row) => h("tr", null, h("td.small.mono", null, FX.fmtTime(row.at)),
+        h("td", null, row.file || "—"), h("td", null, DROP_ACTIONS[row.action] || row.action),
+        h("td.small.muted", null, dropDetail(row))));
+      FX.fill(dropBox, h("section.panel.inbox-drop", null,
+        h("details", { open: dropBox.querySelector("details")?.open },
+          h("summary", null, "自動導入", h("span.small.muted", null, ` · 投遞資料夾 ${drop.drop_dir}`)),
+          h("p.small.muted", null, "把交接包（Word、Markdown、純文字）放進投遞資料夾，會自動搬進收件、刪掉投遞處的原檔，" +
+            "重新整理清單，並把能轉換的新想法排進轉換計劃。"),
+          drop.last_error ? FX.errorBox(drop.last_error) : null,
+          rows.length ? h("div.table-wrap", null, h("table.grid", null,
+            h("thead", null, h("tr", null, ["時間", "檔案", "處理", "說明"].map((label) => h("th", null, label)))),
+            h("tbody", null, rows))) : h("p.small.muted", null, "還沒有處理紀錄。"))));
+    }
+
     let renderedPlan = "", pollCount = 0;
     loadGen().catch(() => {});
     async function refreshPlan() {
@@ -442,6 +485,7 @@
       if (!alive) return;
       configure.disabled = !convertibleKeys().length || Boolean(plan.plan);
       if (++pollCount % 5 === 0) loadGen().catch(() => {});
+      if (pollCount % 3 === 1) refreshDrop().catch(() => {});
       if (wasActive && !plan.plan) await refreshCatalog();
       const signature = JSON.stringify(plan);
       if (signature !== renderedPlan) {

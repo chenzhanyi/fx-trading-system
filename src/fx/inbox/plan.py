@@ -330,6 +330,44 @@ class PlanManager:
             self.tick()
             return {"ok": True, "plan": self._view(plan), "dropped": dropped}
 
+    def enqueue(self, keys) -> dict:
+        """投遞自動導入用：新想法追加進進行中（運行或暫停）的計劃；沒有就按預設設定建一個。
+
+        依賴未接入數據（COT 等）的想法不追加、只回報；不因單個想法擋下整批。
+        """
+        keys = [k for k in dict.fromkeys(keys or []) if isinstance(k, str)]
+        if not keys:
+            return {"added": [], "blocked": [], "plan": None, "created": False}
+        with self._lock:
+            ok, blocked, errors = [], [], {}
+            for key in keys:
+                try:
+                    dep = self._dependency(self.source(key))
+                except Exception as exc:
+                    errors[key] = f"讀取策略來源失敗：{exc}"
+                    continue
+                (blocked if dep.get("blocked") else ok).append(key)
+            if errors:
+                ok += list(errors)  # 進計劃後按現行流程記為失敗並留原因
+            if not ok:
+                return {"added": [], "blocked": blocked, "plan": None, "created": False}
+            cur = self.data.get("active")
+            if cur and cur["state"] in ("running", "paused"):
+                n = len(cur["items"])
+                self._append_items(cur, ok)
+                added = [it["key"] for it in cur["items"][n:]]
+                for it in cur["items"][n:]:
+                    if it["status"] == "pending" and it["key"] in errors:
+                        self._dispatch_failed(it, errors[it["key"]])
+                self._save()
+                plan_id, created = cur["id"], False
+            else:
+                res = self.create(ok, {})
+                plan_id, created = res["plan"]["id"], True
+                added = ok
+        self.tick()
+        return {"added": added, "blocked": blocked, "plan": plan_id, "created": created}
+
     def _append_items(self, plan, keys):
         rec = self.store.read()["ideas"]
         have = {it["key"] for it in plan["items"]}

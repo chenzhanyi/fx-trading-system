@@ -42,6 +42,19 @@ backtest:
 console:
   auto_screen: true           # 首次啟動的預設；「篩選任務」頁會保存之後的開關選擇
 
+# 收件投遞：把交接包（.md/.docx/.txt）放進投遞資料夾，控制台每隔 interval_seconds 秒檢查一次：
+# 檔案大小與修改時間穩定 settle_seconds 秒後，複製到 收件/<subdir>/投遞-日期/、校驗 sha256 一致才刪投遞處原檔；
+# 內容與收件已有檔相同的直接刪原檔。搬完自動重新掃描，新想法（可生成、未標「不做」）追加進收件生成計劃。
+# 處理日誌：.cache/inbox/投遞日誌.jsonl。改這裡要重啟控制台。
+inbox:
+  drop:
+    enabled: true
+    dir: ~/Downloads/外匯收件投遞
+    subdir: 視頻md
+    settle_seconds: 10
+    interval_seconds: 30
+    auto_plan: true
+
 # 批量篩選（python -m fx screen）。門檻在看任何策略的篩選結果之前定下（2026-11-10），之後不得按結果回頭調。
 # 五道門依次是：筆數、基準為正、成本壓力、參數鄰域、驗證段；之後在通過的策略之間按品種查相關性。
 # 「每筆期望（點）」= 每筆成交按手數加權的點數取平均：一筆的點數 × 實際開倉手數 ÷ screen.lots
