@@ -16,6 +16,7 @@ DEFAULTS = {
     "stop_buffer": 0.1,
     "reward_risk": 1.5,
 }
+RANGES = {'ema_period': (150, 250), 'donchian_period': (15, 30), 'pullback_lookback': (12, 30), 'stop_buffer': (0.1, 2.0), 'reward_risk': (1.2, 2.0)}
 
 POINT_PRICE = float("0.01")  # [S3] XAUUSD 每點的美元報價變動
 
@@ -66,19 +67,36 @@ class Strategy:
     title = "唐奇安通道折價回調突破"
 
     def __init__(self, **params):
+        resolved = DEFAULTS.copy()
+        integer_types = (int, np.integer)
+        numeric_types = (int, float, np.integer, np.floating)
         for name, value in params.items():
             if name not in DEFAULTS:
                 raise ValueError(f"未知參數 {name}")
-            if not isinstance(value, (int, float, np.integer, np.floating)) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
+            if name not in RANGES:
+                default = DEFAULTS[name]
+                fixed_types = bool if isinstance(default, bool) else numeric_types
+                if not isinstance(value, fixed_types) or value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
 
-        self.signal_interval = np.timedelta64(DEFAULTS["signal_minutes"], "m")
-        self.half_interval = np.timedelta64(DEFAULTS["signal_minutes"] // 2, "m")
-        self.ema_period = DEFAULTS["ema_period"]
-        self.donchian_period = DEFAULTS["donchian_period"]
-        self.pullback_lookback = DEFAULTS["pullback_lookback"]
-        self.stop_buffer = DEFAULTS["stop_buffer"]
-        self.reward_risk = DEFAULTS["reward_risk"]
+            low, high = RANGES[name]
+            integer_range = isinstance(low, int) and isinstance(high, int)
+            allowed_types = integer_types if integer_range else numeric_types
+            if isinstance(value, (bool, np.timedelta64)) or not isinstance(value, allowed_types):
+                expected = "整數" if integer_range else "數值"
+                raise ValueError(f"{name} 必須是{expected}")
+            if not low <= value <= high:
+                raise ValueError(f"{name} 必須介於 {low} 和 {high} 之間")
+            resolved[name] = int(value) if integer_range else float(value)
+
+        self.signal_interval = np.timedelta64(resolved["signal_minutes"], "m")
+        self.half_interval = np.timedelta64(resolved["signal_minutes"] // 2, "m")
+        self.ema_period = resolved["ema_period"]
+        self.donchian_period = resolved["donchian_period"]
+        self.pullback_lookback = resolved["pullback_lookback"]
+        self.stop_buffer = resolved["stop_buffer"]
+        self.reward_risk = resolved["reward_risk"]
         self.alpha = 2 / (self.ema_period + 1)
         self.history_started = False
         self.last_group_end = None
