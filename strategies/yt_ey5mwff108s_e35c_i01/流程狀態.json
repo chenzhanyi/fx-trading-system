@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_ey5mwff108s_e35c_i01.md",
  "created": "2026-11-16T08:45:06+00:00",
- "state": "frozen",
- "state_note": "已凍結 v1",
- "last_step": null,
+ "state": "tunable_failed",
+ "state_note": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
+ "last_step": "tunable",
  "steps": [
   {
    "n": 1,
@@ -233,6 +233,60 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "05-freeze-20261202-074445"
+  },
+  {
+   "n": 6,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T12:00:57+00:00",
+   "finished": "2026-12-08T12:01:57+00:00",
+   "seconds": 60.0,
+   "outcome": "ok",
+   "message": "參數 size_factor 是整數參數，範圍兩端也要寫整數",
+   "log": "06-tunable-20261208-120057",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7041,
+     "staged_sha256": "461471c07c10e0ed348982e943857764497edb4aba59614ac8b85bbcaf478e4e",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 80468,
+      "cached_input_tokens": 62592,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2433,
+      "reasoning_output_tokens": 1457
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 60.3,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 80468,
+    "cached_input_tokens": 62592,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 2433,
+    "reasoning_output_tokens": 1457
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 60.3,
+   "denials": 0
   }
  ],
  "lint": {
@@ -337,10 +391,12 @@
   "plan": "p20261116-063416-037343",
   "title": "15/25/50 SMA 交叉与确认K线顺势波段策略"
  },
- "updated": "2026-12-02T07:44:45+00:00",
+ "updated": "2026-12-08T12:01:57+00:00",
  "queued_step": null,
- "resume_state": "error",
- "resume_note": "AI 運行出錯：Invalid prompt: your prompt was flagged as potentially violating our usage policy. Please try again with a different prompt: https://platform.openai.com/docs/guides/reasoning#advice-on-prompting",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "running_step": null,
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null
 }
