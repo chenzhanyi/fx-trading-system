@@ -1,0 +1,60 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-09T02:11:17.734788+00:00",
+  "development_only": true,
+  "family_id": "main_xmqks9o18lm_i01_9fc5006954bc",
+  "from_code_sha256": "7f2ceec3504e77de148d96b95e8d041e3742b4ba7bf0ed6fbb8e11343825a868",
+  "from_frozen_at": "2026-12-06T00:24:19.363324+00:00",
+  "from_sheet_sha256": "091715bdb7b422051554e3fe3b9c0a48d2d9da018b8a4b730383f7e9d94634e1",
+  "from_strategy_code": "yt_xmqks9o18lm_e7d2_i01",
+  "from_version": 1,
+  "from_version_id": "yt_xmqks9o18lm_e7d2_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-09",
+    "from_code_sha256": "7f2ceec3504e77de148d96b95e8d041e3742b4ba7bf0ed6fbb8e11343825a868",
+    "from_kind": "A",
+    "from_sheet_sha256": "091715bdb7b422051554e3fe3b9c0a48d2d9da018b8a4b730383f7e9d94634e1",
+    "from_version": 1,
+    "notes": {
+      "ema_period": "以 9 根為預設，在 6 至 15 根 M1 內比較均線反應速度。",
+      "ema_warmup_periods": "以 5 倍為預設，完整資料下在均值種子之後可再更新 2 至 7 個週期長度。",
+      "entry_minutes": "以開盤後 90 分鐘為預設，容許提早或延後半小時結束觀察。",
+      "or_long": "以 15 分鐘為預設，保留長區間的角色，且最晚在開盤後 20 分鐘完成。",
+      "or_medium": "以 5 分鐘為預設，整段範圍均介於短區間上限和長區間下限之間。",
+      "or_short": "由最短可用的 1 分鐘起算，最多取開盤後 3 分鐘，與中區間保持嚴格先後。",
+      "rr_multiple": "以 2 倍初始風險為預設，上下各調整 0.5 倍，只用於日內極值無法作為目標的情況。",
+      "stop_buffer": "從訊號極值外一個最小報價刻度起算，最多留出五個刻度。",
+      "trend_bars": "至少需要兩次連續的同向高低點變化，最長用 6 根 M1 確認開盤趨勢。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "e864fed58c122ac3443ae7698a8b15cfa628ed96fb514c683364530015f0f2c8",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "ema_period": "6–15",
+      "ema_warmup_periods": "3–8",
+      "entry_minutes": "60–120",
+      "or_long": "10–20",
+      "or_medium": "4–8",
+      "or_short": "1–3",
+      "rr_multiple": "1.5–2.5",
+      "stop_buffer": "0.1–0.5",
+      "trend_bars": "3–6"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_xmqks9o18lm_e7d2_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：ema_period=6–15、ema_warmup_periods=3–8、entry_minutes=60–120、or_long=10–20、or_medium=4–8、or_short=1–3、rr_multiple=1.5–2.5、stop_buffer=0.1–0.5、trend_bars=3–6；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（rr_multiple 2.0，數值不變）"
+}
