@@ -18,10 +18,11 @@ DEFAULTS = {
     "structure_lookback": 30,
     "displacement_bars": 10,
     "displacement_factor": 1.5,
-    "stop_spread_factor": 1,
+    "stop_spread_factor": 1.0,
     "min_stop_buffer": 0.1,
-    "reward_risk": 2,
+    "reward_risk": 2.0,
 }
+RANGES = {'entry_end_minute': (1305, 1320), 'mark_lead_minutes': (3, 5), 'swing_wing': (1, 3), 'session_lookback': (16, 32), 'structure_lookback': (20, 45), 'displacement_bars': (5, 20), 'displacement_factor': (1.2, 2.0), 'stop_spread_factor': (0.5, 2.0), 'min_stop_buffer': (0.1, 2.0), 'reward_risk': (1.5, 2.5)}
 
 POINT_PRICE = float("0.01")  # XAUUSD 一點對應的報價價格
 MINUTE = np.timedelta64(1, "m")
@@ -161,12 +162,28 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            default = DEFAULTS[name]
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != default:
-                raise ValueError(f"{name} 固定為 {default}")
 
         self.params = DEFAULTS.copy()
+        for name, value in params.items():
+            default = DEFAULTS[name]
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須為布林值")
+            elif isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{name} 必須為數值")
+
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            lower, upper = RANGES[name]
+            if isinstance(lower, int) and isinstance(upper, int) and not isinstance(value, int):
+                raise ValueError(f"{name} 必須為整數")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須在 {lower} 至 {upper} 之間")
+            self.params[name] = value
+
         self.mark_minute = self.params["entry_start_minute"] - self.params["mark_lead_minutes"]
         self.entry_start_at = None
         self.entry_end_at = None

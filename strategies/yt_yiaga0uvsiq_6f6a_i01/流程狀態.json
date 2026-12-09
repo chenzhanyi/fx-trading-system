@@ -7,7 +7,7 @@
  "source_file": "yt_yiaga0uvsiq_6f6a_i01.md",
  "created": "2026-12-05T04:50:00+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v2（displacement_bars 5–20、displacement_factor 1.2–2.0、entry_end_minute 1305–1320、mark_lead_minutes 3–5、min_stop_buffer 0.1–2.0、reward_risk 1.5–2.5、session_lookback 16–32、stop_spread_factor 0.5–2.0、structure_lookback 20–45、swing_wing 1–3），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -371,6 +371,84 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "07-freeze-20261206-020019"
+  },
+  {
+   "n": 8,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-09T02:21:43+00:00",
+   "finished": "2026-12-09T02:28:14+00:00",
+   "seconds": 391.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（displacement_bars 5–20、displacement_factor 1.2–2.0、entry_end_minute 1305–1320、mark_lead_minutes 3–5、min_stop_buffer 0.1–2.0、reward_risk 1.5–2.5、session_lookback 16–32、stop_spread_factor 0.5–2.0、structure_lookback 20–45、swing_wing 1–3），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "08-tunable-20261209-022143",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7568,
+     "staged_sha256": "c68d3c9f78765f76cca77fae13fd4e9575992831d535b89c42a6aa84c9bc34af",
+     "archive_sha256": "c61f679d80d212f4b477ec8972d6b282a7c2d3eaa37a69d647af88111375ec6e",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261205-050014.md",
+     "staged_size_bytes": 761,
+     "staged_sha256": "6f1195255c8c4d9d053e66730081b0a53d57904d0d7048218c738697c55d8508",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 89430,
+      "cached_input_tokens": 66432,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2991,
+      "reasoning_output_tokens": 2022
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 72.8,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 172966,
+      "cached_input_tokens": 139392,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1967,
+      "reasoning_output_tokens": 960
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 53.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 262396,
+    "cached_input_tokens": 205824,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4958,
+    "reasoning_output_tokens": 2982
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 125.9,
+   "denials": 0
   }
  ],
  "lint": {
@@ -496,7 +574,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -532,16 +610,98 @@
   "prepared_sha256": "c68d3c9f78765f76cca77fae13fd4e9575992831d535b89c42a6aa84c9bc34af",
   "prepared_size_bytes": 7568
  },
- "updated": "2026-12-06T02:00:19+00:00",
+ "updated": "2026-12-09T02:28:14+00:00",
  "queued_step": null,
- "resume_state": "review_failed",
- "resume_note": "平台計算失敗：計算程序失敗",
- "retry_plan_id": "p20261204-113537-359159",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
+ "retry_plan_id": null,
  "running_step": null,
  "data_gap": null,
  "gap_reasons": [],
  "rerun_note": null,
  "pending_ruling": "裁定-20261205-050014.md",
  "pending_extra": "- D1 要求價格排序前取整，S3 要取掃掠根至發單根的最低中間低價或最高中間高價來計算 FVG 止損。應直接取原始中間價的極值，還是先按取整後的價格選出極值？若先取整且多根同值，應採用最早一根、最晚一根，還是原始價格最極端的一根？",
- "impl_fill_used": true
+ "impl_fill_used": true,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "b1c8070c80b34e3f5a1bab0efe19d41ed0de12b6f6efe9ebe5ea918975417daf",
+  "from_code_sha256": "6de7c9d5f9222f08bb60c12e441680effa273feab06845ce969113982f86af8b",
+  "ranges": {
+   "displacement_bars": "5–20",
+   "displacement_factor": "1.2–2.0",
+   "entry_end_minute": "1305–1320",
+   "mark_lead_minutes": "3–5",
+   "min_stop_buffer": "0.1–2.0",
+   "reward_risk": "1.5–2.5",
+   "session_lookback": "16–32",
+   "stop_spread_factor": "0.5–2.0",
+   "structure_lookback": "20–45",
+   "swing_wing": "1–3"
+  },
+  "notes": {
+   "displacement_bars": "以 5 至 20 根前置 M1 衡量實體均值，調整基準對近期變化的敏感度。",
+   "displacement_factor": "涵蓋前置均值的 1.2 至 2.0 倍，整段範圍都要求破位實體超過前置均值。",
+   "entry_end_minute": "在紐約 21:45 至 22:00 間調整截止時間，以 22:00 為上限。",
+   "mark_lead_minutes": "採原文指定的開盤前 3 至 5 分鐘，讓 M1 參考收盤價可隨標記時刻調整。",
+   "min_stop_buffer": "保留 0.001 的報價差下限，並允許調至 0.020，此門檻只在點差乘倍數後低於下限時生效。",
+   "reward_risk": "以原文的 2 倍為預設，在 1.5 至 2.5 倍內調整固定目標及先達目標的撤單門檻。",
+   "session_lookback": "以 16 至 32 根已收盤 M15 搜尋盤前波段，沿用距參考價最近的選點方式。",
+   "stop_spread_factor": "以發單時收盤點差的 0.5 至 2.0 倍調整錨點外側的緩衝。",
+   "structure_lookback": "以 20 至 45 根已收盤 M1 搜尋近期結構，沿用時間最新的已確認極點。",
+   "swing_wing": "每側取 1 至 3 根，涵蓋 3、5、7 根分形，均等右側收盤才確認。"
+  },
+  "date": "2026-12-09",
+  "validation_seen": true,
+  "original_screening": {
+   "screened": true,
+   "validation_seen": true,
+   "nine_year_window": true,
+   "record_ruleset": "two_round_v2",
+   "record_sha256": "92050f1ae9e4e9f7cd7a856a2ae5399516a5a12c5681bc33c7933c68a1d46e06"
+  },
+  "counts_toward_upgrade_limit": false,
+  "reason_doc": "strategies/yt_yiaga0uvsiq_6f6a_i01/screen_v2_upgrade_yt_yiaga0uvsiq_6f6a_i01_v2.json",
+  "sheet_sha256": "3dce3574ded966daf8c5e5a7fdf101e4323c5cde41809f14f88ac5c2ae9119a4",
+  "code_sha256": "a4303885ccc0773879aa326246cf9ac60f72900c6f9a4bb20a5b49d9dbec8bd9",
+  "trades_sha256": "5d0fa07460d1cf9a3289be51e2d7c9390fa3830c11c4f6b5a7548ccfa02f1408",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_yiaga0uvsiq_6f6a_i01",
+  "symbol": "XAUUSD",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "displacement_bars": "5–20",
+   "displacement_factor": "1.2–2.0",
+   "entry_end_minute": "1305–1320",
+   "mark_lead_minutes": "3–5",
+   "min_stop_buffer": "0.1–2.0",
+   "reward_risk": "1.5–2.5",
+   "session_lookback": "16–32",
+   "stop_spread_factor": "0.5–2.0",
+   "structure_lookback": "20–45",
+   "swing_wing": "1–3"
+  },
+  "validation_seen": true,
+  "reason_doc": "strategies/yt_yiaga0uvsiq_6f6a_i01/screen_v2_upgrade_yt_yiaga0uvsiq_6f6a_i01_v2.json",
+  "reason_commit": "2698811460a369ad4fb3c350e1f2572191976766",
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_yiaga0uvsiq_6f6a_i01/20261209T022256372415Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }
