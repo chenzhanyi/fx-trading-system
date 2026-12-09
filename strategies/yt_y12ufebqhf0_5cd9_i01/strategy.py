@@ -15,8 +15,9 @@ DEFAULTS = {
     "ote_min": 0.62,
     "ote_max": 0.79,
     "stop_buffer": 0.1,
-    "entry_size": 1,
+    "entry_size": 1.0,
 }
+RANGES = {'swing_width': (1, 3), 'external_bars': (24, 72), 'internal_bars': (16, 36), 'gap_bars': (16, 48), 'ote_min': (0.6, 0.66), 'ote_max': (0.75, 0.82), 'stop_buffer': (0.1, 0.5), 'entry_size': (0.75, 1.0)}
 
 EURUSD_POINT = float("0.0001")  # [S2] 規則單基本信息所定的點值。
 HIGH, LOW = 0, 1
@@ -235,11 +236,32 @@ class Strategy:
         unknown = params.keys() - DEFAULTS.keys()
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            numeric = isinstance(value, (int, float, np.integer, np.floating))
-            if not numeric or isinstance(value, bool) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}，收到 {value!r}")
         self.params = DEFAULTS.copy()
+        for name, value in params.items():
+            default = DEFAULTS[name]
+            bounds = RANGES.get(name)
+            is_switch = isinstance(default, bool)
+            if is_switch:
+                value_types = (bool,)
+            elif bounds is not None and all(isinstance(bound, int) for bound in bounds):
+                value_types = (int, np.integer)
+            else:
+                value_types = (int, float, np.integer, np.floating)
+            if not isinstance(value, value_types) or (
+                not is_switch and isinstance(value, (bool, np.timedelta64))
+            ):
+                raise ValueError(f"{name} 的參數型別不符，收到 {value!r}")
+            if bounds is None:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}，收到 {value!r}")
+                continue
+
+            lower, upper = bounds
+            if isinstance(value, (np.integer, np.floating)):
+                value = value.item()
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須在 {lower} 至 {upper} 之間，收到 {value!r}")
+            self.params[name] = float(value) if isinstance(value, np.floating) else value
         self.h1_window = None
         self.structure = None
         self.m5_window = None
@@ -375,3 +397,4 @@ class Strategy:
             indicators=snapshot,
             size_factor=p["entry_size"],
         )
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
