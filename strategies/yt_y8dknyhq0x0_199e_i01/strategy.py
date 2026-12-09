@@ -10,8 +10,9 @@ DEFAULTS = {
     "body_ratio_cutoff": 0.60,
     "mean_fraction": 0.50,
     "stop_buffer": 0.1,
-    "base_size_fraction": 1,
+    "base_size_fraction": 1.0,
 }
+RANGES = {'swing_side_bars': (1, 3), 'body_ratio_cutoff': (0.55, 0.75), 'stop_buffer': (0.1, 1.0), 'base_size_fraction': (0.5, 1.0)}
 POINT_SIZE = float("0.0001")  # 規則單的 EURUSD 點值
 
 
@@ -94,9 +95,24 @@ class Strategy:
         if unknown:
             raise ValueError(f"未定義的參數 {sorted(unknown)}")
         for name, value in params.items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
-        self.params = DEFAULTS.copy()
+            default = DEFAULTS[name]
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須為布林值")
+            elif isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{name} 必須為數值")
+
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            lower, upper = RANGES[name]
+            if isinstance(lower, int) and isinstance(upper, int) and not isinstance(value, int):
+                raise ValueError(f"{name} 必須為整數")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 和 {upper} 之間（含端點）")
+        self.params = {**DEFAULTS, **params}
         self.lookback = self.params["swing_side_bars"] * 2 + 1
         self.m5_window = []
         self.m5_last_close = None
@@ -349,3 +365,4 @@ class Strategy:
             self.update_m5_swings(bar)  # [D1] [D2] 當根確認的擺點供其後的 M5 使用。
         self.m5_last_close = close_times[-1]
         return instruction
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c

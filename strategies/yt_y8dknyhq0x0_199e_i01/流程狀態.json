@@ -7,7 +7,7 @@
  "source_file": "yt_y8dknyhq0x0_199e_i01.md",
  "created": "2026-12-02T20:22:20+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v2（base_size_fraction 0.5–1.0、body_ratio_cutoff 0.55–0.75、stop_buffer 0.1–1.0、swing_side_bars 1–3），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -299,6 +299,77 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "06-freeze-20261203-093947"
+  },
+  {
+   "n": 7,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-09T01:56:52+00:00",
+   "finished": "2026-12-09T02:10:54+00:00",
+   "seconds": 842.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（base_size_fraction 0.5–1.0、body_ratio_cutoff 0.55–0.75、stop_buffer 0.1–1.0、swing_side_bars 1–3），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "07-tunable-20261209-015652",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 6733,
+     "staged_sha256": "dee87bb599a5247951808158267e0c02c4012a958adb487e1b0f321681ab9566",
+     "archive_sha256": "891f39573532da2c9110328176f8fc330876af7b8b1dd521ecc8f0166c6ad9b5",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 77992,
+      "cached_input_tokens": 52992,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1941,
+      "reasoning_output_tokens": 1317
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 136.6,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 153698,
+      "cached_input_tokens": 129920,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1508,
+      "reasoning_output_tokens": 644
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 44.9,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 231690,
+    "cached_input_tokens": 182912,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3449,
+    "reasoning_output_tokens": 1961
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 181.5,
+   "denials": 0
   }
  ],
  "lint": {
@@ -388,7 +459,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -424,11 +495,71 @@
   "prepared_sha256": "dee87bb599a5247951808158267e0c02c4012a958adb487e1b0f321681ab9566",
   "prepared_size_bytes": 6733
  },
- "updated": "2026-12-03T09:39:47+00:00",
+ "updated": "2026-12-09T02:10:54+00:00",
  "queued_step": null,
- "resume_state": "review_failed",
- "resume_note": "平台計算失敗：計算程序失敗",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "retry_plan_id": null,
  "running_step": null,
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "6bb1d1af7c49df29520ba62db1117a1740599f5e6a4b661173fe71d1e4618152",
+  "from_code_sha256": "62629e0e81a8c0767242b31f9ec9a49d9dfd098601650ea55a17d9952786ba94",
+  "ranges": {
+   "base_size_fraction": "0.5–1.0",
+   "body_ratio_cutoff": "0.55–0.75",
+   "stop_buffer": "0.1–1.0",
+   "swing_side_bars": "1–3"
+  },
+  "notes": {
+   "base_size_fraction": "允許使用平台基礎倉位的一半至全額，符合引擎的倉位縮放範圍。",
+   "body_ratio_cutoff": "讓開盤類的實體至少占全長 55% 至 75%，在實體占多數的前提下調整分類門檻。",
+   "stop_buffer": "0.1 至 1.0 點換算為 0.00001 至 0.00010 價格，即往 OB 影線極值外移 1 至 10 個報價末位。",
+   "swing_side_bars": "每側 1 至 3 根涵蓋 3、5、7 根的局部擺點視窗，保留 H1 與 M5 的對稱確認方式。"
+  },
+  "date": "2026-12-09",
+  "validation_seen": false,
+  "original_screening": {
+   "screened": false,
+   "validation_seen": false
+  },
+  "counts_toward_upgrade_limit": false,
+  "sheet_sha256": "7d619367c5ea7504eef4a0ca9a30e136c84846002939ec4f92e9c7613e236756",
+  "code_sha256": "e66d039cbf7e369ec9df44c1e2cc44586b53466312fb912ecd9312c5a0034fea",
+  "trades_sha256": "429061b14f8d8b898479ef411b5efefaa60c5430793ddf01c735f0a61aaadcef",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_y8dknyhq0x0_199e_i01",
+  "symbol": "EURUSD",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "base_size_fraction": "0.5–1.0",
+   "body_ratio_cutoff": "0.55–0.75",
+   "stop_buffer": "0.1–1.0",
+   "swing_side_bars": "1–3"
+  },
+  "validation_seen": false,
+  "reason_doc": null,
+  "reason_commit": null,
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_y8dknyhq0x0_199e_i01/20261209T015909485018Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }
