@@ -18,31 +18,35 @@ DEFAULTS = {
     "confirm_atr_min": 0.8,
     "stop_buffer": 5,
 }
-RANGES = {}
-FIXED_PARAMS = {
-    "ma_period": 50,
-    "atr_period": 14,
-    "swing_side_bars": 2,
-    "doji_atr_max": 0.25,
-    "doji_range_max": 0.10,
-    "confirm_atr_min": 0.8,
-    "stop_buffer": 5,
-}
+RANGES = {'ma_period': (40, 60), 'atr_period': (10, 20), 'swing_side_bars': (1, 3), 'doji_atr_max': (0.1, 0.35), 'doji_range_max': (0.05, 0.15), 'confirm_atr_min': (0.6, 1.1), 'stop_buffer': (2, 8)}
 POINT_VALUE = 0.0001
 
 
 class Strategy:
     def __init__(self, **params):
-        unknown = set(params) - set(FIXED_PARAMS)
+        unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
         supplied = {**DEFAULTS, **params}
-        for name, fixed in FIXED_PARAMS.items():
-            value = supplied[name]
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != fixed:
-                raise ValueError(f"{name} 固定為 {fixed}，收到 {value!r}")
+        for name, value in supplied.items():
+            default = DEFAULTS[name]
+            if isinstance(default, bool):
+                valid_type = isinstance(value, bool)
+            else:
+                valid_type = isinstance(value, (int, float)) and not isinstance(value, bool)
 
-        self.params = dict(FIXED_PARAMS)
+            if name not in RANGES:
+                if not valid_type or value != default:
+                    raise ValueError(f"{name} 固定為 {default}，收到 {value!r}")
+                continue
+
+            lower, upper = RANGES[name]
+            if isinstance(lower, int) and isinstance(upper, int):
+                valid_type = valid_type and isinstance(value, int)
+            if not valid_type or not lower <= value <= upper:
+                raise ValueError(f"{name} 的型別不符或超出 {lower} 至 {upper}，收到 {value!r}")
+
+        self.params = supplied
         # [D2] [D3] [D4] 涵蓋前根及信號根各自所需的窗口。
         self.lookback = max(
             self.params["ma_period"] + 1,
