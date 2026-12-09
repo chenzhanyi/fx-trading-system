@@ -1,0 +1,70 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_y8lon_be0cq_1702_i01-v3-53dba3e6120c6412d2e22a19374fe72b53aac999ef3aa626465695f62cf0be19",
+  "strategies": [
+    {
+      "code": "yt_y8lon_be0cq_1702_i01",
+      "version": 3,
+      "sheet_sha256": "083afb9a43b28fe30ad92eb5b6ee85a538d8a0f81c4f1a016f2882a6382a39fc",
+      "code_sha256": "88fb54bcad64668127998d2265911aefbe1e701b13d9e6028b04564f909f3d30",
+      "symbol": "XAUUSD",
+      "core": {
+        "context_bars": [
+          36,
+          60,
+          84
+        ],
+        "swing_span": [
+          1,
+          2,
+          4
+        ],
+        "equal_range_bars": [
+          4,
+          6,
+          12
+        ]
+      },
+      "non_core_scan": {
+        "equal_fraction": [
+          0.02,
+          0.05,
+          0.08
+        ],
+        "stop_buffer": [
+          1,
+          10,
+          20
+        ],
+        "size_factor": [
+          0.5,
+          0.75,
+          1.0
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "context_bars": "AI補完",
+        "swing_span": "AI補完",
+        "equal_range_bars": "AI補完",
+        "equal_fraction": "AI補完",
+        "stop_buffer": "AI補完",
+        "size_factor": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "447a009b50b50a0b05ea45f828b992360c7ee2942ba9dd0cfe7b027d86c45b78"
+}
