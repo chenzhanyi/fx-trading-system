@@ -1,0 +1,76 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_xd1n7eb4pes_89ad_i01-v2-1f801e33e32e445b660dd1f55bd9d9af9e93e6f22855e5858b0fb74e5e5a4fc2",
+  "strategies": [
+    {
+      "code": "yt_xd1n7eb4pes_89ad_i01",
+      "version": 2,
+      "sheet_sha256": "8801958c5f145a04e4cce36a97798b9eac3c3859dfea2f7f94aca6018ba867c4",
+      "code_sha256": "c8fa722e8c16fcacbd1debe38a1fe2663e3da5a90c773111a8bb60f314a1250d",
+      "symbol": "EURUSD",
+      "core": {
+        "ma_period": [
+          40,
+          50,
+          60
+        ],
+        "atr_period": [
+          10,
+          14,
+          20
+        ],
+        "swing_side_bars": [
+          1,
+          2,
+          3
+        ]
+      },
+      "non_core_scan": {
+        "doji_atr_max": [
+          0.1,
+          0.25,
+          0.35
+        ],
+        "doji_range_max": [
+          0.05,
+          0.1,
+          0.15
+        ],
+        "confirm_atr_min": [
+          0.6,
+          0.8,
+          1.1
+        ],
+        "stop_buffer": [
+          2,
+          5,
+          8
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "ma_period": "原文",
+        "atr_period": "AI補完",
+        "swing_side_bars": "AI補完",
+        "doji_atr_max": "AI補完",
+        "doji_range_max": "AI補完",
+        "confirm_atr_min": "AI補完",
+        "stop_buffer": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "c3fa4462fe31506407b4ccf2ae073473fb1ae0b2b8ce5e18a17db3ee8c1a1500"
+}
