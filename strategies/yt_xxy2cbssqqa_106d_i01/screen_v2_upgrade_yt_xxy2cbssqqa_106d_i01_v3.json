@@ -1,0 +1,54 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-09T01:32:22.547435+00:00",
+  "development_only": true,
+  "family_id": "yt_xxy2cbssqqa_106d",
+  "from_code_sha256": "00d277c94fe1bab745d1f3e7f94e1778ab6ec238b3486829a0f5d87a0f14ad06",
+  "from_frozen_at": "2026-11-23T16:29:24.501663+00:00",
+  "from_sheet_sha256": "27b0010cb8ebd2a4b2455d317bc027523f0dfb02d5a26b81b833eb1572de995e",
+  "from_strategy_code": "yt_xxy2cbssqqa_106d_i01",
+  "from_version": 2,
+  "from_version_id": "yt_xxy2cbssqqa_106d_i01:v2",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-09",
+    "from_code_sha256": "00d277c94fe1bab745d1f3e7f94e1778ab6ec238b3486829a0f5d87a0f14ad06",
+    "from_kind": "A",
+    "from_sheet_sha256": "27b0010cb8ebd2a4b2455d317bc027523f0dfb02d5a26b81b833eb1572de995e",
+    "from_version": 2,
+    "notes": {
+      "context_bars": "12 至 32 根 M15 相當於 3 至 8 小時的 K 線長度，清掃、結構擺點和訂單塊分組共用此窗口。",
+      "execution_bars": "60 至 180 個 M1 候選中心相當於 1 至 3 小時的 K 線長度，供止損擺點與流動性目標共用。",
+      "position_fraction": "使用平台基礎倉位的 50% 至 100%，涵蓋減半至全額，符合引擎只容許按比例縮小的限制。",
+      "stop_buffer": "XAUUSD 的 1 至 5 點等於 0.01 至 0.05 價格，讓止損保有正值的擺點外側緩衝。",
+      "swing_span": "左右各取 1 至 4 根，涵蓋 3 至 9 根的局部極值形態，沿用兩側等長及右側收盤確認。",
+      "wait_bars": "首次回踩後等待 15 至 45 根已收盤 M1，相當於 1 至 3 根 M15 的 K 線長度，回踩本根不計入。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "a87b4624a4f4802c52326bfd4a149d26062da027dc905c3b334280c7bb7689f0",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "context_bars": "12–32",
+      "execution_bars": "60–180",
+      "position_fraction": "0.5–1.0",
+      "stop_buffer": "1–5",
+      "swing_span": "1–4",
+      "wait_bars": "15–45"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 3,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v2 參數全固定，轉成可調參數的 v3 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "XAUUSD",
+  "target_version_id": "yt_xxy2cbssqqa_106d_i01:v3",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：context_bars=12–32、execution_bars=60–180、position_fraction=0.5–1.0、stop_buffer=1–5、swing_span=1–4、wait_bars=15–45；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（position_fraction 1.0，數值不變）"
+}
