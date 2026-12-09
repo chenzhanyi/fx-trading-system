@@ -347,6 +347,47 @@
    "num_turns": null,
    "ai_seconds": 228.0,
    "denials": 0
+  },
+  {
+   "n": 8,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-09T02:40:33+00:00",
+   "finished": "2026-12-09T03:19:32+00:00",
+   "seconds": 2339.0,
+   "outcome": "ok",
+   "message": "預設值下的成交與 v2 凍結時不同；轉換只能改允許範圍，不能改交易行為",
+   "log": "08-tunable-20261209-024033",
+   "calls": [
+    {
+     "provider": null,
+     "agent": null,
+     "model": null,
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 207774,
+      "cached_input_tokens": 168832,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3343,
+      "reasoning_output_tokens": 2250
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 83.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 207774,
+    "cached_input_tokens": 168832,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3343,
+    "reasoning_output_tokens": 2250
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 83.6,
+   "denials": 0
   }
  ],
  "lint": {
@@ -459,7 +500,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -469,10 +510,10 @@
   "plan": "p20261116-063416-037343",
   "title": "大级别清扫订单块 + 小级别反转缺口（IFVG）进场策略"
  },
- "updated": "2026-12-09T02:10:17+00:00",
+ "updated": "2026-12-09T03:19:32+00:00",
  "queued_step": null,
- "resume_state": "error",
- "resume_note": "AI 運行出錯：workspace routing discovery timed out",
+ "resume_state": "tunable_failed",
+ "resume_note": "預設值下的成交與 v2 凍結時不同；轉換只能改允許範圍，不能改交易行為",
  "running_step": null,
  "rerun_note": null,
  "auto_next_at": null,
