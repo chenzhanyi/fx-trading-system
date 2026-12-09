@@ -17,22 +17,12 @@ DEFAULTS = {
     "rollover_hour": 17,
     "range_bars": 5,
     "atr_period": 14,
-    "range_atr_multiple": 2,
+    "range_atr_multiple": 2.0,
     "pivot_span": 2,
     "stop_buffer": 0.1,
 }
 
-RANGES = {
-    "macro_minutes": (10, 10),
-    "entry_lead_minutes": (10, 10),
-    "min_minutes_to_end": (2, 2),
-    "rollover_hour": (17, 17),
-    "range_bars": (5, 5),
-    "atr_period": (14, 14),
-    "range_atr_multiple": (2, 2),
-    "pivot_span": (2, 2),
-    "stop_buffer": (0.1, 0.1),
-}
+RANGES = {'macro_minutes': (8, 12), 'entry_lead_minutes': (5, 15), 'min_minutes_to_end': (2, 5), 'rollover_hour': (17, 17), 'range_bars': (3, 8), 'atr_period': (10, 20), 'range_atr_multiple': (1.5, 2.5), 'pivot_span': (1, 4), 'stop_buffer': (0.1, 0.5)}
 
 NEW_YORK = "America/New_York"
 MINUTE = np.timedelta64(1, "m")
@@ -143,11 +133,14 @@ class Strategy:
         settings = {**DEFAULTS, **params}
         for name, (lower, upper) in RANGES.items():
             value = settings[name]
-            if (isinstance(value, (bool, np.bool_, np.timedelta64))
-                    or not isinstance(value, (int, float, np.integer, np.floating))
-                    or not lower <= value <= upper):
-                raise ValueError(f"{name} 固定為 {lower}")
-            settings[name] = lower
+            integer_range = isinstance(lower, int) and isinstance(upper, int)
+            allowed_types = (int, np.integer) if integer_range else (int, float, np.integer, np.floating)
+            if isinstance(value, (bool, np.bool_, np.timedelta64)) or not isinstance(value, allowed_types):
+                expected = "整數" if integer_range else "數值"
+                raise ValueError(f"{name} 必須是{expected}")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須在 {lower} 到 {upper} 之間")
+            settings[name] = int(value) if integer_range else float(value)
 
         self.macro = settings["macro_minutes"]
         self.entry_lead = settings["entry_lead_minutes"]

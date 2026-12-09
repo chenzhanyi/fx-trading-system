@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_xujr9e8dtb4_0f49_i01.md",
  "created": "2026-12-05T20:25:58+00:00",
- "state": "error",
- "state_note": "AI 運行出錯：workspace routing discovery timed out",
- "last_step": "tunable",
+ "state": "frozen",
+ "state_note": "已轉成可調參數 v2（atr_period 10–20、entry_lead_minutes 5–15、macro_minutes 8–12、min_minutes_to_end 2–5、pivot_span 1–4、range_atr_multiple 1.5–2.5、range_bars 3–8、stop_buffer 0.1–0.5），預設值下成交與原版逐筆相同；接著自動登記調參",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -389,6 +389,77 @@
    "num_turns": null,
    "ai_seconds": 227.3,
    "denials": 0
+  },
+  {
+   "n": 9,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-09T02:10:54+00:00",
+   "finished": "2026-12-09T02:40:33+00:00",
+   "seconds": 1779.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（atr_period 10–20、entry_lead_minutes 5–15、macro_minutes 8–12、min_minutes_to_end 2–5、pivot_span 1–4、range_atr_multiple 1.5–2.5、range_bars 3–8、stop_buffer 0.1–0.5），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "09-tunable-20261209-021054",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 6339,
+     "staged_sha256": "cca16f8c1b70140d1183b02bb4a262e3fcb35e9eba64ed5ee0b2f455f37473e7",
+     "archive_sha256": "397fc1c05db63c83a48d0d0320991d2c41229d770450974eefa3a3cd037dbab5",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 85557,
+      "cached_input_tokens": 75648,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2462,
+      "reasoning_output_tokens": 1499
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 59.3,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 332630,
+      "cached_input_tokens": 305152,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3046,
+      "reasoning_output_tokens": 2024
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 82.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 418187,
+    "cached_input_tokens": 380800,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 5508,
+    "reasoning_output_tokens": 3523
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 141.8,
+   "denials": 0
   }
  ],
  "lint": {
@@ -536,7 +607,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -572,7 +643,7 @@
   "prepared_sha256": "cca16f8c1b70140d1183b02bb4a262e3fcb35e9eba64ed5ee0b2f455f37473e7",
   "prepared_size_bytes": 6339
  },
- "updated": "2026-12-09T01:26:54+00:00",
+ "updated": "2026-12-09T02:40:33+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：workspace routing discovery timed out",
@@ -582,5 +653,79 @@
  "gap_reasons": [],
  "rerun_note": null,
  "auto_next_at": null,
- "tunable_blocked": null
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "f4f6889c3d5d7287989932ce6cf6c00ec5e40da1f09135f3ff2a7b837094afa5",
+  "from_code_sha256": "2f5415984dd31bda9ae1ef3b0ee46b3a81708855377319a1a0940e75af431f2f",
+  "ranges": {
+   "atr_period": "10–20",
+   "entry_lead_minutes": "5–15",
+   "macro_minutes": "8–12",
+   "min_minutes_to_end": "2–5",
+   "pivot_span": "1–4",
+   "range_atr_multiple": "1.5–2.5",
+   "range_bars": "3–8",
+   "stop_buffer": "0.1–0.5"
+  },
+  "notes": {
+   "atr_period": "以箱體之前 10 至 20 根 M1 的真實波幅衡量近期波動，涵蓋原本的 14 根。",
+   "entry_lead_minutes": "以預設 10 分鐘為中心，測試窗口開始前 5 至 15 分鐘的入場觀察期。",
+   "macro_minutes": "以作者的整點前後各 10 分鐘為中心，各側可微調 2 分鐘，維持對稱的跨整點時窗。",
+   "min_minutes_to_end": "保留連續行情下至少兩根 M1 的持倉時間，並可將停止開倉的時點提前至到期前五分鐘。",
+   "pivot_span": "每側用 1 至 4 根 M1 確認擺動價位，涵蓋原本的 2 根。",
+   "range_atr_multiple": "在預設 2 倍上下各調 0.5 倍，測試盤整箱體的寬度門檻。",
+   "range_bars": "以 3 至 8 根 M1 描述缺口前的短段盤整，涵蓋原本的 5 根。",
+   "stop_buffer": "將止損置於反轉結構外一至五個 EURUSD 最小報價刻度。"
+  },
+  "date": "2026-12-09",
+  "validation_seen": true,
+  "original_screening": {
+   "screened": true,
+   "validation_seen": true,
+   "nine_year_window": true,
+   "record_ruleset": "two_round_v2",
+   "record_sha256": "25b4f3164dd4b4b37245aee383f60659ca784986301e062af3f44c12816f30c5"
+  },
+  "counts_toward_upgrade_limit": false,
+  "reason_doc": "strategies/yt_xujr9e8dtb4_0f49_i01/screen_v2_upgrade_yt_xujr9e8dtb4_0f49_i01_v2.json",
+  "sheet_sha256": "0ab0f3e351ae35a072e6eaba0bd197836ccf8628f5ac64dc581a4b6e8e84cb1b",
+  "code_sha256": "690d68695246fae3d7e2aa37d107f96763ed4395ccf7115ac628a07443c4146a",
+  "trades_sha256": "d40f1c845d1db686e74a5ea937aa5c154b94f9da8d672a1aa780c2f8304aa077",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_xujr9e8dtb4_0f49_i01",
+  "symbol": "EURUSD",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "atr_period": "10–20",
+   "entry_lead_minutes": "5–15",
+   "macro_minutes": "8–12",
+   "min_minutes_to_end": "2–5",
+   "pivot_span": "1–4",
+   "range_atr_multiple": "1.5–2.5",
+   "range_bars": "3–8",
+   "stop_buffer": "0.1–0.5"
+  },
+  "validation_seen": true,
+  "reason_doc": "strategies/yt_xujr9e8dtb4_0f49_i01/screen_v2_upgrade_yt_xujr9e8dtb4_0f49_i01_v2.json",
+  "reason_commit": "678708e67d25b96a5ba984910b1c2e8ba3547b87",
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_xujr9e8dtb4_0f49_i01/20261209T021154141783Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }
