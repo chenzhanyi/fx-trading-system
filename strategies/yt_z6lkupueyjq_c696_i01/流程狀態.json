@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_z6lkupueyjq_c696_i01.md",
  "created": "2026-12-05T13:38:00+00:00",
- "state": "running",
- "state_note": "7 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -1108,6 +1108,17 @@
     "verify_record_sha256": "3ad5816f6b3e9644a3b3f2707e394c22fe145694ba926792800765573956bfcf",
     "result_sha256": "87c17f4c94030784460869b0db747a04a4ce3330a87afd24d77840d852963e74"
    }
+  },
+  {
+   "n": 19,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-09T05:17:04+00:00",
+   "finished": "2026-12-09T05:17:04+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "19-freeze-20261209-051704"
   }
  ],
  "lint": {
@@ -1293,7 +1304,7 @@
  "resume_state": "impl_blocked",
  "resume_note": "規則單有 1 處需要澄清",
  "retry_plan_id": null,
- "running_step": "freeze",
+ "running_step": null,
  "data_gap": null,
  "gap_reasons": [],
  "rerun_note": null,
