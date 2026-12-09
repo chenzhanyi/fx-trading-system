@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_w3nwil4kv_8_a12f_i02.md",
  "created": "2026-12-02T17:50:51+00:00",
- "state": "frozen",
- "state_note": "已凍結 v1",
- "last_step": null,
+ "state": "error",
+ "state_note": "AI 運行出錯：workspace routing discovery timed out",
+ "last_step": "tunable",
  "steps": [
   {
    "n": 1,
@@ -291,6 +291,48 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "06-freeze-20261203-080217"
+  },
+  {
+   "n": 7,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-09T00:43:30+00:00",
+   "finished": "2026-12-09T00:47:18+00:00",
+   "seconds": 228.0,
+   "outcome": "error",
+   "message": "AI 運行出錯：workspace routing discovery timed out",
+   "log": "07-tunable-20261209-004330",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 13037,
+     "staged_sha256": "0201d32dc17f1a8ec1da146876b70ab2e83c620d88a20be17996e60af6e4726d",
+     "archive_sha256": "dd99a21d21534659dcfa9b13f21266ae524130082c88944edafcc4d8b51419e2",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "error",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 227.5,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 227.5,
+   "denials": 0
   }
  ],
  "lint": {
@@ -407,7 +449,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -443,11 +485,13 @@
   "prepared_sha256": "0201d32dc17f1a8ec1da146876b70ab2e83c620d88a20be17996e60af6e4726d",
   "prepared_size_bytes": 13037
  },
- "updated": "2026-12-03T08:02:17+00:00",
+ "updated": "2026-12-09T00:47:18+00:00",
  "queued_step": null,
- "resume_state": "error",
- "resume_note": "AI 運行出錯：workspace routing discovery failed",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "retry_plan_id": null,
  "running_step": null,
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null
 }

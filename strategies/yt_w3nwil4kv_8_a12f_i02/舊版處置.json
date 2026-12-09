@@ -1,0 +1,59 @@
+{
+  "code": "yt_w3nwil4kv_8_a12f_i02",
+  "history": [
+    {
+      "action": "review",
+      "at": "2026-12-04T11:17:29.350017+00:00",
+      "basis": "10781896e8e6665520cfc2706b66f11814e1965c51e1ad7f68730e877d05ee39",
+      "category": "unproven",
+      "classification": null,
+      "code": "yt_w3nwil4kv_8_a12f_i02",
+      "code_sha256": "d408156ad27908309487625b11cc210824ad7d8241edcdd3baa58f32d806d8cc",
+      "evidence": {
+        "family_id": "main_w3nwil4kv-8_i02_cd23a73a5d5b",
+        "files": {
+          "strategy.py": "d408156ad27908309487625b11cc210824ad7d8241edcdd3baa58f32d806d8cc",
+          "來源/01-原始說明.md": "0201d32dc17f1a8ec1da146876b70ab2e83c620d88a20be17996e60af6e4726d",
+          "凍結.json": "221361982d2172c3c797abb53621164bbdea23d9ac8aef84fe2cf83b19664e8c",
+          "校驗記錄.json": "014e9a13137fb833fe8f3fea21bbf4f36522aec85bba4ff25f923ce1a33227be",
+          "流程狀態.json": "8a8ccd18bd6c9b444a97230e5614032ae5c99d9363a761d2f63456e41f3413a9",
+          "規則單.md": "19f3aea8ef3c577c694478be3c440e3c07f96f92fe248e76b19010353e717056"
+        },
+        "historical": {
+          "anchor_reference": null,
+          "archive_available": true,
+          "archived_record": null,
+          "current_record": null,
+          "fixed_anchor": false,
+          "holdout_uses": [],
+          "issues": [],
+          "validation_pending": false,
+          "validation_uses": []
+        },
+        "source_fingerprint": "01c6bc81050e1030329b67f456bb975e3098d5f703abbf5f88622631c2fdb9dd",
+        "source_key": "w3nwil4KV-8:I02",
+        "source_packet_sha256": "dd99a21d21534659dcfa9b13f21266ae524130082c88944edafcc4d8b51419e2",
+        "source_plan": "p20261201-235735-745919",
+        "trade_count": 423,
+        "trades_sha256": "bb16796896b9b1c93cd7c343b8f30c549ea768fdaa2b83b458414374e91bc0bb",
+        "validation_used": false,
+        "verify_end": "2020-01-01T00:00:00+00:00",
+        "verify_passed": true,
+        "verify_start": "2017-01-01T00:00:00+00:00",
+        "verify_time": "2026-12-02T18:03:45+00:00"
+      },
+      "family_id": "main_w3nwil4kv-8_i02_cd23a73a5d5b",
+      "note": "請人工核對原版證據。證據核對未通過：舊校驗記錄未記載校驗基礎倉位，目前 P2〔AI補完〕 指定 risk_pct=1。請重新校驗（verify）",
+      "previous": null,
+      "reason": "證據核對未通過：舊校驗記錄未記載校驗基礎倉位，目前 P2〔AI補完〕 指定 risk_pct=1。請重新校驗（verify）",
+      "revision": "dd464cfe0e6b491609419a5f5c496a4dd849836290660d34b62652326fd322c1",
+      "sha256": "0bae0cb01f1d409859fbc3a88d838748d9330cfce1978d5924b1cf5c335f9701",
+      "sheet_sha256": "7e987233c4c0979bf876383d8f9f6305571c3e007cd6db7c4f03fca5b1ad16ed",
+      "source_fingerprint": "01c6bc81050e1030329b67f456bb975e3098d5f703abbf5f88622631c2fdb9dd",
+      "source_key": "w3nwil4KV-8:I02",
+      "status": "review",
+      "version": 1
+    }
+  ],
+  "schema": 1
+}
