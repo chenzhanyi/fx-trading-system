@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_w8voccefvju_3241_i01.md",
  "created": "2026-12-05T22:06:56+00:00",
- "state": "frozen",
- "state_note": "已凍結 v1",
- "last_step": null,
+ "state": "error",
+ "state_note": "AI 運行出錯：workspace routing discovery timed out",
+ "last_step": "tunable",
  "steps": [
   {
    "n": 1,
@@ -201,6 +201,48 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "04-freeze-20261205-223421"
+  },
+  {
+   "n": 5,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-09T00:45:02+00:00",
+   "finished": "2026-12-09T00:48:50+00:00",
+   "seconds": 228.0,
+   "outcome": "error",
+   "message": "AI 運行出錯：workspace routing discovery timed out",
+   "log": "05-tunable-20261209-004502",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 11972,
+     "staged_sha256": "8c1bd85b566753151cbfe4ab5fa1d3f88c13ceff5c25e2aeedab3281fc37549a",
+     "archive_sha256": "063cf57dd9b6257961476d2f6a292fdf11998e54bbcbee29a25e1bc0ab185841",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "error",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 227.9,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 227.9,
+   "denials": 0
   }
  ],
  "lint": {
@@ -354,13 +396,15 @@
   "prepared_sha256": "8c1bd85b566753151cbfe4ab5fa1d3f88c13ceff5c25e2aeedab3281fc37549a",
   "prepared_size_bytes": 11972
  },
- "updated": "2026-12-05T22:34:21+00:00",
+ "updated": "2026-12-09T00:48:50+00:00",
  "queued_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "retry_plan_id": "p20261204-113537-359159",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
+ "retry_plan_id": null,
  "running_step": null,
  "data_gap": null,
  "gap_reasons": [],
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null
 }
