@@ -17,8 +17,9 @@ DEFAULTS = {
     "entry_fraction": 0.5,
     "stop_buffer": 0.1,
     "reward_ratio": 3,
-    "size_factor": 1,
+    "size_factor": 1.0,
 }
+RANGES = {'swing_span': (1, 4), 'structure_lookback': (80, 180), 'session_lookback': (540, 864), 'entry_fraction': (0.25, 0.75), 'stop_buffer': (0.1, 1.0), 'reward_ratio': (2, 4), 'size_factor': (0.5, 1.0)}
 
 # [S2] 基本信息明定的點與價格換算；不是額外的可調參數。
 POINT_SIZE = float("0.01")
@@ -34,11 +35,21 @@ class Strategy:
         p = {**DEFAULTS, **params}
         for name, default in DEFAULTS.items():
             value = p[name]
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
-                raise ValueError(f"{name} 必須是數值，且固定為 {default}")
-            if value != default:
-                raise ValueError(f"{name} 固定為 {default}")
-            p[name] = default
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須是布林值")
+            elif isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{name} 必須是數值")
+            if name in RANGES:
+                low, high = RANGES[name]
+                if isinstance(low, int) and isinstance(high, int) and not isinstance(value, int):
+                    raise ValueError(f"{name} 必須是整數")
+                if not low <= value <= high:
+                    raise ValueError(f"{name} 必須介於 {low} 和 {high} 之間")
+            else:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                p[name] = default
         self.params = p
         # [D2] 三個週期分別保存已確認極值、有效區域及確認所需的短尾。
         self.structures = {
@@ -584,3 +595,4 @@ class Strategy:
         # [E4] [P1] 初始止損、固定止盈及基礎倉位比例隨回撤掛單一併提供。
         return PlaceOrder(kind="limit", direction=direction, price=entry, stop=stop, target=target,
                           size_factor=p["size_factor"], expire_at=expire_at, indicators=snap)
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
