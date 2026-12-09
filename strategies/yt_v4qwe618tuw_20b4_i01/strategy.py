@@ -18,8 +18,9 @@ DEFAULTS = {
     "ny_start": 420,
     "ny_end": 600,
     "stop_buffer": 0.1,
-    "position_fraction": 1,
+    "position_fraction": 1.0,
 }
+RANGES = {'swing_span': (1, 4), 'asia_start': (1170, 1230), 'asia_end': (0, 30), 'london_start': (90, 150), 'london_end': (270, 330), 'ny_start': (390, 450), 'ny_end': (570, 630), 'stop_buffer': (0.1, 0.5), 'position_fraction': (0.5, 1.0)}
 
 M5 = "M5"
 M15 = "M15"
@@ -301,13 +302,34 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
+        values = DEFAULTS.copy()
         for name, value in params.items():
             default = DEFAULTS[name]
-            if (isinstance(value, (bool, np.bool_, np.timedelta64))
-                    or not isinstance(value, (int, float, np.integer, np.floating))
-                    or value != default):
-                raise ValueError(f"{name} 固定為 {default}")
-        span = DEFAULTS["swing_span"]
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須是布林值")
+            elif (isinstance(value, (bool, np.bool_, np.timedelta64))
+                    or not isinstance(value, (int, float, np.integer, np.floating))):
+                raise ValueError(f"{name} 必須是數值")
+
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            lower, upper = RANGES[name]
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 和 {upper} 之間")
+            if isinstance(value, bool):
+                values[name] = value
+            elif isinstance(lower, int) and isinstance(upper, int):
+                if not isinstance(value, (int, np.integer)):
+                    raise ValueError(f"{name} 必須是整數")
+                values[name] = int(value)
+            else:
+                values[name] = float(value)
+
+        span = values["swing_span"]
         self.m1 = Structure(span)
         self.m5 = Structure(span)
         self.m15 = Structure(span)
@@ -318,12 +340,12 @@ class Strategy:
         self.m5_bucket = None
         self.m15_bucket = None
         self.utc_offset = DEFAULTS["utc_offset"] * HOUR_MINUTES
-        self.asia_start = DEFAULTS["asia_start"]
-        self.asia_end = DEFAULTS["asia_end"]
-        self.windows = ((DEFAULTS["london_start"], DEFAULTS["london_end"]),
-                        (DEFAULTS["ny_start"], DEFAULTS["ny_end"]))
-        self.stop_distance = DEFAULTS["stop_buffer"] * POINT_VALUE
-        self.position_fraction = DEFAULTS["position_fraction"]
+        self.asia_start = values["asia_start"]
+        self.asia_end = values["asia_end"]
+        self.windows = ((values["london_start"], values["london_end"]),
+                        (values["ny_start"], values["ny_end"]))
+        self.stop_distance = values["stop_buffer"] * POINT_VALUE
+        self.position_fraction = values["position_fraction"]
         self.local_date = None
         self.asia_ranges = {}
         self.sweep_window = None
@@ -650,3 +672,4 @@ def rounded_then_raw(value):
 
 def rank_key(entry):
     return entry[0]
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c

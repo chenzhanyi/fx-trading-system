@@ -1,11 +1,16 @@
 {
  "code": "yt_v4qwe618tuw_20b4_i01",
- "version": 1,
- "time": "2026-12-03T08:38:50+00:00",
- "sheet_sha256": "e3a25f9cd9486fcd880ef16307400b59de01db7e3a6851fa42dc2c13430619e7",
- "code_sha256": "5176df3da35a46b6198db78a47407db535589610e6b4cbc128974a6fde6b2080",
+ "version": 2,
+ "time": "2026-12-09T00:41:13+00:00",
+ "sheet_sha256": "9e2dfb1670a538493b341b89e3a4cb989faf6353aacaa0bc84db9dfe83b6d263",
+ "code_sha256": "e149f19d33347e25cf1974b31f496a6956adfbf375d3db65822537f679573ec9",
  "symbol": "EURUSD",
  "timeframe": "M1",
+ "verification_sizing": {
+  "mode": "risk",
+  "risk_pct": 1.0
+ },
+ "verification_sizing_source": "平台預設",
  "data_range": {
   "start": "2017-01-01T00:00:00+00:00",
   "end": "2020-01-01T00:00:00+00:00",
@@ -159,7 +164,7 @@
   {
    "name": "參數表每個參數取允許範圍兩端都能構造策略",
    "passed": true,
-   "detail": "全部 11 個參數、11 種取值都正常"
+   "detail": "全部 11 個參數、20 種取值都正常"
   },
   {
    "name": "超出允許範圍的參數在構造時被拒絕",
@@ -190,115 +195,115 @@
     "index": 1,
     "total": 14,
     "cut": "2017-04-24T09:48:00+00:00",
-    "seconds": 25.851851249986794,
+    "seconds": 35.193621082929894,
     "passed": true
    },
    {
     "index": 2,
     "total": 14,
     "cut": "2017-06-06T03:57:00+00:00",
-    "seconds": 36.123500040965155,
+    "seconds": 48.572510041994974,
     "passed": true
    },
    {
     "index": 3,
     "total": 14,
     "cut": "2017-09-01T09:33:00+00:00",
-    "seconds": 56.196823749982286,
+    "seconds": 127.87134287506342,
     "passed": true
    },
    {
     "index": 4,
     "total": 14,
     "cut": "2017-09-01T09:34:00+00:00",
-    "seconds": 56.34940649999771,
+    "seconds": 126.38097383396234,
     "passed": true
    },
    {
     "index": 5,
     "total": 14,
     "cut": "2017-11-08T07:57:00+00:00",
-    "seconds": 71.43791733402759,
+    "seconds": 156.17247783299536,
     "passed": true
    },
    {
     "index": 6,
     "total": 14,
     "cut": "2018-04-16T01:28:00+00:00",
-    "seconds": 106.37660108297132,
+    "seconds": 221.88293754193,
     "passed": true
    },
    {
     "index": 7,
     "total": 14,
     "cut": "2018-05-18T09:06:00+00:00",
-    "seconds": 123.05282149999402,
+    "seconds": 223.95034537499305,
     "passed": true
    },
    {
     "index": 8,
     "total": 14,
     "cut": "2018-08-06T08:15:00+00:00",
-    "seconds": 132.70203366701026,
+    "seconds": 258.26054300006945,
     "passed": true
    },
    {
     "index": 9,
     "total": 14,
     "cut": "2018-09-18T04:25:00+00:00",
-    "seconds": 142.18764474999625,
+    "seconds": 274.9886597499717,
     "passed": true
    },
    {
     "index": 10,
     "total": 14,
     "cut": "2019-02-21T22:50:00+00:00",
-    "seconds": 179.17741404194385,
+    "seconds": 337.4824912500335,
     "passed": true
    },
    {
     "index": 11,
     "total": 14,
     "cut": "2019-07-29T01:04:00+00:00",
-    "seconds": 214.5526163339964,
+    "seconds": 273.42009920906276,
     "passed": true
    },
    {
     "index": 12,
     "total": 14,
     "cut": "2019-08-09T07:32:00+00:00",
-    "seconds": 250.89603870903375,
+    "seconds": 255.49265191692393,
     "passed": true
    },
    {
     "index": 13,
     "total": 14,
     "cut": "2019-11-18T09:11:00+00:00",
-    "seconds": 296.84984433301724,
+    "seconds": 270.2453782920493,
     "passed": true
    },
    {
     "index": 14,
     "total": 14,
     "cut": "2019-11-28T14:21:00+00:00",
-    "seconds": 290.91567499999655,
+    "seconds": 271.64753025001846,
     "passed": true
    }
   ],
   "baseline_seconds": 0.0,
   "baseline_reused": true,
-  "cuts_seconds": 1982.6701882929192
+  "cuts_seconds": 2881.561562251998
  },
  "timings_seconds": {
-  "lint": 3.7497375160455704e-07,
-  "prepare": 0.26912704098504037,
-  "parameter_checks": 0.00038174999644979835,
-  "full_run_1": 248.60616795899114,
-  "cut_points": 2.213747665984556,
-  "full_run_2": 250.85892795899417,
-  "truncation": 1982.7092402090202,
-  "total_before_record_write": 2484.881899458007,
-  "write_record": 0.00030587497167289257,
-  "total": 2484.882211833028
+  "lint": 4.169996827840805e-07,
+  "prepare": 0.3232919580768794,
+  "parameter_checks": 0.0007006659870967269,
+  "full_run_1": 341.2218216250185,
+  "cut_points": 3.124441833002493,
+  "full_run_2": 340.1522501660511,
+  "truncation": 2881.6130704589887,
+  "total_before_record_write": 3566.7405118340394,
+  "write_record": 0.0009492919780313969,
+  "total": 3566.7414720000234
  }
 }

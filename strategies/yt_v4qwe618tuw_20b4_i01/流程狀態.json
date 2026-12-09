@@ -7,7 +7,7 @@
  "source_file": "yt_v4qwe618tuw_20b4_i01.md",
  "created": "2026-12-02T19:29:15+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v2（asia_end 0–30、asia_start 1170–1230、london_end 270–330、london_start 90–150、ny_end 570–630、ny_start 390–450、position_fraction 0.5–1.0、stop_buffer 0.1–0.5、swing_span 1–4），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -355,6 +355,84 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "07-freeze-20261203-090605"
+  },
+  {
+   "n": 8,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-08T23:39:19+00:00",
+   "finished": "2026-12-09T00:41:13+00:00",
+   "seconds": 3714.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（asia_end 0–30、asia_start 1170–1230、london_end 270–330、london_start 90–150、ny_end 570–630、ny_start 390–450、position_fraction 0.5–1.0、stop_buffer 0.1–0.5、swing_span 1–4），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "08-tunable-20261208-233919",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 8041,
+     "staged_sha256": "870fa7cde76d044db6da9a9b31114056ed53088855621d2d0a291d1910720869",
+     "archive_sha256": "f30678332dc0c0f21b00771b56e352542d7ee8b070bd6dd3164624d644407217",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261203-074731.md",
+     "staged_size_bytes": 753,
+     "staged_sha256": "c1526c3bf0b9845828f81d99fa6c8596507bfb83c99544420644e967c92a0789",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 121290,
+      "cached_input_tokens": 92160,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2341,
+      "reasoning_output_tokens": 1343
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 57.0,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 173680,
+      "cached_input_tokens": 142976,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3876,
+      "reasoning_output_tokens": 2411
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 88.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 294970,
+    "cached_input_tokens": 235136,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 6217,
+    "reasoning_output_tokens": 3754
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 145.5,
+   "denials": 0
   }
  ],
  "lint": {
@@ -505,14 +583,89 @@
   "prepared_sha256": "870fa7cde76d044db6da9a9b31114056ed53088855621d2d0a291d1910720869",
   "prepared_size_bytes": 8041
  },
- "updated": "2026-12-03T09:06:05+00:00",
+ "updated": "2026-12-09T00:41:13+00:00",
  "queued_step": null,
- "resume_state": "error",
- "resume_note": "超過時限（45 分鐘），已停止",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "retry_plan_id": null,
  "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261203-074731.md",
  "pending_extra": "- D4「若首次可觀察的 M1 開盤晚於該區間起點」中的首根 M1，應按整段回測可見歷史，還是按每個亞洲區間判定？例如回測已運行多日，某晚缺少 20:00 的 M1 但 20:01 起有資料，該日應使用現有 K 線建立亞洲參考值，還是視為無亞洲參考值？",
- "impl_fill_used": true
+ "impl_fill_used": true,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "e3a25f9cd9486fcd880ef16307400b59de01db7e3a6851fa42dc2c13430619e7",
+  "from_code_sha256": "5176df3da35a46b6198db78a47407db535589610e6b4cbc128974a6fde6b2080",
+  "ranges": {
+   "asia_end": "0–30",
+   "asia_start": "1170–1230",
+   "london_end": "270–330",
+   "london_start": "90–150",
+   "ny_end": "570–630",
+   "ny_start": "390–450",
+   "position_fraction": "0.5–1.0",
+   "stop_buffer": "0.1–0.5",
+   "swing_span": "1–4"
+  },
+  "notes": {
+   "asia_end": "終點在本地日 00:00 至 00:30 間調整，保留跨午夜的亞洲參考區間及倫敦開窗前的間隔。",
+   "asia_start": "以前一本地日 20:00 為中心前後各調 30 分鐘，沿用 D4 對起點首根 M1 的檢查。",
+   "london_end": "以原文 05:00 為中心前後各調 30 分鐘，配合開窗範圍仍保有至少兩小時的倫敦窗口。",
+   "london_start": "以原文 02:00 為中心前後各調 30 分鐘，最早開窗仍晚於亞洲區間最晚終點。",
+   "ny_end": "以原文 10:00 為中心前後各調 30 分鐘，配合開窗範圍仍保有至少兩小時的紐約窗口。",
+   "ny_start": "以原文 07:00 為中心前後各調 30 分鐘，最早開窗仍晚於倫敦最晚收窗。",
+   "position_fraction": "允許每張掛單使用基礎倉位的 50% 至 100%，保留全額預設並符合引擎比例上限。",
+   "stop_buffer": "將止損放在區域外 1 至 5 個 EURUSD 最小報價增量，維持原有的區域外止損邏輯。",
+   "swing_span": "單側取 1 至 4 根，使分型可比較 3 至 9 根 K 線，並維持原有的雙側確認。"
+  },
+  "date": "2026-12-08",
+  "validation_seen": false,
+  "original_screening": {
+   "screened": false,
+   "validation_seen": false
+  },
+  "counts_toward_upgrade_limit": false,
+  "sheet_sha256": "9e2dfb1670a538493b341b89e3a4cb989faf6353aacaa0bc84db9dfe83b6d263",
+  "code_sha256": "e149f19d33347e25cf1974b31f496a6956adfbf375d3db65822537f679573ec9",
+  "trades_sha256": "3a569d0896f1b4c81a3fe0ce9f7b690b23915f44d7a582b264ea72192f8fa19c",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_v4qwe618tuw_20b4_i01",
+  "symbol": "EURUSD",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "asia_end": "0–30",
+   "asia_start": "1170–1230",
+   "london_end": "270–330",
+   "london_start": "90–150",
+   "ny_end": "570–630",
+   "ny_start": "390–450",
+   "position_fraction": "0.5–1.0",
+   "stop_buffer": "0.1–0.5",
+   "swing_span": "1–4"
+  },
+  "validation_seen": false,
+  "reason_doc": null,
+  "reason_commit": null,
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_v4qwe618tuw_20b4_i01/20261208T234017172720Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }
