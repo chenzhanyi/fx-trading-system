@@ -1,0 +1,56 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-09T03:46:43.723457+00:00",
+  "development_only": true,
+  "family_id": "yt_zjh5wb4qxpk_4f4f",
+  "from_code_sha256": "192ca690720e778860bb7e029fdfdb1a8c77df00a116b599bef874e925cfc905",
+  "from_frozen_at": "2026-12-02T13:34:35.770334+00:00",
+  "from_sheet_sha256": "aa40b654741a1ecdd02b7df09936b203c4c6fe3861303cffbf46ee668a2d36e5",
+  "from_strategy_code": "yt_zjh5wb4qxpk_4f4f_i01",
+  "from_version": 1,
+  "from_version_id": "yt_zjh5wb4qxpk_4f4f_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-09",
+    "from_code_sha256": "192ca690720e778860bb7e029fdfdb1a8c77df00a116b599bef874e925cfc905",
+    "from_kind": "A",
+    "from_sheet_sha256": "aa40b654741a1ecdd02b7df09936b203c4c6fe3861303cffbf46ee668a2d36e5",
+    "from_version": 1,
+    "notes": {
+      "entry_fraction": "在整段缺口的中央一半內調整掛單深度，預設仍取中值。",
+      "reward_ratio": "以作者的 3 倍為預設，讓每次運行使用 2 至 4 倍內的一個固定止盈倍數。",
+      "session_lookback": "下限 540 根相當於 45 小時連續 M5 資料，足以覆蓋前一個最長 25 小時的英國自然日及當天截止前時段，上限把回溯容量延伸至 72 小時。",
+      "size_factor": "允許使用平台基礎倉位的 50% 至 100%，保留全額預設及平台倉位上限。",
+      "stop_buffer": "以 0.001 至 0.010 價格測試結構極值外側的正向緩衝。",
+      "structure_lookback": "以預設 120 根為中心，允許各週期縮短或延長結構觀察窗口，且下限可容納最大擺動跨度。",
+      "swing_span": "每側取 1 至 4 根，在同一個對稱擺動確認算法下測試不同的確認延遲。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "f50b97dc90c0e3d2118a5dd68815067bad6926b8d67123958c4edb040fe48b74",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "entry_fraction": "0.25–0.75",
+      "reward_ratio": "2–4",
+      "session_lookback": "540–864",
+      "size_factor": "0.5–1.0",
+      "stop_buffer": "0.1–1.0",
+      "structure_lookback": "80–180",
+      "swing_span": "1–4"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "XAUUSD",
+  "target_version_id": "yt_zjh5wb4qxpk_4f4f_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：entry_fraction=0.25–0.75、reward_ratio=2–4、session_lookback=540–864、size_factor=0.5–1.0、stop_buffer=0.1–1.0、structure_lookback=80–180、swing_span=1–4；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（size_factor 1.0，數值不變）"
+}
