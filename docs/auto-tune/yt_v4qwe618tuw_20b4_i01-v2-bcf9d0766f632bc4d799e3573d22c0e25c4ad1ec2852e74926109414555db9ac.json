@@ -1,0 +1,88 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_v4qwe618tuw_20b4_i01-v2-bcf9d0766f632bc4d799e3573d22c0e25c4ad1ec2852e74926109414555db9ac",
+  "strategies": [
+    {
+      "code": "yt_v4qwe618tuw_20b4_i01",
+      "version": 2,
+      "sheet_sha256": "9e2dfb1670a538493b341b89e3a4cb989faf6353aacaa0bc84db9dfe83b6d263",
+      "code_sha256": "e149f19d33347e25cf1974b31f496a6956adfbf375d3db65822537f679573ec9",
+      "symbol": "EURUSD",
+      "core": {
+        "london_start": [
+          90,
+          120,
+          150
+        ],
+        "london_end": [
+          270,
+          300,
+          330
+        ],
+        "ny_start": [
+          390,
+          420,
+          450
+        ]
+      },
+      "non_core_scan": {
+        "ny_end": [
+          570,
+          600,
+          630
+        ],
+        "swing_span": [
+          1,
+          2,
+          4
+        ],
+        "asia_start": [
+          1170,
+          1200,
+          1230
+        ],
+        "asia_end": [
+          0,
+          15,
+          30
+        ],
+        "stop_buffer": [
+          0.1,
+          0.3,
+          0.5
+        ],
+        "position_fraction": [
+          0.5,
+          0.75,
+          1.0
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "swing_span": "AI補完",
+        "asia_start": "AI補完",
+        "asia_end": "AI補完",
+        "london_start": "原文",
+        "london_end": "原文",
+        "ny_start": "原文",
+        "ny_end": "原文",
+        "stop_buffer": "AI補完",
+        "position_fraction": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "22f5415467004fbaa25ad53ac8fa248178d5037b973850495edfdebdba0df8f0"
+}
