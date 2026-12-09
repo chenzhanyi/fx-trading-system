@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_vbm2r2cm96q_a077_i01.md",
  "created": "2026-11-16T12:14:53+00:00",
- "state": "frozen",
- "state_note": "已凍結 v1",
- "last_step": null,
+ "state": "tunable_failed",
+ "state_note": "預設值下的成交與 v2 凍結時不同；轉換只能改允許範圍，不能改交易行為",
+ "last_step": "tunable",
  "steps": [
   {
    "n": 1,
@@ -269,6 +269,77 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "05-freeze-20261123-075157"
+  },
+  {
+   "n": 6,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-09T00:22:40+00:00",
+   "finished": "2026-12-09T00:25:15+00:00",
+   "seconds": 155.0,
+   "outcome": "ok",
+   "message": "預設值下的成交與 v2 凍結時不同；轉換只能改允許範圍，不能改交易行為",
+   "log": "06-tunable-20261209-002240",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 16166,
+     "staged_sha256": "0130ec679d3e193123b16e620461db9bc0a09ab7fa3e1279ca2c3b04d519b726",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 55242,
+      "cached_input_tokens": 35328,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1532,
+      "reasoning_output_tokens": 988
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 39.2,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 169200,
+      "cached_input_tokens": 141952,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2241,
+      "reasoning_output_tokens": 1334
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 57.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 224442,
+    "cached_input_tokens": 177280,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3773,
+    "reasoning_output_tokens": 2322
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 96.30000000000001,
+   "denials": 0
   }
  ],
  "lint": {
@@ -345,10 +416,13 @@
   "plan": "p20261116-063416-037343",
   "title": "4小时/日线图主摆动点（至少3根反色K线回调）顺势突破回踩多次测试最佳交易区（Optimal Trading Zone）叠加\"收盘越过前K最高/最低点（Close Above/Below Candle）\"波段策略"
  },
- "updated": "2026-11-23T07:51:57+00:00",
+ "updated": "2026-12-09T00:25:15+00:00",
  "queued_step": null,
- "resume_state": "error",
- "resume_note": "AI 運行出錯：You've hit your 5-hour limit · resets 7am (America/Los_Angeles)",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "running_step": null,
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": null
 }
