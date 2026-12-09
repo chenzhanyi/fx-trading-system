@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_z6lkupueyjq_c696_i01.md",
  "created": "2026-12-05T13:38:00+00:00",
- "state": "running",
- "state_note": "格式檢查、校驗通過，14 筆成交",
+ "state": "review_unclear",
+ "state_note": "1 筆成交算不出來，其中 1 筆因規則含糊：規則 E6：做多以開盤賣價為基礎，做空以開盤買價為基礎，成交與指令拒絕依引擎統一行為處理。；抽查建議補完：市價單在首根可用 M1 以規定報價及滑點計得擬成交價後，須以原值確認多單止損低於擬成交價且止盈高於擬成交價，空單止盈低於擬成交價且止損高於擬成交價，任一比較不成立即拒單並結束該次信號。（成交 #14）",
  "last_step": "review",
  "steps": [
   {
@@ -704,6 +704,75 @@
     "verify_record_sha256": "d536e3194ecc2db527698ae3681cbbc5f414c3a0feae20ef567792bed584cb57",
     "result_sha256": "4a14de6a839f45211c23b004be1eaed46fdce32d9d694c1db64ebb36e11927e3"
    }
+  },
+  {
+   "n": 13,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-09T03:30:31+00:00",
+   "finished": "2026-12-09T03:51:10+00:00",
+   "seconds": 1239.0,
+   "outcome": "ok",
+   "message": "1 筆成交算不出來，其中 1 筆因規則含糊：規則 E6：做多以開盤賣價為基礎，做空以開盤買價為基礎，成交與指令拒絕依引擎統一行為處理。；抽查建議補完：市價單在首根可用 M1 以規定報價及滑點計得擬成交價後，須以原值確認多單止損低於擬成交價且止盈高於擬成交價，空單止盈低於擬成交價且止損高於擬成交價，任一比較不成立即拒單並結束該次信號。（成交 #14）",
+   "log": "13-review-20261209-033031",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 2587399,
+      "cached_input_tokens": 2473984,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 41182,
+      "reasoning_output_tokens": 8941
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 889.6,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 965136,
+      "cached_input_tokens": 871040,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 14166,
+      "reasoning_output_tokens": 2640
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 306.0,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 3552535,
+    "cached_input_tokens": 3345024,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 55348,
+    "reasoning_output_tokens": 11581
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1195.6,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "ca85e13ecf9d4b469d74234b287f44d318cc45896cf4eeb76866034dac1a37ef",
+    "code_sha256": "54427ce5384a1430e0c24cba10449bf51ef6059254dfb81b181732a4aee9626e",
+    "params_sha256": "621f8d6704ce2802d665b7aa73ca03346faf0d1ca7f84bf1ed4317d54f1ae56d",
+    "verify_record_sha256": "d536e3194ecc2db527698ae3681cbbc5f414c3a0feae20ef567792bed584cb57",
+    "result_sha256": "616caba2fe4afc6b48f4a95bdd340bea1f371b0b6ddc71d56ab9a80b5686aa4d"
+   }
   }
  ],
  "lint": {
@@ -780,8 +849,62 @@
    "2020-01-01"
   ]
  },
- "blocked_issues": [],
- "review": null,
+ "blocked_issues": [
+  "規則 E6：做多以開盤賣價為基礎，做空以開盤買價為基礎，成交與指令拒絕依引擎統一行為處理。；抽查建議補完：市價單在首根可用 M1 以規定報價及滑點計得擬成交價後，須以原值確認多單止損低於擬成交價且止盈高於擬成交價，空單止盈低於擬成交價且止損高於擬成交價，任一比較不成立即拒單並結束該次信號。（成交 #14）"
+ ],
+ "review": {
+  "report": "抽查報告-20261209-033113.md",
+  "sample": "抽查-v1-20261209-033037.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "空方收盤、阻力回測與振幅均達標，首根 M1 入場、固定止盈和 0.05 手與樣本一致。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "空方入場及過濾條件成立，首根 M1 入場、固定止盈和 0.03 手與樣本一致。"
+   },
+   {
+    "trade": "4",
+    "verdict": "符合",
+    "reason": "多方支撐回測成立，復市首根 M1 以賣價開倉 0.06 手，之後首度以買價觸發固定止損。"
+   },
+   {
+    "trade": "11",
+    "verdict": "符合",
+    "reason": "空方阻力回測與振幅均達標，以 0.07 手入場，出場 M1 首次觸發固定止損且開盤未越過止損。"
+   },
+   {
+    "trade": "12",
+    "verdict": "符合",
+    "reason": "空方入場條件成立且手數為 0.08，出場 M1 賣價低點 1.11913 首次觸及原始止盈 1.119130975。"
+   },
+   {
+    "trade": "13",
+    "verdict": "符合",
+    "reason": "空方入場及過濾條件成立，首根 M1 入場、固定止盈和 0.10 手與樣本一致。"
+   },
+   {
+    "trade": "14",
+    "verdict": "算不出來",
+    "reason": "E6 未明定市價單開盤越過止盈時是否拒單，2019-11-21 22:00 的候選開盤買價 1.10580 已低於止盈 1.1058032375，兩種處理得到不同的第 14 筆。",
+    "cause": "規則含糊",
+    "clause": "E6：做多以開盤賣價為基礎，做空以開盤買價為基礎，成交與指令拒絕依引擎統一行為處理。",
+    "suggestion": "市價單在首根可用 M1 以規定報價及滑點計得擬成交價後，須以原值確認多單止損低於擬成交價且止盈高於擬成交價，空單止盈低於擬成交價且止損高於擬成交價，任一比較不成立即拒單並結束該次信號。"
+   }
+  ],
+  "overall": "七筆中六筆符合、一筆算不出來。第 14 筆的逐筆成交資料可重現，唯一改變成交序列的首差是 E6 市價單開盤越過止盈的處理。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "ceaeb2c6199e6f57e5e0ef591eabf0ec6fbc04ec3739ac296dcf719e2bfe34e1",
+   "returncode": 0,
+   "duration_s": 1.231,
+   "stdout_sha256": "aa50c22d6613e3e8930c1355a5f35bbe313e5caaf0f3c7c36deb29be2daef97b",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -831,12 +954,12 @@
   "prepared_sha256": "a18914d1100f4ff9bf53082ab1087ec52b7f6e3eb6b94b01e531bc340bf5ed4a",
   "prepared_size_bytes": 16450
  },
- "updated": "2026-12-09T03:30:30+00:00",
+ "updated": "2026-12-09T03:51:10+00:00",
  "queued_step": null,
  "resume_state": "interrupted",
  "resume_note": "平台關閉，這一步可以繼續",
  "retry_plan_id": null,
- "running_step": "review",
+ "running_step": null,
  "data_gap": null,
  "gap_reasons": [],
  "rerun_note": null,
