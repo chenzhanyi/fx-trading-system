@@ -1,0 +1,58 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-09T02:11:54.211597+00:00",
+  "development_only": true,
+  "family_id": "main_xujr9e8dtb4_i01_03693744ecd9",
+  "from_code_sha256": "2f5415984dd31bda9ae1ef3b0ee46b3a81708855377319a1a0940e75af431f2f",
+  "from_frozen_at": "2026-12-07T12:12:06.900325+00:00",
+  "from_sheet_sha256": "f4f6889c3d5d7287989932ce6cf6c00ec5e40da1f09135f3ff2a7b837094afa5",
+  "from_strategy_code": "yt_xujr9e8dtb4_0f49_i01",
+  "from_version": 1,
+  "from_version_id": "yt_xujr9e8dtb4_0f49_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-09",
+    "from_code_sha256": "2f5415984dd31bda9ae1ef3b0ee46b3a81708855377319a1a0940e75af431f2f",
+    "from_kind": "A",
+    "from_sheet_sha256": "f4f6889c3d5d7287989932ce6cf6c00ec5e40da1f09135f3ff2a7b837094afa5",
+    "from_version": 1,
+    "notes": {
+      "atr_period": "以箱體之前 10 至 20 根 M1 的真實波幅衡量近期波動，涵蓋原本的 14 根。",
+      "entry_lead_minutes": "以預設 10 分鐘為中心，測試窗口開始前 5 至 15 分鐘的入場觀察期。",
+      "macro_minutes": "以作者的整點前後各 10 分鐘為中心，各側可微調 2 分鐘，維持對稱的跨整點時窗。",
+      "min_minutes_to_end": "保留連續行情下至少兩根 M1 的持倉時間，並可將停止開倉的時點提前至到期前五分鐘。",
+      "pivot_span": "每側用 1 至 4 根 M1 確認擺動價位，涵蓋原本的 2 根。",
+      "range_atr_multiple": "在預設 2 倍上下各調 0.5 倍，測試盤整箱體的寬度門檻。",
+      "range_bars": "以 3 至 8 根 M1 描述缺口前的短段盤整，涵蓋原本的 5 根。",
+      "stop_buffer": "將止損置於反轉結構外一至五個 EURUSD 最小報價刻度。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "25b4f3164dd4b4b37245aee383f60659ca784986301e062af3f44c12816f30c5",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "atr_period": "10–20",
+      "entry_lead_minutes": "5–15",
+      "macro_minutes": "8–12",
+      "min_minutes_to_end": "2–5",
+      "pivot_span": "1–4",
+      "range_atr_multiple": "1.5–2.5",
+      "range_bars": "3–8",
+      "stop_buffer": "0.1–0.5"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_xujr9e8dtb4_0f49_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：atr_period=10–20、entry_lead_minutes=5–15、macro_minutes=8–12、min_minutes_to_end=2–5、pivot_span=1–4、range_atr_multiple=1.5–2.5、range_bars=3–8、stop_buffer=0.1–0.5；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（range_atr_multiple 2.0，數值不變）"
+}
