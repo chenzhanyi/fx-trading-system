@@ -19,9 +19,9 @@ DEFAULTS = {
     "ema_period": 9,
     "ema_warmup_periods": 5,
     "stop_buffer": 0.1,
-    "rr_multiple": 2,
+    "rr_multiple": 2.0,
 }
-RANGES = {}
+RANGES = {'entry_minutes': (60, 120), 'trend_bars': (3, 6), 'or_short': (1, 3), 'or_medium': (4, 8), 'or_long': (10, 20), 'ema_period': (6, 15), 'ema_warmup_periods': (3, 8), 'stop_buffer': (0.1, 0.5), 'rr_multiple': (1.5, 2.5)}
 
 NEW_YORK = "America/New_York"
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")
@@ -94,12 +94,31 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未定義的參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if (isinstance(value, (bool, np.bool_))
-                    or not isinstance(value, (int, float, np.integer, np.floating))
-                    or value != DEFAULTS[name]):
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
         self.params = DEFAULTS.copy()
+        for name, value in params.items():
+            default = DEFAULTS[name]
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須是布林值")
+            elif (
+                isinstance(value, (bool, np.bool_))
+                or not isinstance(value, (int, float, np.integer, np.floating))
+            ):
+                raise ValueError(f"{name} 必須是數值")
+
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            lower, upper = RANGES[name]
+            if isinstance(value, (np.integer, np.floating)):
+                value = value.item()
+            if isinstance(lower, int) and isinstance(upper, int) and not isinstance(value, int):
+                raise ValueError(f"{name} 必須是整數")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 與 {upper} 之間")
+            self.params[name] = value
         self.warmup_count = self.params["ema_period"] * self.params["ema_warmup_periods"]
         self.lookback = self.params["entry_minutes"] + self.warmup_count
         self.ema_alpha = 2 / (self.params["ema_period"] + 1)

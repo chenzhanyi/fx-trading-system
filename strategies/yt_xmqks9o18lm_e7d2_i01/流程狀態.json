@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_xmqks9o18lm_e7d2_i01.md",
  "created": "2026-12-05T23:50:01+00:00",
- "state": "error",
- "state_note": "AI 運行出錯：workspace routing discovery timed out",
- "last_step": "tunable",
+ "state": "frozen",
+ "state_note": "已轉成可調參數 v2（ema_period 6–15、ema_warmup_periods 3–8、entry_minutes 60–120、or_long 10–20、or_medium 4–8、or_short 1–3、rr_multiple 1.5–2.5、stop_buffer 0.1–0.5、trend_bars 3–6），預設值下成交與原版逐筆相同；接著自動登記調參",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -285,6 +285,77 @@
    "num_turns": null,
    "ai_seconds": 228.0,
    "denials": 0
+  },
+  {
+   "n": 7,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-09T02:10:17+00:00",
+   "finished": "2026-12-09T02:15:30+00:00",
+   "seconds": 313.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（ema_period 6–15、ema_warmup_periods 3–8、entry_minutes 60–120、or_long 10–20、or_medium 4–8、or_short 1–3、rr_multiple 1.5–2.5、stop_buffer 0.1–0.5、trend_bars 3–6），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "07-tunable-20261209-021017",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 6522,
+     "staged_sha256": "e554afe8d755d6384ec641df8826f48c5feaa9d09f06fd7b3482a392792b48fb",
+     "archive_sha256": "ec46c4f69423ff967d7b7136c6d2427d0394320d8bb8d042b3dffc82b38545c9",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 116999,
+      "cached_input_tokens": 95744,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2170,
+      "reasoning_output_tokens": 1058
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 59.5,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 199024,
+      "cached_input_tokens": 165376,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3452,
+      "reasoning_output_tokens": 2346
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 82.7,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 316023,
+    "cached_input_tokens": 261120,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 5622,
+    "reasoning_output_tokens": 3404
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 142.2,
+   "denials": 0
   }
  ],
  "lint": {
@@ -412,7 +483,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -448,7 +519,7 @@
   "prepared_sha256": "e554afe8d755d6384ec641df8826f48c5feaa9d09f06fd7b3482a392792b48fb",
   "prepared_size_bytes": 6522
  },
- "updated": "2026-12-09T01:23:07+00:00",
+ "updated": "2026-12-09T02:15:30+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：workspace routing discovery timed out",
@@ -458,5 +529,82 @@
  "gap_reasons": [],
  "rerun_note": null,
  "auto_next_at": null,
- "tunable_blocked": null
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "091715bdb7b422051554e3fe3b9c0a48d2d9da018b8a4b730383f7e9d94634e1",
+  "from_code_sha256": "7f2ceec3504e77de148d96b95e8d041e3742b4ba7bf0ed6fbb8e11343825a868",
+  "ranges": {
+   "ema_period": "6–15",
+   "ema_warmup_periods": "3–8",
+   "entry_minutes": "60–120",
+   "or_long": "10–20",
+   "or_medium": "4–8",
+   "or_short": "1–3",
+   "rr_multiple": "1.5–2.5",
+   "stop_buffer": "0.1–0.5",
+   "trend_bars": "3–6"
+  },
+  "notes": {
+   "ema_period": "以 9 根為預設，在 6 至 15 根 M1 內比較均線反應速度。",
+   "ema_warmup_periods": "以 5 倍為預設，完整資料下在均值種子之後可再更新 2 至 7 個週期長度。",
+   "entry_minutes": "以開盤後 90 分鐘為預設，容許提早或延後半小時結束觀察。",
+   "or_long": "以 15 分鐘為預設，保留長區間的角色，且最晚在開盤後 20 分鐘完成。",
+   "or_medium": "以 5 分鐘為預設，整段範圍均介於短區間上限和長區間下限之間。",
+   "or_short": "由最短可用的 1 分鐘起算，最多取開盤後 3 分鐘，與中區間保持嚴格先後。",
+   "rr_multiple": "以 2 倍初始風險為預設，上下各調整 0.5 倍，只用於日內極值無法作為目標的情況。",
+   "stop_buffer": "從訊號極值外一個最小報價刻度起算，最多留出五個刻度。",
+   "trend_bars": "至少需要兩次連續的同向高低點變化，最長用 6 根 M1 確認開盤趨勢。"
+  },
+  "date": "2026-12-09",
+  "validation_seen": true,
+  "original_screening": {
+   "screened": true,
+   "validation_seen": true,
+   "nine_year_window": true,
+   "record_ruleset": "two_round_v2",
+   "record_sha256": "e864fed58c122ac3443ae7698a8b15cfa628ed96fb514c683364530015f0f2c8"
+  },
+  "counts_toward_upgrade_limit": false,
+  "reason_doc": "strategies/yt_xmqks9o18lm_e7d2_i01/screen_v2_upgrade_yt_xmqks9o18lm_e7d2_i01_v2.json",
+  "sheet_sha256": "5debeaf4da50c16708b7c516ebb2e38936f5bc005ba86bb605d648c79e482d33",
+  "code_sha256": "e20dd48e2db1b33ba813cf32a8745a3c94708c63d0ca02db8ffeb897f1f31131",
+  "trades_sha256": "34db47a2f122cf4bc36d69011a0499f6119ff7583887e5264945b3377fb20016",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_xmqks9o18lm_e7d2_i01",
+  "symbol": "EURUSD",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "ema_period": "6–15",
+   "ema_warmup_periods": "3–8",
+   "entry_minutes": "60–120",
+   "or_long": "10–20",
+   "or_medium": "4–8",
+   "or_short": "1–3",
+   "rr_multiple": "1.5–2.5",
+   "stop_buffer": "0.1–0.5",
+   "trend_bars": "3–6"
+  },
+  "validation_seen": true,
+  "reason_doc": "strategies/yt_xmqks9o18lm_e7d2_i01/screen_v2_upgrade_yt_xmqks9o18lm_e7d2_i01_v2.json",
+  "reason_commit": "5001d9f50a3b030e3e99d0f49d967785c273026e",
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_xmqks9o18lm_e7d2_i01/20261209T021117687017Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }
