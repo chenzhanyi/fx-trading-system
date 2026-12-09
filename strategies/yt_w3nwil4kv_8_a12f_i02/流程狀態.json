@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_w3nwil4kv_8_a12f_i02.md",
  "created": "2026-12-02T17:50:51+00:00",
- "state": "error",
- "state_note": "AI 運行出錯：workspace routing discovery timed out",
- "last_step": "tunable",
+ "state": "running",
+ "state_note": "格式檢查、校驗通過，423 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -333,14 +333,33 @@
    "num_turns": null,
    "ai_seconds": 227.5,
    "denials": 0
+  },
+  {
+   "n": 8,
+   "step": "verify",
+   "label": "重新校驗",
+   "started": "2026-12-09T00:51:06+00:00",
+   "finished": "2026-12-09T00:52:33+00:00",
+   "seconds": 87.0,
+   "outcome": null,
+   "message": "格式檢查、校驗通過，423 筆成交",
+   "log": "08-verify-20261209-005106",
+   "artifact_fingerprints": {
+    "sheet_sha256": "19f3aea8ef3c577c694478be3c440e3c07f96f92fe248e76b19010353e717056",
+    "code_sha256": "d408156ad27908309487625b11cc210824ad7d8241edcdd3baa58f32d806d8cc",
+    "params_sha256": "e25cd7faa5496a4cf97efe1db23a03ed64cc9f6306f563f2dacaea45ff8fa4dc",
+    "verify_record_sha256": "af8f88eed11671b9424aa449616295c88eec1040bcebd64a3444a203179f76d5",
+    "result_sha256": "219e49b6fbc11c886d2d5d81b421f503d8f65bf0699f9e8696dea47ddfe41a8f"
+   }
   }
  ],
  "lint": {
   "ok": true,
   "errors": [],
-  "n_warnings": 1,
+  "n_warnings": 2,
   "warnings": [
-   "規則單第 67 行（P2）：正文直接寫了數字「1%」；可調的數字應進參數表、正文用反引號引用參數名"
+   "規則單第 67 行（P2）：正文直接寫了數字「1%」；可調的數字應進參數表、正文用反引號引用參數名",
+   "規則單第 69 行：參數表沒有任何可調參數：數字門檻與開關都要給允許範圍（作者原值當預設值，範圍依參數含義合理給出）；只有改了就不再是同一個想法的結構性常數才寫「固定」"
   ],
   "open_questions": [],
   "question_levels": {},
@@ -351,8 +370,12 @@
   "passed": true,
   "n_trades": 423,
   "zero_trades": false,
-  "text": "PROGRESS phase=truncation cut_index=3 cut_total=11 cut_time=2017-08-08T16:00:00+00:00 event=end elapsed_seconds=2.122 passed=true\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=2.862 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T00:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T00:59:00+00:00 event=end elapsed_seconds=4.135 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-05-27T23:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-05-27T23:00:00+00:00 event=end elapsed_seconds=4.542 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=5.397 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T23:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T23:01:00+00:00 event=end elapsed_seconds=6.741 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=8.389 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-12-11T09:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-12-11T09:00:00+00:00 event=end elapsed_seconds=9.397 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-13T16:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-13T16:00:00+00:00 event=end elapsed_seconds=9.605 passed=true\n  通過：截斷測試——11 個截斷點全部一致（其中 6 個切在持倉中、1 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=56.778\n  通過：試跑成交數——423 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.000\n結論：全部通過。共 423 筆成交（多 211、空 212），出場原因：止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_w3nwil4kv_8_a12f_i02/校驗記錄.json",
+  "text": "PROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=3.014 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T00:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-04-16T00:59:00+00:00 event=end elapsed_seconds=4.297 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-05-27T23:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-05-27T23:00:00+00:00 event=end elapsed_seconds=4.759 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=5.605 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T23:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-21T23:01:00+00:00 event=end elapsed_seconds=7.146 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=9.026 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-12-11T09:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-12-11T09:00:00+00:00 event=end elapsed_seconds=9.877 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-13T16:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-12-13T16:00:00+00:00 event=end elapsed_seconds=10.310 passed=true\n  通過：截斷測試——11 個截斷點全部一致（其中 6 個切在持倉中、1 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=60.156\n  通過：成交與凍結時相同——與凍結 v1 時逐筆相同\n  通過：試跑成交數——423 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.001\n校驗基礎倉位為每筆風險 1.0%（P2〔AI補完〕）。\n結論：全部通過。共 423 筆成交（多 211、空 212），出場原因：止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_w3nwil4kv_8_a12f_i02/校驗記錄.json",
   "outcome": "completed",
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  },
   "checks": [
    {
     "name": "參數表每個參數取允許範圍兩端都能構造策略",
@@ -375,6 +398,11 @@
     "detail": "11 個截斷點全部一致（其中 6 個切在持倉中、1 個切在入場信號已出而尚未成交時）"
    },
    {
+    "name": "成交與凍結時相同",
+    "passed": true,
+    "detail": "與凍結 v1 時逐筆相同"
+   },
+   {
     "name": "試跑成交數",
     "passed": true,
     "detail": "423 筆成交"
@@ -386,56 +414,7 @@
   ]
  },
  "blocked_issues": [],
- "review": {
-  "report": "抽查報告-20261203-074709.md",
-  "sample": "抽查-v1-20261203-074647.md",
-  "verdicts": [
-   {
-    "trade": "1",
-    "verdict": "符合",
-    "reason": "雙底更新後首次突破，開倉、倉位與首根觸價止盈均與樣本相符。"
-   },
-   {
-    "trade": "2",
-    "verdict": "符合",
-    "reason": "信號根刷新第二頂後首度跌破頸線，開倉、倉位與止損成交均與樣本相符。"
-   },
-   {
-    "trade": "28",
-    "verdict": "符合",
-    "reason": "雙頂回測與首次跌破成立，開倉、倉位與首根觸價止損均與樣本相符。"
-   },
-   {
-    "trade": "38",
-    "verdict": "符合",
-    "reason": "同根確立第二底並首次突破頸線，開倉、倉位與止損成交均與樣本相符。"
-   },
-   {
-    "trade": "41",
-    "verdict": "符合",
-    "reason": "雙底折返與首次突破均過門檻，開倉、倉位與止損成交均與樣本相符。"
-   },
-   {
-    "trade": "305",
-    "verdict": "符合",
-    "reason": "以穿越根為第一底的雙底首次突破，開倉、倉位與止盈成交均與樣本相符。"
-   },
-   {
-    "trade": "336",
-    "verdict": "符合",
-    "reason": "新區段高點另立雙頂並首次跌破頸線，開倉、倉位與止盈成交均與樣本相符。"
-   }
-  ],
-  "overall": "7 筆樣本均符合適用規則，平台重放的入場、固定止損止盈、手數及首根觸價出場皆與樣本一致。",
-  "calculation": {
-   "state": "ok",
-   "sha256": "543f3f920d8fbf0dbd413dc68ada35c1b13b31ad37e4b4efae7bd21e6fffde3b",
-   "returncode": 0,
-   "duration_s": 0.805,
-   "stdout_sha256": "2752488d9d9a10287fecf10d32d3cb7760185294ec5301cac747acdb345665bc",
-   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-  }
- },
+ "review": null,
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -449,7 +428,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -485,13 +464,16 @@
   "prepared_sha256": "0201d32dc17f1a8ec1da146876b70ab2e83c620d88a20be17996e60af6e4726d",
   "prepared_size_bytes": 13037
  },
- "updated": "2026-12-09T00:47:18+00:00",
+ "updated": "2026-12-09T00:52:33+00:00",
  "queued_step": null,
- "resume_state": "frozen",
- "resume_note": "已凍結 v1",
+ "resume_state": "error",
+ "resume_note": "AI 運行出錯：workspace routing discovery timed out",
  "retry_plan_id": null,
- "running_step": null,
+ "running_step": "review",
  "rerun_note": null,
  "auto_next_at": null,
- "tunable_blocked": null
+ "tunable_blocked": null,
+ "manual_verify_range": null,
+ "repair_pending_verify": false,
+ "repair_verify_range": null
 }
