@@ -365,6 +365,55 @@
    "num_turns": null,
    "ai_seconds": 228.4,
    "denials": 0
+  },
+  {
+   "n": 8,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-09T01:26:54+00:00",
+   "finished": "2026-12-09T01:30:39+00:00",
+   "seconds": 225.0,
+   "outcome": "error",
+   "message": "AI 運行出錯：workspace routing discovery timed out",
+   "log": "08-tunable-20261209-012654",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 6149,
+     "staged_sha256": "d097fc05ec0916efea1332bed3ee57316a49373101ad2e1c47ed428af9ef2f31",
+     "archive_sha256": "d24d343cca5ef11415a2d7fc1f7355f811187d76e7eb00ab42f6bce727725cdb",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261203-094815.md",
+     "staged_size_bytes": 913,
+     "staged_sha256": "fb140b776d0ad8df78f178ce340b99e814913d3b6e34804a9ba4a85571d71006",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "error",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 224.1,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 224.1,
+   "denials": 0
   }
  ],
  "lint": {
@@ -474,7 +523,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -510,10 +559,10 @@
   "prepared_sha256": "d097fc05ec0916efea1332bed3ee57316a49373101ad2e1c47ed428af9ef2f31",
   "prepared_size_bytes": 6149
  },
- "updated": "2026-12-09T01:15:30+00:00",
+ "updated": "2026-12-09T01:30:39+00:00",
  "queued_step": null,
- "resume_state": "frozen",
- "resume_note": "已凍結 v1",
+ "resume_state": "error",
+ "resume_note": "AI 運行出錯：workspace routing discovery timed out",
  "retry_plan_id": null,
  "running_step": null,
  "rerun_note": null,
