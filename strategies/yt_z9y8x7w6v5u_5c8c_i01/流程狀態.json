@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_z9y8x7w6v5u_5c8c_i01.md",
  "created": "2026-11-22T16:46:49+00:00",
- "state": "interrupted",
- "state_note": "平台關閉，這一步可以繼續",
- "last_step": "review",
+ "state": "running",
+ "state_note": "7 筆抽查均符合規則單",
+ "last_step": "freeze",
  "steps": [
   {
    "n": 1,
@@ -701,6 +701,75 @@
     "params_sha256": "a1f64ed0177d5ba4672572f61e28a6f772594702141914afad6411eefde17086",
     "verify_record_sha256": "da4bf13cd486e563908dd37b5c83da887b250e63854ceb2a08c3f23ee8494c61"
    }
+  },
+  {
+   "n": 11,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-09T03:23:41+00:00",
+   "finished": "2026-12-09T03:44:55+00:00",
+   "seconds": 1274.0,
+   "outcome": "ok",
+   "message": "7 筆抽查均符合規則單",
+   "log": "11-review-20261209-032341",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 1869327,
+      "cached_input_tokens": 1791744,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 38825,
+      "reasoning_output_tokens": 9928
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 818.5,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 656169,
+      "cached_input_tokens": 572288,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 14998,
+      "reasoning_output_tokens": 3917
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 333.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 2525496,
+    "cached_input_tokens": 2364032,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 53823,
+    "reasoning_output_tokens": 13845
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 1151.6,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "5dd946deb2dfadb113eb76db4f40539b8fc0f5d9cc337a274988387000302835",
+    "code_sha256": "e0c9a84722d73297ef6c3403994033898ed693464210bb0ba02c939ac564c937",
+    "params_sha256": "a1f64ed0177d5ba4672572f61e28a6f772594702141914afad6411eefde17086",
+    "verify_record_sha256": "da4bf13cd486e563908dd37b5c83da887b250e63854ceb2a08c3f23ee8494c61",
+    "result_sha256": "fcc7b718a39f88d71e992efd0fe639ca7090d7cef53deda5dd81cfcce05a93b3"
+   }
   }
  ],
  "lint": {
@@ -764,7 +833,60 @@
   ]
  },
  "blocked_issues": [],
- "review": null,
+ "review": {
+  "report": "抽查報告-20261209-032541.md",
+  "sample": "抽查-v1-20261209-032516.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "向下推動後首次觸及當根出現看跌吞沒，市價入場、止損出場與 1.49 手均相符。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "首次觸及後一根出現看跌吞沒，賣價低點觸及止盈，成交與 1.23 手均相符。"
+   },
+   {
+    "trade": "27",
+    "verdict": "符合",
+    "reason": "向上推動後於首次觸及的下一根出現看漲 Pin Bar，入場、止損出場與 3.94 手均相符。"
+   },
+   {
+    "trade": "144",
+    "verdict": "符合",
+    "reason": "推動價差等於門檻並成立，首次觸及當根出現看跌吞沒，成交與 2.47 手均相符。"
+   },
+   {
+    "trade": "855",
+    "verdict": "符合",
+    "reason": "首次觸及當根出現看跌 Pin Bar，按信號收盤買價設定止盈，成交與 1.23 手均相符。"
+   },
+   {
+    "trade": "1012",
+    "verdict": "符合",
+    "reason": "首次觸及當根出現看漲吞沒，買價低點觸及止損，成交與 0.88 手均相符。"
+   },
+   {
+    "trade": "1041",
+    "verdict": "符合",
+    "reason": "向上推動達門檻，首次觸及後一根出現看漲 Pin Bar，止盈成交與 0.41 手均相符。"
+   }
+  ],
+  "overall": "7 筆樣本均符合適用規則，主要重放在附件截止前的 1041 筆入場與可比出場序列未見首差。把 E3 解作每次首次觸及最多成交一次時，首差出現在樣本外的成交 34。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "f05b2257bdacc3180c74c937dc7cc9d51d1a0112cf5dee7f324472d7423375dd",
+   "returncode": 0,
+   "duration_s": 2.549,
+   "stdout_sha256": "11def326e9e732770c8d00d66426e0a51f060dc7b9b0b2988b2ccb9025c140ef",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  }
+ },
  "ruling_mode": "ai",
  "models": {
   "sheet": {
@@ -814,11 +936,11 @@
   "prepared_sha256": "246773dfadd6a98d0111c8ebb2b2522c6f36e4a2990665b618b063a28c194f21",
   "prepared_size_bytes": 5924
  },
- "updated": "2026-12-08T11:19:32+00:00",
+ "updated": "2026-12-09T03:44:55+00:00",
  "queued_step": null,
- "resume_state": "impl_blocked",
- "resume_note": "規則單有 2 處需要澄清",
- "running_step": null,
+ "resume_state": "interrupted",
+ "resume_note": "平台關閉，這一步可以繼續",
+ "running_step": "freeze",
  "rerun_note": null,
  "mismatch_rounds": 2,
  "auto_next_at": null,
