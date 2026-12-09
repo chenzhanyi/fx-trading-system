@@ -10,10 +10,10 @@ from fx.backtest.strategy import CancelOrder, PlaceOrder
 DEFAULTS = {
     "structure_span": 2,
     "inducement_span": 1,
-    "range_min_bars": 3,
+    "range_min_bars": 6,
     "pivot_max_bars": 2,
     "swing_half": 0.5,
-    "stop_buffer": 0.1,
+    "stop_buffer": 0.5,
     "reward_multiple": 3,
     "size_fraction": 1.0,
 }
