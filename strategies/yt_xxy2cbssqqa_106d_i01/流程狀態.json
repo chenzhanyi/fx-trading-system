@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_xxy2cbssqqa_106d_i01.md",
  "created": "2026-11-16T14:04:10+00:00",
- "state": "frozen",
- "state_note": "已凍結 v1",
- "last_step": null,
+ "state": "error",
+ "state_note": "AI 運行出錯：workspace routing discovery timed out",
+ "last_step": "tunable",
  "steps": [
   {
    "n": 1,
@@ -234,6 +234,48 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "05-freeze-20261116-154749"
+  },
+  {
+   "n": 6,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-09T01:11:56+00:00",
+   "finished": "2026-12-09T01:15:44+00:00",
+   "seconds": 228.0,
+   "outcome": "error",
+   "message": "AI 運行出錯：workspace routing discovery timed out",
+   "log": "06-tunable-20261209-011156",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7398,
+     "staged_sha256": "3624ef94939565862c63b01a62d85954ca27dcd23a52811acaaf103bfc141c63",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "error",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 227.8,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 227.8,
+   "denials": 0
   }
  ],
  "lint": {
@@ -346,7 +388,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -356,10 +398,12 @@
   "plan": "p20261116-063416-037343",
   "title": "大级别清扫订单块 + 小级别反转缺口（IFVG）进场策略"
  },
- "updated": "2026-11-16T15:47:49+00:00",
+ "updated": "2026-12-09T01:15:44+00:00",
  "queued_step": null,
- "resume_state": "review_failed",
- "resume_note": "1 筆成交算不出來，需完成核實後才能凍結",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "running_step": null,
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null
 }
