@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_zm2cyprd5uk_d5f2_i01.md",
  "created": "2026-11-16T14:44:19+00:00",
- "state": "frozen",
- "state_note": "已凍結 v1",
- "last_step": null,
+ "state": "tunable_failed",
+ "state_note": "預設值下的成交與 v1 凍結時不同；轉換只能改允許範圍，不能改交易行為",
+ "last_step": "tunable",
  "steps": [
   {
    "n": 1,
@@ -628,6 +628,84 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "12-freeze-20261208-095638"
+  },
+  {
+   "n": 13,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-09T03:51:10+00:00",
+   "finished": "2026-12-09T04:45:47+00:00",
+   "seconds": 3277.0,
+   "outcome": "ok",
+   "message": "預設值下的成交與 v1 凍結時不同；轉換只能改允許範圍，不能改交易行為",
+   "log": "13-tunable-20261209-035110",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 6661,
+     "staged_sha256": "0e3fcde27ac3fb2cd084a2be3b29cda4d028c920fc492d79f7564453b38de7e5",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261116-145757.md",
+     "staged_size_bytes": 928,
+     "staged_sha256": "bb28d2d5f3c32e33756a165c7d5d503efa8198acc5d3b8d948dc5b02c506df69",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 156584,
+      "cached_input_tokens": 132480,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3351,
+      "reasoning_output_tokens": 2107
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 80.8,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 266585,
+      "cached_input_tokens": 235136,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2462,
+      "reasoning_output_tokens": 982
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 66.5,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 423169,
+    "cached_input_tokens": 367616,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 5813,
+    "reasoning_output_tokens": 3089
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 147.3,
+   "denials": 0
   }
  ],
  "lint": {
@@ -760,10 +838,10 @@
   "plan": "p20261116-063416-037343",
   "title": "大周期折价/溢价FVG叠加小周期FVG限价入场策略"
  },
- "updated": "2026-12-08T09:56:38+00:00",
+ "updated": "2026-12-09T04:45:47+00:00",
  "queued_step": null,
- "resume_state": "eliminated",
- "resume_note": "已淘汰（停在「抽查沒有結論」）：抽查沒有結論，已自動重試 2 次（上限 2）仍未通過。最後的訊息：1 筆成交算不出來，需完成核實後才能凍結；已取消排隊",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261116-145757.md",
@@ -772,5 +850,7 @@
  "auto_next_at": null,
  "eliminated": null,
  "rule_fill_rounds": 0,
- "mismatch_rounds": 0
+ "mismatch_rounds": 0,
+ "tunable_blocked": null,
+ "tunable_migration": null
 }
