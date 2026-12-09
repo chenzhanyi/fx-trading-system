@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_yurwewo_c_o_2bd4_i01.md",
  "created": "2026-11-16T09:33:12+00:00",
- "state": "impl_failed",
- "state_note": "格式檢查有 1 個錯誤",
+ "state": "eliminated",
+ "state_note": "已淘汰（停在「實現未通過」）：校驗倉位口徑與規則單不一致，已自動重新校驗 2 次（上限 2）仍未解決。最後的訊息：格式檢查有 1 個錯誤",
  "last_step": "impl",
  "steps": [
   {
@@ -383,5 +383,13 @@
  "running_step": null,
  "rerun_note": "抽查發現不符合規則單的成交：\n- 第 1 筆：入場、止損 1327.97918、止損出場均符合；P2 要求 0.5% 風險約 0.09 手，記錄 0.18 手（平台用 1.0%）\n- 第 2 筆：入場、止損 1511.56313、止損出場均符合；P2 要求 0.5% 風險約 0.13 手，記錄 0.26 手（平台用 1.0%）",
  "auto_next_at": null,
- "manual_verify_range": null
+ "manual_verify_range": null,
+ "eliminated": {
+  "stage": "impl_failed",
+  "stage_label": "實現未通過",
+  "reason": "校驗倉位口徑與規則單不一致，已自動重新校驗 2 次（上限 2）仍未解決",
+  "issues": [],
+  "last_note": "格式檢查有 1 個錯誤",
+  "at": "2026-12-09T02:40:33+00:00"
+ }
 }
