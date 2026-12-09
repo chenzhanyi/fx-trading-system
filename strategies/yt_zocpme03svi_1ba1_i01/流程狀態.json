@@ -7,7 +7,7 @@
  "source_file": "yt_zocpme03svi_1ba1_i01.md",
  "created": "2026-12-01T14:43:48+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v2（fast_period 40–60、medium_period 85–115、reward_ratio 1.0–1.5、size_factor 0.5–1.0、slope_bars 3–5、slow_period 130–170、stop_bars 4–8、wick_limit 0.1–0.4），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -378,6 +378,77 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "07-freeze-20261202-140101"
+  },
+  {
+   "n": 8,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-09T04:02:24+00:00",
+   "finished": "2026-12-09T04:07:35+00:00",
+   "seconds": 311.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（fast_period 40–60、medium_period 85–115、reward_ratio 1.0–1.5、size_factor 0.5–1.0、slope_bars 3–5、slow_period 130–170、stop_bars 4–8、wick_limit 0.1–0.4），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "08-tunable-20261209-040224",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7641,
+     "staged_sha256": "1b6deff6b1daec45e348241d336f4c319a67e17f4ffdf0f1b25dda95c7f826cc",
+     "archive_sha256": "aa81049682b5169913e427983d89ef8aca984df9a0136ba0f6e25a818600c3ee",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 82790,
+      "cached_input_tokens": 52480,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2050,
+      "reasoning_output_tokens": 1272
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 51.1,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 144155,
+      "cached_input_tokens": 124032,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2217,
+      "reasoning_output_tokens": 1130
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 58.2,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 226945,
+    "cached_input_tokens": 176512,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4267,
+    "reasoning_output_tokens": 2402
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 109.30000000000001,
+   "denials": 0
   }
  ],
  "lint": {
@@ -494,7 +565,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -530,11 +601,87 @@
   "prepared_sha256": "1b6deff6b1daec45e348241d336f4c319a67e17f4ffdf0f1b25dda95c7f826cc",
   "prepared_size_bytes": 7641
  },
- "updated": "2026-12-02T14:01:01+00:00",
+ "updated": "2026-12-09T04:07:35+00:00",
  "queued_step": null,
- "resume_state": "error",
- "resume_note": "當次 Codex 任務無法讀取策略原文和模板，未建立規則單。",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "running_step": null,
  "gap_reasons": [],
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "f21270315c09727c546cb1421edb95c91bcca48bf60192682fdf10692254e341",
+  "from_code_sha256": "f0d407cd7e9968626cd21c498e41b29d748a0ea75dccaa6e8af2699d33893118",
+  "ranges": {
+   "fast_period": "40–60",
+   "medium_period": "85–115",
+   "reward_ratio": "1.0–1.5",
+   "size_factor": "0.5–1.0",
+   "slope_bars": "3–5",
+   "slow_period": "130–170",
+   "stop_bars": "4–8",
+   "wick_limit": "0.1–0.4"
+  },
+  "notes": {
+   "fast_period": "以 50 根為中心調整穿越所用快線的反應速度，上限仍低於中線下限。",
+   "medium_period": "以 100 根為中心調整趨勢確認窗口，整段範圍介於快線與慢線的範圍之間。",
+   "reward_ratio": "在 1.2 倍兩側調整止盈距離，涵蓋與初始止損距離相等至其 1.5 倍的目標。",
+   "size_factor": "允許使用基礎倉位的 50% 至 100%，涵蓋有意義的縮倉幅度並符合引擎比例上限。",
+   "slope_bars": "採凍結規則補完記錄引用的 3 至 5 根回溯窗口，比較同一條 EMA 在兩個已收盤時點的線值。",
+   "slow_period": "以 150 根為中心調整最長趨勢窗口，下限仍高於中線上限。",
+   "stop_bars": "以原有 6 根為中心，讓止損取信號前 4 至 8 根 M15 的區間極值。",
+   "wick_limit": "0.1 至 0.4 點相當於 0.00001 至 0.00004 價格，涵蓋四個可由五位小數比較區分的極短影線門檻。"
+  },
+  "date": "2026-12-09",
+  "validation_seen": true,
+  "original_screening": {
+   "screened": true,
+   "validation_seen": true,
+   "nine_year_window": true,
+   "record_ruleset": "two_round_v2",
+   "record_sha256": "52afb857a6190302a977f99be4f6eaa2005cc9ef957440876ecf113114913a86"
+  },
+  "counts_toward_upgrade_limit": false,
+  "reason_doc": "strategies/yt_zocpme03svi_1ba1_i01/screen_v2_upgrade_yt_zocpme03svi_1ba1_i01_v2.json",
+  "sheet_sha256": "bfdd2cd9ccfa53660591c2e0f1e7ec3469e4ffadfbd55dda75c7da213484640f",
+  "code_sha256": "2ef7e1867578fca0e945b6f0923e939551a3b957ef1b96d31e5d50a2e3b7b23f",
+  "trades_sha256": "ca40e3195971ec5d43d523307d9d5557c70ebeea3381a0f58fa9b12c4b12da6e",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_zocpme03svi_1ba1_i01",
+  "symbol": "EURUSD",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "fast_period": "40–60",
+   "medium_period": "85–115",
+   "reward_ratio": "1.0–1.5",
+   "size_factor": "0.5–1.0",
+   "slope_bars": "3–5",
+   "slow_period": "130–170",
+   "stop_bars": "4–8",
+   "wick_limit": "0.1–0.4"
+  },
+  "validation_seen": true,
+  "reason_doc": "strategies/yt_zocpme03svi_1ba1_i01/screen_v2_upgrade_yt_zocpme03svi_1ba1_i01_v2.json",
+  "reason_commit": "eba8fe1e095a86039b2ee304cae012f046586539",
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_zocpme03svi_1ba1_i01/20261209T040315487480Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }

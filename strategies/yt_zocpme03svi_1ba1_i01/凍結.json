@@ -1,11 +1,11 @@
 {
  "code": "yt_zocpme03svi_1ba1_i01",
  "current": {
-  "version": 1,
-  "date": "2026-12-02",
-  "frozen_at": "2026-12-02T14:01:01.272415+00:00",
-  "sheet_sha256": "f21270315c09727c546cb1421edb95c91bcca48bf60192682fdf10692254e341",
-  "code_sha256": "f0d407cd7e9968626cd21c498e41b29d748a0ea75dccaa6e8af2699d33893118",
+  "version": 2,
+  "date": "2026-12-09",
+  "frozen_at": "2026-12-09T04:07:35.252201+00:00",
+  "sheet_sha256": "bfdd2cd9ccfa53660591c2e0f1e7ec3469e4ffadfbd55dda75c7da213484640f",
+  "code_sha256": "2ef7e1867578fca0e945b6f0923e939551a3b957ef1b96d31e5d50a2e3b7b23f",
   "rule_ids": [
    "D1",
    "D2",
@@ -22,13 +22,14 @@
    "F1",
    "F2",
    "P1",
+   "Q1",
    "S1",
    "S2",
    "X1",
    "X2",
    "X3"
   ],
-  "verify_time": "2026-12-02T13:44:32+00:00",
+  "verify_time": "2026-12-09T04:07:35+00:00",
   "deps": {
    "files": {
     "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
@@ -47,9 +48,13 @@
    "warmup_from": "2016-12-02T00:00:00+00:00",
    "m1_rows": 1149782
   },
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  },
   "screen_v2": {
    "family_id": "main_zocpme03svi_i01_067139df01fa",
-   "classification": "A",
+   "classification": "B",
    "family_source_evidence": {
     "references": [
      {
@@ -64,15 +69,15 @@
     "references": [
      {
       "uri": "rule-sheet:strategies/yt_zocpme03svi_1ba1_i01/規則單.md",
-      "sha256": "8970ff13bdc786ae18b93f53294c31f954d13b3f13a828f51bdbda46c3e61476"
+      "sha256": "fae66a368b75036fd232cf4f14ea60ab1f7bb6295dae4bc8de3c75aa87c8283a"
      },
      {
       "uri": "strategy:strategies/yt_zocpme03svi_1ba1_i01/strategy.py",
-      "sha256": "f0d407cd7e9968626cd21c498e41b29d748a0ea75dccaa6e8af2699d33893118"
+      "sha256": "2ef7e1867578fca0e945b6f0923e939551a3b957ef1b96d31e5d50a2e3b7b23f"
      },
      {
       "uri": "generation-state:strategies/yt_zocpme03svi_1ba1_i01/流程狀態.json",
-      "sha256": "33ccf541f4c24a89d99d51a7a168eab0facc700816c40a5248e41e1a201a01e7"
+      "sha256": "36ce5be41fab4396c28156bf1d4784b77453beb745cae3f13eb42e960137c2ba"
      },
      {
       "uri": "original-idea:strategies/yt_zocpme03svi_1ba1_i01/來源/01-原始說明.md",
@@ -80,34 +85,81 @@
      },
      {
       "uri": "verify-record:strategies/yt_zocpme03svi_1ba1_i01/校驗記錄.json",
-      "sha256": "8f8800b890e914791e007d6090ff141fcad62c6dceb274face0cd632332b690b"
+      "sha256": "f2065a259db1b3fca4fcc2dbb4913ef19a72f8936d098fcbb29d6bcafb039a91"
      }
     ],
-    "basis": "fixed_parameter_controlled_generation_with_passed_verify_and_review_and_no_optimizer_record",
+    "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
     "controlled_steps": [
      "sheet",
      "sheet",
      "sheet",
      "sheet",
      "impl",
-     "review"
+     "review",
+     "freeze"
     ],
-    "fixed_parameters": true,
-    "no_result_driven_edits": true,
-    "optimizer_history": {
-     "matching_batches": [],
-     "source_root": "file:///Users/mac/Projects/%E5%A4%96%E5%8C%AF%E4%BA%A4%E6%98%93%E7%B3%BB%E7%B5%B1/runs/_optimization"
-    },
-    "workflow_audit": {
-     "verify_passed": true,
-     "review_all_passed": true,
-     "complete_successful_pipeline": true,
-     "all_rulesheet_work_preceded_first_implementation_or_hash_unchanged_after": true,
-     "implementation_retries_allowed": true,
-     "verify_record_matches_current_artifact_hashes": true
+    "tunable_parameters": true,
+    "historical_tuning": false,
+    "tunable_parameter_names": [
+     "fast_period",
+     "medium_period",
+     "slow_period",
+     "slope_bars",
+     "wick_limit",
+     "stop_bars",
+     "reward_ratio",
+     "size_factor"
+    ],
+    "optimizer_history": null,
+    "a_to_b_migration": {
+     "schema": "tunable_range_migration_v1",
+     "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+     "from_kind": "A",
+     "from_version": 1,
+     "to_version": 2,
+     "from_sheet_sha256": "f21270315c09727c546cb1421edb95c91bcca48bf60192682fdf10692254e341",
+     "from_code_sha256": "f0d407cd7e9968626cd21c498e41b29d748a0ea75dccaa6e8af2699d33893118",
+     "ranges": {
+      "fast_period": "40–60",
+      "medium_period": "85–115",
+      "reward_ratio": "1.0–1.5",
+      "size_factor": "0.5–1.0",
+      "slope_bars": "3–5",
+      "slow_period": "130–170",
+      "stop_bars": "4–8",
+      "wick_limit": "0.1–0.4"
+     },
+     "notes": {
+      "fast_period": "以 50 根為中心調整穿越所用快線的反應速度，上限仍低於中線下限。",
+      "medium_period": "以 100 根為中心調整趨勢確認窗口，整段範圍介於快線與慢線的範圍之間。",
+      "reward_ratio": "在 1.2 倍兩側調整止盈距離，涵蓋與初始止損距離相等至其 1.5 倍的目標。",
+      "size_factor": "允許使用基礎倉位的 50% 至 100%，涵蓋有意義的縮倉幅度並符合引擎比例上限。",
+      "slope_bars": "採凍結規則補完記錄引用的 3 至 5 根回溯窗口，比較同一條 EMA 在兩個已收盤時點的線值。",
+      "slow_period": "以 150 根為中心調整最長趨勢窗口，下限仍高於中線上限。",
+      "stop_bars": "以原有 6 根為中心，讓止損取信號前 4 至 8 根 M15 的區間極值。",
+      "wick_limit": "0.1 至 0.4 點相當於 0.00001 至 0.00004 價格，涵蓋四個可由五位小數比較區分的極短影線門檻。"
+     },
+     "date": "2026-12-09",
+     "validation_seen": true,
+     "original_screening": {
+      "screened": true,
+      "validation_seen": true,
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "52afb857a6190302a977f99be4f6eaa2005cc9ef957440876ecf113114913a86"
+     },
+     "counts_toward_upgrade_limit": false,
+     "reason_doc": "strategies/yt_zocpme03svi_1ba1_i01/screen_v2_upgrade_yt_zocpme03svi_1ba1_i01_v2.json",
+     "sheet_sha256": "bfdd2cd9ccfa53660591c2e0f1e7ec3469e4ffadfbd55dda75c7da213484640f",
+     "code_sha256": "2ef7e1867578fca0e945b6f0923e939551a3b957ef1b96d31e5d50a2e3b7b23f",
+     "trades_sha256": "ca40e3195971ec5d43d523307d9d5557c70ebeea3381a0f58fa9b12c4b12da6e",
+     "verify_range": [
+      "2017-01-01T00:00:00+00:00",
+      "2020-01-01T00:00:00+00:00"
+     ]
     }
    },
-   "source_evidence_sha256": "61fbe7b94d50d183b76443c3f7a53b5c367d450f0e9d076b014614c20260b93a"
+   "source_evidence_sha256": "11491574b178a1ee8d326d28ac604b329ce042cdd4ac9598d093ef81e3dff1b2"
   }
  },
  "history": [
@@ -219,6 +271,168 @@
      }
     },
     "source_evidence_sha256": "61fbe7b94d50d183b76443c3f7a53b5c367d450f0e9d076b014614c20260b93a"
+   }
+  },
+  {
+   "version": 2,
+   "date": "2026-12-09",
+   "frozen_at": "2026-12-09T04:07:35.252201+00:00",
+   "sheet_sha256": "bfdd2cd9ccfa53660591c2e0f1e7ec3469e4ffadfbd55dda75c7da213484640f",
+   "code_sha256": "2ef7e1867578fca0e945b6f0923e939551a3b957ef1b96d31e5d50a2e3b7b23f",
+   "rule_ids": [
+    "D1",
+    "D2",
+    "D3",
+    "D4",
+    "D5",
+    "E1",
+    "E2",
+    "E3",
+    "E4",
+    "E5",
+    "E6",
+    "E7",
+    "F1",
+    "F2",
+    "P1",
+    "Q1",
+    "S1",
+    "S2",
+    "X1",
+    "X2",
+    "X3"
+   ],
+   "verify_time": "2026-12-09T04:07:35+00:00",
+   "deps": {
+    "files": {
+     "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
+     "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+     "src/fx/backtest/engine.py": "021b5d5b15d14c2dc5a5dc950d38b205818df00d5d2700ddf9ad3b590f3e4ede",
+     "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+     "src/fx/backtest/costs.py": "a942704f6200bef5b054ec5fea74a52438a36a3791d8413902a4158d499c0631",
+     "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+    },
+    "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c"
+   },
+   "trades_sha256": "ca40e3195971ec5d43d523307d9d5557c70ebeea3381a0f58fa9b12c4b12da6e",
+   "data_range": {
+    "start": "2017-01-01T00:00:00+00:00",
+    "end": "2020-01-01T00:00:00+00:00",
+    "warmup_from": "2016-12-02T00:00:00+00:00",
+    "m1_rows": 1149782
+   },
+   "verification_sizing": {
+    "mode": "risk",
+    "risk_pct": 1.0
+   },
+   "screen_v2": {
+    "family_id": "main_zocpme03svi_i01_067139df01fa",
+    "classification": "B",
+    "family_source_evidence": {
+     "references": [
+      {
+       "uri": "original-idea:strategies/yt_zocpme03svi_1ba1_i01/來源/01-原始說明.md",
+       "sha256": "1b6deff6b1daec45e348241d336f4c319a67e17f4ffdf0f1b25dda95c7f826cc"
+      }
+     ],
+     "source_type": "generated_original_idea",
+     "family_id": "main_zocpme03svi_i01_067139df01fa"
+    },
+    "source_evidence": {
+     "references": [
+      {
+       "uri": "rule-sheet:strategies/yt_zocpme03svi_1ba1_i01/規則單.md",
+       "sha256": "fae66a368b75036fd232cf4f14ea60ab1f7bb6295dae4bc8de3c75aa87c8283a"
+      },
+      {
+       "uri": "strategy:strategies/yt_zocpme03svi_1ba1_i01/strategy.py",
+       "sha256": "2ef7e1867578fca0e945b6f0923e939551a3b957ef1b96d31e5d50a2e3b7b23f"
+      },
+      {
+       "uri": "generation-state:strategies/yt_zocpme03svi_1ba1_i01/流程狀態.json",
+       "sha256": "36ce5be41fab4396c28156bf1d4784b77453beb745cae3f13eb42e960137c2ba"
+      },
+      {
+       "uri": "original-idea:strategies/yt_zocpme03svi_1ba1_i01/來源/01-原始說明.md",
+       "sha256": "1b6deff6b1daec45e348241d336f4c319a67e17f4ffdf0f1b25dda95c7f826cc"
+      },
+      {
+       "uri": "verify-record:strategies/yt_zocpme03svi_1ba1_i01/校驗記錄.json",
+       "sha256": "f2065a259db1b3fca4fcc2dbb4913ef19a72f8936d098fcbb29d6bcafb039a91"
+      }
+     ],
+     "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
+     "controlled_steps": [
+      "sheet",
+      "sheet",
+      "sheet",
+      "sheet",
+      "impl",
+      "review",
+      "freeze"
+     ],
+     "tunable_parameters": true,
+     "historical_tuning": false,
+     "tunable_parameter_names": [
+      "fast_period",
+      "medium_period",
+      "slow_period",
+      "slope_bars",
+      "wick_limit",
+      "stop_bars",
+      "reward_ratio",
+      "size_factor"
+     ],
+     "optimizer_history": null,
+     "a_to_b_migration": {
+      "schema": "tunable_range_migration_v1",
+      "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+      "from_kind": "A",
+      "from_version": 1,
+      "to_version": 2,
+      "from_sheet_sha256": "f21270315c09727c546cb1421edb95c91bcca48bf60192682fdf10692254e341",
+      "from_code_sha256": "f0d407cd7e9968626cd21c498e41b29d748a0ea75dccaa6e8af2699d33893118",
+      "ranges": {
+       "fast_period": "40–60",
+       "medium_period": "85–115",
+       "reward_ratio": "1.0–1.5",
+       "size_factor": "0.5–1.0",
+       "slope_bars": "3–5",
+       "slow_period": "130–170",
+       "stop_bars": "4–8",
+       "wick_limit": "0.1–0.4"
+      },
+      "notes": {
+       "fast_period": "以 50 根為中心調整穿越所用快線的反應速度，上限仍低於中線下限。",
+       "medium_period": "以 100 根為中心調整趨勢確認窗口，整段範圍介於快線與慢線的範圍之間。",
+       "reward_ratio": "在 1.2 倍兩側調整止盈距離，涵蓋與初始止損距離相等至其 1.5 倍的目標。",
+       "size_factor": "允許使用基礎倉位的 50% 至 100%，涵蓋有意義的縮倉幅度並符合引擎比例上限。",
+       "slope_bars": "採凍結規則補完記錄引用的 3 至 5 根回溯窗口，比較同一條 EMA 在兩個已收盤時點的線值。",
+       "slow_period": "以 150 根為中心調整最長趨勢窗口，下限仍高於中線上限。",
+       "stop_bars": "以原有 6 根為中心，讓止損取信號前 4 至 8 根 M15 的區間極值。",
+       "wick_limit": "0.1 至 0.4 點相當於 0.00001 至 0.00004 價格，涵蓋四個可由五位小數比較區分的極短影線門檻。"
+      },
+      "date": "2026-12-09",
+      "validation_seen": true,
+      "original_screening": {
+       "screened": true,
+       "validation_seen": true,
+       "nine_year_window": true,
+       "record_ruleset": "two_round_v2",
+       "record_sha256": "52afb857a6190302a977f99be4f6eaa2005cc9ef957440876ecf113114913a86"
+      },
+      "counts_toward_upgrade_limit": false,
+      "reason_doc": "strategies/yt_zocpme03svi_1ba1_i01/screen_v2_upgrade_yt_zocpme03svi_1ba1_i01_v2.json",
+      "sheet_sha256": "bfdd2cd9ccfa53660591c2e0f1e7ec3469e4ffadfbd55dda75c7da213484640f",
+      "code_sha256": "2ef7e1867578fca0e945b6f0923e939551a3b957ef1b96d31e5d50a2e3b7b23f",
+      "trades_sha256": "ca40e3195971ec5d43d523307d9d5557c70ebeea3381a0f58fa9b12c4b12da6e",
+      "verify_range": [
+       "2017-01-01T00:00:00+00:00",
+       "2020-01-01T00:00:00+00:00"
+      ]
+     }
+    },
+    "source_evidence_sha256": "11491574b178a1ee8d326d28ac604b329ce042cdd4ac9598d093ef81e3dff1b2"
    }
   }
  ]

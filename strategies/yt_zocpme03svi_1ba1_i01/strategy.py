@@ -19,6 +19,7 @@ DEFAULTS = {
     "reward_ratio": 1.2,
     "size_factor": 1.0,
 }
+RANGES = {'fast_period': (40, 60), 'medium_period': (85, 115), 'slow_period': (130, 170), 'slope_bars': (3, 5), 'wick_limit': (0.1, 0.4), 'stop_bars': (4, 8), 'reward_ratio': (1.0, 1.5), 'size_factor': (0.5, 1.0)}
 
 PRICE_PER_POINT = float("0.0001")  # 規則單基本信息中的 EURUSD 點值
 
@@ -28,20 +29,32 @@ class Strategy:
         unknown = params.keys() - DEFAULTS.keys()
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
+        values = DEFAULTS.copy()
         for name, value in params.items():
-            if (isinstance(value, bool) or not isinstance(value, (int, float))
-                    or value != DEFAULTS[name]):
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}，收到 {value!r}")
+            if name in RANGES:
+                lower, upper = RANGES[name]
+                integer_range = isinstance(lower, int) and isinstance(upper, int)
+                allowed_types = (int,) if integer_range else (int, float)
+                if (isinstance(value, bool) or not isinstance(value, allowed_types)
+                        or not lower <= value <= upper):
+                    raise ValueError(f"{name} 須符合範圍 {lower}–{upper} 及其型別，收到 {value!r}")
+                values[name] = value
+            else:
+                default = DEFAULTS[name]
+                if (not isinstance(value, (int, float))
+                        or isinstance(value, bool) != isinstance(default, bool)
+                        or value != default):
+                    raise ValueError(f"{name} 固定為 {default}，收到 {value!r}")
 
         # [D1]
-        self.periods = (DEFAULTS["fast_period"], DEFAULTS["medium_period"], DEFAULTS["slow_period"])
+        self.periods = (values["fast_period"], values["medium_period"], values["slow_period"])
         self.weights = tuple(2 / (period + 1) for period in self.periods)  # [D2]
-        self.slope_bars = DEFAULTS["slope_bars"]  # [D3]
-        self.stop_bars = DEFAULTS["stop_bars"]  # [S1] [S2]
+        self.slope_bars = values["slope_bars"]  # [D3]
+        self.stop_bars = values["stop_bars"]  # [S1] [S2]
         self.lookback = max(self.periods[-1] + self.slope_bars, self.stop_bars + 1)
-        self.wick_limit_price = DEFAULTS["wick_limit"] * PRICE_PER_POINT  # [F1]
-        self.reward_ratio = DEFAULTS["reward_ratio"]  # [X1]
-        self.size_factor = DEFAULTS["size_factor"]  # [P1]
+        self.wick_limit_price = values["wick_limit"] * PRICE_PER_POINT  # [F1]
+        self.reward_ratio = values["reward_ratio"]  # [X1]
+        self.size_factor = values["size_factor"]  # [P1]
 
         self.last_close_time = None
         self.ema_seed_closes = []
@@ -203,3 +216,4 @@ class Strategy:
             indicators=snapshot,
             size_factor=self.size_factor,
         )
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
