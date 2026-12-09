@@ -9,10 +9,10 @@ from fx.indicators import sma
 
 
 DEFAULTS = {
-    "structure_side": 5,
+    "structure_side": 7,
     "counter_side": 2,
     "swing_window": 120,
-    "ma_period": 50,
+    "ma_period": 60,
     "min_factors": 2,
     "zone_distance": 5,
     "stop_pad": 1,
