@@ -1,0 +1,106 @@
+{
+ "reason": "「併入裁定」產出了新規則單，這些是按舊規則單寫的實現及其校驗、抽查",
+ "step": "ruling",
+ "step_n": 14,
+ "time": "2026-12-09T04:09:58+00:00",
+ "files": [
+  "strategy.py",
+  "校驗記錄.json",
+  "抽查"
+ ],
+ "verify_before": {
+  "passed": true,
+  "n_trades": 14,
+  "zero_trades": false,
+  "text": "PROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=start\nPROGRESS phase=truncation cut_index=4 cut_total=11 cut_time=2017-11-08T07:57:00+00:00 event=end elapsed_seconds=1.627 passed=true\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-03-28T21:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=5 cut_total=11 cut_time=2018-03-28T21:01:00+00:00 event=end elapsed_seconds=2.307 passed=true\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-04-16T20:59:00+00:00 event=start\nPROGRESS phase=truncation cut_index=6 cut_total=11 cut_time=2018-04-16T20:59:00+00:00 event=end elapsed_seconds=2.364 passed=true\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=start\nPROGRESS phase=truncation cut_index=7 cut_total=11 cut_time=2018-09-18T04:25:00+00:00 event=end elapsed_seconds=3.240 passed=true\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-14T22:00:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=11 cut_time=2019-02-14T22:00:00+00:00 event=end elapsed_seconds=3.986 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-02-21T22:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=11 cut_time=2019-02-21T22:01:00+00:00 event=end elapsed_seconds=3.887 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=11 cut_time=2019-07-29T01:04:00+00:00 event=end elapsed_seconds=4.567 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-11-24T22:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=11 cut_time=2019-11-24T22:01:00+00:00 event=end elapsed_seconds=5.202 passed=true\n  通過：截斷測試——11 個截斷點全部一致（其中 5 個切在持倉中、1 個切在入場信號已出而尚未成交時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=31.072\n  通過：試跑成交數——14 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.000\n校驗基礎倉位為每筆風險 1.0%（平台預設）。\n結論：全部通過。共 14 筆成交（多 1、空 13），出場原因：止損、止盈。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_z6lkupueyjq_c696_i01/校驗記錄.json",
+  "outcome": "completed",
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  },
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 12 個參數、23 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 14 筆成交、1 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "11 個截斷點全部一致（其中 5 個切在持倉中、1 個切在入場信號已出而尚未成交時）"
+   },
+   {
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "14 筆成交"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
+ },
+ "review_before": {
+  "report": "抽查報告-20261209-033113.md",
+  "sample": "抽查-v1-20261209-033037.md",
+  "verdicts": [
+   {
+    "trade": "1",
+    "verdict": "符合",
+    "reason": "空方收盤、阻力回測與振幅均達標，首根 M1 入場、固定止盈和 0.05 手與樣本一致。"
+   },
+   {
+    "trade": "2",
+    "verdict": "符合",
+    "reason": "空方入場及過濾條件成立，首根 M1 入場、固定止盈和 0.03 手與樣本一致。"
+   },
+   {
+    "trade": "4",
+    "verdict": "符合",
+    "reason": "多方支撐回測成立，復市首根 M1 以賣價開倉 0.06 手，之後首度以買價觸發固定止損。"
+   },
+   {
+    "trade": "11",
+    "verdict": "符合",
+    "reason": "空方阻力回測與振幅均達標，以 0.07 手入場，出場 M1 首次觸發固定止損且開盤未越過止損。"
+   },
+   {
+    "trade": "12",
+    "verdict": "符合",
+    "reason": "空方入場條件成立且手數為 0.08，出場 M1 賣價低點 1.11913 首次觸及原始止盈 1.119130975。"
+   },
+   {
+    "trade": "13",
+    "verdict": "符合",
+    "reason": "空方入場及過濾條件成立，首根 M1 入場、固定止盈和 0.10 手與樣本一致。"
+   },
+   {
+    "trade": "14",
+    "verdict": "算不出來",
+    "reason": "E6 未明定市價單開盤越過止盈時是否拒單，2019-11-21 22:00 的候選開盤買價 1.10580 已低於止盈 1.1058032375，兩種處理得到不同的第 14 筆。",
+    "cause": "規則含糊",
+    "clause": "E6：做多以開盤賣價為基礎，做空以開盤買價為基礎，成交與指令拒絕依引擎統一行為處理。",
+    "suggestion": "市價單在首根可用 M1 以規定報價及滑點計得擬成交價後，須以原值確認多單止損低於擬成交價且止盈高於擬成交價，空單止盈低於擬成交價且止損高於擬成交價，任一比較不成立即拒單並結束該次信號。"
+   }
+  ],
+  "overall": "七筆中六筆符合、一筆算不出來。第 14 筆的逐筆成交資料可重現，唯一改變成交序列的首差是 E6 市價單開盤越過止盈的處理。",
+  "calculation": {
+   "state": "ok",
+   "sha256": "ceaeb2c6199e6f57e5e0ef591eabf0ec6fbc04ec3739ac296dcf719e2bfe34e1",
+   "returncode": 0,
+   "duration_s": 1.231,
+   "stdout_sha256": "aa50c22d6613e3e8930c1355a5f35bbe313e5caaf0f3c7c36deb29be2daef97b",
+   "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ }
+}
