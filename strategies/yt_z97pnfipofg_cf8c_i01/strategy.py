@@ -14,9 +14,10 @@ DEFAULTS = {
     "ny_end": 960,
     "run_days": 3,
     "stop_buffer": 0.1,
-    "reward_risk": 1,
-    "size_factor": 1,
+    "reward_risk": 1.0,
+    "size_factor": 1.0,
 }
+RANGES = {'swing_span': (1, 4), 'ny_start': (540, 600), 'ny_end': (900, 990), 'run_days': (2, 4), 'stop_buffer': (0.1, 1.0), 'reward_risk': (0.75, 1.25), 'size_factor': (0.5, 1.0)}
 
 # EURUSD 的固定點值，依規則單基本信息。
 EURUSD_POINT = float("0.0001")
@@ -47,11 +48,30 @@ class Strategy:
         unknown = set(params) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
-        for name, value in params.items():
-            if type(value) not in (int, float) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
 
         self.params = DEFAULTS.copy()
+        for name, value in params.items():
+            default = DEFAULTS[name]
+            default_type = type(default)
+            if name not in RANGES:
+                allowed_types = (int, float) if default_type in (int, float) else (default_type,)
+                if type(value) not in allowed_types or value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            lower, upper = RANGES[name]
+            if default_type is bool:
+                allowed_types = (bool,)
+            elif type(lower) is int and type(upper) is int:
+                allowed_types = (int,)
+            else:
+                allowed_types = (int, float)
+            if type(value) not in allowed_types:
+                raise ValueError(f"{name} 的參數型別不符")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 和 {upper} 之間")
+            self.params[name] = value
+
         self.h4_window = 2 * self.params["swing_span"] + 1
         self.last_h4_close_time = None
         self.h4_extremes = []
@@ -230,3 +250,4 @@ class Strategy:
         # [E5] [P1] 引擎於首根可用 M1 開盤執行，沿用平台基礎倉位乘以指定比例。
         return Open(direction, stop=stop, target=target, indicators=snapshot,
                     size_factor=self.params["size_factor"])
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
