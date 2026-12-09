@@ -1,8 +1,6 @@
 """EMA、RSI 與吞沒形態順勢交易；唯一依據為同目錄規則單。"""
 from __future__ import annotations
 
-import math
-
 from fx.backtest.strategy import Open
 
 
@@ -11,10 +9,11 @@ DEFAULTS = {
     "rsi_period": 14,
     "rsi_mid": 50,
     "warmup_multiple": 5,
-    "stop_multiple": 2,
-    "reward_multiple": 2,
+    "stop_multiple": 2.0,
+    "reward_multiple": 2.0,
     "base_lots": 0.01,
 }
+RANGES = {'ema_period': (160, 240), 'rsi_period': (10, 20), 'warmup_multiple': (4, 6), 'stop_multiple': (1.5, 2.5), 'reward_multiple': (1.5, 2.5), 'base_lots': (0.01, 0.03)}
 
 
 class Strategy:
@@ -25,13 +24,28 @@ class Strategy:
         if unknown:
             raise ValueError(f"未知參數：{sorted(unknown)}")
         p = {**DEFAULTS, **params}
-        # [D1] [D2] [D3] [F2] [S1] [X1] [P1] 參數表全部為固定值。
+        # [D1] [D2] [D3] [F2] [S1] [X1] [P1] 依參數表檢查固定值和允許範圍。
         for name, default in DEFAULTS.items():
             value = p[name]
-            if (isinstance(value, bool) or not isinstance(value, (int, float))
-                    or not math.isfinite(value) or value != default):
-                raise ValueError(f"{name} 固定為 {default}，收到 {value!r}")
-            p[name] = type(default)(value)
+            if name not in RANGES:
+                if isinstance(default, bool):
+                    valid_type = isinstance(value, bool)
+                else:
+                    valid_type = isinstance(value, (int, float)) and not isinstance(value, bool)
+                if not valid_type or value != default:
+                    raise ValueError(f"{name} 固定為 {default}，收到 {value!r}")
+                p[name] = type(default)(value)
+                continue
+
+            lower, upper = RANGES[name]
+            integer_range = isinstance(lower, int) and isinstance(upper, int)
+            allowed_type = int if integer_range else (int, float)
+            if isinstance(value, bool) or not isinstance(value, allowed_type):
+                expected = "整數" if integer_range else "整數或小數"
+                raise ValueError(f"{name} 只接受{expected}，收到 {value!r}")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 至 {upper}，收到 {value!r}")
+            p[name] = int(value) if integer_range else float(value)
         self.params = p
 
     def on_bar(self, ctx):
@@ -144,3 +158,4 @@ class Strategy:
             "long" if long_signal else "short",
             stop=stop, target=target, indicators=snap, size_factor=1,
         )
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c

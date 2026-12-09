@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_xbcmiyk7qyy_b9bc_i01.md",
  "created": "2026-11-12T11:24:14+00:00",
- "state": "error",
- "state_note": "AI 運行出錯：workspace routing discovery timed out",
- "last_step": "tunable",
+ "state": "frozen",
+ "state_note": "已轉成可調參數 v2（base_lots 0.01–0.03、ema_period 160–240、reward_multiple 1.5–2.5、rsi_period 10–20、stop_multiple 1.5–2.5、warmup_multiple 4–6），預設值下成交與原版逐筆相同；接著自動登記調參",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -283,6 +283,77 @@
    "num_turns": null,
    "ai_seconds": 223.2,
    "denials": 0
+  },
+  {
+   "n": 10,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-09T01:27:40+00:00",
+   "finished": "2026-12-09T01:40:16+00:00",
+   "seconds": 756.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（base_lots 0.01–0.03、ema_period 160–240、reward_multiple 1.5–2.5、rsi_period 10–20、stop_multiple 1.5–2.5、warmup_multiple 4–6），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "10-tunable-20261209-012740",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7711,
+     "staged_sha256": "bf928aca84361bb2c6a4d77ab8fa64f617cdd6fe80b335a9fa19a509413a9ae7",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 77308,
+      "cached_input_tokens": 53504,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1814,
+      "reasoning_output_tokens": 1156
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 301.1,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 140759,
+      "cached_input_tokens": 121088,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2621,
+      "reasoning_output_tokens": 1538
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 110.3,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 218067,
+    "cached_input_tokens": 174592,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4435,
+    "reasoning_output_tokens": 2694
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 411.40000000000003,
+   "denials": 0
   }
  ],
  "lint": {
@@ -410,7 +481,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -420,7 +491,7 @@
   "plan": "p20261112-105922-627391",
   "title": "EMA+RSI+Engulfing 趋势跟随日内剥头皮策略"
  },
- "updated": "2026-12-09T01:08:10+00:00",
+ "updated": "2026-12-09T01:40:16+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：workspace routing discovery timed out",
@@ -430,5 +501,69 @@
  "manual_verify_range": null,
  "repair_pending_verify": false,
  "repair_verify_range": null,
- "tunable_blocked": null
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "8caa86d5a318a454d988e007c3b8f92b619b328b9793523bcf46a9d060abd2e5",
+  "from_code_sha256": "8fc4daab3ff413a2084f0b6f59475615ae7fec99c8b04805a327d334f3aa7fb3",
+  "ranges": {
+   "base_lots": "0.01–0.03",
+   "ema_period": "160–240",
+   "reward_multiple": "1.5–2.5",
+   "rsi_period": "10–20",
+   "stop_multiple": "1.5–2.5",
+   "warmup_multiple": "4–6"
+  },
+  "notes": {
+   "base_lots": "從規則單記載的 EURUSD 最小手數 0.01 起，給固定手數回測設定留出小額調整空間。",
+   "ema_period": "以 200 根為中心上下各留 20%，保留同週期長 EMA 的趨勢過濾用途。",
+   "reward_multiple": "以原文 2 倍為中心，整段範圍皆保持目標距離大於初始風險距離。",
+   "rsi_period": "在預設 14 個價差兩側調整 Wilder RSI 的反應速度，保持短週期動能判定。",
+   "stop_multiple": "以原文 2 倍為中心，允許止損距離隨信號 K 線全長作有限調整。",
+   "warmup_multiple": "在預設 5 倍兩側各留一個整數，最短視窗仍有 3 個 EMA 週期供種子之後的遞推。"
+  },
+  "date": "2026-12-09",
+  "validation_seen": false,
+  "original_screening": {
+   "screened": false,
+   "validation_seen": false
+  },
+  "counts_toward_upgrade_limit": false,
+  "sheet_sha256": "8353ed92b6f88167a962145e24078a7ab188cd57c47db526d5ed3d8efc4bc1f1",
+  "code_sha256": "0a42a0f3ee24fca01c58316c995f78f3551fbf7acdf05865fd2fd9d4d8ba7a01",
+  "trades_sha256": "c9def5bc71f9f1aeb9394357ae332dc49a8c9b4181011642b38893928139ee10",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_xbcmiyk7qyy_b9bc_i01",
+  "symbol": "EURUSD",
+  "from_kind": "legacy",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "base_lots": "0.01–0.03",
+   "ema_period": "160–240",
+   "reward_multiple": "1.5–2.5",
+   "rsi_period": "10–20",
+   "stop_multiple": "1.5–2.5",
+   "warmup_multiple": "4–6"
+  },
+  "validation_seen": false,
+  "reason_doc": null,
+  "reason_commit": null,
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_xbcmiyk7qyy_b9bc_i01/20261209T013242168875Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }
