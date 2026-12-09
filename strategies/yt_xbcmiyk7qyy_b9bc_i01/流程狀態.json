@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_xbcmiyk7qyy_b9bc_i01.md",
  "created": "2026-11-12T11:24:14+00:00",
- "state": "frozen",
- "state_note": "已凍結 v1",
- "last_step": null,
+ "state": "error",
+ "state_note": "AI 運行出錯：workspace routing discovery timed out",
+ "last_step": "tunable",
  "steps": [
   {
    "n": 1,
@@ -199,6 +199,48 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "07-freeze-20261208-070157"
+  },
+  {
+   "n": 8,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-09T00:48:50+00:00",
+   "finished": "2026-12-09T00:52:38+00:00",
+   "seconds": 228.0,
+   "outcome": "error",
+   "message": "AI 運行出錯：workspace routing discovery timed out",
+   "log": "08-tunable-20261209-004850",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7711,
+     "staged_sha256": "bf928aca84361bb2c6a4d77ab8fa64f617cdd6fe80b335a9fa19a509413a9ae7",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "error",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 227.8,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 227.8,
+   "denials": 0
   }
  ],
  "lint": {
@@ -326,7 +368,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
- "auto_retries": 2,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -336,14 +378,15 @@
   "plan": "p20261112-105922-627391",
   "title": "EMA+RSI+Engulfing 趋势跟随日内剥头皮策略"
  },
- "updated": "2026-12-08T07:01:57+00:00",
+ "updated": "2026-12-09T00:52:38+00:00",
  "queued_step": null,
- "resume_state": "review_mismatch",
- "resume_note": "7 筆不符合規則單",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "running_step": null,
  "rerun_note": null,
  "auto_next_at": null,
  "manual_verify_range": null,
  "repair_pending_verify": false,
- "repair_verify_range": null
+ "repair_verify_range": null,
+ "tunable_blocked": null
 }
