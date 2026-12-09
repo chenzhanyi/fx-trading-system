@@ -11,12 +11,12 @@ from fx.indicators import atr_series, sma
 
 
 DEFAULTS = {
-    "ma_period": 20,
-    "trend_bars": 15,
+    "ma_period": 24,
+    "trend_bars": 10,
     "swing_side": 2,
     "atr_period": 20,
     "ma_gap_atr": 1.0,
-    "stop_atr_mult": 1.0,
+    "stop_atr_mult": 1.25,
     "size_factor": 1.0,
 }
 RANGES = {'atr_period': (14, 26), 'ma_gap_atr': (0.75, 1.25), 'ma_period': (16, 24), 'size_factor': (0.5, 1.0), 'stop_atr_mult': (0.75, 1.25), 'swing_side': (1, 3), 'trend_bars': (10, 20)}
