@@ -1,0 +1,88 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_xmqks9o18lm_e7d2_i01-v2-f2a674fffaab98e7d30e17e3a4cc892842382786ff0b46e6202ea1195e24440a",
+  "strategies": [
+    {
+      "code": "yt_xmqks9o18lm_e7d2_i01",
+      "version": 2,
+      "sheet_sha256": "5debeaf4da50c16708b7c516ebb2e38936f5bc005ba86bb605d648c79e482d33",
+      "code_sha256": "e20dd48e2db1b33ba813cf32a8745a3c94708c63d0ca02db8ffeb897f1f31131",
+      "symbol": "EURUSD",
+      "core": {
+        "ema_period": [
+          6,
+          9,
+          15
+        ],
+        "entry_minutes": [
+          60,
+          90,
+          120
+        ],
+        "or_short": [
+          1,
+          2,
+          3
+        ]
+      },
+      "non_core_scan": {
+        "or_medium": [
+          4,
+          5,
+          8
+        ],
+        "or_long": [
+          10,
+          15,
+          20
+        ],
+        "trend_bars": [
+          3,
+          4,
+          6
+        ],
+        "ema_warmup_periods": [
+          3,
+          5,
+          8
+        ],
+        "stop_buffer": [
+          0.1,
+          0.3,
+          0.5
+        ],
+        "rr_multiple": [
+          1.5,
+          2.0,
+          2.5
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "entry_minutes": "轉述",
+        "trend_bars": "AI補完",
+        "or_short": "轉述",
+        "or_medium": "轉述",
+        "or_long": "轉述",
+        "ema_period": "原文",
+        "ema_warmup_periods": "AI補完",
+        "stop_buffer": "AI補完",
+        "rr_multiple": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "0e7337682216636b77ede3a92ad014cce0e9970052ee5419e3a3f68935659736"
+}
