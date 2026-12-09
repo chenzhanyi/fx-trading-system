@@ -390,6 +390,45 @@
     "params_sha256": "e25cd7faa5496a4cf97efe1db23a03ed64cc9f6306f563f2dacaea45ff8fa4dc",
     "verify_record_sha256": "af8f88eed11671b9424aa449616295c88eec1040bcebd64a3444a203179f76d5"
    }
+  },
+  {
+   "n": 10,
+   "step": "review",
+   "label": "抽查",
+   "started": "2026-12-09T01:15:44+00:00",
+   "finished": "2026-12-09T01:20:04+00:00",
+   "seconds": 260.0,
+   "outcome": "error",
+   "message": "AI 運行出錯：workspace routing discovery timed out",
+   "log": "10-review-20261209-011544",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "error",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 228.2,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 228.2,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "19f3aea8ef3c577c694478be3c440e3c07f96f92fe248e76b19010353e717056",
+    "code_sha256": "d408156ad27908309487625b11cc210824ad7d8241edcdd3baa58f32d806d8cc",
+    "params_sha256": "e25cd7faa5496a4cf97efe1db23a03ed64cc9f6306f563f2dacaea45ff8fa4dc",
+    "verify_record_sha256": "af8f88eed11671b9424aa449616295c88eec1040bcebd64a3444a203179f76d5"
+   }
   }
  ],
  "lint": {
@@ -467,7 +506,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -503,7 +542,7 @@
   "prepared_sha256": "0201d32dc17f1a8ec1da146876b70ab2e83c620d88a20be17996e60af6e4726d",
   "prepared_size_bytes": 13037
  },
- "updated": "2026-12-09T00:56:50+00:00",
+ "updated": "2026-12-09T01:20:04+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：workspace routing discovery timed out",
