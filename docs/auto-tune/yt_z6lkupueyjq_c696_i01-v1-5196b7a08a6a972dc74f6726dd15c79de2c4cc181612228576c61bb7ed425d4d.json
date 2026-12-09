@@ -1,0 +1,99 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_z6lkupueyjq_c696_i01-v1-5196b7a08a6a972dc74f6726dd15c79de2c4cc181612228576c61bb7ed425d4d",
+  "strategies": [
+    {
+      "code": "yt_z6lkupueyjq_c696_i01",
+      "version": 1,
+      "sheet_sha256": "8d5908d97ad8aa8690f19cc05b413556e89668b3458423698f1c590e9bf40562",
+      "code_sha256": "56ae7829fa75a920b957f4f1da90fc974dc3d5666aba915c691f7f3b878562bc",
+      "symbol": "EURUSD",
+      "core": {
+        "ma_period": [
+          40,
+          50,
+          60
+        ],
+        "atr_period": [
+          15,
+          20,
+          25
+        ],
+        "stop_atr": [
+          0.75,
+          1.0,
+          1.25
+        ]
+      },
+      "non_core_scan": {
+        "structure_bars": [
+          90,
+          120,
+          180
+        ],
+        "swing_span": [
+          1,
+          2,
+          3
+        ],
+        "touch_atr": [
+          0.05,
+          0.1,
+          0.2
+        ],
+        "ma_prior_tests": [
+          2,
+          3,
+          4
+        ],
+        "close_tail": [
+          0.1,
+          0.15,
+          0.2
+        ],
+        "size_bars": [
+          2,
+          3
+        ],
+        "size_ratio": [
+          1.0,
+          1.125,
+          1.25
+        ],
+        "target_atr": [
+          0.05,
+          0.15,
+          0.25
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "structure_bars": "AI補完",
+        "swing_span": "AI補完",
+        "ma_period": "原文",
+        "atr_period": "原文",
+        "touch_atr": "AI補完",
+        "ma_prior_tests": "AI補完",
+        "close_tail": "AI補完",
+        "size_bars": "AI補完",
+        "size_ratio": "AI補完",
+        "stop_atr": "原文",
+        "target_atr": "AI補完"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "771781d7ed33a7343d75e4a52de269293df4c469001526721a5f321fcbabf87f"
+}
