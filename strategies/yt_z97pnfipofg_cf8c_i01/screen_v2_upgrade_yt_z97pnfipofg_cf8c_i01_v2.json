@@ -1,0 +1,56 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-09T03:21:07.139892+00:00",
+  "development_only": true,
+  "family_id": "main_z97pnfipofg_i01_f22ba597e39e",
+  "from_code_sha256": "6213277ca0c7889278aa7aa6939bbddd166092f1b9a1d7318c7013dcac342ae6",
+  "from_frozen_at": "2026-12-03T03:11:01.132162+00:00",
+  "from_sheet_sha256": "a451c6e8b9e2ec258413e36c20b9d2dc460b5a1e0972082c47130a2c552f0c3f",
+  "from_strategy_code": "yt_z97pnfipofg_cf8c_i01",
+  "from_version": 1,
+  "from_version_id": "yt_z97pnfipofg_cf8c_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-09",
+    "from_code_sha256": "6213277ca0c7889278aa7aa6939bbddd166092f1b9a1d7318c7013dcac342ae6",
+    "from_kind": "A",
+    "from_sheet_sha256": "a451c6e8b9e2ec258413e36c20b9d2dc460b5a1e0972082c47130a2c552f0c3f",
+    "from_version": 1,
+    "notes": {
+      "ny_end": "在紐約本地 15:00 至 16:30 之間調整排他終點，涵蓋原定 16:00 並早於 17:00 外匯日界。",
+      "ny_start": "在紐約本地 09:00 至 10:00 之間調整進場起點，涵蓋原定 09:30 開盤時刻。",
+      "reward_risk": "將固定目標設為初始風險價距的 0.75 至 1.25 倍，圍繞原定 1:1 調整。",
+      "run_days": "用最近 2 至 4 根已收盤 D1 判定連續同向延伸，維持數日尺度的過濾。",
+      "size_factor": "允許使用平台基礎倉位的 50% 至 100%，涵蓋全額預設值並符合引擎的比例上限。",
+      "stop_buffer": "用 1 至 10 個 EURUSD 報價增量將初始止損設在對應波段極值之外。",
+      "swing_span": "以候選兩側各 1 至 4 根 H4 確認局部極值，涵蓋 3 至 9 根的短波段窗口。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "56c2602542a1ba0fa11cff8f5cb8e21e2d83d4a166dd08323696e8177aafffa4",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "ny_end": "900–990",
+      "ny_start": "540–600",
+      "reward_risk": "0.75–1.25",
+      "run_days": "2–4",
+      "size_factor": "0.5–1.0",
+      "stop_buffer": "0.1–1.0",
+      "swing_span": "1–4"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_z97pnfipofg_cf8c_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：ny_end=900–990、ny_start=540–600、reward_risk=0.75–1.25、run_days=2–4、size_factor=0.5–1.0、stop_buffer=0.1–1.0、swing_span=1–4；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（reward_risk 1.0、size_factor 1.0，數值不變）"
+}
