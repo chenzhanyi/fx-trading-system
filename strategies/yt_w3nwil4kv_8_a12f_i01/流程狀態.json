@@ -285,6 +285,48 @@
    "num_turns": null,
    "ai_seconds": 228.3,
    "denials": 0
+  },
+  {
+   "n": 7,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-09T01:15:30+00:00",
+   "finished": "2026-12-09T01:19:18+00:00",
+   "seconds": 228.0,
+   "outcome": "error",
+   "message": "AI 運行出錯：workspace routing discovery timed out",
+   "log": "07-tunable-20261209-011530",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 14126,
+     "staged_sha256": "0275b9cd88d23416760a5cd2ea4253beef1cbff9cb243e0fb16b320bbe407512",
+     "archive_sha256": "dd99a21d21534659dcfa9b13f21266ae524130082c88944edafcc4d8b51419e2",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "error",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 228.0,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 228.0,
+   "denials": 0
   }
  ],
  "lint": {
@@ -416,7 +458,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -452,7 +494,7 @@
   "prepared_sha256": "0275b9cd88d23416760a5cd2ea4253beef1cbff9cb243e0fb16b320bbe407512",
   "prepared_size_bytes": 14126
  },
- "updated": "2026-12-09T00:56:27+00:00",
+ "updated": "2026-12-09T01:19:18+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：workspace routing discovery timed out",
