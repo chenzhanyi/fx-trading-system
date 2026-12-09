@@ -784,6 +784,84 @@
    "num_turns": null,
    "ai_seconds": 168.1,
    "denials": 0
+  },
+  {
+   "n": 15,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-09T05:57:27+00:00",
+   "finished": "2026-12-09T06:20:24+00:00",
+   "seconds": 1377.0,
+   "outcome": "ok",
+   "message": "預設值下的成交與 v1 凍結時不同；轉換只能改允許範圍，不能改交易行為",
+   "log": "15-tunable-20261209-055727",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 6661,
+     "staged_sha256": "0e3fcde27ac3fb2cd084a2be3b29cda4d028c920fc492d79f7564453b38de7e5",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    },
+    {
+     "name": "裁定-20261116-145757.md",
+     "staged_size_bytes": 928,
+     "staged_sha256": "bb28d2d5f3c32e33756a165c7d5d503efa8198acc5d3b8d948dc5b02c506df69",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 124030,
+      "cached_input_tokens": 99840,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3533,
+      "reasoning_output_tokens": 2422
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 90.0,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 410991,
+      "cached_input_tokens": 359296,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2284,
+      "reasoning_output_tokens": 974
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 67.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 535021,
+    "cached_input_tokens": 459136,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 5817,
+    "reasoning_output_tokens": 3396
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 157.8,
+   "denials": 0
   }
  ],
  "lint": {
@@ -906,7 +984,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 2,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -916,7 +994,7 @@
   "plan": "p20261116-063416-037343",
   "title": "大周期折价/溢价FVG叠加小周期FVG限价入场策略"
  },
- "updated": "2026-12-09T05:42:23+00:00",
+ "updated": "2026-12-09T06:20:24+00:00",
  "queued_step": null,
  "resume_state": "tunable_failed",
  "resume_note": "預設值下的成交與 v1 凍結時不同；轉換只能改允許範圍，不能改交易行為",
