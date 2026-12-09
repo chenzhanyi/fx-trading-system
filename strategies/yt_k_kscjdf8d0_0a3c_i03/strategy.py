@@ -8,9 +8,9 @@ from fx.indicators import ema, rma
 
 
 DEFAULTS = {
-    "ema_period": 200,
-    "atr_period": 10,
-    "st_multiplier": 3,
+    "ema_period": 240,
+    "atr_period": 14,
+    "st_multiplier": 4,
     "size_factor": 1.0,
 }
 RANGES = {'ema_period': (160, 240), 'atr_period': (7, 14), 'st_multiplier': (2, 4), 'size_factor': (0.5, 1.0)}
