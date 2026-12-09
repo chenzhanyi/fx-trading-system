@@ -1,7 +1,5 @@
 """H4 FVG 方向破局與雙高／雙低清掃回補波段策略。"""
 
-import math
-
 import numpy as np
 
 from fx.backtest.strategy import Open
@@ -13,8 +11,9 @@ DEFAULTS = {
     "equal_range_bars": 6,
     "equal_fraction": 0.05,
     "stop_buffer": 1,
-    "size_factor": 1,
+    "size_factor": 1.0,
 }
+RANGES = {'context_bars': (36, 84), 'swing_span': (1, 4), 'equal_range_bars': (4, 12), 'equal_fraction': (0.02, 0.08), 'stop_buffer': (1, 20), 'size_factor': (0.5, 1.0)}
 
 # [D1] 基本信息規定的固定點值，並非可調參數。
 POINT_VALUE = float("0.01")
@@ -30,14 +29,28 @@ class Strategy:
         values = {**DEFAULTS, **params}
         for name, default in DEFAULTS.items():
             value = values[name]
-            if (
-                isinstance(value, bool)
-                or not isinstance(value, (int, float))
-                or not math.isfinite(value)
-                or value != default
-            ):
-                raise ValueError(f"{name} 固定為 {default}")
-            values[name] = int(value) if isinstance(default, int) else float(value)
+            if name not in RANGES:
+                if isinstance(default, bool):
+                    valid = isinstance(value, bool) and value == default
+                else:
+                    valid = (
+                        isinstance(value, (int, float))
+                        and not isinstance(value, bool)
+                        and value == default
+                    )
+                if not valid:
+                    raise ValueError(f"{name} 固定為 {default}")
+                values[name] = default
+                continue
+
+            lower, upper = RANGES[name]
+            integer_range = isinstance(lower, int) and isinstance(upper, int)
+            expected_type = int if integer_range else (int, float)
+            if isinstance(value, bool) or not isinstance(value, expected_type):
+                raise ValueError(f"{name} 必須為{'整數' if integer_range else '數值'}")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須介於 {lower} 和 {upper} 之間")
+            values[name] = int(value) if integer_range else float(value)
 
         self.params = values
         # [D7] 所需數據表的窗口及定義前綴。
@@ -666,3 +679,4 @@ class Strategy:
         self.snapshot_swing(snapshot, f"{prefix}_second", pool["second"], rounder)
         for field in ("price", "inner", "difference"):
             self.snapshot_value(snapshot, f"{prefix}_{field}", pool[field], rounder)
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
