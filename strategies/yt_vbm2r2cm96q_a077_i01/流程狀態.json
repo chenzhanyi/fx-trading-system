@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_vbm2r2cm96q_a077_i01.md",
  "created": "2026-11-16T12:14:53+00:00",
- "state": "tunable_failed",
- "state_note": "預設值下的成交與 v2 凍結時不同；轉換只能改允許範圍，不能改交易行為",
+ "state": "error",
+ "state_note": "AI 運行出錯：workspace routing discovery timed out",
  "last_step": "tunable",
  "steps": [
   {
@@ -340,6 +340,35 @@
    "num_turns": null,
    "ai_seconds": 96.30000000000001,
    "denials": 0
+  },
+  {
+   "n": 7,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-09T00:35:53+00:00",
+   "finished": "2026-12-09T00:39:42+00:00",
+   "seconds": 229.0,
+   "outcome": "error",
+   "message": "AI 運行出錯：workspace routing discovery timed out",
+   "log": "07-tunable-20261209-003553",
+   "calls": [
+    {
+     "provider": null,
+     "agent": null,
+     "model": null,
+     "outcome": "error",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 228.1,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 228.1,
+   "denials": 0
   }
  ],
  "lint": {
@@ -406,7 +435,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -416,10 +445,10 @@
   "plan": "p20261116-063416-037343",
   "title": "4小时/日线图主摆动点（至少3根反色K线回调）顺势突破回踩多次测试最佳交易区（Optimal Trading Zone）叠加\"收盘越过前K最高/最低点（Close Above/Below Candle）\"波段策略"
  },
- "updated": "2026-12-09T00:25:15+00:00",
+ "updated": "2026-12-09T00:39:42+00:00",
  "queued_step": null,
- "resume_state": "frozen",
- "resume_note": "已凍結 v1",
+ "resume_state": "tunable_failed",
+ "resume_note": "預設值下的成交與 v2 凍結時不同；轉換只能改允許範圍，不能改交易行為",
  "running_step": null,
  "rerun_note": null,
  "auto_next_at": null,
