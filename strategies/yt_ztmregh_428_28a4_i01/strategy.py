@@ -4,7 +4,8 @@ from __future__ import annotations
 from fx.backtest.strategy import Open
 
 
-DEFAULTS = {"pivot_span": 2, "sr_lookback": 200, "stop_buffer": 0.1, "size_factor": 1}
+DEFAULTS = {"pivot_span": 2, "sr_lookback": 200, "stop_buffer": 0.1, "size_factor": 1.0}
+RANGES = {'pivot_span': (1, 4), 'sr_lookback': (100, 300), 'stop_buffer': (0.1, 0.5), 'size_factor': (0.5, 1.0)}
 # [S1] 規則單基本信息指定的每點價格，不是可調參數。
 PIP_SIZE = 0.0001
 
@@ -25,9 +26,25 @@ class Strategy:
         self.params = {**DEFAULTS, **params}
         for name, default in DEFAULTS.items():
             value = self.params[name]
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != default:
-                raise ValueError(f"{name} 固定為 {default}")
-            self.params[name] = default
+            bounds = RANGES.get(name)
+            if isinstance(default, bool):
+                valid_type = isinstance(value, bool)
+            elif isinstance(value, bool):
+                valid_type = False
+            elif bounds is not None and all(isinstance(bound, int) for bound in bounds):
+                valid_type = isinstance(value, int)
+            else:
+                valid_type = isinstance(value, (int, float))
+
+            if bounds is None:
+                if not valid_type or value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                self.params[name] = default
+                continue
+
+            lower, upper = bounds
+            if not valid_type or not lower <= value <= upper:
+                raise ValueError(f"{name} 的值或型別不符合允許範圍 [{lower}, {upper}]")
         # [D1] 所有狀態僅由已觀測 K 線建立，窗口外的活動結構繼續保留。
         self.history = []
         self.pivots = {"high": [], "low": []}
@@ -213,3 +230,4 @@ class Strategy:
         # [P1] 固定基礎倉位比例，不加倉、不依前筆輸贏改變。
         return Open(wave["direction"], stop=stop, target=target,
                     size_factor=self.params["size_factor"], indicators=snap)
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c

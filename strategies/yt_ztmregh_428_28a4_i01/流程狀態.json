@@ -7,7 +7,7 @@
  "source_file": "yt_ztmregh_428_28a4_i01.md",
  "created": "2026-11-15T13:55:20+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v2（pivot_span 1–4、size_factor 0.5–1.0、sr_lookback 100–300、stop_buffer 0.1–0.5），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -338,6 +338,77 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "07-freeze-20261204-113501"
+  },
+  {
+   "n": 8,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-09T04:11:07+00:00",
+   "finished": "2026-12-09T05:32:21+00:00",
+   "seconds": 4874.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（pivot_span 1–4、size_factor 0.5–1.0、sr_lookback 100–300、stop_buffer 0.1–0.5），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "08-tunable-20261209-041107",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 6686,
+     "staged_sha256": "0b30601c42b2f411b3975ef5847472e95549e6f85b70de51745abf8c05102c6f",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 115545,
+      "cached_input_tokens": 94976,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1620,
+      "reasoning_output_tokens": 1018
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 43.1,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 154459,
+      "cached_input_tokens": 126336,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1908,
+      "reasoning_output_tokens": 1088
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 52.7,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 270004,
+    "cached_input_tokens": 221312,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3528,
+    "reasoning_output_tokens": 2106
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 95.80000000000001,
+   "denials": 0
   }
  ],
  "lint": {
@@ -466,10 +537,70 @@
   "plan": "p20261115-133917-184769",
   "title": "六步高胜率公允价值缺口(FVG)综合过滤策略"
  },
- "updated": "2026-12-04T11:35:01+00:00",
+ "updated": "2026-12-09T05:32:21+00:00",
  "queued_step": null,
- "resume_state": "review_failed",
- "resume_note": "平台計算失敗：計算程序失敗；已取消排隊",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "running_step": null,
- "rerun_note": null
+ "rerun_note": null,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "5483e9a49865dd07961bc0e0705178ce17fc1718eadc0c2d9654e6b784716eef",
+  "from_code_sha256": "e5ab58c4dd3a86a67a3d616b17a2615016b6bfddd3c8433d2199280d0d37f3c4",
+  "ranges": {
+   "pivot_span": "1–4",
+   "size_factor": "0.5–1.0",
+   "sr_lookback": "100–300",
+   "stop_buffer": "0.1–0.5"
+  },
+  "notes": {
+   "pivot_span": "每側比較 1 至 4 根 M15 K 線，右側確認需 15 至 60 分鐘，涵蓋不同尺度的局部轉折。",
+   "size_factor": "允許使用平台基礎倉位的 50% 至 100%，涵蓋減半至全額，符合引擎的比例限制。",
+   "sr_lookback": "回看 100 至 300 根 M15 K 線，相當於 25 至 75 小時的行情資料，可比較不同長度的近期支撐阻力窗口。",
+   "stop_buffer": "0.1 至 0.5 點相當於 EURUSD 價格 0.00001 至 0.00005，止損維持在 B 極值外 1 至 5 個最小報價增量。"
+  },
+  "date": "2026-12-09",
+  "validation_seen": false,
+  "original_screening": {
+   "screened": false,
+   "validation_seen": false
+  },
+  "counts_toward_upgrade_limit": false,
+  "sheet_sha256": "9d12bfc5a7ffd1a0c2dcf07d546810b8b23d29da9e90ec8216b9903f7927d58a",
+  "code_sha256": "01a357b0db90a8b896f13350921c0994b80bfadb9a6c428b1272569dc4f6d137",
+  "trades_sha256": "3593feb377ff14fa53fddede0068b8d14c0cb3235f004848ce30e101cd17b1ad",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_ztmregh_428_28a4_i01",
+  "symbol": "EURUSD",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "pivot_span": "1–4",
+   "size_factor": "0.5–1.0",
+   "sr_lookback": "100–300",
+   "stop_buffer": "0.1–0.5"
+  },
+  "validation_seen": false,
+  "reason_doc": null,
+  "reason_commit": null,
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_ztmregh_428_28a4_i01/20261209T045422955507Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }
