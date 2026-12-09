@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_w3nwil4kv_8_a12f_i02.md",
  "created": "2026-12-02T17:50:51+00:00",
- "state": "error",
- "state_note": "AI 運行出錯：workspace routing discovery timed out",
+ "state": "eliminated",
+ "state_note": "已淘汰（停在「出錯」）：出錯，已自動重試 2 次（上限 2）仍未通過。最後的訊息：AI 運行出錯：workspace routing discovery timed out",
  "last_step": "review",
  "steps": [
   {
@@ -542,7 +542,7 @@
   "prepared_sha256": "0201d32dc17f1a8ec1da146876b70ab2e83c620d88a20be17996e60af6e4726d",
   "prepared_size_bytes": 13037
  },
- "updated": "2026-12-09T01:20:04+00:00",
+ "updated": "2026-12-09T01:20:05+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：workspace routing discovery timed out",
@@ -553,5 +553,13 @@
  "tunable_blocked": null,
  "manual_verify_range": null,
  "repair_pending_verify": false,
- "repair_verify_range": null
+ "repair_verify_range": null,
+ "eliminated": {
+  "stage": "error",
+  "stage_label": "出錯",
+  "reason": "出錯，已自動重試 2 次（上限 2）仍未通過",
+  "issues": [],
+  "last_note": "AI 運行出錯：workspace routing discovery timed out",
+  "at": "2026-12-09T01:20:05+00:00"
+ }
 }
