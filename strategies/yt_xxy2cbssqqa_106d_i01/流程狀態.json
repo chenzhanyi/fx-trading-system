@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_xxy2cbssqqa_106d_i01.md",
  "created": "2026-11-16T14:04:10+00:00",
- "state": "error",
- "state_note": "AI 運行出錯：workspace routing discovery timed out",
+ "state": "tunable_failed",
+ "state_note": "預設值下的成交與 v2 凍結時不同；轉換只能改允許範圍，不能改交易行為",
  "last_step": "tunable",
  "steps": [
   {
@@ -276,6 +276,77 @@
    "num_turns": null,
    "ai_seconds": 227.8,
    "denials": 0
+  },
+  {
+   "n": 7,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-09T01:30:39+00:00",
+   "finished": "2026-12-09T02:10:17+00:00",
+   "seconds": 2378.0,
+   "outcome": "ok",
+   "message": "預設值下的成交與 v2 凍結時不同；轉換只能改允許範圍，不能改交易行為",
+   "log": "07-tunable-20261209-013039",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7398,
+     "staged_sha256": "3624ef94939565862c63b01a62d85954ca27dcd23a52811acaaf103bfc141c63",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 54900,
+      "cached_input_tokens": 28544,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2101,
+      "reasoning_output_tokens": 1401
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 102.9,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 160410,
+      "cached_input_tokens": 123264,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2052,
+      "reasoning_output_tokens": 1243
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 125.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 215310,
+    "cached_input_tokens": 151808,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4153,
+    "reasoning_output_tokens": 2644
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 228.0,
+   "denials": 0
   }
  ],
  "lint": {
@@ -388,7 +459,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -398,12 +469,13 @@
   "plan": "p20261116-063416-037343",
   "title": "大级别清扫订单块 + 小级别反转缺口（IFVG）进场策略"
  },
- "updated": "2026-12-09T01:15:44+00:00",
+ "updated": "2026-12-09T02:10:17+00:00",
  "queued_step": null,
- "resume_state": "frozen",
- "resume_note": "已凍結 v1",
+ "resume_state": "error",
+ "resume_note": "AI 運行出錯：workspace routing discovery timed out",
  "running_step": null,
  "rerun_note": null,
  "auto_next_at": null,
- "tunable_blocked": null
+ "tunable_blocked": null,
+ "tunable_migration": null
 }
