@@ -241,6 +241,48 @@
    "num_turns": null,
    "ai_seconds": 227.8,
    "denials": 0
+  },
+  {
+   "n": 9,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-09T01:04:27+00:00",
+   "finished": "2026-12-09T01:08:10+00:00",
+   "seconds": 223.0,
+   "outcome": "error",
+   "message": "AI 運行出錯：workspace routing discovery timed out",
+   "log": "09-tunable-20261209-010427",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 7711,
+     "staged_sha256": "bf928aca84361bb2c6a4d77ab8fa64f617cdd6fe80b335a9fa19a509413a9ae7",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "error",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 223.2,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 223.2,
+   "denials": 0
   }
  ],
  "lint": {
@@ -368,7 +410,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -378,10 +420,10 @@
   "plan": "p20261112-105922-627391",
   "title": "EMA+RSI+Engulfing 趋势跟随日内剥头皮策略"
  },
- "updated": "2026-12-09T00:52:38+00:00",
+ "updated": "2026-12-09T01:08:10+00:00",
  "queued_step": null,
- "resume_state": "frozen",
- "resume_note": "已凍結 v1",
+ "resume_state": "error",
+ "resume_note": "AI 運行出錯：workspace routing discovery timed out",
  "running_step": null,
  "rerun_note": null,
  "auto_next_at": null,
