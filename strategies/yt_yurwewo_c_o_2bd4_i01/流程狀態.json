@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_yurwewo_c_o_2bd4_i01.md",
  "created": "2026-11-16T09:33:12+00:00",
- "state": "review_mismatch",
- "state_note": "2 筆不符合規則單",
- "last_step": "review",
+ "state": "impl_failed",
+ "state_note": "格式檢查有 1 個錯誤",
+ "last_step": "impl",
  "steps": [
   {
    "n": 1,
@@ -251,11 +251,30 @@
    "ai_seconds": 84.7,
    "denials": 1,
    "claude_seconds": 84.7
+  },
+  {
+   "n": 5,
+   "step": "verify",
+   "label": "重新校驗",
+   "started": "2026-12-09T02:28:15+00:00",
+   "finished": "2026-12-09T02:28:15+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "格式檢查有 1 個錯誤",
+   "log": "05-verify-20261209-022815",
+   "artifact_fingerprints": {
+    "sheet_sha256": "af7b40957048e6c5bba23350889d0661af335d11c8f4a8633ad13a85c96615f1",
+    "code_sha256": "5c2739d41796a3528d53b1d596c57b4fc18151d648719ac5304ca8463e00e899",
+    "params_sha256": "d68cf2a6936594b6e39a4ae863122567e8dd9442f8a7237a25860f2c3f3d698a",
+    "verify_record_sha256": "afe55f21360df72f49db7332bb967854b0cef3d0b5b0170114070e3585b71004"
+   }
   }
  ],
  "lint": {
-  "ok": true,
-  "errors": [],
+  "ok": false,
+  "errors": [
+   "規則單第 103 行：參數表沒有任何可調參數：數字門檻與開關都要給允許範圍（作者原值當預設值，範圍依參數含義合理給出）；只有改了就不再是同一個想法的結構性常數才寫「固定」"
+  ],
   "n_warnings": 7,
   "warnings": [
    "規則單第 61 行（E1）：正文直接寫了數字「07」；可調的數字應進參數表、正文用反引號引用參數名",
@@ -330,7 +349,7 @@
  "ruling_mode": "ai",
  "models": {},
  "auto_retry": true,
- "auto_retries": 0,
+ "auto_retries": 1,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -340,10 +359,12 @@
   "plan": "p20261116-063416-037343",
   "title": "日线/4小时图突破回踩支阻转换区叠加1小时图执行、结构极值紧止损与\"果断收盘突破前高后移至新支撑下方\"阶梯式结构移动止损策略（纯价格行为核心版）"
  },
- "updated": "2026-11-16T10:43:05+00:00",
+ "updated": "2026-12-09T02:28:15+00:00",
  "queued_step": null,
- "resume_state": "error",
- "resume_note": "AI 運行出錯：Failed to authenticate: OAuth session expired and could not be refreshed",
+ "resume_state": "review_mismatch",
+ "resume_note": "2 筆不符合規則單",
  "running_step": null,
- "rerun_note": "抽查發現不符合規則單的成交：\n- 第 1 筆：入場、止損 1327.97918、止損出場均符合；P2 要求 0.5% 風險約 0.09 手，記錄 0.18 手（平台用 1.0%）\n- 第 2 筆：入場、止損 1511.56313、止損出場均符合；P2 要求 0.5% 風險約 0.13 手，記錄 0.26 手（平台用 1.0%）"
+ "rerun_note": "抽查發現不符合規則單的成交：\n- 第 1 筆：入場、止損 1327.97918、止損出場均符合；P2 要求 0.5% 風險約 0.09 手，記錄 0.18 手（平台用 1.0%）\n- 第 2 筆：入場、止損 1511.56313、止損出場均符合；P2 要求 0.5% 風險約 0.13 手，記錄 0.26 手（平台用 1.0%）",
+ "auto_next_at": null,
+ "manual_verify_range": null
 }
