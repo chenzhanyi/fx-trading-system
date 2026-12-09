@@ -1,0 +1,54 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-09T02:19:11.826661+00:00",
+  "development_only": true,
+  "family_id": "yt_y8lon_be0cq_1702",
+  "from_code_sha256": "e5016c88e5c6b88c563722ad1dd20fdba83c5d33a1380d7729f043d941e3a3e7",
+  "from_frozen_at": "2026-11-23T16:30:14.658680+00:00",
+  "from_sheet_sha256": "246c6617dd8cf9ea421ea01d5d81b23618781a344e9a5c029c5bbd9dda4692bd",
+  "from_strategy_code": "yt_y8lon_be0cq_1702_i01",
+  "from_version": 2,
+  "from_version_id": "yt_y8lon_be0cq_1702_i01:v2",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-09",
+    "from_code_sha256": "e5016c88e5c6b88c563722ad1dd20fdba83c5d33a1380d7729f043d941e3a3e7",
+    "from_kind": "A",
+    "from_sheet_sha256": "246c6617dd8cf9ea421ea01d5d81b23618781a344e9a5c029c5bbd9dda4692bd",
+    "from_version": 2,
+    "notes": {
+      "context_bars": "以 60 根為中心調整方向證據、清掃與回補可配對的 H4 歷史窗口。",
+      "equal_fraction": "將雙高或雙低的容許價差限定在局部高低範圍的 2% 至 8%。",
+      "equal_range_bars": "以清掃或訊號評估根之前的 4 至 12 根 H4 估算局部高低範圍。",
+      "size_factor": "允許使用平台基礎倉位的 50% 至 100%，符合引擎的倉位比例上限。",
+      "stop_buffer": "在清掃極值外側保留 0.01 至 0.20 的 XAUUSD 價格緩衝。",
+      "swing_span": "左右各比較 1 至 4 根 H4，涵蓋 3 至 9 根的擺點形態，並保留對稱確認。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "0072d31d997b70c05c20cb3225d47096b01f65566febc56795cf3a17edbab0a4",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "context_bars": "36–84",
+      "equal_fraction": "0.02–0.08",
+      "equal_range_bars": "4–12",
+      "size_factor": "0.5–1.0",
+      "stop_buffer": "1–20",
+      "swing_span": "1–4"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 3,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v2 參數全固定，轉成可調參數的 v3 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "XAUUSD",
+  "target_version_id": "yt_y8lon_be0cq_1702_i01:v3",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：context_bars=36–84、equal_fraction=0.02–0.08、equal_range_bars=4–12、size_factor=0.5–1.0、stop_buffer=1–20、swing_span=1–4；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）；預設值寫法改為小數（size_factor 1.0，數值不變）"
+}
