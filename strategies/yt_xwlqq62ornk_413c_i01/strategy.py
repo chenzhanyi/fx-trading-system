@@ -14,8 +14,9 @@ DEFAULTS = {
     "exit_fraction": 0.9,
     "min_lot": 0.01,
     "lot_step": 0.01,
-    "entry_factor": 1,
+    "entry_factor": 1.0,
 }
+RANGES = {'swing_side': (1, 4), 'stop_buffer': (1, 5), 'exit_fraction': (0.8, 0.95), 'entry_factor': (0.5, 1.0)}
 POINT_SIZE = float("0.0001")  # [S3] 基本信息定義的 EURUSD 點值。
 
 
@@ -102,10 +103,24 @@ class Strategy:
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
         for name, value in params.items():
-            if type(value) not in (int, float) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
+            default = DEFAULTS[name]
+            if name not in RANGES:
+                allowed_types = (bool,) if type(default) is bool else (int, float)
+                if type(value) not in allowed_types or value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
 
-        self.params = dict(DEFAULTS)
+            lower, upper = RANGES[name]
+            if type(default) is bool:
+                allowed_types = (bool,)
+            elif type(lower) is int and type(upper) is int:
+                allowed_types = (int,)
+            else:
+                allowed_types = (int, float)
+            if type(value) not in allowed_types or not lower <= value <= upper:
+                raise ValueError(f"{name} 的型別或取值無效，允許範圍為 {lower}–{upper}")
+
+        self.params = {**DEFAULTS, **params}
         self.window_size = 2 * self.params["swing_side"] + 1
         self.last_close_time = None
         self.last_close = None
@@ -347,3 +362,4 @@ class Strategy:
                         min_position_steps=min_position_steps, target_close_steps=target_steps,
                         max_close_steps=max_close_steps, close_steps=close_steps, fraction=fraction)
         return Close("首次突破", indicators=snapshot, fraction=fraction)  # [X1] [X2] [X4]
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c

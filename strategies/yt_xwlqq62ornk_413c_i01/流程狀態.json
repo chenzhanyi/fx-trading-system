@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_xwlqq62ornk_413c_i01.md",
  "created": "2026-12-03T09:40:55+00:00",
- "state": "error",
- "state_note": "AI 運行出錯：workspace routing discovery timed out",
- "last_step": "tunable",
+ "state": "frozen",
+ "state_note": "已轉成可調參數 v2（entry_factor 0.5–1.0、exit_fraction 0.8–0.95、stop_buffer 1–5、swing_side 1–4），預設值下成交與原版逐筆相同；接著自動登記調參",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -414,6 +414,84 @@
    "num_turns": null,
    "ai_seconds": 224.1,
    "denials": 0
+  },
+  {
+   "n": 9,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-09T02:15:30+00:00",
+   "finished": "2026-12-09T02:18:33+00:00",
+   "seconds": 183.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（entry_factor 0.5–1.0、exit_fraction 0.8–0.95、stop_buffer 1–5、swing_side 1–4），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "09-tunable-20261209-021530",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 6149,
+     "staged_sha256": "d097fc05ec0916efea1332bed3ee57316a49373101ad2e1c47ed428af9ef2f31",
+     "archive_sha256": "d24d343cca5ef11415a2d7fc1f7355f811187d76e7eb00ab42f6bce727725cdb",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261203-094815.md",
+     "staged_size_bytes": 913,
+     "staged_sha256": "fb140b776d0ad8df78f178ce340b99e814913d3b6e34804a9ba4a85571d71006",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 85677,
+      "cached_input_tokens": 65152,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1992,
+      "reasoning_output_tokens": 1432
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 50.6,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 156423,
+      "cached_input_tokens": 133248,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1765,
+      "reasoning_output_tokens": 965
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 50.1,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 242100,
+    "cached_input_tokens": 198400,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3757,
+    "reasoning_output_tokens": 2397
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 100.7,
+   "denials": 0
   }
  ],
  "lint": {
@@ -523,7 +601,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -559,7 +637,7 @@
   "prepared_sha256": "d097fc05ec0916efea1332bed3ee57316a49373101ad2e1c47ed428af9ef2f31",
   "prepared_size_bytes": 6149
  },
- "updated": "2026-12-09T01:30:39+00:00",
+ "updated": "2026-12-09T02:18:33+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：workspace routing discovery timed out",
@@ -570,5 +648,67 @@
  "pending_extra": "- X4「若當前手數不低於品種最小手數的兩倍」：策略協議提供當前手數，但缺少品種最小手數。門檻應由引擎提供給策略，還是在規則單明訂適用的固定手數？\n- X4「按當前手數的 exit_fraction 發出市價分批平倉指令」及「餘倉沿用 S3」：若按九成平倉會使餘倉低於最小手數，引擎會整筆平倉。此時應跳過分批並保留原倉，還是允許減少平倉比例以留下餘倉？",
  "impl_fill_used": true,
  "auto_next_at": null,
- "tunable_blocked": null
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "135496fbf572c686424f8ae58dd35593637e277ec9117a460bcf422c90703871",
+  "from_code_sha256": "9d4c8d1f45fdebe1c44d648bb6d7d265229bb7172f105cc03146791e960e95c8",
+  "ranges": {
+   "entry_factor": "0.5–1.0",
+   "exit_fraction": "0.8–0.95",
+   "stop_buffer": "1–5",
+   "swing_side": "1–4"
+  },
+  "notes": {
+   "entry_factor": "使用平台基礎倉位的 50% 至 100%，讓調參能比較不同倉位規模且保留全額開倉的預設值。",
+   "exit_fraction": "首次突破時以平掉當前倉位的 80% 至 95% 為目標，實際平倉量仍依 X4 的手數步長及餘倉門檻計算。",
+   "stop_buffer": "1 至 5 點等於 EURUSD 價格偏移 0.00010 至 0.00050，止損始終設於信號根區帶之外。",
+   "swing_side": "兩側各取 1 至 4 根 H1，對應 3 至 9 根的對稱擺動確認窗口。"
+  },
+  "date": "2026-12-09",
+  "validation_seen": true,
+  "original_screening": {
+   "screened": true,
+   "validation_seen": true,
+   "nine_year_window": true,
+   "record_ruleset": "two_round_v2",
+   "record_sha256": "579a43f52e29523b818df6affc18ea102924f25c4fc520842a86313b23ffab06"
+  },
+  "counts_toward_upgrade_limit": false,
+  "reason_doc": "strategies/yt_xwlqq62ornk_413c_i01/screen_v2_upgrade_yt_xwlqq62ornk_413c_i01_v2.json",
+  "sheet_sha256": "882ba84897131d0f471de875591261cf9bd4ac91045d0bbd086010a8410b5fef",
+  "code_sha256": "7089b260a141179220ce0e17c26760b1bb45d403fe0b086375eab3139d2374cd",
+  "trades_sha256": "d4b1a9c70a50190735fdf3d0a1f48745926cf4f2ad2abf351e684e4cce668bee",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_xwlqq62ornk_413c_i01",
+  "symbol": "EURUSD",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "entry_factor": "0.5–1.0",
+   "exit_fraction": "0.8–0.95",
+   "stop_buffer": "1–5",
+   "swing_side": "1–4"
+  },
+  "validation_seen": true,
+  "reason_doc": "strategies/yt_xwlqq62ornk_413c_i01/screen_v2_upgrade_yt_xwlqq62ornk_413c_i01_v2.json",
+  "reason_commit": "b72cfdbf7ab4662724d66ae84f7345bc120ded9c",
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_xwlqq62ornk_413c_i01/20261209T021621614768Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }
