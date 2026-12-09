@@ -1,0 +1,58 @@
+{
+  "change_category": "tunable_range_migration",
+  "declared_at": "2026-12-09T04:03:15.516055+00:00",
+  "development_only": true,
+  "family_id": "main_zocpme03svi_i01_067139df01fa",
+  "from_code_sha256": "f0d407cd7e9968626cd21c498e41b29d748a0ea75dccaa6e8af2699d33893118",
+  "from_frozen_at": "2026-12-02T14:01:01.272415+00:00",
+  "from_sheet_sha256": "f21270315c09727c546cb1421edb95c91bcca48bf60192682fdf10692254e341",
+  "from_strategy_code": "yt_zocpme03svi_1ba1_i01",
+  "from_version": 1,
+  "from_version_id": "yt_zocpme03svi_1ba1_i01:v1",
+  "holdout_or_shadow_results_used": false,
+  "migration": {
+    "counts_toward_upgrade_limit": false,
+    "date": "2026-12-09",
+    "from_code_sha256": "f0d407cd7e9968626cd21c498e41b29d748a0ea75dccaa6e8af2699d33893118",
+    "from_kind": "A",
+    "from_sheet_sha256": "f21270315c09727c546cb1421edb95c91bcca48bf60192682fdf10692254e341",
+    "from_version": 1,
+    "notes": {
+      "fast_period": "以 50 根為中心調整穿越所用快線的反應速度，上限仍低於中線下限。",
+      "medium_period": "以 100 根為中心調整趨勢確認窗口，整段範圍介於快線與慢線的範圍之間。",
+      "reward_ratio": "在 1.2 倍兩側調整止盈距離，涵蓋與初始止損距離相等至其 1.5 倍的目標。",
+      "size_factor": "允許使用基礎倉位的 50% 至 100%，涵蓋有意義的縮倉幅度並符合引擎比例上限。",
+      "slope_bars": "採凍結規則補完記錄引用的 3 至 5 根回溯窗口，比較同一條 EMA 在兩個已收盤時點的線值。",
+      "slow_period": "以 150 根為中心調整最長趨勢窗口，下限仍高於中線上限。",
+      "stop_bars": "以原有 6 根為中心，讓止損取信號前 4 至 8 根 M15 的區間極值。",
+      "wick_limit": "0.1 至 0.4 點相當於 0.00001 至 0.00004 價格，涵蓋四個可由五位小數比較區分的極短影線門檻。"
+    },
+    "original_screening": {
+      "nine_year_window": true,
+      "record_ruleset": "two_round_v2",
+      "record_sha256": "52afb857a6190302a977f99be4f6eaa2005cc9ef957440876ecf113114913a86",
+      "screened": true,
+      "validation_seen": true
+    },
+    "ranges": {
+      "fast_period": "40–60",
+      "medium_period": "85–115",
+      "reward_ratio": "1.0–1.5",
+      "size_factor": "0.5–1.0",
+      "slope_bars": "3–5",
+      "slow_period": "130–170",
+      "stop_bars": "4–8",
+      "wick_limit": "0.1–0.4"
+    },
+    "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+    "schema": "tunable_range_migration_v1",
+    "to_version": 2,
+    "validation_seen": true
+  },
+  "rationale": "流程遷移：用戶 2026-12-08 裁定取消參數全固定的直評路徑，所有策略都要調參；v1 參數全固定，轉成可調參數的 v2 後走調參、篩選。",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_zocpme03svi_1ba1_i01:v2",
+  "tested_variant": "只把參數表「固定」的允許範圍改成：fast_period=40–60、medium_period=85–115、reward_ratio=1.0–1.5、size_factor=0.5–1.0、slope_bars=3–5、slow_period=130–170、stop_bars=4–8、wick_limit=0.1–0.4；預設值、規則正文與交易邏輯不變（strategy.py 只加 RANGES）"
+}
