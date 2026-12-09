@@ -7,7 +7,7 @@
  "source_file": "yt_yxrg13_wfra_b7c8_i01.md",
  "created": "2026-12-01T14:39:07+00:00",
  "state": "frozen",
- "state_note": "已凍結 v1",
+ "state_note": "已轉成可調參數 v2（entry_fraction 0.5–1.0、first_exit_fraction 0.25–0.75、first_reward_r 1.5–2.5、stop_buffer 0.1–0.5、swing_span 1–4），預設值下成交與原版逐筆相同；接著自動登記調參",
  "last_step": null,
  "steps": [
   {
@@ -435,6 +435,84 @@
    "outcome": null,
    "message": "已凍結 v1",
    "log": "08-freeze-20261202-132203"
+  },
+  {
+   "n": 9,
+   "step": "tunable",
+   "label": "轉調參",
+   "started": "2026-12-09T02:28:15+00:00",
+   "finished": "2026-12-09T03:18:51+00:00",
+   "seconds": 3036.0,
+   "outcome": "ok",
+   "message": "已轉成可調參數 v2（entry_fraction 0.5–1.0、first_exit_fraction 0.25–0.75、first_reward_r 1.5–2.5、stop_buffer 0.1–0.5、swing_span 1–4），預設值下成交與原版逐筆相同；接著自動登記調參",
+   "log": "09-tunable-20261209-022815",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 6576,
+     "staged_sha256": "1c00bb6e458d1e6ddfd7398b9f69d7e803221e55cfeb14d73a1445719a07a6b9",
+     "archive_sha256": "1f732e38d22f5f3e884d15496f7e2735bb89f213fc9a29a0604db450ff7b1467",
+     "reprocessed_from_archive": true
+    },
+    {
+     "name": "裁定-20261202-120646.md",
+     "staged_size_bytes": 791,
+     "staged_sha256": "835c1d195b82fffbe38ba30c4641e2173a1e149267e523eab4b2d00ba47e2317",
+     "archive_sha256": null,
+     "reprocessed_from_archive": false
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 78703,
+      "cached_input_tokens": 48384,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1464,
+      "reasoning_output_tokens": 656
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 40.1,
+     "denials": 0
+    },
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 226627,
+      "cached_input_tokens": 173696,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1875,
+      "reasoning_output_tokens": 999
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 53.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 305330,
+    "cached_input_tokens": 222080,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 3339,
+    "reasoning_output_tokens": 1655
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 93.7,
+   "denials": 0
   }
  ],
  "lint": {
@@ -549,7 +627,7 @@
   }
  },
  "auto_retry": true,
- "auto_retries": 1,
+ "auto_retries": 0,
  "ai_fill_rounds": 0,
  "origin": {
   "kind": "收件庫",
@@ -585,13 +663,80 @@
   "prepared_sha256": "1c00bb6e458d1e6ddfd7398b9f69d7e803221e55cfeb14d73a1445719a07a6b9",
   "prepared_size_bytes": 6576
  },
- "updated": "2026-12-02T13:22:04+00:00",
+ "updated": "2026-12-09T03:18:51+00:00",
  "queued_step": null,
- "resume_state": "error",
- "resume_note": "當次 Codex 任務無法讀取策略原文和模板，未建立規則單。",
+ "resume_state": "frozen",
+ "resume_note": "已凍結 v1",
  "running_step": null,
  "rerun_note": null,
  "pending_ruling": "裁定-20261202-120646.md",
  "pending_extra": "- X4「若拆分無法得到兩筆各達最小手數的數量，第一目標送全平」需要在發單前知道最小手數和手數步長，但策略介面未提供這兩項。請裁定是由引擎提供拆分判定以保留首次觸價即送全平的要求，還是修改規則，允許先送分批指令，遭拒後於下一根收盤再送全平。",
- "impl_fill_used": true
+ "impl_fill_used": true,
+ "auto_next_at": null,
+ "tunable_blocked": null,
+ "tunable_migration": {
+  "schema": "tunable_range_migration_v1",
+  "ruling": "2026-12-08 用戶裁定：調參是每個策略必經的一步",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "from_sheet_sha256": "91fe3e53711862db78eb86ae8f449dd34231c9ea6eec7705ab7359bccf5a4365",
+  "from_code_sha256": "229fa399eff06bbb01b15ddb7f488f9a4033d21dd16fe77a68a35cc4dbd203cc",
+  "ranges": {
+   "entry_fraction": "0.5–1.0",
+   "first_exit_fraction": "0.25–0.75",
+   "first_reward_r": "1.5–2.5",
+   "stop_buffer": "0.1–0.5",
+   "swing_span": "1–4"
+  },
+  "notes": {
+   "entry_fraction": "允許使用平台基礎倉位的 50% 至 100%，涵蓋有意義的縮倉幅度並遵守基礎倉位上限。",
+   "first_exit_fraction": "首段可平當前持倉的 25% 至 75%，比例上為兩段各保留至少四分之一，實際拆分依引擎的手數限制處理。",
+   "first_reward_r": "以原文的 2R 為中心上下各調 0.5R，第二目標仍依規則判斷是否位於第一目標之外。",
+   "stop_buffer": "0.1 至 0.5 點等於 EURUSD 價格偏移 0.00001 至 0.00005，讓初始止損維持在 M1 訂單塊邊界外 1 至 5 個最小報價間距。",
+   "swing_span": "兩側各取 1 至 4 根，讓 M1 與 M5 都能調整短週期擺點的確認尺度。"
+  },
+  "date": "2026-12-09",
+  "validation_seen": true,
+  "original_screening": {
+   "screened": true,
+   "validation_seen": true,
+   "nine_year_window": true,
+   "record_ruleset": "two_round_v2",
+   "record_sha256": "9ca51d8d513790f35d526b6172e30402d7ab8641164333bf9738d03862c3b7ca"
+  },
+  "counts_toward_upgrade_limit": false,
+  "reason_doc": "strategies/yt_yxrg13_wfra_b7c8_i01/screen_v2_upgrade_yt_yxrg13_wfra_b7c8_i01_v2.json",
+  "sheet_sha256": "b2cf36436cefafd58c624ab9d9ea04c10c04972fc4cf4d99fef7454db83d077d",
+  "code_sha256": "97e474cb596892d0f28b37d259dae0c421bb813132896af207cbc761dd407f6e",
+  "trades_sha256": "3f3365bc0c9b763e4dcca96a33fca866ab185430a84dd25051f32d8b05c554f1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ]
+ },
+ "tunable_converted": {
+  "code": "yt_yxrg13_wfra_b7c8_i01",
+  "symbol": "EURUSD",
+  "from_kind": "A",
+  "from_version": 1,
+  "to_version": 2,
+  "ranges": {
+   "entry_fraction": "0.5–1.0",
+   "first_exit_fraction": "0.25–0.75",
+   "first_reward_r": "1.5–2.5",
+   "stop_buffer": "0.1–0.5",
+   "swing_span": "1–4"
+  },
+  "validation_seen": true,
+  "reason_doc": "strategies/yt_yxrg13_wfra_b7c8_i01/screen_v2_upgrade_yt_yxrg13_wfra_b7c8_i01_v2.json",
+  "reason_commit": "eb16c92e332d5140419f8c672edf19ebd392d664",
+  "backup_dir": "/Users/mac/Projects/外匯交易系統/.cache/tunable-backups/yt_yxrg13_wfra_b7c8_i01/20261209T022855775202Z-v1",
+  "verify_range": [
+   "2017-01-01T00:00:00+00:00",
+   "2020-01-01T00:00:00+00:00"
+  ],
+  "ruling_id": "Q1",
+  "classification": "B"
+ }
 }

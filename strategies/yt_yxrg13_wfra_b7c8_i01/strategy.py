@@ -9,10 +9,11 @@ from fx.backtest.strategy import Close, Open
 DEFAULTS = {
     "swing_span": 2,
     "stop_buffer": 0.1,
-    "first_reward_r": 2,
+    "first_reward_r": 2.0,
     "first_exit_fraction": 0.5,
-    "entry_fraction": 1,
+    "entry_fraction": 1.0,
 }
+RANGES = {'swing_span': (1, 4), 'stop_buffer': (0.1, 0.5), 'first_reward_r': (1.5, 2.5), 'first_exit_fraction': (0.25, 0.75), 'entry_fraction': (0.5, 1.0)}
 
 EURUSD_POINT = float("0.0001")  # 規則單「基本信息」的品種點值。
 Price = tuple[float, float]
@@ -202,9 +203,24 @@ class Strategy:
         if unknown:
             raise ValueError(f"未知參數 {sorted(unknown)}")
         for name, value in params.items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != DEFAULTS[name]:
-                raise ValueError(f"{name} 固定為 {DEFAULTS[name]}")
-        self.params = dict(DEFAULTS)
+            default = DEFAULTS[name]
+            if isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"{name} 必須為布林值")
+            elif isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{name} 必須為數值")
+
+            if name not in RANGES:
+                if value != default:
+                    raise ValueError(f"{name} 固定為 {default}")
+                continue
+
+            lower, upper = RANGES[name]
+            if isinstance(lower, int) and isinstance(upper, int) and not isinstance(value, int):
+                raise ValueError(f"{name} 必須為整數")
+            if not lower <= value <= upper:
+                raise ValueError(f"{name} 必須在 {lower} 至 {upper} 之間")
+        self.params = {**DEFAULTS, **params}
         span = self.params["swing_span"]
         self.m1_count = 2 * span + 1
         self.m5_count = 2 * span + 2
@@ -517,3 +533,4 @@ class Strategy:
         if split < len(times):
             self.advance_m5(higher, times, split, len(times), round_price)
         return result
+# fx-generated-engine-sha256: 365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c
