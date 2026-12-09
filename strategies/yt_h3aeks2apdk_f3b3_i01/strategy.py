@@ -10,9 +10,9 @@ from fx.backtest.strategy import Open
 
 DEFAULTS = {
     "swing_span": 2,
-    "retracement_one": 0.382,
-    "retracement_two": 0.50,
-    "retracement_three": 0.618,
+    "retracement_one": 0.42,
+    "retracement_two": 0.54,
+    "retracement_three": 0.66,
     "retracement_four": 0.786,
     "retracement_full": 1.00,
     "wick_ratio": 0.60,
