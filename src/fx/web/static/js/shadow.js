@@ -7,6 +7,24 @@
   const LABELS = { waiting: "等候行情", current: "已處理", closed: "休市", stale: "行情停更",
     gap: "等待補發", error: "處理失敗" };
 
+  // 卡在「等待補發」時，為何還不能往下走（主／備援兩個行情來源）。
+  const GAP_REASONS = {
+    invalid_primary_quote: "主來源這一分鐘的報價不完整（缺賣價），備援來源也沒有這一分鐘，暫停等候",
+    invalid_backup_quote: "備援來源這一分鐘的報價不完整，主來源也沒有這一分鐘，暫停等候",
+    waiting_backup: "主來源已確認這一分鐘券商無報價，正等備援來源一併確認",
+    backup_stale: "備援來源已停止回報；主來源也還沒確認這一分鐘券商無報價，等主來源補發",
+    waiting_primary: "主來源缺這一分鐘，等主來源補發或確認券商無報價",
+    unconfirmed: "暫時無法確認這一分鐘券商是否無報價，等來源補發",
+  };
+
+  function gapReasonView(status) {
+    if (status.state !== "gap" || !status.gap_reason) return null;
+    const text = GAP_REASONS[status.gap_reason] || "等候來源補發";
+    return h("div.small.warn.shadow-gap-reason", null, text,
+      status.gap_reason === "waiting_backup" && status.gap_wait_until
+        ? `；備援來源若仍無回報，約 ${FX.fmtTime(status.gap_wait_until)} 起改憑主來源略過` : "");
+  }
+
   function sourceEvidence(projection, readFailed) {
     if (readFailed) return "來源狀態讀取失敗";
     if (!projection) return "來源狀態未知";
@@ -33,8 +51,10 @@
     const skipped = status.broker_empty;
     return h("span", null, FX.stateBadge(status.state || "unknown", { label: LABELS[status.state] || FX.stateLabel(status.state) }),
       missing ? h("div.small.muted", null, "首根缺棒 " + FX.fmtTime(missing)) : null,
+      gapReasonView(status),
       skipped?.minutes ? h("div.small.muted", { title: skipped.last ? "最近一段 " + FX.fmtTime(skipped.last.start) + " 起 " + skipped.last.minutes + " 分鐘" : null },
-        `券商無報價，已略過 ${skipped.minutes} 分鐘`) : null,
+        `券商無報價，已略過 ${skipped.minutes} 分鐘`,
+        skipped.primary_only_minutes ? `（其中 ${skipped.primary_only_minutes} 分鐘因備援來源停止回報，僅憑主來源確認）` : "") : null,
       skipped?.late_count ? h("div.small.neg", null, `略過後又收到 ${skipped.late_count} 根（已採用序列不改寫）`) : null,
       sourceOffline ? h("div.small.warn", null, "來源長期離線，持倉狀態凍結；停在 ", FX.fmtTime(status.as_of, "sec"), "（", FX.tzLabel(), "）") : null,
       status.error ? h("div.small.neg", null, FX.reasonLabel ? FX.reasonLabel(status.error, status.error) : status.error) : null);

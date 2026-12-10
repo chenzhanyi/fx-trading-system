@@ -5,13 +5,15 @@ symbols:
     mode: failover
     enabled: true
     primary: fxcm-usdreal03
-    backup: fxcm-usddemo02 # 備援來源；僅在主來源缺少分鐘線時接手
+    backup: fxcm-usddemo02 # 備援來源；主來源缺分鐘線或該分鐘報價不完整（如 EURUSD 每晚 22:00–23:00 補發的主來源分鐘缺賣價）時接手；主來源缺的分鐘也要它一起確認券商無報價
     grace_seconds: 120 # K 線收盤後等待主來源的秒數
+    backup_stale_seconds: 1800 # 備援來源停止回報超過此秒數（分鐘收盤起算）後，主來源已確認無報價的分鐘不再等它確認，記為「僅憑主來源確認」
     only_local: true # 僅在 Mac 本機執行策略；false 時可交由工作站執行
   EURUSD:
     mode: failover
     enabled: true
     primary: fxcm-usdreal03
-    backup: fxcm-usddemo02 # 備援來源；僅在主來源缺少分鐘線時接手
+    backup: fxcm-usddemo02 # 備援來源；主來源缺分鐘線或該分鐘報價不完整（如 EURUSD 每晚 22:00–23:00 補發的主來源分鐘缺賣價）時接手；主來源缺的分鐘也要它一起確認券商無報價
     grace_seconds: 120 # K 線收盤後等待主來源的秒數
+    backup_stale_seconds: 1800 # 備援來源停止回報超過此秒數（分鐘收盤起算）後，主來源已確認無報價的分鐘不再等它確認，記為「僅憑主來源確認」
     only_local: true # 僅在 Mac 本機執行策略；false 時可交由工作站執行

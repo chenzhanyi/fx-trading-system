@@ -171,7 +171,7 @@ def test_repo_routes_have_the_approved_primary_backup_pair():
     routes = load_routes()
     assert routes["XAUUSD"] == {
         "mode": "failover", "enabled": True, "primary": PRIMARY, "backup": BACKUP,
-        "grace_seconds": 120, "only_local": True,
+        "grace_seconds": 120, "backup_stale_seconds": 1800, "only_local": True,
     }
     assert routes["EURUSD"] == routes["XAUUSD"]
 

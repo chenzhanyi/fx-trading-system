@@ -234,7 +234,7 @@ class MarketFeed:
 
     def admit(self, source: str, symbol: str, cursor: pd.Timestamp, now: pd.Timestamp):
         """(已收盤且可接收的新分鐘, 缺口起點或 None, 狀態)。照 shadow.runner.Pipeline.tick 的讀取與接收口徑。"""
-        from ..shadow.runner import _admit, _expected, _first_expected
+        from ..shadow.runner import _admit, _expected, _first_expected, failover_confirmed
 
         session = self.symbols[symbol]["session"]
         closures = self.closures.get((source, symbol), ())
@@ -265,9 +265,8 @@ class MarketFeed:
         be = self.broker_empty
         if be is not None:
             if failover:
-                sources = (self.live.sources_for(source, symbol) if hasattr(self.live, "sources_for")
-                           else (route["primary"], route["backup"]))
-                confirmed = (lambda: be.ranges_for_sources(sources, symbol)) if hasattr(be, "ranges_for_sources") else None
+                # 與影子 runner 同一口徑：兩來源都確認才略過；備援停更超過門檻後改憑主來源。
+                confirmed, _proof = failover_confirmed(be, route, symbol, now)
             elif (route and route.get("enabled") and route.get("mode") == "merged" and route.get("primary") == source
                     and hasattr(be, "ranges_for_route")):
                 preserve = True

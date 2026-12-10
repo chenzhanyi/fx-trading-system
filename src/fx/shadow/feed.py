@@ -46,6 +46,17 @@ def load_routes(path: Path | None = None) -> dict:
                     pass
             if not finite_grace or grace < 0:
                 raise ValueError(f"invalid shadow feed route for {symbol}: grace_seconds must be finite and nonnegative")
+            stale = route.get("backup_stale_seconds")
+            if stale is not None:
+                finite_stale = False
+                if not isinstance(stale, bool) and isinstance(stale, (int, float)):
+                    try:
+                        finite_stale = bool(np.isfinite(float(stale)))
+                    except (OverflowError, ValueError):
+                        pass
+                if not finite_stale or stale < grace:
+                    raise ValueError(f"invalid shadow feed route for {symbol}: backup_stale_seconds must be "
+                                     "finite and at least grace_seconds")
             if not isinstance(route.get("only_local"), bool):
                 raise ValueError(f"invalid shadow feed route for {symbol}: only_local must be a boolean")
         routes[symbol] = route

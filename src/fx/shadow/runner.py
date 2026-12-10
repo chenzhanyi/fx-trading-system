@@ -340,19 +340,33 @@ class BrokerEmpty:
             return None
         intersections = list(per_source[0] or ())
         for ranges in per_source[1:]:
-            joined = []
-            i = j = 0
-            left, right = intersections, list(ranges or ())
-            while i < len(left) and j < len(right):
-                start, end = max(left[i][0], right[j][0]), min(left[i][1], right[j][1])
-                if start < end:
-                    joined.append((start, end))
-                if left[i][1] <= right[j][1]:
-                    i += 1
-                else:
-                    j += 1
-            intersections = joined
+            intersections = _intersect_ranges(intersections, ranges)
         return intersections
+
+    def failover_proof(self, primary: str, backup: str, symbol: str, *, now, backup_stale_seconds):
+        """Broker-empty proof for a failover route, with the stale-backup abstention.
+
+        Both sources must confirm a missing minute (the intersection), except a minute that starts
+        at or after the end of everything the backup has confirmed and that closed at least
+        ``backup_stale_seconds`` before ``now``: the backup has stopped reporting, so it abstains and
+        the primary's own confirmation decides. Returns None (fail closed) if either source's proof is
+        unreadable; otherwise {"ranges", "both", "primary", "backup_until", "abstain_end"} in UTC
+        seconds, where "ranges" is the both-sources part plus the primary-only part.
+        """
+        primary_ranges = self.ranges(primary, symbol)
+        backup_ranges = self.ranges(backup, symbol)
+        if primary_ranges is None or backup_ranges is None:
+            return None
+        both = _intersect_ranges(primary_ranges, backup_ranges)
+        backup_until = max((b for _, b in backup_ranges), default=None)
+        # A minute m abstains only if m + 60 <= abstain_end, i.e. it closed >= backup_stale_seconds ago.
+        abstain_end = math.floor(pd.Timestamp(now).timestamp() - float(backup_stale_seconds))
+        floor = backup_until if backup_until is not None else min((a for a, _ in primary_ranges), default=0)
+        primary_only = [(max(a, floor), min(b, abstain_end)) for a, b in primary_ranges
+                        if max(a, floor) < min(b, abstain_end)]
+        return {"ranges": sorted([*both, *primary_only]), "both": both, "primary": primary_ranges,
+                "backup_until": backup_until, "abstain_end": abstain_end,
+                "backup_stale_seconds": float(backup_stale_seconds)}
 
     def ranges_for_route(self, primary: str, fallback: str, symbol: str, cutover):
         """Use primary empty proofs before cutover and fallback proofs from cutover onward."""
@@ -365,6 +379,77 @@ class BrokerEmpty:
         if fallback_ranges is not None:
             result.extend((max(a, cutover_s), b) for a, b in fallback_ranges if b > cutover_s and max(a, cutover_s) < b)
         return sorted(result)
+
+
+def _intersect_ranges(left, right):
+    joined = []
+    i = j = 0
+    left, right = list(left or ()), list(right or ())
+    while i < len(left) and j < len(right):
+        start, end = max(left[i][0], right[j][0]), min(left[i][1], right[j][1])
+        if start < end:
+            joined.append((start, end))
+        if left[i][1] <= right[j][1]:
+            i += 1
+        else:
+            j += 1
+    return joined
+
+
+DEFAULT_BACKUP_STALE_SECONDS = 1800
+
+
+def backup_stale_seconds(route) -> float:
+    value = (route or {}).get("backup_stale_seconds")
+    return DEFAULT_BACKUP_STALE_SECONDS if value is None else float(value)
+
+
+def failover_confirmed(broker_empty, route, symbol, now):
+    """(lazy broker-empty ranges callable or None, proof dict filled when it is called) for a failover route.
+
+    Shared by the shadow runner and the fx-next lane so both admit the same minutes.
+    """
+    proof = {}
+    if broker_empty is None:
+        return None, proof
+    if hasattr(broker_empty, "failover_proof"):
+        def confirmed():
+            result = broker_empty.failover_proof(route["primary"], route["backup"], symbol, now=now,
+                                                 backup_stale_seconds=backup_stale_seconds(route))
+            proof.clear()
+            if result is None:
+                return None
+            proof.update(result)
+            return result["ranges"]
+        return confirmed, proof
+    if hasattr(broker_empty, "ranges_for_sources"):
+        return (lambda: broker_empty.ranges_for_sources((route["primary"], route["backup"]), symbol)), proof
+    return None, proof
+
+
+def _covered(ranges, second):
+    return any(a <= second and second + 60 <= b for a, b in ranges or ())
+
+
+def _failover_gap_reason(gap, missing_quotes, primary, proof):
+    """Why a failover pipeline is held at ``gap`` (plain code; the page words it)."""
+    stamp = pd.Timestamp(gap)
+    invalid = missing_quotes.loc[pd.to_datetime(missing_quotes["time"], utc=True) == stamp]
+    if not invalid.empty:
+        return ("invalid_primary_quote" if (invalid["source"].astype(str) == primary).any()
+                else "invalid_backup_quote"), None
+    if not proof:
+        return "unconfirmed", None
+    second = int(stamp.timestamp())
+    backup_behind = proof["backup_until"] is None or second >= proof["backup_until"]
+    if _covered(proof["primary"], second):
+        # Primary confirms the broker had no quote; only the backup's confirmation is missing.
+        if backup_behind:
+            return "waiting_backup", stamp + M1_STEP + pd.Timedelta(seconds=proof["backup_stale_seconds"])
+        return "waiting_backup", None
+    if backup_behind and second + 60 <= proof["abstain_end"]:
+        return "backup_stale", None
+    return "waiting_primary", None
 
 
 def _merge(ranges, *, adjacent=True):
@@ -448,6 +533,9 @@ def _prefix(market, start, session, closures=()):
 def _skip_summary(skips, late):
     out = {"ranges": len(skips), "minutes": sum(int(row["minutes"]) for row in skips),
            "last": ({k: skips[-1][k] for k in ("start", "end", "minutes")} if skips else None)}
+    primary_only = sum(int(row["minutes"]) for row in skips if row.get("basis") == "source_empty_primary_only")
+    if primary_only:
+        out["primary_only_minutes"] = primary_only
     if late:
         out.update(late_count=len(late), late=sorted(late))
     return out
@@ -698,13 +786,10 @@ class Pipeline:
         market = market.loc[~invalid_quotes].reset_index(drop=True)
         confirmed = None
         preserve_range_boundaries = False
+        failover_proof = {}
         if self.broker_empty is not None:
             if active_failover:
-                sources = (self.live.sources_for(settings["source"], settings["symbol"])
-                           if hasattr(self.live, "sources_for") else
-                           (route["primary"], route["backup"]))
-                confirmed = (lambda: self.broker_empty.ranges_for_sources(sources, settings["symbol"])
-                             if hasattr(self.broker_empty, "ranges_for_sources") else None)
+                confirmed, failover_proof = failover_confirmed(self.broker_empty, route, settings["symbol"], now)
             elif (route and route.get("enabled") and route.get("mode") == "merged"
                     and route.get("primary") == settings["source"]
                     and hasattr(self.broker_empty, "ranges_for_route")):
@@ -728,6 +813,13 @@ class Pipeline:
                                         confirmed, blocked=admit_blocked,
                                         preserve_range_boundaries=preserve_range_boundaries)
         status = {**self.status, "gap": gap}
+        status.pop("gap_reason", None)
+        status.pop("gap_wait_until", None)
+        if gap is not None and active_failover:
+            reason, wait_until = _failover_gap_reason(gap, missing_quotes, settings["source"], failover_proof)
+            status["gap_reason"] = reason
+            if wait_until is not None:
+                status["gap_wait_until"] = wait_until
         if len(missing_quotes):
             status["missing_quote_bars"] = [
                 {"time": row.time.isoformat(), "source": str(row.source), "ask_rule": str(row.ask_rule)}
@@ -776,15 +868,37 @@ class Pipeline:
                         if a < b:
                             part = dict(row, start=a, end=b, minutes=int((b - a) / M1_STEP))
                             pieces.append(part)
+            if active_failover and failover_proof:
+                # Minutes from the end of the backup's confirmed coverage onward were admitted on
+                # the primary's proof alone (the backup abstained): record them apart.
+                until = failover_proof["backup_until"]
+                boundary = (pd.Timestamp(until, unit="s", tz="UTC").ceil("min").as_unit(row["start"].unit)
+                            if until is not None else row["start"])
+                pieces = []
+                for a, b, primary_only in ((row["start"], min(row["end"], boundary), False),
+                                           (max(row["start"], boundary), row["end"], True)):
+                    if a < b:
+                        pieces.append(dict(row, start=a, end=b, minutes=int((b - a) / M1_STEP),
+                                           _primary_only=primary_only))
             for part in pieces:
                 source = settings["source"]
                 if cutover is not None and part["start"] >= cutover:
                     source = route["fallback"]["source"]
-                new_skips.append({**part, "start": part["start"].isoformat(), "end": part["end"].isoformat(),
-                                  "basis": "source_empty", "authority_source": source, "recorded_at": recorded})
+                primary_only = part.pop("_primary_only", False)
+                record = {**part, "start": part["start"].isoformat(), "end": part["end"].isoformat(),
+                          "basis": "source_empty_primary_only" if primary_only else "source_empty",
+                          "authority_source": source, "recorded_at": recorded}
+                if primary_only:
+                    until = failover_proof["backup_until"]
+                    record.update(backup_source=route["backup"],
+                                  backup_confirmed_until=None if until is None else _iso_s(until),
+                                  backup_stale_seconds=failover_proof["backup_stale_seconds"])
+                new_skips.append(record)
         if new_skips:
             print(f"{settings['id']}：券商無報價，略過 " + "、".join(
-                f"{row['start']}→{row['end']}（{row['minutes']} 分）" for row in new_skips), file=sys.stderr, flush=True)
+                f"{row['start']}→{row['end']}（{row['minutes']} 分"
+                + ("，備援來源停更，僅憑主來源確認" if row["basis"] == "source_empty_primary_only" else "") + "）"
+                for row in new_skips), file=sys.stderr, flush=True)
             status["broker_empty"] = _skip_summary([*self.skips, *new_skips],
                                                    (status.get("broker_empty") or {}).get("late", []))
         admitted = pd.concat([market.loc[market["time"] < cursor], eligible], ignore_index=True) if initial else eligible
