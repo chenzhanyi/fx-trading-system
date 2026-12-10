@@ -12,9 +12,9 @@ from fx.indicators import atr_series
 
 DEFAULTS = {
     "anchor_hour": 17,
-    "atr_period": 14,
-    "push_atr_mult": 3.0,
-    "touch_band": 5,
+    "atr_period": 30,
+    "push_atr_mult": 5.0,
+    "touch_band": 0,
     "pin_wick_ratio": 0.6,
     "stop_buffer": 1,
     "tp_rr": 2.0,
