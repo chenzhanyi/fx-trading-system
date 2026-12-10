@@ -9,10 +9,10 @@ from fx.backtest.strategy import Open
 
 
 DEFAULTS = {
-    "swing_span": 2,
+    "swing_span": 4,
     "ny_start": 570,
     "ny_end": 960,
-    "run_days": 3,
+    "run_days": 2,
     "stop_buffer": 0.1,
     "reward_risk": 1.0,
     "size_factor": 1.0,
