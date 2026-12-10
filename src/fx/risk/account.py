@@ -17,6 +17,7 @@ import zlib
 import pandas as pd
 from pathlib import Path
 
+from ..backtest.costs import floor_lots
 from .config import Config, digest, time_ns
 from .store import (Store, encode, has_table, pack_source_event, text_hash, unpack_source_event,
                     validate_database_path)
@@ -1147,10 +1148,16 @@ class Account:
         trade = str(signal.get("trade_id") or sid)
         intent_kind = {"entry": "open", "order_place": "open", "partial": "reduce", "exit": "reduce",
                        "order_release": "release", "modify": "protective"}.get(kind, "open")
+        sizing = d.get("sizing") if isinstance(d.get("sizing"), dict) else None
+        partial_ratio = None
         if intent_kind == "open":
             row = signal.get("source_row") or {}
             linked = d.get("linked_order_id") if kind == "entry" else None
             reserved = orders.pop(f"{channel}:{linked}", None) if linked is not None else None
+            # 按共用資金換算的開倉：帳戶持有的是換算後手數，另記管道手數與換算比例，
+            # 之後的部分平倉、平倉與盈虧都按同一比例落到帳戶上。
+            account_size = ({"lots": sizing["account_lots"], "pipeline_lots": sizing["pipeline_lots"],
+                             "lot_scale": sizing["lot_scale"]} if sizing else {})
             if kind == "order_place":
                 key = str(signal.get("order_id") or trade)
                 short = signal.get("direction") == "long"
@@ -1158,13 +1165,13 @@ class Account:
                     "risk_usd": d.get("risk_usd", 0), "usd_notional": d.get("usd_notional", 0),
                     "usd_short": d.get("usd_notional", 0) if short else 0,
                     "usd_long": d.get("usd_notional", 0) if not short else 0,
-                    "reservation_decision": d.get("decision_id")}
+                    "reservation_decision": d.get("decision_id"), **account_size}
             else:
                 short = signal.get("direction") == "long"
                 positions[f"{channel}:{trade}"] = {**signal, "channel": channel,
                     "risk_usd": d.get("risk_usd", 0),
                     "usd_short": d.get("usd_notional", 0) if short else 0,
-                    "usd_long": d.get("usd_notional", 0) if not short else 0}
+                    "usd_long": d.get("usd_notional", 0) if not short else 0, **account_size}
                 if reserved and reserved.get("reservation_decision"):
                     db.execute("UPDATE reservations SET state='consumed' WHERE decision_id=?",
                                (reserved["reservation_decision"],))
@@ -1179,7 +1186,15 @@ class Account:
                 positions.pop(key, None)
             elif key in positions:
                 current = float(positions[key].get("lots", 0))
-                remaining = max(0.0, current - float(signal.get("lots", 0) or 0))
+                if "lot_scale" in positions[key]:
+                    # 管道減了 x% 的手數，帳戶就減同樣 x%（按開倉時的換算比例）。
+                    pipeline_now = float(positions[key].get("pipeline_lots") or 0)
+                    pipeline_after = max(0.0, round(pipeline_now - float(signal.get("lots", 0) or 0), 10))
+                    remaining = pipeline_after * float(positions[key]["lot_scale"]) if pipeline_after > 0 else 0.0
+                    positions[key]["pipeline_lots"] = pipeline_after
+                    partial_ratio = remaining / current if current else 0.0
+                else:
+                    remaining = max(0.0, current - float(signal.get("lots", 0) or 0))
                 positions[key]["lots"] = remaining
                 fraction = remaining/current if current else 0.0
                 for field in ("risk_usd", "usd_long", "usd_short"):
@@ -1207,6 +1222,8 @@ class Account:
         for key in list(marks):
             if key not in positions:
                 marks.pop(key, None)
+            elif key == f"{channel}:{signal.get('trade_id')}" and kind == "partial" and partial_ratio is not None:
+                marks[key]["unrealized_usd"] *= partial_ratio
             elif key == f"{channel}:{signal.get('trade_id')}" and kind == "partial":
                 current_lots = float(positions[key].get("lots", 0) or 0)
                 if current_lots >= 0:
@@ -1219,12 +1236,17 @@ class Account:
             self._set(db, key, value)
         # Realized legs and calendar boundaries are part of the same acknowledged effect.
         pnl = float(signal.get("pnl_usd", 0) or 0)
+        scaled_pnl = kind in ("partial", "exit") and sizing is not None and "account_pnl_usd" in sizing
+        if scaled_pnl:
+            pnl = float(sizing["account_pnl_usd"] or 0)
         if kind in ("partial", "exit") and pnl:
             fill = db.execute("SELECT payload FROM fills WHERE decision_id=? AND kind=?",
                               (d.get("decision_id"), kind)).fetchone()
             if fill:
                 receipt = json.loads(fill[0])
                 receipt["pnl_usd"] = pnl
+                if scaled_pnl:
+                    receipt["pipeline_pnl_usd"] = float(signal.get("pnl_usd", 0) or 0)
                 receipt["signal_input_hash"] = signal.get("input_hash")
                 db.execute("UPDATE fills SET payload=? WHERE decision_id=? AND kind=?",
                            (encode(receipt), d.get("decision_id"), kind))
@@ -1318,9 +1340,74 @@ class Account:
                        (config_hash, input_hash, pre, post, first, reasons, phase, payload, did))
         return True
 
+    def _pipeline_balance(self, channel, signal, event_ns, initial, kind):
+        """The pipeline's own simulated balance when it sized this signal.
+
+        Rebuilt from the account's copy of the pipeline's realized legs (append-only signals
+        table, identical in live and replay): initial funds plus every partial/exit pnl that
+        was realized before the signal. An entry excludes its own trade's legs; a pending
+        order counts legs strictly before placement, matching how its size was estimated.
+        """
+        own_trade = str(signal.get("trade_id")) if kind == "entry" else None
+        total = float(initial)
+        with closing(sqlite3.connect(self.database)) as db:
+            rows = db.execute("SELECT event_ns,payload FROM signals WHERE channel=? AND event_ns<=? "
+                              "AND (signal_id LIKE 'trade:%:exit' OR signal_id LIKE 'trade:%:partial:%') "
+                              "ORDER BY event_ns,signal_id", (channel, int(event_ns))).fetchall()
+        for leg_ns, raw in rows:
+            leg = json.loads(raw)
+            if leg.get("kind") not in ("partial", "exit"):
+                continue
+            if kind == "order_place" and int(leg_ns) >= int(event_ns):
+                continue
+            if own_trade is not None and str(leg.get("trade_id")) == own_trade:
+                continue
+            total += float(leg.get("pnl_usd", 0) or 0)
+        return total
+
+    def _shared_equity_size(self, channel, signal, obs, equity, event_ns, kind):
+        """Size an opening signal on the shared account equity (config sizing: shared_equity).
+
+        Returns (record, reject_code). A pipeline sizing by risk percentage gets
+        lots × account equity ÷ its own balance at the signal, floored to its lot step;
+        a fixed-lot pipeline keeps its lots. Below the minimum lot is a rejection, never rounded up.
+        """
+        import math
+        source_cfg = obs.get("config") or {}
+        pipeline_sizing = source_cfg.get("sizing") if isinstance(source_cfg.get("sizing"), dict) else {}
+        spec = source_cfg.get("spec") if isinstance(source_cfg.get("spec"), dict) else {}
+        mode = pipeline_sizing.get("mode")
+        pipeline_lots = signal.get("lots")
+        record = {"mode": "shared_equity", "pipeline_mode": mode, "pipeline_lots": pipeline_lots}
+        if mode == "fixed":
+            record.update(account_lots=pipeline_lots, lot_scale=1.0)
+            return record, None
+        if mode != "risk":
+            return record, "sizing_unavailable"
+        try:
+            lots = float(pipeline_lots)
+            initial = float(source_cfg["initial_balance"])
+            step, min_lot = float(spec["lot_step"]), float(spec["min_lot"])
+            account_equity = float(equity)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return record, "sizing_unavailable"
+        if not all(math.isfinite(v) for v in (lots, initial, step, min_lot, account_equity)) \
+                or lots <= 0 or initial <= 0 or step <= 0 or min_lot < 0 or account_equity <= 0:
+            return record, "sizing_unavailable"
+        balance = self._pipeline_balance(channel, signal, event_ns, initial, kind)
+        if not math.isfinite(balance) or balance <= 0:
+            record["pipeline_balance"] = balance
+            return record, "sizing_unavailable"
+        account_lots = floor_lots(lots * account_equity / balance, step)
+        record.update(pipeline_balance=balance, account_equity=account_equity,
+                      account_lots=account_lots, lot_scale=account_lots / lots)
+        if account_lots < min_lot - 1e-12:
+            return record, "below_min_lot"
+        return record, None
+
     def _process(self, channel, sid, signal, obs, event_ns, at, *, account_recovery_ns=None,
                  observations=None, revalue_existing_usd=False):
-        from .rules import Holding, Intent, Market, RiskState, decide
+        from .rules import Decision, Holding, Intent, Market, RiskState, decide
 
         state = self._state_snapshot()
         positions = state.get("positions", {})
@@ -1379,8 +1466,26 @@ class Account:
         spec = source_cfg.get("spec", {})
         contract_size = signal.get("contract_size", spec.get("contract_size", spec.get("contract_size_units")))
         pip_size = signal.get("pip_size", spec.get("pip_size"))
+        intent_lots = signal.get("lots", 0)
+        sizing_record = sizing_reject = None
+        if intent_kind == "open" and self.cfg.sizing == "shared_equity":
+            sizing_record, sizing_reject = self._shared_equity_size(channel, signal, obs, equity, event_ns, kind)
+            if sizing_reject is None:
+                intent_lots = sizing_record["account_lots"]
+        elif intent_kind == "reduce":
+            held = positions.get(f"{channel}:{signal.get('trade_id')}") or {}
+            if "lot_scale" in held:
+                # 持倉是按共用資金換算開的：減倉手數與已實現盈虧按同一比例落到帳戶。
+                scale = float(held["lot_scale"])
+                pipeline_lots = float(signal.get("lots", 0) or 0)
+                pipeline_pnl = float(signal.get("pnl_usd", 0) or 0)
+                sizing_record = {"mode": "shared_equity", "pipeline_lots": pipeline_lots,
+                                 "account_lots": (float(held.get("lots") or 0) if kind == "exit"
+                                                  else pipeline_lots * scale),
+                                 "lot_scale": scale, "pipeline_pnl_usd": pipeline_pnl,
+                                 "account_pnl_usd": pipeline_pnl * scale}
         intent = Intent(intent_kind, signal.get("symbol"), signal.get("direction"), price,
-                        signal.get("stop"), signal.get("lots", 0), contract_size,
+                        signal.get("stop"), intent_lots, contract_size,
                         pip_size, event_ns if linked_order is not None else int(signal.get("signal_ns") or event_ns),
                         None if signal.get("expiry_ns") is None else int(signal["expiry_ns"]))
         # Select an exact bar-close mark; its receiver timestamp is the freshness evidence.
@@ -1415,6 +1520,8 @@ class Account:
         risk_state = RiskState(equity, day_start, peak, halted, daily_locked,
                                holdings, recovery_ready, state.get("manual_mode", "allow"))
         decision = decide(risk_state, intent, market, self.cfg)
+        if sizing_reject is not None:
+            decision = Decision(False, sizing_reject, (sizing_reject,))
         # Staleness / TTL are evaluated against the recorded instant. Previously blocked entries
         # are revisited at recovery wall time; source event time stays immutable.
         did = hashlib.sha256(f"portfolio-1:{channel}:{sid}".encode()).hexdigest()
@@ -1426,6 +1533,8 @@ class Account:
                 "market": mark, "affected_quotes": affected_quotes,
                 "observation_hash": observation_hash,
                 "config_hash": self.cfg.config_hash, "decision_ns": decision_ns}
+        if sizing_record is not None:
+            body["sizing"] = sizing_record
         pre = self._risk_snapshot(risk_state)
         self._fault("before_reservation", did)
         with self.store.transaction() as db:

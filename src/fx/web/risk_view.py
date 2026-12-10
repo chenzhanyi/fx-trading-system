@@ -265,6 +265,7 @@ def risk_account(settings=None, *, root=None, page=1, page_size=25, now=None, de
     items = [_decision_row(row, reservations, state) for row in snap["rows"]]
     state_card = card
     snapshot = _account_snapshot(state, reservations, snap["quotes"])
+    snapshot["scheduled_sizing"] = _scheduled_sizing(risk_cfg, state.get("config") or {})
     snapshot["current_reservations"] = current_reservations
     snapshot["historical_reservations"] = historical_reservations
     result = {"page": "risk", "as_of": now.isoformat(), "account": state_card, "snapshot": snapshot,
@@ -368,13 +369,54 @@ def _decision_row(row, reservations, state):
             "phase": phase, "first_reason": first, "first_reason_label": display_reason(first),
             "reasons": reason_codes, "reason_labels": [display_reason(code) for code in reason_codes] if isinstance(reason_codes, list) else [],
             "config_version": version, "config_hash": config_hash, "input_hash": input_hash,
+            "lots": _decision_lots(payload),
             **evidence, "pre_risk": _json(pre), "post_risk": _json(post),
             "market_quote": payload.get("market"), "reservation": reservation}
+
+
+def _decision_lots(payload):
+    """Pipeline lots vs the account's lots for one recorded decision."""
+    sizing = payload.get("sizing") if isinstance(payload.get("sizing"), dict) else None
+    signal = payload.get("signal") if isinstance(payload.get("signal"), dict) else {}
+    if sizing is None:
+        lots = signal.get("lots")
+        if not _finite(lots):
+            return None
+        # 照抄管道手數的決策：帳戶手數就是管道手數。
+        return {"sizing_mode": "signal_lots", "pipeline": lots, "account": lots}
+    return {"sizing_mode": "shared_equity", "pipeline": sizing.get("pipeline_lots"),
+            "account": sizing.get("account_lots"), "pipeline_mode": sizing.get("pipeline_mode"),
+            "account_equity": sizing.get("account_equity"), "pipeline_balance": sizing.get("pipeline_balance"),
+            "account_pnl_usd": sizing.get("account_pnl_usd"), "pipeline_pnl_usd": sizing.get("pipeline_pnl_usd")}
+
+
+def _position_lots(positions):
+    rows = []
+    for key, item in sorted((positions or {}).items()):
+        if not isinstance(item, dict):
+            continue
+        account = item.get("lots")
+        rows.append({"key": key, "channel": item.get("channel"), "symbol": item.get("symbol"),
+                     "direction": item.get("direction"),
+                     "pipeline": item.get("pipeline_lots", account), "account": account})
+    return rows
+
+
+def _scheduled_sizing(risk_cfg, stored_cfg):
+    """A configured newer version that the account has not reached yet (display only)."""
+    version, stored = risk_cfg.get("version"), stored_cfg.get("version")
+    if not isinstance(version, int) or not isinstance(stored, int) or version <= stored:
+        return None
+    return {"version": version, "effective_from": risk_cfg.get("effective_from"),
+            "sizing_mode": risk_cfg.get("sizing", "signal_lots")}
 
 
 def _account_snapshot(state, reservations, quotes):
     conf = state.get("config") or {}
     return {"equity": state.get("equity"), "realized_equity": state.get("realized_equity"),
+            "initial_balance": conf.get("initial_balance"),
+            "sizing_mode": conf.get("sizing", "signal_lots") if conf else None,
+            "position_lots": _position_lots(state.get("positions", {})),
             "peak_equity": state.get("peak_equity"), "day_start_equity": state.get("day_start_equity"),
             "open_risk_usd": state.get("open_risk_usd"), "positions": state.get("positions", {}),
             "orders": state.get("orders", {}), "quotes": quotes,
@@ -387,6 +429,7 @@ def _account_snapshot(state, reservations, quotes):
 
 def _empty_snapshot(cfg):
     return {"equity": None, "realized_equity": None, "peak_equity": None, "day_start_equity": None,
+            "initial_balance": None, "sizing_mode": None, "position_lots": [], "scheduled_sizing": None,
             "open_risk_usd": None, "positions": {}, "orders": {}, "quotes": {}, "reservations": {},
             "current_reservations": {}, "historical_reservations": {},
             "halted": None, "daily_locked": None, "ready": None,

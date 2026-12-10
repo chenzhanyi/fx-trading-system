@@ -72,7 +72,12 @@ _DEFAULTS = {
     "risk_buffer_pips": {"EURUSD": 1.6, "XAUUSD": 53.0},
     "priority": [],
     "database": "data/risk/accounts.sqlite3",
+    # 手數換算：signal_lots＝照抄管道訊號手數（v1/v2 的行為）；
+    # shared_equity＝按風險比例下單的管道，改按共用帳戶淨值等比換算（固定手數的管道照舊）。
+    "sizing": "signal_lots",
 }
+
+SIZING_MODES = ("signal_lots", "shared_equity")
 
 
 def _validate_spread_map(value: Any) -> dict[str, float]:
@@ -109,6 +114,7 @@ class Config:
     risk_buffer_pips: Mapping[str, float]
     priority: tuple[str, ...]
     database: str
+    sizing: str = "signal_lots"
 
     @classmethod
     def from_settings(cls, settings: Mapping[str, Any]) -> "Config":
@@ -184,12 +190,14 @@ class Config:
         db = data["database"]
         if not isinstance(db, str) or not db.strip():
             raise ValueError("風控 database 必須是非空路徑字串")
+        if data["sizing"] not in SIZING_MODES:
+            raise ValueError(f"風控 sizing 必須是 {' 或 '.join(SIZING_MODES)}")
         return cls(
             data["enabled"], version, effective, number("initial_balance"),
             number("max_trade_risk_pct", positive=False), number("max_open_risk_pct", positive=False), number("daily_loss_pct", positive=False),
             number("max_drawdown_pct", positive=False), integer("max_positions", minimum=0), number("max_usd_notional_x", positive=False),
             number("stale_minutes", positive=False), number("signal_ttl_minutes", positive=False), normalized_spreads,
-            tuple(priority), db.strip(),
+            tuple(priority), db.strip(), data["sizing"],
         )
 
     def normalized(self) -> dict[str, Any]:
@@ -202,6 +210,8 @@ class Config:
             "signal_ttl_minutes": self.signal_ttl_minutes,
             "risk_buffer_pips": dict(sorted(self.risk_buffer_pips.items())),
             "priority": list(self.priority), "database": self.database,
+            # 預設值不入雜湊：v1/v2 帳戶已記下的配置雜湊保持不變（重放與遷移鏈都靠它對上）。
+            **({"sizing": self.sizing} if self.sizing != "signal_lots" else {}),
         }
 
     @property

@@ -18,6 +18,8 @@ _LABELS = {
     "usd_short_exposure": "做空美元名義曝險超限",
     "usd_long_exposure": "做多美元名義曝險超限",
     "channel_excluded": "管道未納入帳戶",
+    "below_min_lot": "按共用總資金換算後低於最小手數",
+    "sizing_unavailable": "缺少管道資金或手數規格，無法按共用總資金換算手數",
     "accepted": "接受",
 }
 

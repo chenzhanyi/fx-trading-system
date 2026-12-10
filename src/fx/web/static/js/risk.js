@@ -9,6 +9,35 @@
   const RESERVATION_STATE = { open: "有效預約", unknown: "狀態待確認", consumed: "已轉為持倉", released: "已釋放" };
   const DECISION_PHASE = { reserved: "已預約", filled: "已處理成交，待確認", acknowledged: "已確認" };
   const decisionPhase = (value) => Object.hasOwn(DECISION_PHASE, value) ? DECISION_PHASE[value] : value;
+  const SIZING = { signal_lots: "照抄各管道自己的手數", shared_equity: "按共用總資金換算" };
+  const sizingText = (mode) => mode ? SIZING[mode] || "未知方式" : "未記錄";
+  const DIRECTION = { long: "做多", short: "做空" };
+  const lotsText = (v) => v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? "—" : FX.num(Number(v), 2) + " 手";
+  function lotsPair(lots) {
+    if (!lots) return null;
+    return `管道 ${lotsText(lots.pipeline)} → 帳戶 ${lotsText(lots.account)}`;
+  }
+  function capitalPanel(s) {
+    const scheduled = s.scheduled_sizing;
+    const note = s.sizing_mode === "shared_equity"
+      ? "所有納入的影子管道共用這一筆資金。按風險比例下單的管道，開倉手數按「帳戶淨值 ÷ 該管道當時自身資金」等比換算，向下取到手數步長，低於最小手就不開；固定手數的管道照舊。部分平倉、平倉與盈虧按同一比例計入帳戶。"
+      : "所有納入的影子管道共用這一筆資金的風控上限；開倉手數目前照抄各管道自己的手數。";
+    return h("section.panel.risk-evidence.risk-capital", null, h("h3", null, "共用總資金"),
+      h("dl.risk-kv", null,
+        h("dt", null, "目前淨值／初始資金"), h("dd", null, h("span.mono", null, `${show(s.equity)} ／ ${show(s.initial_balance)}`)),
+        h("dt", null, "手數換算方式"), h("dd", null, sizingText(s.sizing_mode)),
+        scheduled ? h("dt", null, "已排定的下一版") : null,
+        scheduled ? h("dd", null, `第 ${scheduled.version} 版自 ${scheduled.effective_from ? FX.fmtTime(scheduled.effective_from, "sec") : "未記錄"} 起：${sizingText(scheduled.sizing_mode)}`) : null),
+      h("p.small.muted", null, note));
+  }
+  function positionLotsPanel(rows) {
+    const items = Array.isArray(rows) ? rows : [];
+    return h("section.panel.risk-evidence.risk-position-lots", null, h("h3", null, "持倉手數（管道 → 帳戶）"),
+      items.length ? h("ul.risk-reasons", null, ...items.map((r) => h("li", null,
+        h("b", null, r.channel || "通道未知"), " · ", r.symbol || "—", " · ", DIRECTION[r.direction] || "—", " · ",
+        h("span.mono", null, lotsPair(r)))))
+        : h("p.small.muted", null, "目前沒有持倉"));
+  }
   const LABELS = {
     state: "狀態", label: "狀態標籤", reason_code: "原因代碼", next_action: "下一步",
     as_of: "資料時間", freshness_age_seconds: "資料年齡（秒）", stale: "過舊",
@@ -170,6 +199,11 @@
       ];
       const items = [kvPanel("判定記錄", meta.map(([k, v]) => [k, v])),
         reasonsBlock(d.first_reason_label || (d.first_reason ? reasonText(d.first_reason) : null), d.reasons, d.reason_labels),
+        kvPanel("手數", d.lots ? [["管道手數", lotsText(d.lots.pipeline)], ["帳戶手數", lotsText(d.lots.account)],
+          ["換算方式", sizingText(d.lots.sizing_mode)],
+          ...(d.lots.account_equity !== undefined && d.lots.account_equity !== null ? [["換算時帳戶淨值", d.lots.account_equity]] : []),
+          ...(d.lots.pipeline_balance !== undefined && d.lots.pipeline_balance !== null ? [["管道當時自身資金", d.lots.pipeline_balance]] : []),
+          ...(d.lots.pipeline_pnl_usd !== undefined && d.lots.pipeline_pnl_usd !== null ? [["管道已實現盈虧（USD）", d.lots.pipeline_pnl_usd], ["計入帳戶的盈虧（USD）", d.lots.account_pnl_usd]] : [])] : []),
         kvPanel("判定前風險", Object.entries(d.pre_risk || {}).map(([k, v]) => [labelOf(k), v])),
         kvPanel("判定後風險", Object.entries(d.post_risk || {}).map(([k, v]) => [labelOf(k), v])),
         kvPanel("行情與預約記錄", [["報價快照", d.market_quote], ["已記錄的預約狀態", d.reservation]])];
@@ -207,6 +241,7 @@
         const phase = row.phase ? " · " + decisionPhase(row.phase) : "";
         const summary = h("summary", null,
           h("span.risk-decision-title", null, h("b.mono", null, key || "判定"), " · ", row.channel || "通道未知", phase,
+            row.lots ? h("span.small.mono", null, " · " + lotsPair(row.lots)) : null,
             h("span.risk-first-reason", null, row.first_reason_label || (row.first_reason ? reasonText(row.first_reason) : "未記錄首要原因"))),
           FX.stateBadge(row.state || "unknown", { label: state[0] }),
           h("span.small.muted", null, eventTime(row.event_ns)));
@@ -246,6 +281,8 @@
         const topState = stateHost.firstElementChild;
         if (topState) topState.appendChild(mainMetrics);
         FX.fill(snapHost,
+          capitalPanel(s),
+          positionLotsPanel(s.position_lots),
           kvPanel("風控設定", [["風控設定版本", s.config_version], ["風控設定雜湊", s.config_hash]]),
           kvPanel("市場與持倉快照", [["持倉快照", s.positions], ["委託快照", s.orders], ["報價快照", s.quotes],
             ["資料新鮮期間內的有效預約", reservationView(s.current_reservations)],

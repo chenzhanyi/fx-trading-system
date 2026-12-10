@@ -94,8 +94,12 @@ risk_account:
   # 配置有版本：帳戶記下所用配置的雜湊，改任何數值都要升 version 並給 effective_from；
   # 帳戶在 effective_from 之後的第一次巡檢記一筆版本遷移，之前的決策保留舊版本（重放亦然）。
   # v1：2026-12-04T04:36:00Z 起（帳戶開始）。v2：美元名義上限 3 → 10 倍淨值（用戶裁定 2026-12-06，與實盤網關一致）。
-  version: 2
-  effective_from: "2026-12-06T21:00:00Z"
+  # v3：多影子盤共用同一個總資金（用戶要求 2026-12-10）——按風險比例下單的管道，開倉手數改按
+  #     「帳戶淨值 ÷ 該管道當時自身資金」等比換算並向下取到手數步長，低於最小手就拒絕；固定手數的管道照舊。
+  #     部分平倉／平倉與已實現盈虧按開倉時的換算比例落到帳戶。v2 及之前的決策不受影響。
+  version: 3
+  effective_from: "2026-12-11T00:00:00Z"
+  sizing: shared_equity  # signal_lots＝照抄管道手數（v1/v2）；shared_equity＝按共用帳戶淨值換算
   initial_balance: 10000.0
   max_trade_risk_pct: 1.0
   max_open_risk_pct: 4.0
