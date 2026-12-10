@@ -7,9 +7,9 @@ from fx.backtest.strategy import Close, Open
 
 
 DEFAULTS = {
-    "swing_span": 2,
+    "swing_span": 4,
     "stop_buffer": 0.1,
-    "first_reward_r": 2.0,
+    "first_reward_r": 2.5,
     "first_exit_fraction": 0.5,
     "entry_fraction": 1.0,
 }
