@@ -198,6 +198,10 @@ bridge:
   max_bars: 1000             # 每包最多根數
   jump_pct: 0.5              # 相鄰兩根（5 分鐘內）收盤到開盤跳動超過這個百分比記一筆「跳空」
   history_check: true        # 定期把實時根與 data/m1 同一時刻對照，查時間是否錯了一小時（只出統計）
+  # 行情來源（MT4 帳戶）→ 所在工作站；真倉頁用來標示帳戶在哪台機器。來源代號帶後綴（如 -i-xxxx）時按前綴對。
+  source_workstations:
+    fxcm-usdreal03: windows-office
+    fxcm-usddemo02: windows-mt4
 
 shadow:
   incremental_bars: false   # 僅新 bar 增量處理；已由測試證明與全量結果等價，預設關閉，由使用者決定是否啟用。

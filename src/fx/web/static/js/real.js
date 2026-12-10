@@ -6,7 +6,7 @@
   const ACTION = { mount: "掛載", pause: "暫停", resume: "恢復", unmount: "卸下" };
   const NOTICE = "目前只登記掛載關係，不會對真倉送出任何指令；正式送單要另行開通。";
   const RULES = ["已凍結，且凍結後規則單、實現和系統代碼都沒改", "當前版本通過篩選（舊制通過且已保留舊判也算）",
-    "當前版本已在影子運行", "品種可在真倉交易（目前是 EURUSD、XAUUSD）"];
+    "當前版本已在影子運行", "品種可在真倉交易"];
   const ACCOUNT_KEY = "fx.real.account";
 
   function accountLabel(a) {
@@ -16,10 +16,12 @@
     const [label, tone] = STATE[s] || [s || "未知", "idle"];
     return h("span.badge." + tone, null, label);
   }
-  function rulesPanel() {
+  function rulesPanel(tradable) {
+    const rules = RULES.map((r, i) => i === RULES.length - 1
+      ? r + (tradable && tradable.length ? `（目前是 ${tradable.join("、")}）` : "（目前沒有可交易品種）") : r);
     return h("details.panel", { style: { marginBottom: "16px" } },
       h("summary", { style: { cursor: "pointer" } }, "哪些策略可以掛到真倉"),
-      h("ol.small", { style: { margin: "10px 0 0" } }, ...RULES.map((r) => h("li", null, r))),
+      h("ol.small", { style: { margin: "10px 0 0" } }, ...rules.map((r) => h("li", null, r))),
       h("p.small.muted", null, "掛載和恢復時都會重新檢查；不合資格的掛載會標出原因，恢復前要先處理。"));
   }
 
@@ -33,7 +35,8 @@
       h("div.sub", null, "選擇真倉所在工作站的 MT4，管理掛到這個帳戶的策略。")),
       h("div.toolbar", null, h("label.small.muted", null, "真倉帳戶 "), select, reload)));
     main.append(h("div.warn", { style: { marginBottom: "16px" } }, NOTICE));
-    main.append(rulesPanel());
+    const rulesHost = h("div", null, rulesPanel(null));
+    main.append(rulesHost);
     const box = h("div", null, FX.loading());
     main.append(box);
 
@@ -56,6 +59,7 @@
     }
 
     function render(d) {
+      FX.fill(rulesHost, rulesPanel(d.tradable || []));
       const accounts = d.accounts || [];
       FX.clear(select);
       if (!accounts.length) {

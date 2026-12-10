@@ -22,8 +22,6 @@ from .api import ApiError
 MOUNTS_PATH = "/api/live-mounts"
 ACTION_PATH = re.compile(re.escape(MOUNTS_PATH) + r"/(m[0-9a-f]{12})/(pause|resume|unmount)")
 WORKSTATION_LABELS = {"windows-office": "辦公室工作站", "windows-mt4": "家裡工作站"}
-# 行情來源 → 所在工作站（來源代號前綴）。Real03 的 MT4 在辦公室工作站。
-SOURCE_WORKSTATIONS = (("fxcm-usdreal03", "windows-office"), ("fxcm-usddemo02", "windows-mt4"))
 
 
 def is_real_server(server) -> bool:
@@ -31,10 +29,21 @@ def is_real_server(server) -> bool:
     return "real" in s and "demo" not in s
 
 
-def workstation_of(source_id: str) -> str | None:
-    for prefix, worker in SOURCE_WORKSTATIONS:
+def source_workstations() -> dict[str, str]:
+    """行情來源 → 工作站：讀 settings.yaml 的 bridge.source_workstations；讀不到 ⟹ 空（頁面標「未登記的工作站」）。"""
+    from ..data import config
+    try:
+        table = (config.settings().get("bridge") or {}).get("source_workstations") or {}
+    except Exception:
+        return {}
+    return {str(k): str(v) for k, v in table.items()} if isinstance(table, dict) else {}
+
+
+def workstation_of(source_id: str, table: dict[str, str] | None = None) -> str | None:
+    table = source_workstations() if table is None else table
+    for prefix in sorted(table, key=len, reverse=True):     # 長前綴優先
         if source_id == prefix or source_id.startswith(prefix + "-"):
-            return worker
+            return table[prefix]
     return None
 
 
@@ -95,12 +104,13 @@ def judge(row: dict, pipelines: list[dict], tradable: set[str]) -> dict:
 
 class LiveMounts:
     def __init__(self, console, store: MountStore, *, root: Path, pipelines_fn=shadow_pipelines,
-                 tradable_fn=None):
+                 tradable_fn=None, workstations_fn=source_workstations):
         self.console = console
         self.store = store
         self.root = Path(root)
         self._pipelines = pipelines_fn
         self._tradable = tradable_fn or (lambda: tradable_symbols(self.root))
+        self._workstations = workstations_fn
 
     # ── 帳戶 ────────────────────────────────────────────
     def accounts(self) -> list[dict]:
@@ -109,12 +119,13 @@ class LiveMounts:
         except Exception:
             sources = []
         out, seen = [], set()
+        table = self._workstations()
         for s in sources:
             sid, server = s.get("id"), s.get("server")
             if not sid or not is_real_server(server) or sid in seen:
                 continue
             seen.add(sid)
-            ws = workstation_of(sid)
+            ws = workstation_of(sid, table)
             out.append({"id": sid, "server": server, "workstation": ws,
                         "workstation_label": WORKSTATION_LABELS.get(ws, "未登記的工作站"),
                         "state": s.get("state"), "state_label": s.get("state_label"), "known": True})
@@ -184,7 +195,7 @@ class LiveMounts:
                 j["mounted"] = account is not None and (account, code) in mounted
                 candidates.append(j)
         return 200, {"accounts": accounts, "account": account, "mounts": mounts, "candidates": candidates,
-                     "history": self.store.history(account, limit=30)}
+                     "history": self.store.history(account, limit=30), "tradable": sorted(tradable)}
 
     # ── 寫 ──────────────────────────────────────────────
     def mount(self, body) -> tuple[int, dict]:

@@ -1564,8 +1564,15 @@ class Handler(BaseHTTPRequestHandler):
         raise ApiError(405, "不支持的請求")
 
     def _live_mounts(self, method: str, path: str, q: dict):
-        from .live_mounts import ACTION_PATH, MOUNTS_PATH
+        from ..live.mounts import MountError
         lm = self.server.live_mounts
+        try:
+            return self._live_mounts_route(lm, method, path, q)
+        except MountError as e:                     # 掛載記錄本身讀不出或格式錯：把原因說出來，不吞成泛泛的 500
+            raise ApiError(e.status, str(e)) from None
+
+    def _live_mounts_route(self, lm, method: str, path: str, q: dict):
+        from .live_mounts import ACTION_PATH, MOUNTS_PATH
         if method == "GET":
             if path == MOUNTS_PATH:
                 account = q.get("account") or None
@@ -1746,7 +1753,8 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
 
     from ..live.mounts import MountStore
     from .live_mounts import LiveMounts
-    mounts_dir = Path(os.environ.get("FX_LIVE_MOUNTS_DIR") or config.ROOT / "data" / "live_mounts")
+    # 跟隨本實例的數據目錄：正式控制台 = data/live_mounts；測試傳臨時 data_dir 時不會碰到真的掛載記錄。
+    mounts_dir = Path(os.environ.get("FX_LIVE_MOUNTS_DIR") or Path(app.data_dir) / "live_mounts")
     server.live_mounts = LiveMounts(console, MountStore(mounts_dir), root=config.ROOT)
     if inbox_opts is not None:
         from ..inbox.service import Inbox

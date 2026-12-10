@@ -152,11 +152,13 @@ def site(tmp_path):
                                     "validation_log": tmp_path / "v", "cache_dir": tmp_path / "cache", "settings": {},
                                     "git_root": tmp_path, "bridge_state": tmp_path / "status.json", "live_dir": tmp_path / "live"})
     con = FakeConsole()
+    default_dir = srv.live_mounts.store.dir
     store = MountStore(tmp_path / "mounts")
     srv.live_mounts = LiveMounts(con, store, root=ROOT, pipelines_fn=lambda: PIPES, tradable_fn=lambda: TRADABLE)
     th = threading.Thread(target=srv.serve_forever, daemon=True)
     th.start()
-    yield {"srv": srv, "con": con, "store": store, "dir": tmp_path / "mounts"}
+    yield {"srv": srv, "con": con, "store": store, "dir": tmp_path / "mounts", "default_dir": default_dir,
+           "tmp": tmp_path}
     srv.shutdown()
     srv.jobs.shutdown()
     srv.server_close()
@@ -335,3 +337,31 @@ for (const [code, enabled] of [["ok", true], ["no", false]]) {
   assert.ok(host.textContent.includes(enabled ? "不會對真倉送出任何指令" : "還不合資格"));
 }
 ''')
+
+
+def test_workstation_table_from_settings_and_longest_prefix():
+    table = {"fxcm-usdreal03": "windows-office", "fxcm-usdreal03-i-af33": "office-two"}
+    assert workstation_of("fxcm-usdreal03-i-af33", table) == "office-two"
+    assert workstation_of("fxcm-usdreal03-i-af33-x", table) == "office-two"
+    assert workstation_of("fxcm-usdreal03-other", table) == "windows-office"
+    assert workstation_of("fxcm-usdreal039", table) is None
+    assert workstation_of("anything", {}) is None
+
+
+def test_mount_dir_follows_the_instance_data_dir(site, monkeypatch):
+    monkeypatch.delenv("FX_LIVE_MOUNTS_DIR", raising=False)
+    assert site["default_dir"] == site["tmp"] / "data" / "live_mounts"
+    assert ROOT not in site["default_dir"].parents
+
+
+def test_corrupt_registry_reports_the_reason(site):
+    site["dir"].mkdir(parents=True, exist_ok=True)
+    (site["dir"] / "mounts.json").write_text("{bad", encoding="utf-8")
+    for path in ("/api/live-mounts", "/api/live-mounts/strategy/good"):
+        st, out = req(site["srv"], "GET", path)
+        assert st == 500 and "掛載記錄讀不出來" in out["error"], (path, out)
+
+
+def test_overview_returns_tradable_symbols_for_the_rules_text(site):
+    st, d = req(site["srv"], "GET", "/api/live-mounts")
+    assert st == 200 and d["tradable"] == sorted(TRADABLE)
