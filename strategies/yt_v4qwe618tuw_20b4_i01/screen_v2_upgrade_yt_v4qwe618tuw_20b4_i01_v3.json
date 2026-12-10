@@ -1,0 +1,19 @@
+{
+  "change_category": "rule_parameter_adjustment",
+  "declared_at": "2026-12-10T10:01:39.501112+00:00",
+  "development_only": true,
+  "family_id": "main_v4qwe618tuw_i01_bd1959aba5aa",
+  "from_code_sha256": "e149f19d33347e25cf1974b31f496a6956adfbf375d3db65822537f679573ec9",
+  "from_frozen_at": "2026-12-09T00:41:13.492642+00:00",
+  "from_sheet_sha256": "9e2dfb1670a538493b341b89e3a4cb989faf6353aacaa0bc84db9dfe83b6d263",
+  "from_strategy_code": "yt_v4qwe618tuw_20b4_i01",
+  "from_version": 2,
+  "from_version_id": "yt_v4qwe618tuw_20b4_i01:v2",
+  "holdout_or_shadow_results_used": false,
+  "rationale": "B 類第一批：只在調參段 2015-01-01～2021-01-01 跑事前登記的網格，取高原中心（每軸 ±2 格為鄰居、自己與 ≥70% 鄰居每筆期望 > 0、筆數 ≥ 20、鄰域平均最佳）；批次清單 docs/auto-tune/yt_v4qwe618tuw_20b4_i01-v2-bcf9d0766f632bc4d799e3573d22c0e25c4ad1ec2852e74926109414555db9ac.json（sha256 22f5415467004fba）",
+  "schema": "screen_v2_upgrade_reason_v1",
+  "sheet_reference_note": "此理由以獨立文件保存；規則單引用本文件路徑，不在凍結記錄段內改寫凍結規則。",
+  "symbol": "EURUSD",
+  "target_version_id": "yt_v4qwe618tuw_20b4_i01:v3",
+  "tested_variant": "只改參數預設值：london_end=270、london_start=150、ny_start=450；規則文字、其他參數與實現邏輯不變"
+}
