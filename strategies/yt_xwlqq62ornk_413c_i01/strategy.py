@@ -9,9 +9,9 @@ from fx.backtest.strategy import Close, Open
 
 
 DEFAULTS = {
-    "swing_side": 2,
-    "stop_buffer": 1,
-    "exit_fraction": 0.9,
+    "swing_side": 4,
+    "stop_buffer": 5,
+    "exit_fraction": 0.95,
     "min_lot": 0.01,
     "lot_step": 0.01,
     "entry_factor": 1.0,
