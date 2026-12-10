@@ -45,6 +45,7 @@
     { label: "實時接收", href: "#/live", desc: "MT4 橋接與實時報價" },
     { label: "歷史數據", href: "#/data", desc: "品種數據與質量統計" },
     { label: "影子運行", href: "#/shadow", desc: "多管道影子模擬狀態" },
+    { label: "真倉", href: "#/real", desc: "真倉帳戶與已掛載策略" },
     { label: "帳戶風控", href: "#/risk", desc: "風險護欄與判定紀錄" },
     { label: "系統", href: "#/system", desc: "服務管理與連線測試" },
   ];

@@ -216,6 +216,11 @@
         card("格式檢查", lintCell(d.lint)), card("最近校驗", verifyCell(d.verify)),
         card("篩選", screenCell(d.screen)), card("生成流程", genCell(d.gen))));
       box.appendChild(nextAction(d));
+      if (!d.builtin && d.has_code && typeof FX.liveMountPanel === "function") {
+        const mountHost = h("div.strategy-live-mount");
+        box.appendChild(mountHost);
+        FX.liveMountPanel(mountHost, d.code);
+      }
 
       if (d.engines && d.has_code) {
         const fingerprint = (v) => v ? h("code", { style: { overflowWrap: "anywhere" } }, v) : "未記錄";

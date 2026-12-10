@@ -489,7 +489,7 @@ class Handler(BaseHTTPRequestHandler):
                     if BATCH_CONTROL_PATH.fullmatch(path):
                         status, obj = self._api(method, path, q)
                     # 離線收件自行原子存檔，勿在 runs/_operations 登記工作租約。
-                    elif self._safe_during_quiesce(path) or self._is_external_intake(path):
+                    elif self._safe_during_quiesce(path) or self._is_external_intake(path) or self._is_live_mount(path):
                         status, obj = self._api(method, path, q)
                     else:
                         from ..operations.admission import AdmissionClosed
@@ -524,6 +524,11 @@ class Handler(BaseHTTPRequestHandler):
     @staticmethod
     def _is_projection(path: str) -> bool:
         return path == PROJECTION_PATH or path.startswith(PROJECTION_PATH + "/")
+
+    @staticmethod
+    def _is_live_mount(path: str) -> bool:
+        from .live_mounts import MOUNTS_PATH
+        return path == MOUNTS_PATH or path.startswith(MOUNTS_PATH + "/")
 
     @staticmethod
     def _is_risk(path: str) -> bool:
@@ -1145,6 +1150,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(405, "點差報告頁面只接受讀取請求")
             from .spread_view import spread_reports
             return spread_reports()
+        if Handler._is_live_mount(path):
+            return self._live_mounts(method, path, q)
         if self._is_risk(path):
             if method != "GET":
                 raise ApiError(405, "風控頁面只接受讀取請求")
@@ -1556,6 +1563,28 @@ class Handler(BaseHTTPRequestHandler):
             return (200 if replayed else 202), result
         raise ApiError(405, "不支持的請求")
 
+    def _live_mounts(self, method: str, path: str, q: dict):
+        from .live_mounts import ACTION_PATH, MOUNTS_PATH
+        lm = self.server.live_mounts
+        if method == "GET":
+            if path == MOUNTS_PATH:
+                account = q.get("account") or None
+                return lm.overview(account)
+            m = re.fullmatch(re.escape(MOUNTS_PATH) + r"/strategy/" + GEN_CODE_RE, path)
+            if m:
+                return lm.strategy_view(m.group(1))
+            raise ApiError(404, "沒有這個接口")
+        if method != "POST":
+            raise ApiError(405, "不支持的請求")
+        self._check_token()
+        if path == MOUNTS_PATH + "/mount":
+            return lm.mount(self._read_json(4096))
+        m = ACTION_PATH.fullmatch(path)
+        if m:
+            self._read_json(4096, allow_empty=True)
+            return lm.action(m.group(1), m.group(2))
+        raise ApiError(404, "沒有這個接口")
+
     def _rebalance(self, cfg, root, hosts, *, apply: bool, plan_id=None, assignment_revision=None) -> dict:
         """Plan (and on confirmation apply) automatic pipeline placement through the compute ledger."""
         from ..shadow.assignments import apply_rebalance, snapshot
@@ -1713,6 +1742,12 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
     if hasattr(gen, "set_admission_check"):
         # 生成隊列的每一步（AI 呼叫、校驗回測）開始前都要過同一道准入閘門。
         gen.set_admission_check(lambda: _admission_open(server.admission_gate))
+    import os
+
+    from ..live.mounts import MountStore
+    from .live_mounts import LiveMounts
+    mounts_dir = Path(os.environ.get("FX_LIVE_MOUNTS_DIR") or config.ROOT / "data" / "live_mounts")
+    server.live_mounts = LiveMounts(console, MountStore(mounts_dir), root=config.ROOT)
     if inbox_opts is not None:
         from ..inbox.service import Inbox
         server.inbox = Inbox(gen, **inbox_opts)

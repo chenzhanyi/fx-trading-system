@@ -65,7 +65,7 @@
     overview: "總覽狀態", gen: "生成作業狀態", screen: "篩選作業狀態", pregate: "頻率預檢",
     scheduler: "排程狀態", work: "受控作業", batches: "批次作業", admission: "入場狀態",
     screen_jobs: "篩選任務", shadow: "影子作業狀態", shadow_routes: "影子行情路由",
-    risk: "帳戶風控", system: "系統", offnetwork: "家中網路狀態",
+    risk: "帳戶風控", real: "真倉", system: "系統", offnetwork: "家中網路狀態",
     generation: "生成作業狀態",
   };
   // These values are identifiers in their own domains, not generic operation states.
@@ -1180,7 +1180,8 @@
       { key: "regime", href: "#/regime", label: "市況標記", icon: "data" },
       { key: "selector", href: "#/selector", label: "策略排序", icon: "screen" }] },
     { group: "執行", items: [{ key: "runs", href: "#/runs", label: "回測列表", icon: "runs" },
-      { key: "shadow", href: "#/shadow", label: "影子運行", icon: "mark" }] },
+      { key: "shadow", href: "#/shadow", label: "影子運行", icon: "mark" },
+      { key: "real", href: "#/real", label: "真倉", icon: "live" }] },
     { group: "系統", items: [{ key: "core", href: "#/core", label: "系統核心", icon: "core" },
       { key: "risk", href: "#/risk", label: "帳戶風控", icon: "system" },
       { key: "system", href: "#/system", label: "系統", icon: "system" }] },
@@ -1400,7 +1401,7 @@
   FX.views = {};
   let current = null;
   const NAV_OF = { "": "overview", runs: "runs", run: "runs", compare: "runs", list: "runs", strategies: "strategies",
-    screen: "screen", regime: "regime", selector: "selector", gen: "gen", inbox: "inbox", shadow: "shadow", data: "data", live: "live", system: "system", core: "core", risk: "risk" };
+    screen: "screen", regime: "regime", selector: "selector", gen: "gen", inbox: "inbox", shadow: "shadow", data: "data", live: "live", system: "system", core: "core", risk: "risk", real: "real" };
   FX.route = function () {
     const hash = location.hash.replace(/^#/, "") || "/";
     const [path, qs] = hash.split("?");
@@ -1435,6 +1436,7 @@
       else if (seg[0] === "core") v = FX.views.core(main);
       else if (seg[0] === "system") v = FX.views.system(main);
       else if (seg[0] === "risk") v = FX.views.risk(main, q);
+      else if (seg[0] === "real") v = FX.views.real(main, q);
       else { FX.setTitle("找不到頁面"); main.appendChild(FX.empty("找不到這個頁面", "網址可能打錯了，或者頁面已經改名。", null)); return; }
     } catch (e) {
       main.appendChild(FX.errorBox("頁面出錯：" + e.message, () => FX.route()));

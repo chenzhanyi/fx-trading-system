@@ -1,0 +1,337 @@
+"""真倉掛載：登記檔、資格規則、接口與頁面。掛載只登記，不碰下單網關與路由登記表。"""
+from __future__ import annotations
+
+import ast
+import hashlib
+import http.client
+import json
+import threading
+from pathlib import Path
+
+import pytest
+
+from fx.data import config
+from fx.live.mounts import MountError, MountStore
+from fx.web.api import ApiError
+from fx.web.live_mounts import LiveMounts, is_real_server, judge, tradable_symbols, workstation_of
+from fx.web.server import make_server
+from m6_dom import run_dom
+
+ROOT = Path(__file__).resolve().parents[1]
+SEGS = {"tune": ["2015-01-01", "2021-01-01"], "validate": ["2021-01-01", "2024-01-01"], "holdout": ["2024-01-01", None]}
+TRADABLE = {"EURUSD", "XAUUSD"}
+
+
+def row(code="good", *, version=2, lifecycle="passed", symbol="EURUSD", deps=(), load_error=None, screen=None,
+        status="frozen"):
+    return {"code": code, "name": "測試策略", "symbol": symbol, "timeframe": "H1", "load_error": load_error,
+            "freeze": {"status": status, "label": f"已凍結 v{version}", "version": version, "deps_changed": list(deps)},
+            "lifecycle": lifecycle, "lifecycle_label": {"passed": "首輪合格"}.get(lifecycle, lifecycle),
+            "screen": screen or {"state": "current"}}
+
+
+PIPES = [{"id": "p-good", "strategy": "good", "version": 2}, {"id": "p-old", "strategy": "old", "version": 1},
+         {"id": "p-legacy", "strategy": "legacy", "version": 1}, {"id": "p-bad", "strategy": "bad", "version": 2}]
+
+
+# ── 資格規則 ────────────────────────────────────────────
+def test_judge_all_conditions_met():
+    j = judge(row(), PIPES, TRADABLE)
+    assert j["eligible"] and j["reasons"] == [] and j["shadow_pipelines"] == ["p-good"]
+    assert [c["key"] for c in j["checks"]] == ["frozen", "screen", "shadow", "symbol"]
+
+
+@pytest.mark.parametrize("kw, key", [
+    ({"lifecycle": "frozen"}, "screen"),
+    ({"lifecycle": "eliminated"}, "screen"),
+    ({"status": "mismatch"}, "frozen"),
+    ({"deps": ["engine.py"]}, "frozen"),
+    ({"load_error": "boom"}, "frozen"),
+    ({"version": 3}, "shadow"),                     # 影子跑的是 v2，凍結已到 v3
+    ({"symbol": "GBPUSD"}, "symbol"),
+    ({"symbol": None}, "symbol"),
+])
+def test_judge_each_condition_blocks(kw, key):
+    j = judge(row(**kw), PIPES, TRADABLE)
+    assert not j["eligible"]
+    assert {c["key"] for c in j["checks"] if not c["ok"]} == {key}
+
+
+def test_judge_no_shadow_and_unreadable_routing_block():
+    assert not judge(row(), [], TRADABLE)["eligible"]
+    assert not judge(row(), PIPES, set())["eligible"]
+
+
+def legacy_row(disposition="preserved", passed=True, version=1):
+    return row("legacy", version=version, lifecycle="historical", screen={
+        "state": "none", "legacy_disposition": disposition, "archived": {"passed": passed, "version": 1}})
+
+
+def test_judge_legacy_pass_counts_only_when_preserved_same_version():
+    assert judge(legacy_row(), PIPES, TRADABLE)["eligible"]
+    assert not judge(legacy_row("review"), PIPES, TRADABLE)["eligible"]
+    assert not judge(legacy_row(passed=False), PIPES, TRADABLE)["eligible"]
+    j = judge(legacy_row(version=2), PIPES + [{"id": "p2", "strategy": "legacy", "version": 2}], TRADABLE)
+    assert not j["eligible"] and [c["key"] for c in j["checks"] if not c["ok"]] == ["screen"]
+
+
+def test_real_account_and_workstation_mapping():
+    assert is_real_server("FXCM-USDReal03") and not is_real_server("FXCM-USDDemo02")
+    assert not is_real_server("") and not is_real_server(None) and not is_real_server("Real-Demo")
+    assert workstation_of("fxcm-usdreal03") == "windows-office"
+    assert workstation_of("fxcm-usdreal03-i-af33c7706d24") == "windows-office"
+    assert workstation_of("other") is None
+
+
+def test_tradable_symbols_reads_routing_symbol_map(tmp_path):
+    assert tradable_symbols(ROOT) >= {"EURUSD", "XAUUSD"}
+    assert tradable_symbols(tmp_path) == set()
+
+
+# ── 登記檔 ──────────────────────────────────────────────
+def mount_kw(**kw):
+    base = {"account": "fxcm-usdreal03", "server": "FXCM-USDReal03", "workstation": "windows-office",
+            "strategy": "good", "version": 2, "symbol": "EURUSD", "timeframe": "H1", "shadow_pipelines": ["p-good"]}
+    return {**base, **kw}
+
+
+def test_store_lifecycle_and_history(tmp_path):
+    s = MountStore(tmp_path / "m")
+    m = s.mount(**mount_kw())
+    assert m["state"] == "active" and len(s.list()) == 1
+    with pytest.raises(MountError) as e:
+        s.mount(**mount_kw())
+    assert e.value.status == 409
+    assert s.set_state(m["id"], "paused")["state"] == "paused"
+    with pytest.raises(MountError):
+        s.set_state(m["id"], "paused")
+    assert s.set_state(m["id"], "active")["state"] == "active"
+    s.unmount(m["id"])
+    assert s.list() == []
+    assert [e["action"] for e in s.history()] == ["unmount", "resume", "pause", "mount"]
+    assert json.loads((tmp_path / "m" / "mounts.json").read_text())["schema"] == 1
+    assert not list((tmp_path / "m").glob(".mounts.*"))     # 沒留下半寫的暫存檔
+
+
+def test_store_rejects_bad_input(tmp_path):
+    s = MountStore(tmp_path)
+    for kw in ({"account": "../x"}, {"strategy": "Bad"}, {"version": 0}, {"version": True}):
+        with pytest.raises(MountError):
+            s.mount(**mount_kw(**kw))
+    with pytest.raises(MountError) as e:
+        s.unmount("m000000000000")
+    assert e.value.status == 404
+
+
+# ── 接口 ────────────────────────────────────────────────
+class FakeConsole:
+    def __init__(self):
+        self.rows = {"good": row(), "bad": row("bad", lifecycle="frozen"), "legacy": legacy_row()}
+        self.sources = [{"id": "fxcm-usdreal03", "server": "FXCM-USDReal03", "state": "online", "state_label": "EA 在線"},
+                        {"id": "fxcm-usddemo02", "server": "FXCM-USDDemo02", "state": "online", "state_label": "EA 在線"}]
+
+    def bridge_view(self):
+        return {"sources": self.sources}
+
+    def strategy_dir(self, code):
+        if code not in self.rows:
+            raise ApiError(404, "找不到這個策略")
+        return code
+
+    def _read_strategy(self, d, runs_by, lint_mode="full"):
+        return self.rows[d]
+
+
+@pytest.fixture
+def site(tmp_path):
+    (tmp_path / "strategies").mkdir()
+    srv = make_server(0, runs_dir=tmp_path / "runs", data_dir=tmp_path / "data", segments=SEGS,
+                      symbols={"EURUSD": config.symbol("EURUSD")}, registry={}, strategies_dir=tmp_path / "strategies",
+                      gen=None, token="tok",
+                      console_opts={"roadmap_path": config.ROOT / "config" / "roadmap.yaml", "holdout_log": tmp_path / "h",
+                                    "validation_log": tmp_path / "v", "cache_dir": tmp_path / "cache", "settings": {},
+                                    "git_root": tmp_path, "bridge_state": tmp_path / "status.json", "live_dir": tmp_path / "live"})
+    con = FakeConsole()
+    store = MountStore(tmp_path / "mounts")
+    srv.live_mounts = LiveMounts(con, store, root=ROOT, pipelines_fn=lambda: PIPES, tradable_fn=lambda: TRADABLE)
+    th = threading.Thread(target=srv.serve_forever, daemon=True)
+    th.start()
+    yield {"srv": srv, "con": con, "store": store, "dir": tmp_path / "mounts"}
+    srv.shutdown()
+    srv.jobs.shutdown()
+    srv.server_close()
+
+
+def req(srv, method, path, body=None, token="tok"):
+    c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=20)
+    headers = {"Host": f"127.0.0.1:{srv.server_address[1]}"}
+    data = None
+    if method == "POST":
+        data = json.dumps(body if body is not None else {}).encode()
+        headers.update({"Content-Type": "application/json", "Content-Length": str(len(data))})
+        if token:
+            headers["X-FX-Token"] = token
+    c.request(method, path, body=data, headers=headers)
+    r = c.getresponse()
+    out = json.loads(r.read())
+    c.close()
+    return r.status, out
+
+
+def test_overview_lists_only_real_accounts_and_candidates(site):
+    st, d = req(site["srv"], "GET", "/api/live-mounts")
+    assert st == 200
+    assert [a["id"] for a in d["accounts"]] == ["fxcm-usdreal03"]
+    assert d["accounts"][0]["workstation_label"] == "辦公室工作站"
+    assert sorted(c["strategy"] for c in d["candidates"]) == ["good", "legacy"]
+
+
+def test_mount_flow_end_to_end(site):
+    srv = site["srv"]
+    body = {"strategy": "good", "account": "fxcm-usdreal03"}
+    assert req(srv, "POST", "/api/live-mounts/mount", body, token=None)[0] == 403
+    assert req(srv, "POST", "/api/live-mounts/mount", body, token="wrong")[0] == 403
+    st, out = req(srv, "POST", "/api/live-mounts/mount", body)
+    assert st == 200, out
+    mid = out["mount"]["id"]
+    assert out["mount"]["version"] == 2 and out["mount"]["workstation"] == "windows-office"
+    saved = json.loads((site["dir"] / "mounts.json").read_text())
+    assert [m["strategy"] for m in saved["mounts"]] == ["good"]
+    assert req(srv, "POST", "/api/live-mounts/mount", body)[0] == 409
+    st, d = req(srv, "GET", "/api/live-mounts?account=fxcm-usdreal03")
+    assert [m["strategy"] for m in d["mounts"]] == ["good"] and d["mounts"][0]["eligible_now"]
+    assert [c["strategy"] for c in d["candidates"] if not c["mounted"]] == ["legacy"]
+    st, v = req(srv, "GET", "/api/live-mounts/strategy/good")
+    assert st == 200 and v["eligible"] and v["mounted_on"][0]["account"] == "fxcm-usdreal03"
+    assert req(srv, "POST", f"/api/live-mounts/{mid}/pause")[1]["mount"]["state"] == "paused"
+    assert req(srv, "POST", f"/api/live-mounts/{mid}/resume")[1]["mount"]["state"] == "active"
+    assert req(srv, "POST", f"/api/live-mounts/{mid}/unmount")[0] == 200
+    assert req(srv, "GET", "/api/live-mounts")[1]["accounts"][0]["n_mounts"] == 0
+    assert req(srv, "POST", f"/api/live-mounts/{mid}/unmount")[0] == 404
+
+
+def test_mount_rejects_demo_unknown_and_ineligible(site):
+    srv = site["srv"]
+    st, out = req(srv, "POST", "/api/live-mounts/mount", {"strategy": "good", "account": "fxcm-usddemo02"})
+    assert st == 400 and "真倉" in out["error"]
+    assert req(srv, "POST", "/api/live-mounts/mount", {"strategy": "good", "account": "nope"})[0] == 400
+    st, out = req(srv, "POST", "/api/live-mounts/mount", {"strategy": "bad", "account": "fxcm-usdreal03"})
+    assert st == 409 and "通過篩選" in out["error"]
+    assert req(srv, "POST", "/api/live-mounts/mount", {"strategy": "ghost", "account": "fxcm-usdreal03"})[0] == 404
+    assert not (site["dir"] / "mounts.json").exists()
+
+
+def test_resume_rechecks_eligibility_and_version(site):
+    srv, con = site["srv"], site["con"]
+    mid = req(srv, "POST", "/api/live-mounts/mount", {"strategy": "good", "account": "fxcm-usdreal03"})[1]["mount"]["id"]
+    req(srv, "POST", f"/api/live-mounts/{mid}/pause")
+    con.rows["good"] = row(lifecycle="eliminated")
+    st, out = req(srv, "POST", f"/api/live-mounts/{mid}/resume")
+    assert st == 409 and "不合資格" in out["error"]
+    con.rows["good"] = row(version=3)
+    st, out = req(srv, "POST", f"/api/live-mounts/{mid}/resume")
+    assert st == 409 and "v3" in out["error"]
+    mounts = req(srv, "GET", "/api/live-mounts")[1]["mounts"]
+    assert mounts[0]["state"] == "paused" and not mounts[0]["eligible_now"] and "v3" in mounts[0]["issues"][0]
+
+
+def test_mounted_account_stays_visible_when_feed_disappears(site):
+    srv, con = site["srv"], site["con"]
+    req(srv, "POST", "/api/live-mounts/mount", {"strategy": "good", "account": "fxcm-usdreal03"})
+    con.sources = []
+    accounts = req(srv, "GET", "/api/live-mounts")[1]["accounts"]
+    assert [(a["id"], a["known"], a["n_mounts"]) for a in accounts] == [("fxcm-usdreal03", False, 1)]
+    st, out = req(srv, "POST", "/api/live-mounts/mount", {"strategy": "legacy", "account": "fxcm-usdreal03"})
+    assert st == 400                                         # 行情不在時不能再掛新的
+
+
+# ── 守衛：掛載不接下單路徑 ──────────────────────────────
+def _imports(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    out = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            out.add(("." * node.level) + (node.module or ""))
+            out.update(("." * node.level) + (node.module or "") + "." + a.name for a in node.names)
+        elif isinstance(node, ast.Import):
+            out.update(a.name for a in node.names)
+    return out
+
+
+@pytest.mark.parametrize("rel", ["src/fx/live/mounts.py", "src/fx/web/live_mounts.py"])
+def test_mount_modules_do_not_reach_the_order_path(rel):
+    banned = ("gateway", "gateway_http", "order_mt4", "routing", "risk_gate", "sim_broker", "drill", "target_book")
+    hits = [m for m in _imports(ROOT / rel) if any(m.split(".")[-1] == b or f".{b}." in m + "." for b in banned)]
+    assert hits == []
+
+
+def test_mounting_leaves_routing_and_settings_untouched(site):
+    files = [ROOT / "config" / "live_routing.yaml", ROOT / "config" / "settings.yaml"]
+    before = [hashlib.sha256(f.read_bytes()).hexdigest() for f in files]
+    mid = req(site["srv"], "POST", "/api/live-mounts/mount", {"strategy": "good", "account": "fxcm-usdreal03"})[1]["mount"]["id"]
+    req(site["srv"], "POST", f"/api/live-mounts/{mid}/pause")
+    assert [hashlib.sha256(f.read_bytes()).hexdigest() for f in files] == before
+    assert {p.name for p in site["dir"].iterdir()} == {"mounts.json", "events.jsonl"}
+
+
+# ── 頁面 ────────────────────────────────────────────────
+OVERVIEW = {
+    "accounts": [{"id": "fxcm-usdreal03", "server": "FXCM-USDReal03", "workstation": "windows-office",
+                  "workstation_label": "辦公室工作站", "state": "online", "state_label": "EA 在線", "known": True, "n_mounts": 2}],
+    "mounts": [
+        {"id": "m000000000001", "strategy": "good", "version": 2, "symbol": "EURUSD", "timeframe": "H1", "state": "active",
+         "mounted_at": "2026-12-10T00:00:00+00:00", "eligible_now": True, "issues": []},
+        {"id": "m000000000002", "strategy": "stale", "version": 1, "symbol": "XAUUSD", "timeframe": "H4", "state": "paused",
+         "mounted_at": "2026-12-10T00:00:00+00:00", "eligible_now": False, "issues": ["策略已升到 v2，掛載的是 v1"]}],
+    "candidates": [{"strategy": "legacy", "version": 1, "symbol": "XAUUSD", "timeframe": "H1", "shadow_pipelines": ["p"], "mounted": False}],
+    "history": [],
+}
+
+
+def test_real_page_dom():
+    run_dom("common.js", "real.js", code=r'''
+FX.setTitle = () => {};
+FX.fmtTime = () => "time";
+const posts = [];
+FX.get = async () => (''' + json.dumps(OVERVIEW, ensure_ascii=False) + r''');
+FX.post = async (path, body) => { posts.push(path); return {}; };
+window.confirm = () => true;
+const root = document.createElement("main");
+FX.views.real(root, new URLSearchParams(""));
+await new Promise(setImmediate); await new Promise(setImmediate);
+const text = root.textContent;
+assert.ok(text.includes("不會對真倉送出任何指令"));
+assert.ok(text.includes("辦公室工作站") && text.includes("good") && text.includes("已暫停"));
+assert.ok(text.includes("策略已升到 v2"));
+const buttons = [...root.querySelectorAll("button")];
+const label = (b) => b.textContent;
+assert.ok(buttons.some((b) => label(b) === "暫停") && buttons.filter((b) => label(b) === "卸下").length === 2);
+const resume = buttons.find((b) => label(b) === "恢復");
+assert.ok(resume && resume.disabled, "不合資格的掛載不能恢復");
+const mountBtn = buttons.find((b) => label(b) === "掛載到這個帳戶");
+assert.ok(mountBtn && !mountBtn.disabled);
+buttons.find((b) => label(b) === "卸下").click();
+await new Promise(setImmediate);
+assert.deepStrictEqual(posts, ["/api/live-mounts/m000000000001/unmount"]);
+assert.ok(!text.includes("/api/"));
+''')
+
+
+def test_strategy_mount_panel_dom():
+    run_dom("common.js", "real.js", code=r'''
+const views = {
+  ok: { eligible: true, version: 2, checks: [{ ok: true, label: "已凍結且之後沒有改動", detail: "凍結 v2" }], mounted_on: [],
+        accounts: [{ id: "fxcm-usdreal03", server: "FXCM-USDReal03", workstation_label: "辦公室工作站", known: true }] },
+  no: { eligible: false, version: 1, checks: [{ ok: false, label: "當前版本通過篩選", detail: "未篩選" }], mounted_on: [],
+        accounts: [{ id: "fxcm-usdreal03", server: "FXCM-USDReal03", workstation_label: "辦公室工作站", known: true }] },
+};
+FX.get = async (path) => views[path.split("/").pop()];
+for (const [code, enabled] of [["ok", true], ["no", false]]) {
+  const host = document.createElement("div");
+  await FX.liveMountPanel(host, code);
+  const btn = [...host.querySelectorAll("button")].find((b) => b.textContent === "掛載到真倉");
+  assert.ok(btn, "有掛載按鈕");
+  assert.strictEqual(!btn.disabled, enabled);
+  assert.ok(host.textContent.includes(enabled ? "不會對真倉送出任何指令" : "還不合資格"));
+}
+''')
