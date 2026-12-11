@@ -10,9 +10,9 @@ from fx.indicators import donchian, ema
 
 
 DEFAULTS = {
-    "fast_period": 50,
-    "medium_period": 100,
-    "slow_period": 150,
+    "fast_period": 40,
+    "medium_period": 115,
+    "slow_period": 170,
     "slope_bars": 3,
     "wick_limit": 0.2,
     "stop_bars": 6,
