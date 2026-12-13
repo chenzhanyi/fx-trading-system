@@ -193,6 +193,10 @@ def cmd_plan(host, st, out=print) -> int:
     return 0
 
 
+# 面板與看門狗跑在桌面帳戶（UAC 受限權杖下 Administrators 組不生效）⟹ 令牌目錄要單獨給它唯讀（12-13 實戰）
+DESKTOP_USER = "Administrator"
+
+
 def cmd_push(host, st, *, skip_backend=False, out=print) -> int:
     try:
         tok = load_token(st.get("bridge") or {}, ROOT)
@@ -212,11 +216,11 @@ def cmd_push(host, st, *, skip_backend=False, out=print) -> int:
         mk = ";".join(f"New-Item -ItemType Directory -Force -Path (Join-Path $root '{_rel(d)}') | Out-Null" for d in REMOTE_DIRS)
         acl = ("$id=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
                "$d=Join-Path $root '.edge\\secret'; "
-               "icacls.exe $d /inheritance:r /grant:r ('*'+$id+':(OI)(CI)F') '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null; "
+               "icacls.exe $d /inheritance:r /grant:r ('*'+$id+':(OI)(CI)F') '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' ('" + DESKTOP_USER + ":(OI)(CI)R') | Out-Null; "
                "if($LASTEXITCODE -ne 0){ throw 'icacls failed' }")
         _need_ok(remote_ps(host, f"$ErrorActionPreference='Stop'; $root={host.powershell_worker_root}; {mk}; {acl}"),
                  "建立遠端目錄與令牌目錄權限")
-        out("[成功] 建立遠端目錄（config、.edge/run、.edge/secret，secret 限本人／SYSTEM／Administrators）")
+        out("[成功] 建立遠端目錄（config、.edge/run、.edge/secret，secret 限本人／SYSTEM／Administrators／桌面帳戶唯讀）")
 
         expect: dict[str, str] = {}
         with tempfile.TemporaryDirectory(prefix="fx-edge-deploy-") as tmp:

@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 import sys
+import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -54,7 +55,20 @@ class EdgeHandler(Handler):
             return status, out
 
 
+def _exclusive_bind(server) -> None:
+    """Windows 的 SO_REUSEADDR 允許兩個程序同時監聽同一埠（12-13 實戰：舊 SSH 轉接與執行器同時聽 80，
+    EA 請求被隨機分走）。Windows 上改用 SO_EXCLUSIVEADDRUSE，埠被佔就綁不上（退出碼 5）。"""
+    if os.name == "nt":
+        server.socket.setsockopt(socket.SOL_SOCKET, getattr(socket, "SO_EXCLUSIVEADDRUSE", -5), 1)
+
+
 class EdgeServer(BridgeServer):
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        _exclusive_bind(self)
+        super().server_bind()
+
     def __init__(self, addr, receiver: Receiver, cfg: BridgeConfig, outbox: Outbox):
         self.outbox = outbox
         self.outbox_errors = 0
@@ -76,6 +90,7 @@ def make_edge_server(bcfg: BridgeConfig, symbols: dict, live_dir: Path, state_pa
     _check_loopback(bind)
     kw = {} if now is None else {"now": now}
     rec = Receiver(bcfg, symbols, live_dir, state_path, hist_data_dir=hist_data_dir, **kw)
+    rec.operator_reconcile = False        # Mac 端功能，依賴 fcntl（12-13 實戰：工作站每次心跳都 500）
     try:
         srv = EdgeServer((bind, port), rec, bcfg, outbox)
     except Exception:
@@ -170,6 +185,12 @@ def build_status(*, started_at: float, now: float, listen: dict, rec: Receiver, 
 
 
 class StatusServer(ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        _exclusive_bind(self)
+        super().server_bind()
+
     daemon_threads = True
     request_queue_size = 8
 

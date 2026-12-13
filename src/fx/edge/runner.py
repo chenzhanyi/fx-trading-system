@@ -45,9 +45,12 @@ def _install_signals(stop: threading.Event) -> dict:
     return old
 
 
+EXIT_CONFIG = 6          # 設定錯誤；與暫停（4）分開，面板才不會誤報成「主系統要求暫停」
+
+
 def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root: Path | None = None,
         stop: threading.Event | None = None, now=time.time, on_ready=None) -> int:
-    """回傳碼：0 正常停止，3 已有實例在跑，4 設定錯誤／hold，5 埠被佔用。"""
+    """回傳碼：0 正常停止，3 已有實例在跑，4 暫停（hold），5 埠被佔用，6 設定錯誤（令牌、品種表等）。"""
     from ..bridge.httpd import ConfigError, load_token
     from ..bridge.receiver import BridgeConfig
     from ..data import config
@@ -75,12 +78,12 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
             token = load_token(bst, project_root)
         except ConfigError as e:
             sys.stderr.write(f"執行器沒有啟動：{e}\n")
-            return 4
+            return EXIT_CONFIG
         bcfg = BridgeConfig.from_settings(bst, token=token)
         bcfg.bind, bcfg.port, bcfg.history_check = ecfg.bind, ecfg.mt4_port, False
         if not bcfg.symbol_map:
             sys.stderr.write("執行器沒有啟動：bridge.symbol_map 是空的\n")
-            return 4
+            return EXIT_CONFIG
         try:
             ecfg.stop_file.unlink()          # 殘留的舊停止請求（上次沒跑著時留下的）不該殺掉這一次
         except OSError:

@@ -312,3 +312,20 @@ def test_control_rejects_arbitrary_input(host, remote):
     with pytest.raises(deploy_edge.DeployError):
         deploy_edge._rel("a b;c")
     assert remote.calls == []
+
+
+def test_config_error_exit_code_is_not_hold(tmp_path, monkeypatch):
+    """12-13 實戰：令牌讀不到時回 4，面板誤報成「主系統要求暫停」。設定錯誤必須是 6。"""
+    from fx.edge.runner import EXIT_CONFIG
+    assert EXIT_CONFIG == 6
+    src = Path(edge_runner.__file__).read_text(encoding="utf-8")
+    assert "return EXIT_CONFIG" in src
+
+
+def test_windows_servers_bind_exclusively():
+    """Windows 上兩個伺服器都不得用 SO_REUSEADDR（會與舊轉接同時監聽 80）。"""
+    from fx.edge import server as s
+    for cls in (s.EdgeServer, s.StatusServer):
+        assert "server_bind" in cls.__dict__
+    src = Path(s.__file__).read_text(encoding="utf-8")
+    assert "SO_EXCLUSIVEADDRUSE" in src and 'allow_reuse_address = os.name != "nt"' in src

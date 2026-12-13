@@ -76,6 +76,9 @@ def atomic_write_text(path: Path, text: str):
 
 
 class Receiver:
+    # 操作員回補對賬（operations.bridge_reconcile）是 Mac 端功能，且依賴 POSIX 的 fcntl；工作站本機接收端（fx.edge）關掉它。
+    operator_reconcile = True
+
     def __init__(self, cfg: BridgeConfig, symbols: dict, live_dir: Path, state_path: Path, *,
                  hist_data_dir: Path | None = None, log_path: Path | None = None, now=time.time,
                  listen: str = ""):
@@ -285,7 +288,7 @@ class Receiver:
         # requeues existing eligible gaps; the normal `need` response remains
         # the only path by which the EA is asked to send bars.
         # 補送的舊心跳不消費操作員意圖：回應不會到 EA，且以舊時刻判讀會把新請求誤判成「來自未來」
-        if not self._replaying:
+        if not self._replaying and self.operator_reconcile:
             from ..operations.bridge_reconcile import consume_pending
             consume_pending(self, only_source=src)
         h = self._hist(src)
@@ -420,9 +423,10 @@ class Receiver:
             se.append([a, b2])
             ss["source_empty"] = _merge_ranges(se, keep_after=now - (self.cfg.backfill_days + 2) * 86400)
         self._refresh_symbol(src, sym, now)
-        from ..operations.bridge_reconcile import observe_backfill
-        observe_backfill(self, src, sym, backfill_before,
-                         int(ss["counts"].get("backfill", 0)), [])
+        if self.operator_reconcile:
+            from ..operations.bridge_reconcile import observe_backfill
+            observe_backfill(self, src, sym, backfill_before,
+                             int(ss["counts"].get("backfill", 0)), [])
         src_state = self._src(src)
         src_state["bars_reject_streak"] = 0
         src_state["last_accepted_bars"] = _iso(now)

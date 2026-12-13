@@ -128,6 +128,7 @@ namespace FxExec
         private const int ExitOtherInstance = 3;
         private const int ExitHeld = 4;
         private const int ExitPortBusy = 5;
+        private const int ExitConfig = 6;
         private const int MaxBackoffSeconds = 60;
         private const int HealthyRunMinutes = 10;
         private const int LogKeepDays = 14;
@@ -327,6 +328,7 @@ namespace FxExec
             if (code == ExitOtherInstance) return "已有另一個執行器在運行";
             if (code == ExitHeld) return "暫停中";
             if (code == ExitPortBusy) return "行情埠被佔用（舊轉接仍在運行）";
+            if (code == ExitConfig) return "設定有誤，無法啟動（詳見日誌）";
             return "異常結束（代碼 " + code + "）";
         }
 
