@@ -298,7 +298,7 @@ def test_push_without_token_aborts(host, remote, monkeypatch):
 def test_control_commands_are_fixed_templates(host, remote, action, sub):
     deploy_edge.cmd_control(host, action, out=lambda s: None)
     (script,) = remote.scripts
-    assert script.endswith(f"-m fx edge {sub}; exit $LASTEXITCODE")
+    assert script.endswith(f"-m fx.edge {sub}; exit $LASTEXITCODE")
     assert "runtime\\python.exe" in script and "C:\\Users\\fxoffice" in script
 
 

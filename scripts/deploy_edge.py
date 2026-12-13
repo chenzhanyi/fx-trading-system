@@ -165,7 +165,7 @@ def remote_hashes(host, rels: list[str], scrub: tuple = ()) -> dict:
 def run_edge_control(host, action: str) -> subprocess.CompletedProcess:
     sub = CONTROL[action]          # KeyError ⟹ 不在白名單
     script = (f"$ErrorActionPreference='Stop'; $root={host.powershell_worker_root}; Set-Location -LiteralPath $root; "
-              f"& (Join-Path $root 'runtime\\python.exe') -B -m fx edge {sub}; exit $LASTEXITCODE")
+              f"& (Join-Path $root 'runtime\\python.exe') -B -m fx.edge {sub}; exit $LASTEXITCODE")
     return remote_ps(host, script, timeout=60)
 
 
@@ -256,7 +256,7 @@ def cmd_push(host, st, *, skip_backend=False, out=print) -> int:
             raise DeployError("遠端編譯沒有回報 FxExec.exe 的 sha256")
         out(f"[成功] ⑤ 編譯 {EXEC_OUT}  sha256={digest}")
         smoke = ("$ErrorActionPreference='Stop'; $root=" + host.powershell_worker_root + "; Set-Location -LiteralPath $root; "
-                 "& (Join-Path $root 'runtime\\python.exe') -B -c \"import fx.edge.cli, fx.edge.runner; print('edge-import-ok')\"; exit $LASTEXITCODE")
+                 "& (Join-Path $root 'runtime\\python.exe') -B -m fx.edge status; exit $LASTEXITCODE")
         r = _need_ok(remote_ps(host, smoke, scrub=scrub), "遠端 import fx.edge 冒煙")
         out(f"[成功] 冒煙：{r.stdout.strip()}")
     except (DeployError, subprocess.SubprocessError, OSError, RuntimeError) as e:

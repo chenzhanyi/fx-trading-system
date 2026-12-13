@@ -434,7 +434,7 @@ namespace FxExec
                 if (File.Exists(stopPath)) File.Delete(stopPath);
                 string log = LogPath();
                 Note("啟動執行器");
-                string inner = "\"" + python + "\" -u -m fx edge run >> \"" + log + "\" 2>&1";
+                string inner = "\"" + python + "\" -u -m fx.edge run >> \"" + log + "\" 2>&1";
                 var psi = new ProcessStartInfo("cmd.exe", "/d /s /c \"" + inner + "\"");
                 psi.WorkingDirectory = root;
                 psi.UseShellExecute = false;
@@ -578,7 +578,7 @@ namespace FxExec
             market.View = View.Details;
             market.FullRowSelect = true;
             market.GridLines = false;
-            market.HeaderStyle = ColumnHeaderStyle.Nonclustered;
+            market.HeaderStyle = ColumnHeaderStyle.Nonclickable;
             market.BorderStyle = BorderStyle.None;
             market.Columns.Add("來源", 170);
             market.Columns.Add("品種", 80);
@@ -738,7 +738,6 @@ namespace FxExec
                     BeginInvoke(new MethodInvoker(delegate { reallyExit = true; Close(); }));
                 }
                 catch (InvalidOperationException) { }
-                catch (ObjectDisposedException) { }
             });
         }
 
@@ -818,7 +817,6 @@ namespace FxExec
                     BeginInvoke(new MethodInvoker(delegate { Apply(data); }));
                 }
                 catch (InvalidOperationException) { }
-                catch (ObjectDisposedException) { }
             });
         }
 

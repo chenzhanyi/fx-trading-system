@@ -9,7 +9,7 @@
      401/403/404/405/411/413/415（設定問題）⟹ 停拉；其他 4xx（內容被拒）⟹ 記 rejected.jsonl 後前進。
      其他種類（如 outbox_recovered 事件）不轉送，記 events.jsonl。
   5. 原子更新游標檔 cursor.json（seq + h），再回 ack。
-遠端指令固定（cd 工作站根 && python -u -m fx edge outbox follow --from <整數>），不接受任意參數。
+遠端指令固定（cd 工作站根 && python -u -m fx.edge outbox follow --from <整數>），不接受任意參數。
 """
 from __future__ import annotations
 
@@ -174,7 +174,7 @@ def build_follow_command(host, remote_root: str, from_seq: int) -> list[str]:
         raise ValueError("from_seq 必須是 ≥ 1 的整數")
     root = _remote_arg(host.home_path(remote_root).replace("/", "\\"))
     python = _remote_arg(host.python)
-    remote = f"cd /d {root} && {python} -u -m fx edge outbox follow --from {from_seq}"
+    remote = f"cd /d {root} && {python} -u -m fx.edge outbox follow --from {from_seq}"
     base = host._base_command(batch=True)
     return [*base[:-1], "-o", "ServerAliveCountMax=3", host.destination, remote]
 

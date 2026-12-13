@@ -13,7 +13,7 @@
 
 ## 看門狗規則
 
-- 啟動指令：`runtime\python.exe -u -m fx edge run`，工作目錄為根目錄，環境變數 `FX_EDGE_CONFIG=<根>\config\edge.local.yaml`。輸出追加到 `<根>\.edge\logs\executor-YYYYMMDD.log`，保留 14 天。
+- 啟動指令：`runtime\python.exe -u -m fx.edge run`，工作目錄為根目錄，環境變數 `FX_EDGE_CONFIG=<根>\config\edge.local.yaml`。輸出追加到 `<根>\.edge\logs\executor-YYYYMMDD.log`，保留 14 天。
 - 退出碼：0 正常停止（10 秒後重啟）；3 已有實例在跑（60 秒後再看）；4 暫停中；5 行情埠被佔用（10 秒後重試）；其他非零視為崩潰，退避 2、4、8…最多 60 秒重啟，連續正常運行 10 分鐘後退避歸零。
 - 面板啟動時若狀態埠已有回應，只監看，不重複啟動。
 

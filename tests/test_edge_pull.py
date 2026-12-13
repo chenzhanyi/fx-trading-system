@@ -247,7 +247,7 @@ def test_follow_command_is_pinned(tmp_path):
     host = Host("windows-office", "10.0.0.5", "fx", key, key, python="runtime\\python.exe",
                 remote_root=".fx-shadow-worker", remote_home="C:/Users/fx")
     argv = build_follow_command(host, ".fx-shadow-worker", 42)
-    assert argv[-1] == "cd /d C:\\Users\\fx\\.fx-shadow-worker && runtime\\python.exe -u -m fx edge outbox follow --from 42"
+    assert argv[-1] == "cd /d C:\\Users\\fx\\.fx-shadow-worker && runtime\\python.exe -u -m fx.edge outbox follow --from 42"
     assert argv[-2] == "fx@10.0.0.5" and "BatchMode=yes" in argv
     for bad in ("42; del *", 0, -1, 1.5, True):
         with pytest.raises(ValueError):
