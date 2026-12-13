@@ -338,8 +338,22 @@ def _unmanaged_process(service, root=ROOT, *, managed_pid=None):
     return None
 
 
+_PYTHON_SERVICE_IDS = frozenset(("console", "bridge", "shadow", "cot-poll", "cot-sync", "relay-demo", "fxnext-live",
+                                  "order-gateway", "mt4-order-demo", "edge-pull-office"))
+
+
 def _is_unmanaged_service_entry(service, executable, command, root_text, pid):
     exe = Path(executable).name.lower()
+    # 先用可執行檔名排除：整張進程表數百行，絕大多數不是 python/ssh，不必逐行 shlex 解析
+    # （這個判斷只依賴 exe，與下面解析後的判斷完全相同，只是提前）。
+    if service in _PYTHON_SERVICE_IDS:
+        if not exe.startswith("python"):
+            return False
+    elif service == "relay-office":
+        if exe != "ssh":
+            return False
+    else:
+        return False
     try:
         argv = shlex.split(command, posix=True)
     except ValueError:

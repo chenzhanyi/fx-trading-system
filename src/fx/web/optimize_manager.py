@@ -26,7 +26,7 @@ from ..shadow.hosts import load_hosts, probe
 from ..stratgen.freeze import freeze_status
 from ..stratgen.sheet import param_range, parse
 from ..strategies.loader import CODE_RE, StrategyLoadError, load_module
-from .api import ApiError, clean
+from .api import ApiError, _file_stat_signature, clean
 from .jobs import OPTIMIZE_TFS, validate
 from .optimize import MANUAL_DEEP_MAX_CASES, MAX_CASES, make_cases
 from .optimize_remote import RemoteUploadError, WorkerMemoryError
@@ -60,6 +60,8 @@ class Optimizer:
         # a bounded work lease; a closed gate leaves the case queued instead of starting it.
         self.admission = admission
         self.root = self.app.runs_dir / "_optimization"
+        self._batch_cache: dict[Path, tuple[tuple, object]] = {}
+        self._batch_cache_lock = threading.Lock()
         self.lock = threading.RLock()
         self.wake = threading.Event()
         self.stop = threading.Event()
@@ -147,13 +149,33 @@ class Optimizer:
         }
 
     def _batches(self):
-        if self.root.is_dir():
-            for path in self.root.glob("*/batch.json"):
-                if BATCH_RE.fullmatch(path.parent.name):
-                    try:
-                        yield self.app.load_json(path)
-                    except (OSError, ValueError):
-                        continue
+        if not self.root.is_dir():
+            return
+        present = set()
+        for path in self.root.glob("*/batch.json"):
+            if BATCH_RE.fullmatch(path.parent.name):
+                present.add(path)
+                try:
+                    yield self._load_batch(path)
+                except (OSError, ValueError):
+                    continue
+        with self._batch_cache_lock:
+            for gone in set(self._batch_cache) - present:
+                del self._batch_cache[gone]
+
+    def _load_batch(self, path: Path):
+        """batch.json 按檔案簽名快取。派發迴圈每 5 秒掃一遍全部批次（上百份、合計十幾 MB）；
+        共用的 App.load_json 只留 64 份且滿了整個清空，批次一多就每輪全部重新解析。
+        語義與 App.load_json 相同：簽名不變回傳同一物件；寫回檔案後簽名改變即重讀。"""
+        signature = _file_stat_signature(path.stat())
+        with self._batch_cache_lock:
+            hit = self._batch_cache.get(path)
+            if hit is not None and hit[0] == signature:
+                return hit[1]
+        obj = clean(json.loads(path.read_text(encoding="utf-8")))
+        with self._batch_cache_lock:
+            self._batch_cache[path] = (signature, obj)
+        return obj
 
     def occupied_workers(self) -> set[str]:
         """Stations already assigned a queued, running, or paused optimization."""

@@ -1,6 +1,7 @@
 """讀取 config/ 下的品種規格與設定。"""
 from __future__ import annotations
 
+import copy
 import os
 from pathlib import Path
 
@@ -10,9 +11,23 @@ ROOT = Path(__file__).resolve().parents[3]
 CONFIG_DIR = ROOT / "config"
 
 
+# 按檔案身分（路徑、inode、大小、修改時間）快取解析結果：控制台與選單列每 10 秒讀十幾次
+# settings.yaml，每次 YAML 解析約 35 毫秒。檔案一改身分就變，下一次讀到的就是新內容；
+# 每次回傳深拷貝，呼叫方改動回傳值不會污染快取。
+_CACHE: dict[Path, tuple[tuple[int, int, int], dict]] = {}
+
+
 def _load(name: str) -> dict:
-    with open(CONFIG_DIR / name, encoding="utf-8") as f:
-        return yaml.safe_load(f) or {}
+    p = CONFIG_DIR / name
+    with open(p, encoding="utf-8") as f:
+        st = os.fstat(f.fileno())
+        ident = (st.st_ino, st.st_size, st.st_mtime_ns)
+        hit = _CACHE.get(p)
+        if hit is not None and hit[0] == ident:
+            return copy.deepcopy(hit[1])
+        result = yaml.safe_load(f) or {}
+    _CACHE[p] = (ident, copy.deepcopy(result))
+    return result
 
 
 def symbols() -> dict:

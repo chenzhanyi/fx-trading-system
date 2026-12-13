@@ -1111,6 +1111,14 @@ class Handler(BaseHTTPRequestHandler):
         return 200, detail
 
     def _api(self, method: str, path: str, q: dict):
+        if method == "GET" and path == "/api/diag/threads":
+            # 進程內診斷：逐執行緒 CPU 與堆疊取樣（只讀，需頁面令牌）
+            self._check_token()
+            from .diag import sample
+            try:
+                return 200, sample(float(q.get("seconds", 20)), float(q.get("interval", 0.02)))
+            except ValueError:
+                raise ApiError(400, "seconds/interval 須為數字") from None
         if path == EXTERNAL_VALIDATION_PATH or path.startswith(EXTERNAL_VALIDATION_PATH + "/"):
             from .external_validation import get_validation, list_validations, preview, validate
             if method == "POST":

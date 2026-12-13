@@ -863,3 +863,12 @@ def test_quiesce_ignores_native_items_waiting_to_be_requeued():
     assert _native_items_in_flight(plan, []) == 0
     assert _native_items_in_flight(plan, [{"kind": "generation", "code": "a", "state": "queued"}]) == 1
     assert _native_items_in_flight({"counts": {"running": 3}}, []) == 3        # 沒有條目明細時沿用舊口徑
+
+
+def test_http_diag_threads_needs_token_and_reports_threads(srv):
+    assert _req(srv, "GET", "/api/diag/threads?seconds=1")[0] == 403
+    assert _req(srv, "GET", "/api/diag/threads?seconds=x", headers={"X-FX-Token": TOKEN})[0] == 400
+    st, body = _req(srv, "GET", "/api/diag/threads?seconds=1&interval=0.05", headers={"X-FX-Token": TOKEN})
+    out = json.loads(body)
+    assert st == 200 and out["seconds"] >= 1 and out["threads"]
+    assert all({"thread", "cpu_s", "active_share", "top_stacks"} <= set(r) for r in out["threads"])

@@ -1,6 +1,8 @@
 """Optimization queue persistence, scope and candidate generation."""
 import json
 import multiprocessing
+import os
+import shutil
 import queue as queues
 import threading
 import time
@@ -1154,3 +1156,29 @@ def test_closed_gate_does_not_spawn_queued_remote_batch(tmp_path, monkeypatch):
         assert len(started) == 2 and probes
     finally:
         queue.close()
+
+
+def test_batch_scan_reuses_unchanged_files_beyond_app_cache_size(tmp_path, monkeypatch):
+    """上百份 batch.json 時，派發迴圈每輪不重新解析未變的檔案；改寫或刪除即時反映。"""
+    from fx.web import optimize_manager
+
+    app = App(tmp_path / "runs", tmp_path / "data", SYNTH_TUNE, config.symbols(), {}, strategies_dir=tmp_path / "strategies")
+    manager = Optimizer(SimpleNamespace(app=app))
+    ids = [f"{i:012x}" for i in range(100)]
+    for i in ids:
+        (manager.root / i).mkdir(parents=True)
+        (manager.root / i / "batch.json").write_text(json.dumps({"id": i, "status": "done"}), encoding="utf-8")
+    assert all(optimize_manager.BATCH_RE.fullmatch(i) for i in ids)
+    parsed = []
+    real_loads = optimize_manager.json.loads
+    monkeypatch.setattr(optimize_manager.json, "loads", lambda text, *a, **k: parsed.append(1) or real_loads(text, *a, **k))
+    assert len(list(manager._batches())) == 100 and len(parsed) == 100
+    assert len(list(manager._batches())) == 100 and len(parsed) == 100      # 第二輪零解析
+    target = manager.root / ids[7] / "batch.json"
+    tmp = target.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"id": ids[7], "status": "queued"}), encoding="utf-8")
+    os.replace(tmp, target)
+    shutil.rmtree(manager.root / ids[9])
+    rows = {b["id"]: b for b in manager._batches()}
+    assert len(parsed) == 101 and rows[ids[7]]["status"] == "queued" and ids[9] not in rows
+    assert target in manager._batch_cache and (manager.root / ids[9] / "batch.json") not in manager._batch_cache
