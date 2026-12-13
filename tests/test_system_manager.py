@@ -1584,8 +1584,10 @@ def test_batch_start_skips_one_side_by_autostart(monkeypatch, tmp_path, autostar
     assert started == ["edge-pull-office"]
 
 
-def test_autostart_default_is_false_in_repo_settings():
-    assert sm.edge_pull_autostart() is False
+def test_autostart_repo_setting_after_cutover():
+    # 2026-12-13 Real03 已切到工作站執行器（用戶同意「切換」）：倉庫設定為 true，整批啟動帶回傳、跳過舊轉接。
+    assert sm.edge_pull_autostart() is True
+    # 設定缺失或不是布林 true 時一律視為 false（保守）
     assert sm.edge_pull_autostart({}) is False and sm.edge_pull_autostart({"edge": {"pull": {"autostart": "true"}}}) is False
 
 
