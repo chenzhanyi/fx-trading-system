@@ -149,8 +149,10 @@ def test_dependency_probe_retries_once_before_reporting_office_down(monkeypatch)
 
 
 def test_start_order_and_stop_order_contract():
-    assert sm.START_ORDER == ("bridge", "relay-demo", "relay-office", "cot-poll", "cot-sync", "shadow", "fxnext-live",
-                              "order-gateway", "console")
+    assert sm.START_ORDER == ("bridge", "relay-demo", "relay-office", "edge-pull-office", "cot-poll", "cot-sync",
+                              "shadow", "fxnext-live", "order-gateway", "console")
+    assert sm.START_ORDER.index("edge-pull-office") > sm.START_ORDER.index("bridge")      # 轉送本機接收端 ⟹ 排在 bridge 之後
+    assert sm.STOP_ORDER.index("edge-pull-office") < sm.STOP_ORDER.index("bridge")        # 先停回傳再停接收端
     assert sm.STOP_ORDER[1] == "order-gateway" and "mt4-order-demo" not in sm.STOP_ORDER + sm.IDS
     assert sm.STOP_ORDER[0] == "shadow" and sm.STOP_ORDER[-1] == "console"
 
@@ -1516,3 +1518,116 @@ def test_request_quiesce_sends_drain_window(monkeypatch, tmp_path):
     sm._request_quiesce(["console"], tmp_path)
     assert seen["body"]["timeout_seconds"] == 1200
     assert seen["timeout"] > 1200
+
+
+# ── edge-pull-office：Real03 工作站回傳 ─────────────────────────
+def _edge_dir(tmp_path):
+    d = tmp_path / "data" / "edge" / "windows-office"
+    d.mkdir(parents=True)
+    return d
+
+
+def test_edge_pull_office_spec_and_registration(tmp_path):
+    specs = sm.service_specs(tmp_path)
+    name, command, port = specs["edge-pull-office"]
+    assert name == "Real03 工作站回傳" and port is None
+    assert command[-6:] == ["-m", "fx", "edge", "pull", "--host", "windows-office"]
+    assert "edge-pull-office" in sm.ALL_IDS and "edge-pull-office" in sm.IDS
+    wrapped = sm._managed_command("edge-pull-office", command, tmp_path)
+    assert wrapped[wrapped.index("--wait-port") + 1] == str(sm.config.settings()["bridge"]["port"])   # 等 bridge 就緒
+    assert wrapped[wrapped.index("--") + 1:] == command
+
+
+def test_edge_pull_office_unmanaged_entry_is_exact(monkeypatch, tmp_path):
+    monkeypatch.setattr(sm, "_process_cwd", lambda pid: str(tmp_path))
+    py = str(tmp_path / ".venv/bin/python")
+    good = f"{py} -u -m fx edge pull --host windows-office"
+    assert sm._is_unmanaged_service_entry("edge-pull-office", py, good, str(tmp_path), 1)
+    for bad in (f"{py} -u -m fx edge pull --host windows-mt4", f"{py} -u -m fx edge status",
+                f"{py} -u -m fx edge pull", f"{py} -u -m fx bridge"):
+        assert not sm._is_unmanaged_service_entry("edge-pull-office", py, bad, str(tmp_path), 1)
+
+
+def test_swift_whitelist_and_ids_cover_edge_pull_office():
+    root = Path(__file__).parents[1] / "apps" / "SystemManager"
+    host = (root / "ServiceHost.swift").read_text(encoding="utf-8")
+    main = (root / "Main.swift").read_text(encoding="utf-8")
+    assert ('case "edge-pull-office":\n            return inner == [python, "-u", "-m", "fx", "edge", "pull", '
+            '"--host", "windows-office"] ? command : nil') in host
+    ids_line = next(line for line in main.splitlines() if "private let ids" in line)
+    ids_block = main[main.index(ids_line):main.index("private var statusItem")]
+    assert '"edge-pull-office"' in ids_block
+    assert '"edge-pull-office":"Real03 工作站回傳"' in main
+
+
+@pytest.mark.parametrize("autostart,skipped", [(False, ("edge-pull-office",)), (True, ("relay-office",))])
+def test_batch_start_skips_one_side_by_autostart(monkeypatch, tmp_path, autostart, skipped):
+    st = {"edge": {"pull": {"autostart": autostart}}, "bridge": {"port": 8790}}
+    assert sm.batch_skipped(st) == skipped
+    monkeypatch.setattr(sm.config, "settings", lambda: st)
+    assert sm.batch_skipped() == skipped
+    started = []
+    specs = {sid: (sid, ["x"], None) for sid in ("bridge", "relay-office", "edge-pull-office")}
+    monkeypatch.setattr(sm, "service_specs", lambda root: specs)
+    monkeypatch.setattr(sm, "_start_one", lambda svc, *a, **k: (started.append(svc), (True, "ok"))[1])
+    monkeypatch.setattr(sm, "_prepare_office_start", lambda root: (None, False))
+    monkeypatch.setattr(sm, "_remote_pending", lambda root: [])
+    monkeypatch.setattr(sm, "_pid", lambda *a, **k: None)
+    monkeypatch.setattr(sm, "_gate_owner_token", lambda root: None)
+    monkeypatch.setattr(sm, "_enable_manager_ui", lambda root: True)
+    monkeypatch.setattr(sm, "_action_services", lambda specs, root: [])
+    monkeypatch.setattr(sm, "_deps", lambda: [])
+    sm.manage("start", "all", tmp_path)
+    assert started == [s for s in ("bridge", "relay-office", "edge-pull-office") if s not in skipped]
+    started.clear()
+    sm.manage("start", "edge-pull-office", tmp_path)           # 單獨啟動不受 autostart 影響
+    assert started == ["edge-pull-office"]
+
+
+def test_autostart_default_is_false_in_repo_settings():
+    assert sm.edge_pull_autostart() is False
+    assert sm.edge_pull_autostart({}) is False and sm.edge_pull_autostart({"edge": {"pull": {"autostart": "true"}}}) is False
+
+
+@pytest.mark.parametrize("service,other,hint", [("edge-pull-office", "relay-office", "先停 Real03 行情轉接"),
+                                                ("relay-office", "edge-pull-office", "先停 Real03 工作站回傳")])
+def test_exclusive_services_refuse_to_start_together(monkeypatch, tmp_path, service, other, hint):
+    monkeypatch.setattr(sm, "_pid", lambda svc, root=sm.ROOT: None)
+    monkeypatch.setattr(sm, "_unmanaged_process", lambda *a, **k: None)
+    lockdir = sm.manager_dir(tmp_path) / "services"
+    lockdir.mkdir(parents=True)
+    assert sm._service_runner_active(other, tmp_path) is False        # 沒有鎖檔 ⟹ 沒在跑
+    holder = (lockdir / f"{other}.lock").open("a+")
+    fcntl.flock(holder, fcntl.LOCK_EX | fcntl.LOCK_NB)                # 模擬對方的 service_runner 持鎖
+    wrote = []
+    monkeypatch.setattr(sm, "_write_plist", lambda *a, **k: wrote.append(a) or tmp_path / "x.plist")
+    ok, message = sm._start_one(service, {service: (service, ["x"], None)}, tmp_path)
+    assert ok is False and hint in message and other in message
+    assert wrote == []                                       # 拒絕發生在寫 plist 之前
+    fcntl.flock(holder, fcntl.LOCK_UN); holder.close()
+    assert sm._service_runner_active(other, tmp_path) is False        # 對方停了 ⟹ 不再擋
+
+
+def test_edge_pull_health_states(tmp_path):
+    now = 1_800_000_000.0
+    iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+    d = _edge_dir(tmp_path)
+    state, detail = sm._edge_pull_health(tmp_path, now)                 # 什麼檔都沒有
+    assert state == "waiting" and detail == "工作站暫時連不上，交易不受影響"
+    (d / "pull_status.json").write_text(json.dumps({"last_contact": iso(now - 30)}))
+    assert sm._edge_pull_health(tmp_path, now)[0] == "ready"
+    (d / "pull_status.json").write_text(json.dumps({"last_contact": iso(now - 300)}))
+    assert sm._edge_pull_health(tmp_path, now) == ("waiting", "工作站暫時連不上，交易不受影響")
+    (d / "cursor.json").write_text(json.dumps({"seq": 5, "h": "0" * 64, "updated_at": iso(now - 10)}))
+    assert sm._edge_pull_health(tmp_path, now)[0] == "ready"            # 游標剛前進也算有聯繫
+    (d / "alarm.json").write_text(json.dumps({"reason": "鏈接不上：游標在 seq 5，收到 seq 9"}))
+    state, detail = sm._edge_pull_health(tmp_path, now)
+    assert state == "error" and "鏈接不上：游標在 seq 5" in detail
+
+
+def test_describe_edge_pull_uses_health_when_process_alive(monkeypatch, tmp_path):
+    monkeypatch.setattr(sm, "_pid", lambda *a, **k: 77)
+    monkeypatch.setattr(sm, "_unmanaged_process", lambda *a, **k: None)
+    monkeypatch.setattr(sm, "_edge_pull_health", lambda root=None, now=None: ("waiting", "工作站暫時連不上，交易不受影響"))
+    row = sm._describe("edge-pull-office", {"edge-pull-office": ("Real03 工作站回傳", [], None)}, tmp_path)
+    assert row["state"] == "waiting" and row["pid"] == 77 and "交易不受影響" in row["detail"]

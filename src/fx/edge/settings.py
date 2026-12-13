@@ -24,7 +24,13 @@ class EdgeConfigError(Exception):
 def merged_settings(base: dict | None = None, root: Path | None = None) -> dict:
     """settings.yaml ＋ 本機覆寫檔（只覆蓋 edge / bridge 兩段）。"""
     from ..data import config
-    st = dict(base if base is not None else config.settings())
+    if base is not None:
+        st = dict(base)
+    else:
+        try:
+            st = dict(config.settings())
+        except FileNotFoundError:           # 工作站上沒有 config/settings.yaml：以空字典為底，全靠覆寫檔
+            st = {}
     root = Path(root) if root is not None else config.ROOT
     rel = os.environ.get("FX_EDGE_CONFIG") or (st.get("edge") or {}).get("local_override") or DEFAULT_OVERRIDE
     p = Path(rel)
@@ -79,6 +85,14 @@ class EdgeConfig:
     @property
     def outbox_dir(self) -> Path:
         return self.root / "outbox"
+
+    @property
+    def hold_file(self) -> Path:
+        return self.root / "run" / "hold"
+
+    @property
+    def stop_file(self) -> Path:
+        return self.root / "run" / "stop-request"
 
     @property
     def lock_file(self) -> Path:

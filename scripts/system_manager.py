@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+from datetime import datetime
 import hashlib
 import json
 import os
@@ -27,19 +28,39 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from fx.data import config  # noqa: E402
 
-ALL_IDS = ("console", "bridge", "shadow", "relay-demo", "relay-office", "cot-poll", "cot-sync", "fxnext-live",
-           "order-gateway", "mt4-order-demo")
+ALL_IDS = ("console", "bridge", "shadow", "relay-demo", "relay-office", "edge-pull-office", "cot-poll", "cot-sync",
+           "fxnext-live", "order-gateway", "mt4-order-demo")
 # fxnext-live：實盤並軌 P2 的 fx-next lane（只記不送），與其他常駐服務一樣由選單列 App 統一管理。
 # order-gateway：實盤並軌 P3 的下單網關（總開關預設關、只許 Demo 帳戶）。
 # mt4-order-demo：只在 live_gateway.order_mt4.mode = headless 時納管（經 SSH 保持 Windows 上無介面下單 MT4）。
 # 倉庫預設 attached：下單 EA 掛在 Administer 桌面原有的 MT4 上，不由本機管理 ⟹ 不出現在服務清單、啟停順序、健康檢查。
-_ALL_START_ORDER = ("bridge", "relay-demo", "relay-office", "cot-poll", "cot-sync", "shadow", "fxnext-live",
-                    "order-gateway", "mt4-order-demo", "console")
+# edge-pull-office 轉送本機接收端 ⟹ 排在 bridge 之後；與 relay-office 互斥（工作站 80 埠只能有一個主人）。
+_ALL_START_ORDER = ("bridge", "relay-demo", "relay-office", "edge-pull-office", "cot-poll", "cot-sync", "shadow",
+                    "fxnext-live", "order-gateway", "mt4-order-demo", "console")
 # Quiescence closes new submissions first; stop workers and reverse tunnels while
 # the console is still available to report/rollback, and stop the console last.
-_ALL_STOP_ORDER = ("shadow", "mt4-order-demo", "order-gateway", "fxnext-live", "cot-sync", "cot-poll", "relay-office",
-                   "relay-demo", "bridge", "console")
+_ALL_STOP_ORDER = ("shadow", "mt4-order-demo", "order-gateway", "fxnext-live", "cot-sync", "cot-poll", "edge-pull-office",
+                   "relay-office", "relay-demo", "bridge", "console")
 OPTIONAL_IDS = ("mt4-order-demo",)
+# Real03 工作站的 80 埠只能有一個主人：relay-office（SSH 反向轉發）與 edge-pull-office（拉取寄件匣）互斥。
+EXCLUSIVE = {"relay-office": "edge-pull-office", "edge-pull-office": "relay-office"}
+EXCLUSIVE_HINT = {"relay-office": "先停 Real03 工作站回傳", "edge-pull-office": "先停 Real03 行情轉接"}
+EDGE_PULL_HOST = "windows-office"
+EDGE_PULL_FRESH_S = 120.0
+
+
+def edge_pull_autostart(settings=None) -> bool:
+    """edge.pull.autostart（預設 false）；只認布林 true。讀不到一律 false。"""
+    try:
+        st = config.settings() if settings is None else settings
+        return ((st.get("edge") or {}).get("pull") or {}).get("autostart") is True
+    except Exception:
+        return False
+
+
+def batch_skipped(settings=None) -> tuple:
+    """整批啟動（start/restart all）要跳過的服務：autostart=false 跳過 edge-pull-office，true 改跳過 relay-office。"""
+    return ("relay-office",) if edge_pull_autostart(settings) else ("edge-pull-office",)
 
 
 def order_mt4_mode(settings=None) -> str:
@@ -135,6 +156,8 @@ def service_specs(root=ROOT):
     }
     specs.update({k: ("Demo SSH 行情轉接" if k == "relay-demo" else "Office SSH 轉接", v, None)
                   for k, v in _relay_commands(settings).items()})
+    specs["edge-pull-office"] = ("Real03 工作站回傳",
+                                 [str(python), "-u", "-m", "fx", "edge", "pull", "--host", EDGE_PULL_HOST], None)
     specs["fxnext-live"] = ("fx-next 目標持倉單（只記不送）",
                             [str(python), "-u", "-m", "fx", "live", "fxnext", "run"], None)
     specs["order-gateway"] = ("下單網關（只許 Demo；總開關預設關）",
@@ -199,6 +222,36 @@ def _health(port, service):
         return False, "健康端點未就緒"
 
 
+def _edge_pull_health(root=ROOT, now=None):
+    """讀 data/edge/windows-office/ 的 alarm.json、pull_status.json、cursor.json ⟹ (state, 中文說明)。"""
+    try:
+        data_dir = str((((config.settings().get("edge") or {}).get("pull") or {}).get("data_dir")) or "data/edge")
+    except Exception:
+        data_dir = "data/edge"
+    base = Path(data_dir)
+    base = (base if base.is_absolute() else Path(root) / base) / EDGE_PULL_HOST
+    alarm = base / "alarm.json"
+    if alarm.exists():
+        reason = ""
+        try:
+            reason = str(json.loads(alarm.read_text(encoding="utf-8")).get("reason") or "")
+        except (OSError, ValueError, AttributeError):
+            pass
+        return "error", "拉取已停止：" + (reason or "告警檔存在；請人工核對後刪除 alarm.json 再啟動")
+    latest = None
+    for name, key in (("pull_status.json", "last_contact"), ("cursor.json", "updated_at")):
+        try:
+            value = json.loads((base / name).read_text(encoding="utf-8")).get(key)
+            stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+            latest = stamp if latest is None else max(latest, stamp)
+        except (OSError, ValueError, TypeError, AttributeError, OverflowError):
+            continue
+    current = time.time() if now is None else now
+    if latest is not None and 0 <= current - latest <= EDGE_PULL_FRESH_S:
+        return "ready", "與工作站連線正常"
+    return "waiting", "工作站暫時連不上，交易不受影響"
+
+
 def _describe(service, specs, root=ROOT, assume_ready=()):
     name, _, port = specs.get(service, (service, [], None))
     pid = _pid(service, root)
@@ -214,6 +267,10 @@ def _describe(service, specs, root=ROOT, assume_ready=()):
         if service.startswith("relay-"):
             return {"id": service, "name": name, "state": "running", "detail": "轉接監控運行中；遠端尚未確認", "pid": pid,
                     "unmanaged_process": unowned}
+        if service == "edge-pull-office":
+            state_name, detail = _edge_pull_health(root)
+            return {"id": service, "name": name, "state": state_name, "detail": detail, "pid": pid,
+                    "unmanaged_process": unowned}
         ready, detail = _health(port, service)
         return {"id": service, "name": name, "state": "ready" if ready else "starting", "detail": detail, "pid": pid,
                 "unmanaged_process": unowned}
@@ -227,6 +284,10 @@ def _describe(service, specs, root=ROOT, assume_ready=()):
                 return {"id": service, "name": name, "state": "unmanaged", "detail": "端口被非本管理器程序佔用", "pid": None}
         except OSError:
             pass
+    if service == "edge-pull-office" and _loaded(service, root):
+        state_name, detail = _edge_pull_health(root)
+        if state_name == "error":
+            return {"id": service, "name": name, "state": "error", "detail": detail, "pid": None}
     if service == "shadow":
         lockpath = Path(root) / "data" / "shadow" / ".runner.lock"
         try:
@@ -293,7 +354,7 @@ def _is_unmanaged_service_entry(service, executable, command, root_text, pid):
     python_exe = exe.startswith("python")
     cwd_required = False
     if service in ("console", "bridge", "shadow", "cot-poll", "cot-sync", "relay-demo", "fxnext-live",
-                   "order-gateway", "mt4-order-demo"):
+                   "order-gateway", "mt4-order-demo", "edge-pull-office"):
         if not python_exe:
             return False
         i = 0
@@ -309,6 +370,7 @@ def _is_unmanaged_service_entry(service, executable, command, root_text, pid):
                 "fxnext-live": ("fx", ("live", "fxnext", "run")),
                 "order-gateway": ("fx", ("live", "gateway", "run")),
                 "mt4-order-demo": ("fx", ("live", "mt4order", "session")),
+                "edge-pull-office": ("fx", ("edge", "pull", "--host", EDGE_PULL_HOST)),
                 "cot-poll": ("fx.operations.cot_service", ("poll-daemon",)),
                 "cot-sync": ("fx.operations.cot_service", ("sync-daemon", "--host", "windows-mt4")),
             }.get(service)
@@ -521,7 +583,7 @@ def _managed_command(service, command, root=ROOT, office_cfg=None):
     else:
         wait_settings = config.settings()
         wait_port = (int(wait_settings.get("bridge", {}).get("port", 8790))
-                     if service in ("shadow", "relay-demo") else 0)
+                     if service in ("shadow", "relay-demo", "edge-pull-office") else 0)
         wait_host = _bridge_bind(wait_settings) if wait_port else "127.0.0.1"
         if service == "mt4-order-demo":       # 下單 MT4 等網關就緒才拉起
             wait_port = int((wait_settings.get("live_gateway") or {}).get("port", 8791))
@@ -536,8 +598,26 @@ def _service_launcher():
     return Path.home() / "Applications" / "外匯系統管理.app" / "Contents" / "MacOS" / "SystemManager"
 
 
+def _service_runner_active(service, root=ROOT):
+    """service_runner 在跑時持有 <state>/<service>.lock 的排他鎖；用共享鎖探測（不呼叫 launchctl），握著即在運行。"""
+    path = manager_dir(root) / "services" / f"{service}.lock"
+    try:
+        with path.open("rb") as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            fcntl.flock(handle, fcntl.LOCK_UN)
+    except OSError:
+        return False
+    return False
+
+
 def _start_one(service, specs, root=ROOT, *, office_prepared=None):
     state = _describe(service, specs, root)
+    other = EXCLUSIVE.get(service)
+    if other and not state["pid"] and _service_runner_active(other, root):
+        return False, f"與 {other} 互斥（工作站 80 埠只能有一個主人）：{EXCLUSIVE_HINT[service]}"
     if state["pid"] and state["state"] == "ready": return True, "已在運行並就緒"
     if state["pid"] and state["state"] == "running": return True, "轉接監控運行中；遠端尚未確認"
     if state["pid"] and state["state"] == "starting":
@@ -871,7 +951,8 @@ def manage(action, target="all", root=ROOT):
                         unknown_loads.add(service)
                     active = probe_loaded is not False or bool(pid)
                 if installed or active:
-                    name = {"relay-office": "Office SSH 轉接", "relay-demo": "Demo SSH 行情轉接"}.get(service, service)
+                    name = {"relay-office": "Office SSH 轉接", "relay-demo": "Demo SSH 行情轉接",
+                                "edge-pull-office": "Real03 工作站回傳"}.get(service, service)
                     specs[service] = (name, [], None)
                     selected.append(service)
         ok, message = True, "操作完成"
@@ -954,8 +1035,9 @@ def manage(action, target="all", root=ROOT):
                     ok = False
                     message = "遠端取消未確認，先確認工作站"
             if action != "restart" or ok:
+                skipped = batch_skipped() if target == "all" else ()
                 for svc in _ALL_START_ORDER:
-                    if svc in selected:
+                    if svc in selected and svc not in skipped:
                         if svc == "relay-office" and office_prepared is not None:
                             good, msg = _start_one(svc, specs, root, office_prepared=office_prepared)
                         else:

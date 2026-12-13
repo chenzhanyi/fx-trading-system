@@ -3,10 +3,14 @@
 - 單實例：<root>/run/edge.lock 檔案鎖（旁檔 edge.lock.pid 記 PID）；拿不到就退出。
 - 起兩個伺服器：MT4 收行情（預設 127.0.0.1:80）與狀態埠（預設 127.0.0.1:8795）。
 - 背景：每 periodic_every_s 秒跑 Receiver.periodic() 與寄件匣保留清理；每 status_every_s 秒寫狀態檔。
+- 控制檔（<root>/run/）：hold 存在 ⟹ 啟動即退出碼 4、運行中每 ≤3 秒檢查到就乾淨退出碼 4；
+  stop-request 存在 ⟹ 運行中看到就刪掉並乾淨退出碼 0（啟動時殘留的舊 stop-request 直接清掉）。
+- 退出碼：0 正常停止／3 已有實例／4 設定錯誤或 hold／5 MT4 埠或狀態埠綁不上；其他致命錯誤走未捕獲例外（Python 預設 1）。
 - 收 SIGTERM / SIGINT（Windows 另有 SIGBREAK = CTRL_BREAK_EVENT）⟹ 乾淨退出。
 """
 from __future__ import annotations
 
+import errno
 import os
 import signal
 import sys
@@ -18,6 +22,10 @@ from .filelock import FileLock, LockHeld
 from .outbox import Outbox, OutboxError, atomic_write_json
 from .server import StatusServer, build_status, make_edge_server
 from .settings import EdgeConfig
+
+
+CONTROL_CHECK_S = 1.0          # 控制檔檢查間隔（規格 ≤3 秒）
+_PORT_BUSY_ERRNOS = {errno.EADDRINUSE, errno.EACCES, 10048, 10013}     # 後兩個是 Windows 的 WSAEADDRINUSE / WSAEACCES
 
 
 def _install_signals(stop: threading.Event) -> dict:
@@ -39,13 +47,16 @@ def _install_signals(stop: threading.Event) -> dict:
 
 def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root: Path | None = None,
         stop: threading.Event | None = None, now=time.time, on_ready=None) -> int:
-    """回傳碼：0 正常停止，3 已有實例在跑，4 設定錯誤。"""
+    """回傳碼：0 正常停止，3 已有實例在跑，4 設定錯誤／hold，5 埠被佔用。"""
     from ..bridge.httpd import ConfigError, load_token
     from ..bridge.receiver import BridgeConfig
     from ..data import config
     project_root = Path(project_root) if project_root is not None else config.ROOT
     stop = stop or threading.Event()
     ecfg.root.mkdir(parents=True, exist_ok=True)
+    if ecfg.hold_file.exists():
+        sys.stderr.write(f"執行器沒有啟動：存在暫停標記 {ecfg.hold_file}（fx edge release 可解除）\n")
+        return 4
     lock = FileLock(ecfg.lock_file)
     try:
         lock.acquire(note=str(os.getpid()))
@@ -53,6 +64,7 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
         sys.stderr.write(f"執行器已在跑（{ecfg.lock_file}）\n")
         return 3
     old_sigs: dict = {}
+    rc = 0
     edge_srv = status_srv = outbox = None
     threads: list = []          # 已在 serve_forever 的伺服器
     try:
@@ -69,10 +81,20 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
         if not bcfg.symbol_map:
             sys.stderr.write("執行器沒有啟動：bridge.symbol_map 是空的\n")
             return 4
+        try:
+            ecfg.stop_file.unlink()          # 殘留的舊停止請求（上次沒跑著時留下的）不該殺掉這一次
+        except OSError:
+            pass
         outbox = Outbox(ecfg.outbox_dir, writer=True, retention_days=ecfg.retention_days, now=now)
-        edge_srv = make_edge_server(bcfg, symbols if symbols is not None else config.symbols(), ecfg.live_dir,
-                                    ecfg.bridge_state, outbox, bind=ecfg.bind, port=ecfg.mt4_port, now=now)
-        status_srv = StatusServer((ecfg.bind, ecfg.status_port), lambda: status())
+        try:
+            edge_srv = make_edge_server(bcfg, symbols if symbols is not None else config.symbols(), ecfg.live_dir,
+                                        ecfg.bridge_state, outbox, bind=ecfg.bind, port=ecfg.mt4_port, now=now)
+            status_srv = StatusServer((ecfg.bind, ecfg.status_port), lambda: status())
+        except OSError as e:
+            if e.errno in _PORT_BUSY_ERRNOS:
+                sys.stderr.write(f"執行器沒有啟動：埠 {ecfg.mt4_port} 或 {ecfg.status_port} 被其他程式佔用或無權綁定\n")
+                return 5
+            raise
         started = now()
         listen = {"mt4": f"{ecfg.bind}:{edge_srv.server_address[1]}",
                   "status": f"{ecfg.bind}:{status_srv.server_address[1]}"}
@@ -93,9 +115,22 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
               f"根目錄 {ecfg.root}" + ("；令牌已配置" if token else "；未配置令牌（只限本機）"), flush=True)
         if on_ready:
             on_ready(edge_srv, status_srv)
-        last_periodic = last_status = 0.0
+        last_periodic = last_status = last_ctl = 0.0
         while not stop.wait(0.1):
             t = time.monotonic()
+            if t - last_ctl >= CONTROL_CHECK_S:
+                last_ctl = t
+                if ecfg.hold_file.exists():
+                    sys.stderr.write("偵測到暫停標記，執行器退出\n")
+                    rc = 4
+                    break
+                if ecfg.stop_file.exists():
+                    try:
+                        ecfg.stop_file.unlink()
+                    except OSError:
+                        pass
+                    rc = 0
+                    break
             if t - last_periodic >= ecfg.periodic_every_s:
                 last_periodic = t
                 try:
@@ -113,7 +148,7 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
                     atomic_write_json(ecfg.status_file, status())
                 except OSError as e:
                     sys.stderr.write(f"寫狀態檔失敗：{e}\n")
-        return 0
+        return rc
     finally:
         for srv in (edge_srv, status_srv):
             if srv is not None:

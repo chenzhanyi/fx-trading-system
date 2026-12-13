@@ -272,3 +272,19 @@ def test_snapshot_passes_self_ready_only_when_serving_console(monkeypatch):
     ms.operations_snapshot(serving_console=True)
     ms.operations_snapshot()
     assert seen == [("console",), ()]
+
+
+def test_edge_pull_office_rows_keep_their_own_text_and_levels():
+    raw = {"services": [{"id": "edge-pull-office", "state": "ready", "detail": "與工作站連線正常"}],
+           "batches": {"batches": []}, "pull": {"state": "idle"}}
+    row = next(r for r in manager_snapshot.present_snapshot(raw, root="/tmp/fx-edge-pull-test")["services"]
+               if r["id"] == "edge-pull-office")
+    assert row["status_level"] == "normal" and row["status_detail"] == "工作站行情回傳正常"
+    raw["services"] = [{"id": "edge-pull-office", "state": "waiting", "detail": "工作站暫時連不上，交易不受影響"}]
+    row = next(r for r in manager_snapshot.present_snapshot(raw, root="/tmp/fx-edge-pull-test")["services"]
+               if r["id"] == "edge-pull-office")
+    assert row["status_level"] == "waiting" and row["status_detail"] == "工作站暫時連不上，交易不受影響"
+    raw["services"] = [{"id": "edge-pull-office", "state": "error", "detail": "拉取已停止：鏈接不上"}]
+    row = next(r for r in manager_snapshot.present_snapshot(raw, root="/tmp/fx-edge-pull-test")["services"]
+               if r["id"] == "edge-pull-office")
+    assert row["status_level"] == "failure" and "拉取已停止" in row["status_detail"]

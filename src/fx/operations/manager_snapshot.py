@@ -674,6 +674,7 @@ def _service_detail(row):
     if row.get("state") == "ready":
         ready_text = {"console": "控制台就緒", "bridge": "接收端就緒",
                       "relay-demo": "家裡行情已連線", "relay-office": "辦公室行情已連線",
+                      "edge-pull-office": "工作站行情回傳正常",
                       "cot-poll": "持倉報告已核對", "cot-sync": "家裡持倉已同步"}
         if row.get("id") in ready_text:
             return ready_text[row["id"]]

@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""Mac 端：把工作站執行器 E1 部署到 Windows 工作站並遠端控制（plan / push / status / hold / release）。
+
+不接受任意字串：遠端指令全是固定模板，只拼入 host 設定（remote_home/remote_root）、白名單內的相對路徑與 sha256；
+子命令用白名單（argparse choices）。令牌只經 scp 檔案傳輸，不出現在命令列、yaml、日誌或錯誤訊息。
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import yaml  # noqa: E402
+
+from fx.bridge.httpd import ConfigError, load_token  # noqa: E402
+from fx.data import config  # noqa: E402
+from fx.shadow.hosts import load_hosts  # noqa: E402
+
+EDGE_DIR = ".edge"
+TOKEN_REL = f"{EDGE_DIR}/secret/bridge.token"
+OVERRIDE_REL = "config/edge.local.yaml"
+EXEC_OUT = "FxExec.exe"
+REMOTE_DIRS = ("config", EDGE_DIR, f"{EDGE_DIR}/run", f"{EDGE_DIR}/secret")
+# 本機檔 → 相對遠端根的路徑（固定表）。第二組存在才傳（可能還在被別人寫）。
+STATIC_FILES = (("config/symbols.yaml", "config/symbols.yaml"),
+                ("apps/EdgeExec/FxExec.cs", "FxExec.cs"),
+                ("apps/EdgeExec/FxExec.manifest", "FxExec.manifest"),
+                ("apps/EdgeExec/build.ps1", "build.ps1"))
+OPTIONAL_FILES = (("apps/EdgeExec/Install-Edge.ps1", "Install-Edge.ps1"),
+                  ("apps/EdgeExec/Install-Edge.cmd", "Install-Edge.cmd"))
+BRIDGE_KEYS = ("symbol_map", "heartbeat_s", "backfill_days", "gap_min_minutes", "live_max_delay_s", "future_tol_s",
+               "clock_skew_warn_s", "max_body_kb", "max_bars", "jump_pct")
+EDGE_KEYS = ("bind", "mt4_port", "status_port", "retention_days", "status_every_s", "periodic_every_s",
+             "disk_warn_mib", "controller_warn_s")
+CONTROL = {"status": "status", "hold": "hold", "release": "release"}      # 子命令 → fx edge 子命令（固定）
+_REL_RE = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_./-]{0,100}")
+_SHA_RE = re.compile(r"[0-9a-f]{64}")
+
+
+class DeployError(Exception):
+    pass
+
+
+def sha256_bytes(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+def _rel(value: str) -> str:
+    if not _REL_RE.fullmatch(value) or ".." in value.split("/"):
+        raise DeployError(f"不合法的遠端相對路徑：{value!r}")
+    return value
+
+
+# ── 組成部分 ────────────────────────────────────────────
+def edge_root_abs(host) -> str:
+    if not host.remote_home:
+        raise DeployError(f"{host.id} 沒有設定 remote_home，無法決定工作站絕對路徑")
+    return f"{host.remote_home.replace(chr(92), '/').rstrip('/')}/{host.remote_root}/{EDGE_DIR}"
+
+
+def build_override(host, st: dict) -> dict:
+    """生成 config/edge.local.yaml 的內容（映射）。不含令牌，只含令牌檔路徑。"""
+    root_abs = edge_root_abs(host)
+    token_path = f"{root_abs}/secret/bridge.token"
+    e = {k: (st.get("edge") or {})[k] for k in EDGE_KEYS if (st.get("edge") or {}).get(k) is not None}
+    e.update({"root": root_abs, "bind": "127.0.0.1", "token_file": token_path})
+    b = {k: (st.get("bridge") or {})[k] for k in BRIDGE_KEYS if (st.get("bridge") or {}).get(k) is not None}
+    b.update({"allow_ips": ["127.0.0.1"], "history_check": False, "token_file": token_path})
+    return {"edge": e, "bridge": b}
+
+
+def override_text(host, st: dict) -> str:
+    head = "# 由 scripts/deploy_edge.py 生成；工作站執行器本機覆寫檔（不含令牌）。\n"
+    return head + yaml.safe_dump(build_override(host, st), sort_keys=False, allow_unicode=True)
+
+
+def static_files() -> list[tuple[Path, str]]:
+    out = [(ROOT / a, _rel(b)) for a, b in STATIC_FILES]
+    out += [(ROOT / a, _rel(b)) for a, b in OPTIONAL_FILES if (ROOT / a).is_file()]
+    return out
+
+
+def backend_summary() -> dict:
+    try:
+        import deploy_windows_client as dwc
+        srcs = dwc._backend_sources()
+    except Exception as e:  # noqa: BLE001 - plan 只是展示
+        return {"error": f"{type(e).__name__}: {e}"}
+    h = hashlib.sha256()
+    for p in srcs:
+        h.update(p.relative_to(ROOT).as_posix().encode() + b"\0" + hashlib.sha256(p.read_bytes()).digest())
+    return {"files": len(srcs), "combined_sha256": h.hexdigest()}
+
+
+def _backend_update(host):
+    """重用既有的「只更新後端」路徑：deploy_windows_client.install(host, backend_only=True)。"""
+    import deploy_windows_client as dwc
+    return dwc.install(host, backend_only=True)
+
+
+# ── 遠端執行 ────────────────────────────────────────────
+def _encoded(script: str) -> str:
+    script = "$ProgressPreference='SilentlyContinue'; " + script
+    return "powershell -NoProfile -NonInteractive -EncodedCommand " + base64.b64encode(
+        script.encode("utf-16-le")).decode("ascii")
+
+
+def remote_ps(host, script: str, timeout: int = 90, scrub: tuple = ()) -> subprocess.CompletedProcess:
+    argv = [*host._base_command(batch=True)[:-1], host.destination, _encoded(script)]
+    r = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       timeout=timeout, check=False)
+    r.stdout, r.stderr = _scrub(r.stdout, scrub), _scrub(r.stderr, scrub)
+    return r
+
+
+def _scrub(text, secrets) -> str:
+    text = text or ""
+    for s in secrets:
+        if s:
+            text = text.replace(s, "***")
+    return text
+
+
+def upload(host, local: Path, rel: str, scrub: tuple = ()) -> None:
+    rel = f"{host.remote_root}/{_rel(rel)}"
+    last = ""
+    for attempt in range(3):
+        r = subprocess.run(host.upload_command(local, rel), capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=180, check=False)
+        if r.returncode == 0:
+            return
+        last = _scrub((r.stderr or "").strip(), scrub)
+        if attempt < 2:
+            time.sleep(2 * (attempt + 1))
+    raise DeployError(f"上傳 {rel} 失敗：{last[:300]}")
+
+
+def _need_ok(r, what: str):
+    if r.returncode != 0:
+        raise DeployError(f"{what} 失敗（返回碼 {r.returncode}）：{((r.stderr or '') + (r.stdout or '')).strip()[:500]}")
+    return r
+
+
+def remote_hashes(host, rels: list[str], scrub: tuple = ()) -> dict:
+    items = ",".join(f"'{_rel(r)}'" for r in rels)
+    script = (f"$ErrorActionPreference='Stop'; $root={host.powershell_worker_root}; $o=[ordered]@{{}}; "
+              f"foreach($p in @({items})){{ $f=Join-Path $root $p; "
+              f"if(Test-Path -LiteralPath $f -PathType Leaf){{ $o[$p]=(Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant() }} "
+              f"else {{ $o[$p]=$null }} }}; $o | ConvertTo-Json -Compress")
+    r = _need_ok(remote_ps(host, script, scrub=scrub), "遠端核對 sha256")
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+def run_edge_control(host, action: str) -> subprocess.CompletedProcess:
+    sub = CONTROL[action]          # KeyError ⟹ 不在白名單
+    script = (f"$ErrorActionPreference='Stop'; $root={host.powershell_worker_root}; Set-Location -LiteralPath $root; "
+              f"& (Join-Path $root 'runtime\\python.exe') -B -m fx edge {sub}; exit $LASTEXITCODE")
+    return remote_ps(host, script, timeout=60)
+
+
+# ── 子命令 ──────────────────────────────────────────────
+def cmd_plan(host, st, out=print) -> int:
+    out(f"目標：{host.id}（{host.destination}），遠端根 {host.remote_home}/{host.remote_root}（不連線，只列計劃）")
+    bs = backend_summary()
+    out(f"① 後端程式碼：重用 deploy_windows_client.install(backend_only=True)；{json.dumps(bs, ensure_ascii=False)}")
+    text = override_text(host, st)
+    out(f"② 生成 {OVERRIDE_REL}  sha256={sha256_bytes(text.encode('utf-8'))}")
+    for line in text.splitlines():
+        out(f"     | {line}")
+    try:
+        tok = load_token(st.get("bridge") or {}, ROOT)
+        out(f"③ 令牌 → {TOKEN_REL}：{'本機可取得（不顯示）' if tok else '本機取不到令牌！push 會中止'}")
+    except ConfigError as e:
+        out(f"③ 令牌 → {TOKEN_REL}：本機取不到（{e}）")
+    out("④⑤ 上傳檔案：")
+    for local, rel in static_files():
+        out(f"     {rel}  <- {local.relative_to(ROOT)}  sha256={sha256_bytes(local.read_bytes())}")
+    for a, b in OPTIONAL_FILES:
+        if not (ROOT / a).is_file():
+            out(f"     {b}  （本機尚無 {a}，略過）")
+    out(f"⑤ 遠端編譯 build.ps1 → {EXEC_OUT}（先編到 FxExec.new.exe，成功才換上；執行中的 FxExec 會使換上失敗而中止）")
+    return 0
+
+
+def cmd_push(host, st, *, skip_backend=False, out=print) -> int:
+    try:
+        tok = load_token(st.get("bridge") or {}, ROOT)
+    except ConfigError as e:
+        out(f"[失敗] 令牌來源：{e}")
+        return 1
+    if not tok:
+        out("[失敗] 本機沒有 bridge 令牌（FX_BRIDGE_TOKEN / bridge.token_file / .env），中止")
+        return 1
+    scrub = (tok,)
+    try:
+        if skip_backend:
+            out("[略過] ① 後端程式碼（--skip-backend）")
+        else:
+            res = _backend_update(host)
+            out(f"[成功] ① 後端程式碼已更新：{json.dumps({k: v for k, v in (res or {}).items() if k in ('backend_updated', 'sha256')}, ensure_ascii=False)}")
+        mk = ";".join(f"New-Item -ItemType Directory -Force -Path (Join-Path $root '{_rel(d)}') | Out-Null" for d in REMOTE_DIRS)
+        acl = ("$id=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
+               "$d=Join-Path $root '.edge\\secret'; "
+               "icacls.exe $d /inheritance:r /grant:r ('*'+$id+':(OI)(CI)F') '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null; "
+               "if($LASTEXITCODE -ne 0){ throw 'icacls failed' }")
+        _need_ok(remote_ps(host, f"$ErrorActionPreference='Stop'; $root={host.powershell_worker_root}; {mk}; {acl}"),
+                 "建立遠端目錄與令牌目錄權限")
+        out("[成功] 建立遠端目錄（config、.edge/run、.edge/secret，secret 限本人／SYSTEM／Administrators）")
+
+        expect: dict[str, str] = {}
+        with tempfile.TemporaryDirectory(prefix="fx-edge-deploy-") as tmp:
+            yml = Path(tmp) / "edge.local.yaml"
+            text = override_text(host, st)
+            assert tok not in text
+            yml.write_text(text, encoding="utf-8")
+            upload(host, yml, OVERRIDE_REL, scrub)
+            expect[OVERRIDE_REL] = sha256_bytes(text.encode("utf-8"))
+            out(f"[成功] ② 上傳 {OVERRIDE_REL}")
+            tf = Path(tmp) / "bridge.token"
+            tf.write_text(tok, encoding="utf-8")
+            tf.chmod(0o600)
+            upload(host, tf, TOKEN_REL, scrub)
+            expect[TOKEN_REL] = sha256_bytes(tok.encode("utf-8"))
+            tf.unlink()
+            out("[成功] ③ 上傳令牌檔（內容不顯示）")
+        for local, rel in static_files():
+            upload(host, local, rel, scrub)
+            expect[rel] = sha256_bytes(local.read_bytes())
+            out(f"[成功] ④⑤ 上傳 {rel}")
+        got = remote_hashes(host, list(expect), scrub)
+        bad = [k for k, v in expect.items() if got.get(k) != v]
+        if bad:
+            raise DeployError(f"遠端 sha256 不符：{', '.join(bad)}")
+        out(f"[成功] 遠端 sha256 核對一致（{len(expect)} 個檔案）")
+        build = ("$ErrorActionPreference='Stop'; $root=" + host.powershell_worker_root + "; "
+                 f"$new=Join-Path $root 'FxExec.new.exe'; $dst=Join-Path $root '{EXEC_OUT}'; "
+                 "if(Test-Path -LiteralPath $new){ Remove-Item -LiteralPath $new -Force }; "
+                 "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'build.ps1') -OutputPath $new; "
+                 "if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $new -PathType Leaf)){ throw 'FxExec build failed' }; "
+                 "Move-Item -LiteralPath $new -Destination $dst -Force; "
+                 "(Get-FileHash -LiteralPath $dst -Algorithm SHA256).Hash.ToLowerInvariant()")
+        r = _need_ok(remote_ps(host, build, timeout=180, scrub=scrub), "遠端編譯 FxExec")
+        digest = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else ""
+        if not _SHA_RE.fullmatch(digest):
+            raise DeployError("遠端編譯沒有回報 FxExec.exe 的 sha256")
+        out(f"[成功] ⑤ 編譯 {EXEC_OUT}  sha256={digest}")
+        smoke = ("$ErrorActionPreference='Stop'; $root=" + host.powershell_worker_root + "; Set-Location -LiteralPath $root; "
+                 "& (Join-Path $root 'runtime\\python.exe') -B -c \"import fx.edge.cli, fx.edge.runner; print('edge-import-ok')\"; exit $LASTEXITCODE")
+        r = _need_ok(remote_ps(host, smoke, scrub=scrub), "遠端 import fx.edge 冒煙")
+        out(f"[成功] 冒煙：{r.stdout.strip()}")
+    except (DeployError, subprocess.SubprocessError, OSError, RuntimeError) as e:
+        out(f"[失敗] {_scrub(str(e), scrub)}")
+        return 1
+    out("push 完成（未啟動執行器；啟動由 FxExec／安裝腳本負責）。")
+    return 0
+
+
+def cmd_control(host, action: str, out=print) -> int:
+    try:
+        r = run_edge_control(host, action)
+    except (subprocess.SubprocessError, OSError) as e:
+        out(f"[失敗] 遠端 {action}：{e}")
+        return 1
+    if r.stdout.strip():
+        out(r.stdout.rstrip())
+    if r.returncode != 0:
+        out(f"[失敗] 遠端 fx edge {action} 返回碼 {r.returncode}：{(r.stderr or '').strip()[:500]}")
+    return r.returncode
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--host", required=True, help="shadow.workers 的主機代號（如 windows-office）")
+    ap.add_argument("action", choices=["plan", "push", *CONTROL])
+    ap.add_argument("--skip-backend", action="store_true", help="push 時略過 ① 後端程式碼更新")
+    args = ap.parse_args(argv)
+    st = config.settings()
+    host = load_hosts(st).get(args.host)
+    if host is None or not host.enabled:
+        ap.error(f"工作站 {args.host} 未啟用或未登記")
+    if args.action == "plan":
+        return cmd_plan(host, st)
+    if args.action == "push":
+        return cmd_push(host, st, skip_backend=args.skip_backend)
+    return cmd_control(host, args.action)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -58,6 +58,23 @@ def test_build_script_files_exist():
     assert "/langversion:5" in build
 
 
+def test_installer_is_unprivileged_and_minimal():
+    ps1 = (DIR / "Install-Edge.ps1").read_text(encoding="utf-8")
+    for banned in ["-RunLevel Highest", "netsh", "New-NetFirewallRule", "Stop-Process", "terminal.exe"]:
+        assert banned not in ps1, banned
+    assert "-RunLevel Limited" in ps1
+    assert "FX Edge Executor" in ps1
+    cmd = (DIR / "Install-Edge.cmd").read_text(encoding="utf-8")
+    assert "-ExecutionPolicy Bypass" in cmd and "Install-Edge.ps1" in cmd
+
+
+def test_watchdog_contract_strings():
+    assert '"hold"' in SRC and '"stop-request"' in SRC
+    assert "fx edge run" in SRC
+    assert "FX_EDGE_CONFIG" in SRC and "edge.local.yaml" in SRC
+    assert "--root" in SRC
+
+
 def test_status_url_constant_present_once():
     assert SRC.count("/edge/v1/status") == 1
     assert "8795" in SRC

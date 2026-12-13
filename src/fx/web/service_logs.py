@@ -7,8 +7,8 @@ import stat
 from .api import ApiError
 
 # Only services exposed by this console have a log viewer. Never accept a client-supplied path.
-SERVICES = frozenset(("console", "bridge", "shadow", "relay-demo", "relay-office", "cot-poll",
-                      "cot-sync", "fxnext-live", "order-gateway", "mt4-order-demo"))
+SERVICES = frozenset(("console", "bridge", "shadow", "relay-demo", "relay-office", "edge-pull-office",
+                      "cot-poll", "cot-sync", "fxnext-live", "order-gateway", "mt4-order-demo"))
 SENSITIVE = re.compile(
     r"(?i)authorization|cookie|bearer\s|private key|(?:password|passwd|secret|token|api[_-]?key)\b"
     r"|://[^/\s]+:[^/\s]+@|\b(?:sk-|gh[pousr]_)[a-zA-Z0-9_-]{12,}|^[A-Za-z0-9+/=]{48,}$"

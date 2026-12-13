@@ -221,6 +221,8 @@ edge:
   disk_warn_mib: 1024
   controller_warn_s: 900     # Mac 超過這麼久沒拉取 ⟹ 面板亮燈（工作站照跑）
   pull:                      # Mac 端 fx edge pull
+    autostart: false         # 整批啟動是否帶起 edge-pull-office；false ⟹ 整批啟動跳過它、照常帶 relay-office。
+                             # 切換到工作站自治執行時改 true（整批啟動改成跳過 relay-office；兩者互斥，工作站 80 埠只能有一個主人）。
     data_dir: data/edge      # 游標、鏡像、告警：data/edge/<主機>/
     hosts:
       windows-office: {}     # remote_root 不寫 ⟹ 沿用 shadow.workers 的 remote_root

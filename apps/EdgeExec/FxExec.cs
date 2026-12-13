@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
@@ -28,6 +30,10 @@ namespace FxExec
         private static int Main(string[] args)
         {
             string url = Argument(args, "--status-url") ?? DefaultStatusUrl;
+            string root = Argument(args, "--root");
+            if (String.IsNullOrEmpty(root))
+                root = Path.GetDirectoryName(Application.ExecutablePath);
+            root = Path.GetFullPath(root);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             bool firstInstance;
@@ -38,7 +44,7 @@ namespace FxExec
                     PostMessage(new IntPtr(0xffff), ActivateMessage, IntPtr.Zero, IntPtr.Zero);
                     return 0;
                 }
-                using (var form = new PanelForm(url))
+                using (var form = new PanelForm(url, root))
                 {
                     Application.Run(form);
                 }
@@ -102,6 +108,360 @@ namespace FxExec
         }
     }
 
+    internal enum WatchState { Starting, Running, Backoff, Held, PortBusy, OtherRunning, Adopted, MissingRuntime, Stopped }
+
+    internal sealed class WatchSnapshot
+    {
+        internal WatchState State;
+        internal string Text;
+        internal string LastExit;
+        internal int RestartsToday;
+    }
+
+    // Keeps the Python executor running: starts it, restarts it after a crash,
+    // honours the hold file and the stop-request file.
+    internal sealed class Supervisor
+    {
+        // Exit codes of "fx edge run": 0 normal stop, 3 another instance holds the lock,
+        // 4 paused by the hold file, 5 the market-data port is still taken by the old relay.
+        private const int ExitNormal = 0;
+        private const int ExitOtherInstance = 3;
+        private const int ExitHeld = 4;
+        private const int ExitPortBusy = 5;
+        private const int MaxBackoffSeconds = 60;
+        private const int HealthyRunMinutes = 10;
+        private const int LogKeepDays = 14;
+
+        private readonly string root;
+        private readonly string statusUrl;
+        private readonly string runDir;
+        private readonly string holdPath;
+        private readonly string stopPath;
+        private readonly string logDir;
+        private readonly object gate = new object();
+        private Thread thread;
+        private volatile bool quit;
+        private volatile bool stopped;
+        private Process child;
+        private WatchState state = WatchState.Starting;
+        private string text = "正在啟動…";
+        private string lastExit = "";
+        private int restarts;
+        private DateTime restartDay = DateTime.Today;
+
+        internal Supervisor(string root, string statusUrl)
+        {
+            this.root = root;
+            this.statusUrl = statusUrl;
+            string edge = Path.Combine(root, ".edge");
+            runDir = Path.Combine(edge, "run");
+            holdPath = Path.Combine(runDir, "hold");
+            stopPath = Path.Combine(runDir, "stop-request");
+            logDir = Path.Combine(edge, "logs");
+        }
+
+        internal void Start()
+        {
+            thread = new Thread(Loop);
+            thread.IsBackground = true;
+            thread.Name = "FxExec.Supervisor";
+            thread.Start();
+        }
+
+        internal WatchSnapshot Snapshot()
+        {
+            lock (gate)
+            {
+                if (restartDay != DateTime.Today) { restartDay = DateTime.Today; restarts = 0; }
+                var snap = new WatchSnapshot();
+                snap.State = state;
+                snap.Text = text;
+                snap.LastExit = lastExit;
+                snap.RestartsToday = restarts;
+                return snap;
+            }
+        }
+
+        internal bool IsHeld()
+        {
+            return File.Exists(holdPath);
+        }
+
+        internal void WriteHold()
+        {
+            Directory.CreateDirectory(runDir);
+            File.WriteAllText(holdPath, DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) + " panel\r\n");
+        }
+
+        internal void ClearHold()
+        {
+            if (File.Exists(holdPath)) File.Delete(holdPath);
+        }
+
+        // alsoStopExecutor: true = ask the executor to stop and wait (max 15 s, then kill);
+        // false = only stop watching, the executor keeps running.
+        internal void Stop(bool alsoStopExecutor)
+        {
+            if (stopped) return;
+            stopped = true;
+            quit = true;
+            Process p = child;
+            if (alsoStopExecutor)
+            {
+                try
+                {
+                    Directory.CreateDirectory(runDir);
+                    File.WriteAllText(stopPath, DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) + " panel\r\n");
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+                bool gone = false;
+                if (p != null)
+                {
+                    try { gone = p.WaitForExit(15000); }
+                    catch (InvalidOperationException) { gone = true; }
+                    catch (Win32Exception) { gone = true; }
+                    if (!gone) KillTree(p);
+                }
+                else
+                {
+                    DateTime deadline = DateTime.UtcNow.AddSeconds(15);
+                    while (Probe() && DateTime.UtcNow < deadline) Thread.Sleep(500);
+                }
+                try { if (File.Exists(stopPath)) File.Delete(stopPath); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+            Thread t = thread;
+            if (t != null && t != Thread.CurrentThread) t.Join(3000);
+        }
+
+        private static void KillTree(Process p)
+        {
+            try
+            {
+                var psi = new ProcessStartInfo("taskkill", "/PID " + p.Id + " /T /F");
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                using (var k = Process.Start(psi)) { k.WaitForExit(5000); }
+            }
+            catch (Win32Exception) { }
+            catch (InvalidOperationException) { }
+            try { if (!p.HasExited) p.Kill(); }
+            catch (InvalidOperationException) { }
+            catch (Win32Exception) { }
+        }
+
+        private void Set(WatchState newState, string newText)
+        {
+            lock (gate) { state = newState; text = newText; }
+        }
+
+        private void Pause(int milliseconds)
+        {
+            int waited = 0;
+            while (!quit && waited < milliseconds)
+            {
+                Thread.Sleep(250);
+                waited += 250;
+            }
+        }
+
+        private bool Probe()
+        {
+            try
+            {
+                var request = (HttpWebRequest)WebRequest.Create(statusUrl);
+                request.Timeout = 1500;
+                request.ReadWriteTimeout = 1500;
+                request.Proxy = null;
+                using (var response = (HttpWebResponse)request.GetResponse())
+                {
+                    return true;
+                }
+            }
+            catch (WebException ex) { return ex.Response != null; }
+            catch (IOException) { return false; }
+            catch (InvalidOperationException) { return false; }
+        }
+
+        private string LogPath()
+        {
+            return Path.Combine(logDir, "executor-" + DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log");
+        }
+
+        private void Note(string message)
+        {
+            try
+            {
+                Directory.CreateDirectory(logDir);
+                string line = "[看門狗 " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "] " + message + "\r\n";
+                byte[] bytes = new UTF8Encoding(false).GetBytes(line);
+                using (var fs = new FileStream(LogPath(), FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
+                    fs.Write(bytes, 0, bytes.Length);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        private void CleanLogs()
+        {
+            try
+            {
+                if (!Directory.Exists(logDir)) return;
+                DateTime limit = DateTime.Now.AddDays(-LogKeepDays);
+                foreach (string file in Directory.GetFiles(logDir, "executor-*.log"))
+                {
+                    try { if (File.GetLastWriteTime(file) < limit) File.Delete(file); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        internal static string ExitReason(int code)
+        {
+            if (code == ExitNormal) return "正常停止";
+            if (code == ExitOtherInstance) return "已有另一個執行器在運行";
+            if (code == ExitHeld) return "暫停中";
+            if (code == ExitPortBusy) return "行情埠被佔用（舊轉接仍在運行）";
+            return "異常結束（代碼 " + code + "）";
+        }
+
+        private void Loop()
+        {
+            int backoff = 0;
+            DateTime lastClean = DateTime.MinValue;
+            while (!quit)
+            {
+                if ((DateTime.UtcNow - lastClean).TotalHours > 6)
+                {
+                    CleanLogs();
+                    lastClean = DateTime.UtcNow;
+                }
+                if (File.Exists(holdPath))
+                {
+                    Set(WatchState.Held, "已暫停（主系統要求）");
+                    Pause(5000);
+                    continue;
+                }
+                if (Probe())
+                {
+                    Set(WatchState.Adopted, "執行器已在運行，面板只負責監看");
+                    Pause(5000);
+                    continue;
+                }
+                string python = Path.Combine(Path.Combine(root, "runtime"), "python.exe");
+                if (!File.Exists(python))
+                {
+                    Set(WatchState.MissingRuntime, "找不到執行環境：" + python);
+                    Pause(30000);
+                    continue;
+                }
+
+                DateTime began = DateTime.UtcNow;
+                int code;
+                if (!RunOnce(python, out code))
+                {
+                    backoff = NextBackoff(backoff);
+                    Set(WatchState.Backoff, "執行器無法啟動，" + backoff + " 秒後重試");
+                    Pause(backoff * 1000);
+                    continue;
+                }
+                if (quit) break;
+
+                string reason = ExitReason(code);
+                lock (gate)
+                {
+                    lastExit = reason + "　" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+                }
+                Note("執行器退出：" + reason);
+                int wait;
+                if (code == ExitNormal)
+                {
+                    wait = 10;
+                    Set(WatchState.Stopped, "執行器已正常停止，" + wait + " 秒後重新啟動");
+                }
+                else if (code == ExitOtherInstance)
+                {
+                    wait = 60;
+                    Set(WatchState.OtherRunning, "已有另一個執行器在運行，" + wait + " 秒後再看");
+                }
+                else if (code == ExitHeld)
+                {
+                    wait = 2;
+                    Set(WatchState.Held, "已暫停（主系統要求）");
+                }
+                else if (code == ExitPortBusy)
+                {
+                    wait = 10;
+                    Set(WatchState.PortBusy, "等待行情埠釋放（舊轉接仍在運行）");
+                }
+                else
+                {
+                    if ((DateTime.UtcNow - began).TotalMinutes >= HealthyRunMinutes) backoff = 0;
+                    backoff = NextBackoff(backoff);
+                    wait = backoff;
+                    lock (gate)
+                    {
+                        if (restartDay != DateTime.Today) { restartDay = DateTime.Today; restarts = 0; }
+                        restarts++;
+                    }
+                    Set(WatchState.Backoff, "執行器異常結束，" + wait + " 秒後重新啟動");
+                }
+                Pause(wait * 1000);
+            }
+        }
+
+        private static int NextBackoff(int current)
+        {
+            if (current <= 0) return 2;
+            int next = current * 2;
+            return next > MaxBackoffSeconds ? MaxBackoffSeconds : next;
+        }
+
+        // Runs the executor once; output is appended to the daily log by the shell,
+        // so the executor keeps running (and logging) even if this panel is closed.
+        private bool RunOnce(string python, out int code)
+        {
+            code = -1;
+            try
+            {
+                Directory.CreateDirectory(runDir);
+                Directory.CreateDirectory(logDir);
+                if (File.Exists(stopPath)) File.Delete(stopPath);
+                string log = LogPath();
+                Note("啟動執行器");
+                string inner = "\"" + python + "\" -u -m fx edge run >> \"" + log + "\" 2>&1";
+                var psi = new ProcessStartInfo("cmd.exe", "/d /s /c \"" + inner + "\"");
+                psi.WorkingDirectory = root;
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
+                psi.EnvironmentVariables["FX_EDGE_CONFIG"] = Path.Combine(Path.Combine(root, "config"), "edge.local.yaml");
+                Process p = Process.Start(psi);
+                child = p;
+                Set(WatchState.Running, "執行器運行中（由面板看守）");
+                while (!p.WaitForExit(500))
+                {
+                    if (quit) return true;
+                }
+                if (quit) return true;
+                code = p.ExitCode;
+                child = null;
+                p.Dispose();
+                return true;
+            }
+            catch (Win32Exception ex) { Note("無法啟動執行器：" + ex.Message); }
+            catch (IOException ex) { Note("無法啟動執行器：" + ex.Message); }
+            catch (UnauthorizedAccessException ex) { Note("無法啟動執行器：" + ex.Message); }
+            catch (InvalidOperationException ex) { Note("無法啟動執行器：" + ex.Message); }
+            return false;
+        }
+    }
+
     internal enum Light { Green, Yellow, Red, Gray }
 
     internal sealed class PanelForm : Form
@@ -123,6 +483,9 @@ namespace FxExec
         private static extern bool DestroyIcon(IntPtr handle);
 
         private readonly string statusUrl;
+        private readonly Supervisor supervisor;
+        private readonly Label watchBody = new Label();
+        private Panel marketCard;
         private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         private readonly NotifyIcon tray = new NotifyIcon();
         private readonly Panel banner = new Panel();
@@ -145,9 +508,10 @@ namespace FxExec
         private Light currentLight = Light.Gray;
         private Icon currentIcon;
 
-        internal PanelForm(string statusUrl)
+        internal PanelForm(string statusUrl, string root)
         {
             this.statusUrl = statusUrl;
+            supervisor = new Supervisor(root, statusUrl);
             lastOk = DateTime.UtcNow;
             Text = "自治執行器狀態";
             ClientSize = new Size(780, 700);
@@ -160,8 +524,8 @@ namespace FxExec
             BuildTray();
             SetLight(Light.Gray, "正在連線…", "");
             timer.Interval = 2000;
-            timer.Tick += delegate { Poll(); };
-            Load += delegate { Poll(); timer.Start(); };
+            timer.Tick += delegate { UpdateWatch(); Poll(); };
+            Load += delegate { supervisor.Start(); UpdateWatch(); Poll(); timer.Start(); };
             Resize += delegate { LayoutCards(); };
         }
 
@@ -207,6 +571,10 @@ namespace FxExec
             execBody.Height = 24;
             flow.Controls.Add(MakeCard("執行器", execBody, 28));
 
+            watchBody.AutoSize = false;
+            watchBody.Height = 72;
+            flow.Controls.Add(MakeCard("看守狀態", watchBody, 72));
+
             market.View = View.Details;
             market.FullRowSelect = true;
             market.GridLines = false;
@@ -226,7 +594,8 @@ namespace FxExec
             market.Dock = DockStyle.Fill;
             marketHost.Controls.Add(market);
             marketHost.Controls.Add(marketNote);
-            flow.Controls.Add(MakeCard("行情", marketHost, 0));
+            marketCard = MakeCard("行情", marketHost, 0);
+            flow.Controls.Add(marketCard);
 
             var backHost = new Panel();
             backBody.Dock = DockStyle.Top;
@@ -309,10 +678,78 @@ namespace FxExec
         {
             var menu = new ContextMenuStrip();
             menu.Items.Add("開啟面板", null, delegate { ShowPanel(); });
-            menu.Items.Add("結束面板", null, delegate { reallyExit = true; Close(); });
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("暫停執行器", null, delegate { PauseExecutor(); });
+            menu.Items.Add("恢復執行器", null, delegate { ResumeExecutor(); });
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("結束面板", null, delegate { AskExit(); });
             tray.ContextMenuStrip = menu;
             tray.DoubleClick += delegate { ShowPanel(); };
             tray.Visible = true;
+        }
+
+        private void PauseExecutor()
+        {
+            ShowPanel();
+            DialogResult answer = MessageBox.Show(this,
+                "要暫停執行器嗎？\n\n暫停期間執行器不會運行，直到按「恢復執行器」為止。",
+                "暫停執行器", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+            if (answer != DialogResult.Yes) return;
+            try { supervisor.WriteHold(); }
+            catch (IOException ex) { MessageBox.Show(this, "暫停失敗：" + ex.Message, "暫停執行器"); }
+            catch (UnauthorizedAccessException ex) { MessageBox.Show(this, "暫停失敗：" + ex.Message, "暫停執行器"); }
+            UpdateWatch();
+        }
+
+        private void ResumeExecutor()
+        {
+            ShowPanel();
+            DialogResult answer = MessageBox.Show(this,
+                "要恢復執行器嗎？\n\n幾秒內會重新啟動執行器。",
+                "恢復執行器", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+            if (answer != DialogResult.Yes) return;
+            try { supervisor.ClearHold(); }
+            catch (IOException ex) { MessageBox.Show(this, "恢復失敗：" + ex.Message, "恢復執行器"); }
+            catch (UnauthorizedAccessException ex) { MessageBox.Show(this, "恢復失敗：" + ex.Message, "恢復執行器"); }
+            UpdateWatch();
+        }
+
+        private void AskExit()
+        {
+            ShowPanel();
+            DialogResult answer = MessageBox.Show(this,
+                "同時停止執行器？\n\n是：連執行器一起停止（最多等 15 秒）\n否：只關面板，執行器繼續運行\n取消：不結束",
+                "結束面板", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button3);
+            if (answer == DialogResult.Cancel) return;
+            if (answer == DialogResult.No)
+            {
+                supervisor.Stop(false);
+                reallyExit = true;
+                Close();
+                return;
+            }
+            Cursor = Cursors.WaitCursor;
+            Enabled = false;
+            Task.Run(delegate
+            {
+                supervisor.Stop(true);
+                try
+                {
+                    BeginInvoke(new MethodInvoker(delegate { reallyExit = true; Close(); }));
+                }
+                catch (InvalidOperationException) { }
+                catch (ObjectDisposedException) { }
+            });
+        }
+
+        private void UpdateWatch()
+        {
+            WatchSnapshot snap = supervisor.Snapshot();
+            var sb = new StringBuilder();
+            sb.Append(snap.Text);
+            sb.Append("\n最近一次退出：").Append(String.IsNullOrEmpty(snap.LastExit) ? "尚無" : snap.LastExit);
+            sb.Append("\n今天重啟 ").Append(snap.RestartsToday).Append(" 次");
+            watchBody.Text = sb.ToString();
         }
 
         private void ShowPanel()
@@ -342,6 +779,7 @@ namespace FxExec
                 return;
             }
             timer.Stop();
+            supervisor.Stop(false);
             tray.Visible = false;
             tray.Dispose();
             base.OnFormClosing(e);
@@ -389,6 +827,17 @@ namespace FxExec
             fetching = false;
             if (data == null)
             {
+                WatchSnapshot snap = supervisor.Snapshot();
+                if (snap.State == WatchState.Held)
+                {
+                    SetLight(Light.Yellow, "已暫停（主系統要求）", "執行器暫停中，不會處理行情與指令；恢復後會自動啟動。");
+                    return;
+                }
+                if (snap.State == WatchState.PortBusy)
+                {
+                    SetLight(Light.Yellow, "等待行情埠釋放（舊轉接仍在運行）", "舊的行情轉接還沒停止，每 10 秒會再試一次。");
+                    return;
+                }
                 if ((DateTime.UtcNow - lastOk).TotalSeconds > OfflineSeconds)
                     SetLight(Light.Red, "執行器沒有回應", "已超過 " + OfflineSeconds + " 秒連不上執行器。交易下單由執行器負責，請到工作站檢查它是否還在運行。");
                 return;
@@ -531,7 +980,7 @@ namespace FxExec
             int marketHeight = 26 + rows.Count * 20 + 12;
             if (marketHeight < 90) marketHeight = 90;
             if (marketHeight > 320) marketHeight = 320;
-            SetCardBody(cards[1], marketHeight + 30);
+            SetCardBody(marketCard, marketHeight + 30);
 
             // Back to the main system
             var outbox = J.Obj(data, "outbox");

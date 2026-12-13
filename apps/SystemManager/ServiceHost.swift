@@ -192,6 +192,8 @@ enum ServiceHost {
                   let officeConfig = try? JSONDecoder().decode(OfficeRelayConfiguration.self, from: configData),
                   waitPort == officeConfig.bridge_port, command[10] == officeConfig.wait_host else { return nil }
             return trustedOfficeManagedCommand(root: projectRoot, config: officeConfig, command: command)
+        case "edge-pull-office":
+            return inner == [python, "-u", "-m", "fx", "edge", "pull", "--host", "windows-office"] ? command : nil
         case "cot-poll":
             return inner == [python, "-u", "-m", "fx.operations.cot_service", "poll-daemon", "--interval-seconds", "900"] ? command : nil
         case "cot-sync":

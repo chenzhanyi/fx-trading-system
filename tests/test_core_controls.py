@@ -156,6 +156,7 @@ def test_log_stream_is_bounded_and_sensitive_records_are_hidden(tmp_path):
     assert "private" not in json.dumps(streams)
     with pytest.raises(ApiError):
         service_logs(tmp_path, "../console")
+    assert service_logs(tmp_path, "edge-pull-office")["streams"]["out"]["state"] == "missing"
 
 
 def test_model_prepares_canonical_request_without_executing(monkeypatch):

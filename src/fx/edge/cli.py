@@ -1,4 +1,4 @@
-"""fx edge run | status | outbox follow --from N | outbox verify | pull --host ID"""
+"""fx edge run | status | hold | release | outbox follow --from N | outbox verify | pull --host ID"""
 from __future__ import annotations
 
 import json
@@ -13,6 +13,10 @@ def add_args(p):
     x.set_defaults(func=cmd_run)
     x = sub.add_parser("status", help="打印執行器狀態檔（JSON）")
     x.set_defaults(func=cmd_status)
+    x = sub.add_parser("hold", help="建立 run/hold：執行器退出（碼 4）且被擋住不能再啟動（冪等）")
+    x.set_defaults(func=cmd_hold)
+    x = sub.add_parser("release", help="刪除 run/hold（冪等）")
+    x.set_defaults(func=cmd_release)
     ob = sub.add_parser("outbox", help="寄件匣：follow（給 Mac 經 SSH 拉）| verify")
     osub = ob.add_subparsers(dest="outbox_action", required=True)
     x = osub.add_parser("follow", help="stdout 串流記錄、stdin 收 ack（協議版本 1）")
@@ -42,6 +46,25 @@ def cmd_run(args):
     if args.status_port is not None:
         ecfg.status_port = args.status_port
     _fail(run(ecfg, st))
+
+
+def cmd_hold(args):
+    from .settings import load
+    ecfg, _ = load()
+    ecfg.hold_file.parent.mkdir(parents=True, exist_ok=True)
+    existed = ecfg.hold_file.exists()
+    ecfg.hold_file.write_text("hold\n", encoding="utf-8")
+    print(f"hold：{'已存在，維持' if existed else '已建立'} {ecfg.hold_file}")
+
+
+def cmd_release(args):
+    from .settings import load
+    ecfg, _ = load()
+    try:
+        ecfg.hold_file.unlink()
+        print(f"release：已刪除 {ecfg.hold_file}")
+    except FileNotFoundError:
+        print(f"release：本來就沒有 {ecfg.hold_file}")
 
 
 def cmd_status(args):

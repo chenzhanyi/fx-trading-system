@@ -59,8 +59,8 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
     private let root = Bundle.main.object(forInfoDictionaryKey: "FXProjectRoot") as? String ?? ""
     // 服務列表一律照 system_manager 回報的 services 顯示（App 不自帶清單）；這裡只是佈局測試要求「生產快照必須有」的服務。
     // mt4-order-demo 只在 live_gateway.order_mt4.mode = headless 時由 system_manager 納管、才會出現，不列為必有。
-    private let ids = ["console", "bridge", "shadow", "relay-demo", "relay-office", "cot-poll", "cot-sync", "fxnext-live",
-                       "order-gateway"]
+    private let ids = ["console", "bridge", "shadow", "relay-demo", "relay-office", "edge-pull-office", "cot-poll", "cot-sync",
+                       "fxnext-live", "order-gateway"]
     private var statusItem: NSStatusItem!
     private var snapshot: Snapshot?
     private var operation: String?
@@ -373,6 +373,8 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
             impacts = action == .start ? "啟動 Demo02 行情轉接。" : action == .stop ? "停止 Demo02 行情轉接，Demo 行情會中斷。" : "重啟 Demo02 行情轉接，Demo 行情會短暫中斷。"
         case .service("relay-office"):
             impacts = action == .start ? "啟動 Real03 行情轉接。" : action == .stop ? "停止 Real03 行情轉接，Real 行情會中斷。" : "重啟 Real03 行情轉接，Real 行情會短暫中斷。"
+        case .service("edge-pull-office"):
+            impacts = action == .start ? "啟動 Real03 工作站回傳；與 Real03 行情轉接互斥，轉接運行中會拒絕啟動。" : action == .stop ? "停止 Real03 工作站回傳；工作站寄件匣照常累積，下次啟動從游標接著補拉，交易不受影響。" : "重啟 Real03 工作站回傳；重啟後從游標接著補拉。"
         case .service("cot-poll"):
             impacts = action == .start ? "啟動 CFTC 持倉報告自動輪詢。" : action == .stop ? "停止 CFTC 持倉報告自動輪詢。" : "重啟 CFTC 持倉報告自動輪詢。"
         case .service("cot-sync"):
@@ -684,7 +686,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
     }
     private func shortServiceName(_ service: Service) -> String {
         ["console":"控制台", "bridge":"MT4 接收端", "shadow":"影子賬本",
-         "relay-demo":"Demo02 行情轉接", "relay-office":"Real03 行情轉接",
+         "relay-demo":"Demo02 行情轉接", "relay-office":"Real03 行情轉接", "edge-pull-office":"Real03 工作站回傳",
          "cot-poll":"COT 持倉報告", "cot-sync":"COT 家裡同步", "fxnext-live":"fx-next 目標單",
          "order-gateway":"下單網關", "mt4-order-demo":"Demo 下單 MT4"][service.id] ?? menuText(service.name, limit: 16)
     }
@@ -1503,6 +1505,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
             Service(id: "shadow", name: "影子賬本", state: "stopped", detail: "未運行", pid: nil),
             Service(id: "relay-demo", name: "Demo SSH 行情轉接", state: "ready", detail: "連線正常", pid: 104),
             Service(id: "relay-office", name: "Office SSH 轉接", state: "uncertain", detail: "遠端待確認", pid: nil)
+            ,Service(id: "edge-pull-office", name: "Real03 工作站回傳", state: "waiting", detail: "工作站暫時連不上，交易不受影響", pid: 107)
             ,Service(id: "cot-poll", name: "COT 輪詢服務", state: "error", detail: "最近一次同步失敗", pid: nil)
             ,Service(id: "cot-sync", name: "COT 同步服務", state: "degraded", detail: "等待下一個排程", pid: nil)
             ,Service(id: "fxnext-live", name: "fx-next 目標持倉單（只記不送）", state: "running", detail: "進程存活", pid: 108)
