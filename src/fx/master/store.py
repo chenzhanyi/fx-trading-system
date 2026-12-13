@@ -11,6 +11,8 @@ import hashlib
 import json
 import math
 import os
+import threading
+from collections import OrderedDict
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -82,9 +84,16 @@ def normalize(frame: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+# 日檔讀取快取的上限（份）。影子／fx-next 每 5 秒對每條管線讀一次近幾天的日檔，
+# 休市時檔案完全不變，卻每次重新解析 parquet 並 normalize（實測佔推進耗時的大半）。
+READ_CACHE_FILES = 64
+
+
 class MasterStore:
     def __init__(self, root: Path):
         self.root = Path(root)
+        self._cache: OrderedDict[Path, tuple[tuple, pd.DataFrame]] = OrderedDict()
+        self._cache_lock = threading.Lock()
 
     def sym_dir(self, symbol: str) -> Path:
         return self.root / symbol
@@ -111,7 +120,24 @@ class MasterStore:
                 fcntl.flock(handle, fcntl.LOCK_UN)
 
     def _read_file(self, path: Path) -> pd.DataFrame:
-        return normalize(pd.read_parquet(path))
+        """按檔案簽名（裝置、inode、ctime、mtime、大小）快取 normalize 後的結果。
+
+        日檔只經 append 的「寫暫存檔再 os.replace」改變，換檔即換 inode，簽名必變。
+        回傳 .copy()：pandas 寫時複製下近乎零成本，呼叫方改動不會碰到快取。"""
+        st = path.stat()
+        signature = (st.st_dev, st.st_ino, st.st_ctime_ns, st.st_mtime_ns, st.st_size)
+        with self._cache_lock:
+            hit = self._cache.get(path)
+            if hit is not None and hit[0] == signature:
+                self._cache.move_to_end(path)
+                return hit[1].copy()
+        frame = normalize(pd.read_parquet(path))
+        with self._cache_lock:
+            self._cache[path] = (signature, frame)
+            self._cache.move_to_end(path)
+            while len(self._cache) > READ_CACHE_FILES:
+                self._cache.popitem(last=False)
+        return frame.copy()
 
     def read(self, symbol: str, start=None, end=None, *, kinds=("bar",)) -> pd.DataFrame:
         start = None if start is None else pd.Timestamp(start).tz_convert("UTC") if pd.Timestamp(start).tzinfo \

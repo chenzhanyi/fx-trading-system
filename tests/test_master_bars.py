@@ -619,3 +619,30 @@ def test_reader_catches_up_across_a_weekend(tmp_path, policy):
     live.read(REAL, SYM, start=minute(0), end=minute(1))
     status = env.builder.read_status(SYM)
     assert status["behind"] is False and status["checked_at"] == (front + pd.Timedelta(days=2, hours=2)).isoformat()
+
+
+def test_cached_reader_sees_appends_from_another_store_instance(tmp_path, policy):
+    """讀者（影子）與寫者（建造者）各持一個 MasterStore：讀檔快取不得讓讀者看到舊內容。"""
+    env = Env(tmp_path, policy)
+    reader = MasterStore(tmp_path / "master")
+    env.write(REAL, rows(range(-5, 40), recv=2))
+    env.advance(minute(10))
+    first = reader.read(SYM, kinds=None)
+    assert len(first) and reader.frontier(SYM)[0] == first["time"].iloc[-1]
+    first.loc[:, "bid_close"] = -1.0                     # 改動回傳值不得污染快取
+    again = reader.read(SYM, kinds=None)
+    assert (again["bid_close"] > 0).all()
+    env.advance(minute(30))
+    later = reader.read(SYM, kinds=None)
+    pd.testing.assert_frame_equal(later, MasterStore(tmp_path / "master").read(SYM, kinds=None))
+    assert len(later) > len(again) and reader.frontier(SYM)[0] == later["time"].iloc[-1]
+
+
+def test_master_read_cache_is_bounded(tmp_path, policy, monkeypatch):
+    from fx.master import store as store_mod
+    monkeypatch.setattr(store_mod, "READ_CACHE_FILES", 1)
+    env = Env(tmp_path, policy)
+    env.write(REAL, rows(range(-5, 5), recv=2))
+    env.advance(minute(5))
+    env.store.read(SYM, kinds=None)
+    assert len(env.store._cache) <= 1

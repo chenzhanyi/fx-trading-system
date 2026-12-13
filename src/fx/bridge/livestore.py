@@ -21,6 +21,8 @@ from __future__ import annotations
 import os
 import re
 import hashlib
+import threading
+from collections import OrderedDict
 from pathlib import Path
 
 import pandas as pd
@@ -124,9 +126,46 @@ def merge_counts(old: pd.DataFrame, new: pd.DataFrame) -> dict:
     return {"added": added, "replaced": replaced, "ignored": ignored}
 
 
+READ_CACHE_FILES = 32
+
+
 class LiveStore:
     def __init__(self, root: Path):
         self.root = Path(root)
+        self._cache: OrderedDict[Path, tuple[tuple, pd.DataFrame]] = OrderedDict()
+        self._cache_lock = threading.Lock()
+
+    def _read_part(self, f: Path, start, end, filters) -> pd.DataFrame:
+        """等同 ``pd.read_parquet(f, filters=filters)``，但按檔案簽名快取未過濾的全檔、在記憶體裡篩時間。
+
+        影子與主 K 線每 5 秒讀一次年歸檔與當日分片，休市時檔案完全不變。寫入一律經
+        atomic_write_parquet（換 inode），簽名必變。時間欄不是帶時區的 datetime 時退回原讀法。"""
+        st = f.stat()
+        signature = (st.st_dev, st.st_ino, st.st_ctime_ns, st.st_mtime_ns, st.st_size)
+        with self._cache_lock:
+            hit = self._cache.get(f)
+            if hit is not None and hit[0] == signature:
+                self._cache.move_to_end(f)
+                raw = hit[1]
+            else:
+                raw = None
+        if raw is None:
+            raw = pd.read_parquet(f)
+            with self._cache_lock:
+                self._cache[f] = (signature, raw)
+                self._cache.move_to_end(f)
+                while len(self._cache) > READ_CACHE_FILES:
+                    self._cache.popitem(last=False)
+        if not filters:
+            return raw.copy()
+        if "time" not in raw or not isinstance(raw["time"].dtype, pd.DatetimeTZDtype):
+            return pd.read_parquet(f, filters=filters)
+        mask = pd.Series(True, index=raw.index)
+        if start is not None:
+            mask &= raw["time"] >= start
+        if end is not None:
+            mask &= raw["time"] < end
+        return raw.loc[mask].reset_index(drop=True)
 
     def sym_dir(self, source: str, symbol: str) -> Path:
         if not SOURCE_RE.fullmatch(source or "") or not SYMBOL_RE.fullmatch(symbol or ""):
@@ -180,7 +219,7 @@ class LiveStore:
             if end is not None and day > end.strftime("%Y-%m-%d"):
                 continue
             try:
-                parts.append(pd.read_parquet(f, filters=filters or None))
+                parts.append(self._read_part(f, start, end, filters))
             except FileNotFoundError:
                 # 歸檔先更新年文件，再刪分片。
                 continue
@@ -189,7 +228,7 @@ class LiveStore:
             y = int(f.stem)
             if (start is not None and y < start.year) or (end is not None and y > end.year):
                 continue
-            archives.append(pd.read_parquet(f, filters=filters or None))
+            archives.append(self._read_part(f, start, end, filters))
         parts = [p for p in archives + parts if len(p)]
         if not parts:
             return empty_frame()
@@ -291,8 +330,16 @@ class LiveStore:
         return int(sum(len(pd.read_parquet(f, columns=["time_server"])) for f in d.glob("*.parquet")))
 
 
+_EMPTY_TEMPLATE: pd.DataFrame | None = None
+
+
 def empty_frame() -> pd.DataFrame:
-    return normalize(pd.DataFrame(columns=LIVE_COLS))
+    """空的實時 M1 表（欄位與型別齊全）。normalize 一張空表每次要約 8 毫秒，影子每輪要建上百次：
+    只建一次範本，之後回傳副本（呼叫方改動不影響範本）。"""
+    global _EMPTY_TEMPLATE
+    if _EMPTY_TEMPLATE is None:
+        _EMPTY_TEMPLATE = normalize(pd.DataFrame(columns=LIVE_COLS))
+    return _EMPTY_TEMPLATE.copy()
 
 
 __all__ = ["LiveStore", "LIVE_COLS", "dedup", "normalize", "source_id", "atomic_write_parquet", "empty_frame",
