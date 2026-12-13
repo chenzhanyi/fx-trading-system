@@ -89,6 +89,12 @@ def _never_touch_real_bridge_state(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _never_touch_real_master_bars(monkeypatch, tmp_path_factory):
+    """主 K 線：影子／fx-next 的讀者可能順手推進主 K 線；測試裡一律寫臨時目錄，不寫倉庫的 data/master。"""
+    monkeypatch.setenv("FX_MASTER_DIR", str(tmp_path_factory.mktemp("master")))
+
+
+@pytest.fixture(autouse=True)
 def _never_touch_real_live_targets(monkeypatch, tmp_path_factory):
     """目標持倉單（實盤並軌 P1）：測試裡一律寫臨時目錄，不寫倉庫的 data/live_targets。"""
     monkeypatch.setenv("FX_LIVE_TARGETS_DIR", str(tmp_path_factory.mktemp("live_targets")))

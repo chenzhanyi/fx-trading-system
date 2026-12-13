@@ -206,9 +206,14 @@ class MarketFeed:
         live_dir, state_file = paths_from_settings(settings, config.ROOT)
         symbols = config.symbols()
         delay = float(settings.get("bridge", {}).get("live_max_delay_s", 180))
-        return cls(ContinuousLiveStore(LiveStore(live_dir), symbols, load_routes()), symbols=symbols,
+        from ..master.adapters import wrap as wrap_master
+
+        raw_live = LiveStore(live_dir)
+        live, broker_empty = wrap_master(ContinuousLiveStore(raw_live, symbols, load_routes()),
+                                         BrokerEmpty(state_file), raw_live, symbols, settings=settings)
+        return cls(live, symbols=symbols,
                    history_dir=config.data_dir(), closures=load_closures((settings.get("shadow") or {}).get("closures", [])),
-                   broker_empty=BrokerEmpty(state_file), delay_s=delay)
+                   broker_empty=broker_empty, delay_s=delay)
 
     def history(self, symbol: str, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
         from ..data import store

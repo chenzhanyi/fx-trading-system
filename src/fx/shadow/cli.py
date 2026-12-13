@@ -446,6 +446,11 @@ def command(args):
             routes = load_routes()
             raw_live, symbols = LiveStore(live), config.symbols()
             live_store = ContinuousLiveStore(raw_live, symbols, routes)
+            # 主 K 線（config/master_bars.yaml）：serve 全為 false 時讀取逐字走舊路徑；
+            # build_in_readers 時順手推進主 K 線（只寫 data/master，不動帳本）。
+            from ..master.adapters import wrap as wrap_master
+            live_store, broker_empty = wrap_master(live_store, BrokerEmpty(state_file), raw_live, symbols,
+                                                   settings=settings)
             # Keep the historical two-symbol profile checks while gating/replaying
             # only protected symbols that are not served by failover.
             protected_non_failover = any(
@@ -455,7 +460,7 @@ def command(args):
             gap_gate = GapSpreadReleaseGate(raw_live, symbols) if protected_non_failover else None
             rc = _run(root, live_store, once=args.once, poll_seconds=args.poll_seconds,
                       closures=closures, delay_s=delay_s, hosts=load_hosts(settings),
-                      broker_empty=BrokerEmpty(state_file), routes=routes, gap_release_gate=gap_gate,
+                      broker_empty=broker_empty, routes=routes, gap_release_gate=gap_gate,
                       incremental_bars=incremental_bars,
                       incremental_bars_audit_every=incremental_bars_audit_every,
                       targets=TargetRecorder(targets_root(root, settings)))
