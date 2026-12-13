@@ -1515,7 +1515,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
         let digestServiceFixtures = firstServices.enumerated().map { index, service in
             let metadata: [(String, String, String)] = [("healthy", "正常", "green"), ("working", "運行中", "blue"),
                 ("neutral", "已停止", "gray"), ("healthy", "正常", "green"), ("warning", "待確認", "orange"),
-                ("error", "異常", "red"), ("warning", "需注意", "orange"), ("working", "運行中", "blue"),
+                ("warning", "等待中", "orange"), ("error", "異常", "red"), ("warning", "需注意", "orange"), ("working", "運行中", "blue"),
                 ("healthy", "正常", "green"), ("neutral", "已停止", "gray")]
             return DigestService(id: service.id, name: service.name, state: service.state,
                 status_level: metadata[index].0, status_label: metadata[index].1, status_color: metadata[index].2,
