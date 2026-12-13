@@ -1,0 +1,223 @@
+"""工作站本機收行情：假 EA POST → 本機 Receiver 落盤 → 寄件匣有記錄；v2 回 503；狀態埠格式；執行器起停。"""
+import http.client
+import json
+import threading
+import time
+
+import pytest
+
+from fx.bridge import httpd, protocol
+from fx.bridge.receiver import BridgeConfig
+from fx.data import config
+from fx.edge.outbox import Outbox, decode_body
+from fx.edge.runner import run
+from fx.edge.server import StatusServer, build_status, make_edge_server
+from fx.edge.settings import EdgeConfig, EdgeConfigError
+
+SYMS = {"EURUSD": config.symbol("EURUSD")}
+TOKEN = "edge-token-0123456789abcd"
+OFF = 7200
+NOW = 1765274400              # 2025-12-09 10:00 UTC（週二，交易時段內）
+STATUS_KEYS = {"schema", "version", "code_sha", "pid", "started_at", "now", "listen", "sources", "outbox",
+               "controller", "disk_free_mib", "warnings"}
+
+
+class Clock:
+    def __init__(self, t):
+        self.t = float(t)
+
+    def __call__(self):
+        return self.t
+
+
+def env(t):
+    return {"proto": 1, "ea": "1.0", "source": {"server": "FXCM-USDReal03", "company": "FXCM"},
+            "times": {"server": t + OFF, "gmt": t, "local": t + 28800}}
+
+
+def hello(t):
+    return {**env(t), "symbols": [{"sym": "EURUSD", "digits": 5, "point": 1e-05}], "backfill_days": 7}
+
+
+def heartbeat(t):
+    return {**env(t), "connected": True, "queue": 0, "dropped": 0,
+            "symbols": [{"sym": "EURUSD", "tick": t + OFF, "bid": 1.1, "spread": 9}]}
+
+
+def bars(t, n=3):
+    m0 = (t // 60) * 60 - 60 * n
+    bs = [{"t": m0 + 60 * i + OFF, "o": 1.1, "h": 1.1002, "l": 1.0999, "c": 1.1001, "v": 10, "bf": 0, "off": OFF,
+           "sp": {"c": 8, "max": 12, "avg": 9.0, "n": 60}} for i in range(n)]
+    return {**env(t), "sym": "EURUSD", "digits": 5, "point": 1e-05, "spread_now": 9,
+            "range": {"from": bs[0]["t"], "to": bs[-1]["t"]}, "bars": bs}
+
+
+def post(port, path, obj, headers=None, token=TOKEN):
+    body = obj if isinstance(obj, bytes) else json.dumps(obj).encode()
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    h = {"Content-Type": "application/json", **({protocol.TOKEN_HEADER: token} if token else {}), **(headers or {})}
+    c.request("POST", path, body=body, headers=h)
+    r = c.getresponse()
+    data = r.read()
+    c.close()
+    return r.status, json.loads(data), body
+
+
+def get(port, path):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    c.request("GET", path)
+    r = c.getresponse()
+    data = r.read()
+    c.close()
+    return r.status, json.loads(data)
+
+
+@pytest.fixture
+def edge(tmp_path):
+    ob = Outbox(tmp_path / "outbox", writer=True, now=Clock(NOW))
+    cfg = BridgeConfig(symbol_map={"EURUSD": "EURUSD"}, token=TOKEN, history_check=False)
+    srv = make_edge_server(cfg, SYMS, tmp_path / "live", tmp_path / "state" / "bridge.json", ob, port=0,
+                           now=Clock(NOW))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield srv, ob
+    srv.shutdown()
+    srv.server_close()
+    ob.close()
+
+
+def test_fake_ea_to_local_receiver_to_outbox(edge):
+    srv, ob = edge
+    port = srv.server_address[1]
+    assert srv.server_address[0] == "127.0.0.1"
+    sent = []
+    for path, obj in (("/bridge/v1/hello", hello(NOW)), ("/bridge/v1/bars", bars(NOW)),
+                      ("/bridge/v1/heartbeat", heartbeat(NOW))):
+        st, out, body = post(port, path, obj)
+        assert st == 200 and out["ok"], out
+        sent.append((path, body))
+    # 回補協商在本機完成：hello 的回應就是本機 Receiver 的回應
+    stored = srv.receiver.store.read("fxcm-usdreal03", "EURUSD")
+    assert len(stored) == 3 and not stored["backfill"].any()
+    recs = ob.read(1, 10)
+    assert [(r["kind"], r["path"]) for r in recs] == [("hello", "/bridge/v1/hello"), ("bars", "/bridge/v1/bars"),
+                                                      ("heartbeat", "/bridge/v1/heartbeat")]
+    assert [decode_body(r) for r in recs] == [b for _, b in sent]           # 原始請求體原樣保存
+    assert all(r["at"].startswith("2025-12-09T10:00:00") for r in recs)    # 本機接收時刻
+
+
+def test_rejected_requests_are_not_appended(edge):
+    srv, ob = edge
+    port = srv.server_address[1]
+    assert post(port, "/bridge/v1/heartbeat", heartbeat(NOW), token="wrong-token-xxxxxxxxxx")[0] == 401
+    assert post(port, "/bridge/v1/heartbeat", heartbeat(NOW), {"Origin": "http://x"})[0] == 403
+    assert post(port, "/bridge/v1/heartbeat", b'{"proto":1')[0] == 400
+    bad = heartbeat(NOW)
+    bad["source"]["server"] = ""
+    assert post(port, "/bridge/v1/heartbeat", bad)[0] == 400
+    st, out, _ = post(port, "/bridge/v1/heartbeat", heartbeat(NOW - 60),
+                      {httpd.RECEIVED_AT_HEADER: "2025-12-09T09:59:00+00:00"})
+    assert st == 400 and "不接受" in out["error"]                         # 工作站本機不接受時間覆寫
+    assert post(port, "/bridge/v1/other", heartbeat(NOW))[0] == 404
+    assert ob.last_seq == 0 and ob.read(1, 10) == []
+
+
+def test_v2_paths_return_503(edge):
+    srv, ob = edge
+    port = srv.server_address[1]
+    for path in ("/bridge/v2/commands", "/bridge/v2/results", "/bridge/v2/book"):
+        st, out, _ = post(port, path, {"proto": 2})
+        assert st == 503 and out == {"ok": False, "error": "本機下單尚未啟用"}
+    assert post(port, "/bridge/v2/commands", {"proto": 2}, token="wrong-token-xxxxxxxxxx")[0] == 401
+    assert ob.last_seq == 0
+
+
+def test_outbox_failure_answers_503_so_ea_resends(edge):
+    srv, ob = edge
+    ob.broken = "測試：鏈損壞"
+    st, out, _ = post(srv.server_address[1], "/bridge/v1/heartbeat", heartbeat(NOW))
+    assert st == 503 and "寄件匣" in out["error"]
+    assert srv.outbox_errors == 1
+
+
+def test_status_json_shape_and_no_secrets(edge, tmp_path):
+    srv, ob = edge
+    port = srv.server_address[1]
+    post(port, "/bridge/v1/hello", hello(NOW))
+    post(port, "/bridge/v1/bars", bars(NOW))
+    ob.ack(1)
+
+    def provider():
+        return build_status(started_at=NOW - 100, now=NOW, listen={"mt4": f"127.0.0.1:{port}", "status": "x"},
+                            rec=srv.receiver, outbox=ob, disk_root=tmp_path, edge_srv=srv)
+    ss = StatusServer(("127.0.0.1", 0), provider)
+    threading.Thread(target=ss.serve_forever, daemon=True).start()
+    try:
+        st, d = get(ss.server_address[1], "/edge/v1/status")
+        assert st == 200 and set(d) == STATUS_KEYS
+        assert d["schema"] == 1 and d["listen"]["mt4"] == f"127.0.0.1:{port}"
+        assert d["outbox"] == {"last_seq": 2, "last_at": d["outbox"]["last_at"], "segments": 1,
+                               "bytes": d["outbox"]["bytes"], "unacked": 1}
+        assert d["outbox"]["bytes"] > 0 and d["controller"]["acked_seq"] == 1
+        assert d["controller"]["last_contact"]
+        src = d["sources"][0]
+        assert set(src) == {"source", "server", "last_seen", "last_bars", "symbols"}
+        assert src["source"] == "fxcm-usdreal03" and src["server"] == "FXCM-USDReal03"
+        assert src["symbols"][0]["symbol"] == "EURUSD" and src["symbols"][0]["last_bar"]
+        assert set(src["symbols"][0]) == {"symbol", "last_bar", "gaps_open"}
+        assert isinstance(d["warnings"], list) and isinstance(d["disk_free_mib"], int)
+        assert TOKEN not in json.dumps(d, ensure_ascii=False)
+        assert get(ss.server_address[1], "/other")[0] == 404
+    finally:
+        ss.shutdown()
+        ss.server_close()
+
+
+def test_settings_only_loopback_and_local_override(tmp_path, monkeypatch):
+    with pytest.raises(EdgeConfigError):
+        EdgeConfig.from_settings({"edge": {"bind": "0.0.0.0"}}, tmp_path)
+    with pytest.raises(EdgeConfigError):
+        EdgeConfig.from_settings({"edge": {"bind": "192.168.1.5"}}, tmp_path)
+    from fx.edge.settings import merged_settings
+    ov = tmp_path / "edge.local.yaml"
+    ov.write_text("edge:\n  mt4_port: 8080\nbridge:\n  symbol_map: {EURUSD.m: EURUSD}\n", encoding="utf-8")
+    monkeypatch.setenv("FX_EDGE_CONFIG", str(ov))
+    st = merged_settings({"edge": {"mt4_port": 80, "retention_days": 9}, "bridge": {"port": 8790}}, tmp_path)
+    assert st["edge"] == {"mt4_port": 8080, "retention_days": 9}
+    assert st["bridge"] == {"port": 8790, "symbol_map": {"EURUSD.m": "EURUSD"}}
+    monkeypatch.setenv("FX_EDGE_ROOT", str(tmp_path / "wsroot"))
+    c = EdgeConfig.from_settings(st, tmp_path)
+    assert c.root == tmp_path / "wsroot" and c.outbox_dir == tmp_path / "wsroot" / "outbox"
+
+
+def test_runner_single_instance_status_file_and_clean_stop(tmp_path, monkeypatch):
+    monkeypatch.setenv("FX_BRIDGE_TOKEN", TOKEN)
+    ecfg = EdgeConfig(root=tmp_path / "ws", mt4_port=0, status_port=0, status_every_s=0.1, periodic_every_s=0.2)
+    st = {"bridge": {"symbol_map": {"EURUSD": "EURUSD"}}}
+    stop = threading.Event()
+    ready = {}
+    t = threading.Thread(target=lambda: ready.setdefault("rc", run(
+        ecfg, st, symbols=SYMS, project_root=tmp_path, stop=stop,
+        on_ready=lambda e, s: ready.update(mt4=e.server_address[1], status=s.server_address[1]))), daemon=True)
+    t.start()
+    deadline = time.time() + 10
+    while "status" not in ready and time.time() < deadline:
+        time.sleep(0.02)
+    assert "status" in ready
+    try:
+        assert run(ecfg, st, symbols=SYMS, project_root=tmp_path, stop=threading.Event()) == 3   # 單實例
+        st_code, out, _ = post(ready["mt4"], "/bridge/v1/hello", hello(int(time.time())))
+        assert st_code == 200 and out["ok"]
+        sc, d = get(ready["status"], "/edge/v1/status")
+        assert sc == 200 and set(d) == STATUS_KEYS and d["outbox"]["last_seq"] == 1
+        while not ecfg.status_file.exists() and time.time() < deadline:
+            time.sleep(0.05)
+        f = json.loads(ecfg.status_file.read_text(encoding="utf-8"))
+        assert set(f) == STATUS_KEYS
+        assert TOKEN not in ecfg.status_file.read_text(encoding="utf-8")
+    finally:
+        stop.set()
+        t.join(10)
+    assert ready.get("rc") == 0
+    ob = Outbox(ecfg.outbox_dir, writer=True)                # 寫者鎖已釋放
+    assert ob.last_seq == 1
+    ob.close()

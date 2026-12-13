@@ -1,0 +1,213 @@
+"""工作站本機收行情（MT4 → 127.0.0.1:80）＋ 狀態埠（127.0.0.1:8795 GET /edge/v1/status）。
+
+收行情完全沿用 bridge.httpd.Handler 的檢查（來源、路徑、Origin、分塊、Content-Type、長度、令牌），
+只換兩處：
+- 路徑表多了 v2 三條：本階段一律回 503「本機下單尚未啟用」（檢查照樣先過）。
+- 分派：交給工作站本機的 Receiver（回補協商在本機完成，回應原樣回給 EA）；回 200 的請求
+  在同一把 Receiver 鎖裡追加進寄件匣（順序與本機處理順序一致），追加成功才把 200 回給 EA。
+  追加失敗 ⟹ 回 503 讓 EA 重送（本機 Receiver 的落盤按時間去重，重送無害）。
+不接受 X-FX-Edge-Received-At（那是 Mac 接收端給補送用的）。
+"""
+from __future__ import annotations
+
+import ipaddress
+import json
+import os
+import shutil
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from ..bridge import protocol, protocol_v2
+from ..bridge.httpd import BridgeServer, Handler
+from ..bridge.receiver import BridgeConfig, Receiver
+from . import EDGE_VERSION
+from .outbox import Outbox, OutboxError, iso, parse_iso
+
+V2_DISABLED = {"ok": False, "error": "本機下單尚未啟用"}
+STATUS_PATH = "/edge/v1/status"
+STATUS_SCHEMA = 1
+
+
+class EdgeHandler(Handler):
+    PATHS = {**protocol.PATHS, **protocol_v2.PATHS}
+    ALLOW_RECEIVED_AT = False
+    server: "EdgeServer"
+
+    def _dispatch(self, body: bytes, ip: str, now_override):
+        if self.path in protocol_v2.PATHS:
+            return 503, dict(V2_DISABLED)
+        rec = self.server.receiver
+        with rec.lock:
+            at = rec.now()
+            status, out = rec.handle(self.path, body, ip)
+            if status == 200:
+                try:
+                    self.server.outbox.append(protocol.PATHS[self.path], self.path, body, at)
+                except (OutboxError, OSError) as e:
+                    self.server.outbox_errors += 1
+                    self.server.last_outbox_error = f"{type(e).__name__}: {e}"
+                    sys.stderr.write(f"寄件匣追加失敗：{e}\n")
+                    return 503, {"ok": False, "error": "寄件匣寫入失敗，請稍後重送"}
+            self.server.last_ea_at = at
+            return status, out
+
+
+class EdgeServer(BridgeServer):
+    def __init__(self, addr, receiver: Receiver, cfg: BridgeConfig, outbox: Outbox):
+        self.outbox = outbox
+        self.outbox_errors = 0
+        self.last_outbox_error: str | None = None
+        self.last_ea_at: float | None = None
+        ThreadingHTTPServer.__init__(self, addr, EdgeHandler)
+        self.receiver = receiver
+        self.cfg = cfg
+        self._stop = threading.Event()
+
+
+def _check_loopback(bind: str):
+    if not ipaddress.ip_address(bind).is_loopback:
+        raise ValueError(f"只許綁回環地址，收到 {bind!r}")
+
+
+def make_edge_server(bcfg: BridgeConfig, symbols: dict, live_dir: Path, state_path: Path, outbox: Outbox, *,
+                     bind: str = "127.0.0.1", port: int = 80, now=None, hist_data_dir=None) -> EdgeServer:
+    _check_loopback(bind)
+    kw = {} if now is None else {"now": now}
+    rec = Receiver(bcfg, symbols, live_dir, state_path, hist_data_dir=hist_data_dir, **kw)
+    try:
+        srv = EdgeServer((bind, port), rec, bcfg, outbox)
+    except Exception:
+        rec.close()
+        raise
+    rec.state["listen"] = f"http://{bind}:{srv.server_address[1]}"
+    rec.write_state(force=True)
+    return srv
+
+
+# ── 狀態 ─────────────────────────────────────────────────
+_CODE_SHA: str | None = None
+
+
+def code_sha() -> str:
+    """fx 套件全部 .py 的內容雜湊（前 12 位）：工作站上沒有 git，用它核對部署的是哪一版。"""
+    global _CODE_SHA
+    if _CODE_SHA is None:
+        import hashlib
+        pkg = Path(__file__).resolve().parents[1]
+        h = hashlib.sha256()
+        for p in sorted(pkg.rglob("*.py")):
+            if "__pycache__" in p.parts:
+                continue
+            h.update(p.relative_to(pkg).as_posix().encode("utf-8") + b"\0")
+            h.update(p.read_bytes() + b"\0")
+        _CODE_SHA = h.hexdigest()[:12]
+    return _CODE_SHA
+
+
+def _sources(rec: Receiver) -> list[dict]:
+    out = []
+    with rec.lock:
+        for sid, s in sorted((rec.state.get("sources") or {}).items()):
+            syms = []
+            for sym, ss in sorted((s.get("symbols") or {}).items()):
+                gaps = ss.get("gaps") or {}
+                syms.append({"symbol": sym, "last_bar": ss.get("last_bar"),
+                             "gaps_open": sum(1 for g in gaps.values() if g.get("status") == "open")})
+            out.append({"source": sid, "server": s.get("server"), "last_seen": s.get("last_seen"),
+                        "last_bars": s.get("last_bars"), "symbols": syms})
+    return out
+
+
+def build_status(*, started_at: float, now: float, listen: dict, rec: Receiver, outbox: Outbox,
+                 disk_root: Path, edge_srv: EdgeServer | None = None, disk_warn_mib: int = 1024,
+                 controller_warn_s: int = 900, extra_warnings: list[str] | None = None) -> dict:
+    """面板讀的狀態 JSON（格式固定；不得含令牌等秘密）。"""
+    ob = outbox.stats()
+    ack = outbox.acked()
+    try:
+        free = shutil.disk_usage(disk_root).free // (1024 * 1024)
+    except OSError:
+        free = 0
+    sources = _sources(rec)
+    warns = list(extra_warnings or [])
+    if outbox.broken:
+        warns.append(f"寄件匣雜湊鏈損壞，已停止追加：{outbox.broken}")
+    overdue = outbox.overdue_unacked()
+    if overdue:
+        warns.append(f"有 {len(overdue)} 個超過保留天數的寄件匣分段尚未被 Mac 確認，暫不刪除（最舊 {overdue[0]}）")
+    if edge_srv is not None and edge_srv.last_outbox_error:
+        warns.append(f"寄件匣寫入失敗過 {edge_srv.outbox_errors} 次（最近：{edge_srv.last_outbox_error}）")
+    if disk_warn_mib and free < disk_warn_mib:
+        warns.append(f"磁碟剩餘空間不足 {disk_warn_mib} MiB（剩 {free} MiB）")
+    if not sources:
+        warns.append("尚未收到 MT4 的任何行情（EA 沒連上本機）")
+    else:
+        stale = 3 * int(rec.cfg.heartbeat_s)
+        for s in sources:
+            try:
+                age = now - parse_iso(s["last_seen"]) if s["last_seen"] else None
+            except ValueError:
+                age = None
+            if age is None or age > stale:
+                warns.append(f"來源 {s['source']} 超過 {stale} 秒沒有聯繫")
+    lc = ack.get("last_contact")
+    if lc is None:
+        if ob["last_seq"]:
+            warns.append("Mac 尚未拉取過寄件匣")
+    else:
+        try:
+            if now - parse_iso(lc) > controller_warn_s:
+                warns.append(f"Mac 已超過 {controller_warn_s // 60} 分鐘沒有拉取（寄件匣照常累積）")
+        except ValueError:
+            pass
+    return {"schema": STATUS_SCHEMA, "version": EDGE_VERSION, "code_sha": code_sha(), "pid": os.getpid(),
+            "started_at": iso(started_at), "now": iso(now), "listen": dict(listen),
+            "sources": sources, "outbox": ob,
+            "controller": {"acked_seq": ack["acked_seq"], "last_contact": lc},
+            "disk_free_mib": int(free), "warnings": warns}
+
+
+class StatusServer(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 8
+
+    def __init__(self, addr, provider):
+        _check_loopback(addr[0])
+        self.provider = provider
+        super().__init__(addr, StatusHandler)
+
+
+class StatusHandler(BaseHTTPRequestHandler):
+    server: StatusServer
+    protocol_version = "HTTP/1.1"
+    timeout = 10
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _send(self, status: int, obj: dict):
+        body = json.dumps(obj, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path != STATUS_PATH or self.headers.get("Origin"):
+            self.close_connection = True
+            return self._send(404, {"ok": False, "error": "沒有這個路徑"})
+        try:
+            self._send(200, self.server.provider())
+        except Exception as e:                  # noqa: BLE001
+            sys.stderr.write(f"狀態產生失敗：{type(e).__name__}: {e}\n")
+            self._send(500, {"ok": False, "error": "狀態產生失敗"})
+
+    def do_POST(self):
+        self.close_connection = True
+        self._send(405, {"ok": False, "error": "只接受 GET"})
+
+    do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_POST

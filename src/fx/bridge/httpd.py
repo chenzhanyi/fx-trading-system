@@ -14,10 +14,12 @@ from __future__ import annotations
 import hmac
 import ipaddress
 import json
+import math
 import os
 import signal
 import sys
 import threading
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -25,6 +27,9 @@ from . import protocol
 from .receiver import BridgeConfig, Receiver
 
 MIN_TOKEN_LEN = 16
+# 工作站寄件匣補送時帶的原始接收時刻（UTC ISO）。只在回環來源＋令牌正確時採用；見 Handler._received_at。
+RECEIVED_AT_HEADER = "X-FX-Edge-Received-At"
+RECEIVED_AT_MAX_AHEAD_S = 5
 RESERVED_PORTS = {8770: "留給別的服務", 8801: "分析平台默認端口"}
 
 
@@ -123,6 +128,8 @@ class Handler(BaseHTTPRequestHandler):
     server: BridgeServer
     protocol_version = "HTTP/1.1"
     timeout = 15
+    PATHS = protocol.PATHS              # 子類（fx.edge.server）可擴充路徑表
+    ALLOW_RECEIVED_AT = True            # 子類可關掉時間覆寫（工作站本機收 EA 不接受）
 
     def log_message(self, fmt, *args):         # 拒收另有記錄，終端不刷屏
         pass
@@ -157,7 +164,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if not ip_allowed(ip, cfg.allow_ips):
                 return self._deny(403, f"來源地址 {ip} 不在允許列表")
-            if self.path not in protocol.PATHS:
+            if self.path not in self.PATHS:
                 return self._deny(404, "沒有這個路徑", record=False)
             if self.headers.get("Origin"):
                 return self._deny(403, "不接受瀏覽器發來的請求")
@@ -178,10 +185,15 @@ class Handler(BaseHTTPRequestHandler):
                 got = (self.headers.get(protocol.TOKEN_HEADER) or "").encode("utf-8")
                 if not hmac.compare_digest(got, cfg.token.encode("utf-8")):
                     return self._deny(401, "令牌不對")
+            now_override = None
+            if self.headers.get(RECEIVED_AT_HEADER) is not None:
+                now_override, why = self._received_at(ip)
+                if why:
+                    return self._deny(400, why)
             body = self.rfile.read(n)
             if len(body) != n:
                 return self._deny(400, "請求體不完整")
-            status, out = self.server.receiver.handle(self.path, body, ip)
+            status, out = self._dispatch(body, ip, now_override)
             self._send(status, out)
         except (BrokenPipeError, ConnectionResetError, TimeoutError):
             self.close_connection = True
@@ -191,6 +203,38 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(500, {"ok": False, "error": "接收端內部錯誤"})
             except OSError:
                 pass
+
+
+    def _received_at(self, ip: str) -> tuple[float | None, str | None]:
+        """X-FX-Edge-Received-At 的三條守衛：來源是回環、配置了令牌且已核對正確（走到這裡令牌已過）、
+        值是帶時區的 ISO 且不晚於本機時鐘 + 5 秒。任一條不過 ⟹ (None, 拒收原因)。"""
+        cfg = self.server.cfg
+        if not self.ALLOW_RECEIVED_AT:
+            return None, "這個服務不接受接收時刻覆寫"
+        try:
+            loop = ipaddress.ip_address(ip).is_loopback
+        except ValueError:
+            loop = False
+        if not loop:
+            return None, "接收時刻覆寫只接受本機回環來源"
+        if not cfg.token:
+            return None, "接收時刻覆寫需要配置共享令牌"
+        raw = self.headers.get(RECEIVED_AT_HEADER) or ""
+        try:
+            d = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+            if d.tzinfo is None:
+                raise ValueError
+            t = d.timestamp()
+        except (ValueError, OverflowError):
+            return None, "接收時刻覆寫的格式不對（要帶時區的 ISO 時刻）"
+        if not math.isfinite(t) or t > self.server.receiver.now() + RECEIVED_AT_MAX_AHEAD_S:
+            return None, "接收時刻覆寫晚於本機時鐘"
+        return t, None
+
+    def _dispatch(self, body: bytes, ip: str, now_override: float | None) -> tuple[int, dict]:
+        if now_override is None:
+            return self.server.receiver.handle(self.path, body, ip)
+        return self.server.receiver.handle(self.path, body, ip, now_override=now_override)
 
 
 def bind_loopback(srv: BridgeServer) -> BridgeServer | None:

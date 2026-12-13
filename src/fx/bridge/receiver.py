@@ -90,6 +90,7 @@ class Receiver:
         self._win: dict = {}
         self._hist_cache: dict = {}
         self._last_write = 0.0
+        self._replaying = False          # 正在以 now_override 處理補送請求
         self.store.clean_tmp()
         st = self._load_state()
         self.state = {
@@ -153,7 +154,25 @@ class Receiver:
         self.write_state()
 
     # ── 入口 ─────────────────────────────────────────────
-    def handle(self, path: str, body: bytes, ip: str = "") -> tuple[int, dict]:
+    def handle(self, path: str, body: bytes, ip: str = "", now_override: float | None = None) -> tuple[int, dict]:
+        """now_override：補送的請求（工作站寄件匣轉來）以工作站的原始接收時刻計算。
+        不給時與原行為逐位元相同；給了就在鎖內暫時把時鐘換成那個時刻，處理完再換回並按真時鐘寫狀態。"""
+        if now_override is None:
+            return self._handle(path, body, ip)
+        t = float(now_override)
+        with self.lock:
+            real = self.now
+            self.now = lambda: t
+            self._replaying = True
+            try:
+                out = self._handle(path, body, ip)
+            finally:
+                self.now = real
+                self._replaying = False
+            self.write_state()
+            return out
+
+    def _handle(self, path: str, body: bytes, ip: str = "") -> tuple[int, dict]:
         kind = protocol.PATHS.get(path)
         if kind is None:
             return 404, {"ok": False, "error": "沒有這個路徑"}
@@ -265,8 +284,10 @@ class Receiver:
         # authenticated heartbeat is already under Receiver.lock.  It merely
         # requeues existing eligible gaps; the normal `need` response remains
         # the only path by which the EA is asked to send bars.
-        from ..operations.bridge_reconcile import consume_pending
-        consume_pending(self, only_source=src)
+        # 補送的舊心跳不消費操作員意圖：回應不會到 EA，且以舊時刻判讀會把新請求誤判成「來自未來」
+        if not self._replaying:
+            from ..operations.bridge_reconcile import consume_pending
+            consume_pending(self, only_source=src)
         h = self._hist(src)
         off = h.current if h.current is not None else r
         need = {}

@@ -626,6 +626,8 @@ def main(argv=None):
     add_risk_args(sub.add_parser("risk", help="組合模擬帳戶：限額、狀態與重放對照"))
     from .live.cli import add_args as add_live_args
     add_live_args(sub.add_parser("live", help="實盤並軌（只記不送）：fx live fxnext run|status"))
+    from .edge.cli import add_args as add_edge_args
+    add_edge_args(sub.add_parser("edge", help="工作站自治執行器（E1）：run | status | outbox follow/verify | pull"))
     from .master.cli import add_args as add_master_args
     add_master_args(sub.add_parser("master", help="主 K 線：所有來源合併的不可變 M1（build|status|verify|compare|shadow-parity）"))
     se = sub.add_parser("selector", help="選策略研究（唯讀）：穩定度優先排序與前向檢驗")

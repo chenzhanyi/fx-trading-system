@@ -1,0 +1,134 @@
+"""`fx edge run`：工作站執行器主程式（E1：只收行情、存寄件匣；不下單）。
+
+- 單實例：<root>/run/edge.lock 檔案鎖（旁檔 edge.lock.pid 記 PID）；拿不到就退出。
+- 起兩個伺服器：MT4 收行情（預設 127.0.0.1:80）與狀態埠（預設 127.0.0.1:8795）。
+- 背景：每 periodic_every_s 秒跑 Receiver.periodic() 與寄件匣保留清理；每 status_every_s 秒寫狀態檔。
+- 收 SIGTERM / SIGINT（Windows 另有 SIGBREAK = CTRL_BREAK_EVENT）⟹ 乾淨退出。
+"""
+from __future__ import annotations
+
+import os
+import signal
+import sys
+import threading
+import time
+from pathlib import Path
+
+from .filelock import FileLock, LockHeld
+from .outbox import Outbox, OutboxError, atomic_write_json
+from .server import StatusServer, build_status, make_edge_server
+from .settings import EdgeConfig
+
+
+def _install_signals(stop: threading.Event) -> dict:
+    if threading.current_thread() is not threading.main_thread():
+        return {}
+    old = {}
+
+    def handler(*_):
+        stop.set()
+    for name in ("SIGTERM", "SIGINT", "SIGBREAK"):
+        sig = getattr(signal, name, None)
+        if sig is not None:
+            try:
+                old[sig] = signal.signal(sig, handler)
+            except (OSError, ValueError):
+                pass
+    return old
+
+
+def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root: Path | None = None,
+        stop: threading.Event | None = None, now=time.time, on_ready=None) -> int:
+    """回傳碼：0 正常停止，3 已有實例在跑，4 設定錯誤。"""
+    from ..bridge.httpd import ConfigError, load_token
+    from ..bridge.receiver import BridgeConfig
+    from ..data import config
+    project_root = Path(project_root) if project_root is not None else config.ROOT
+    stop = stop or threading.Event()
+    ecfg.root.mkdir(parents=True, exist_ok=True)
+    lock = FileLock(ecfg.lock_file)
+    try:
+        lock.acquire(note=str(os.getpid()))
+    except LockHeld:
+        sys.stderr.write(f"執行器已在跑（{ecfg.lock_file}）\n")
+        return 3
+    old_sigs: dict = {}
+    edge_srv = status_srv = outbox = None
+    threads: list = []          # 已在 serve_forever 的伺服器
+    try:
+        bst = dict(st.get("bridge") or {})
+        if ecfg.token_file:
+            bst["token_file"] = ecfg.token_file
+        try:
+            token = load_token(bst, project_root)
+        except ConfigError as e:
+            sys.stderr.write(f"執行器沒有啟動：{e}\n")
+            return 4
+        bcfg = BridgeConfig.from_settings(bst, token=token)
+        bcfg.bind, bcfg.port, bcfg.history_check = ecfg.bind, ecfg.mt4_port, False
+        if not bcfg.symbol_map:
+            sys.stderr.write("執行器沒有啟動：bridge.symbol_map 是空的\n")
+            return 4
+        outbox = Outbox(ecfg.outbox_dir, writer=True, retention_days=ecfg.retention_days, now=now)
+        edge_srv = make_edge_server(bcfg, symbols if symbols is not None else config.symbols(), ecfg.live_dir,
+                                    ecfg.bridge_state, outbox, bind=ecfg.bind, port=ecfg.mt4_port, now=now)
+        status_srv = StatusServer((ecfg.bind, ecfg.status_port), lambda: status())
+        started = now()
+        listen = {"mt4": f"{ecfg.bind}:{edge_srv.server_address[1]}",
+                  "status": f"{ecfg.bind}:{status_srv.server_address[1]}"}
+        notes: list[str] = []
+
+        def status() -> dict:
+            return build_status(started_at=started, now=now(), listen=listen, rec=edge_srv.receiver,
+                                outbox=outbox, disk_root=ecfg.root, edge_srv=edge_srv,
+                                disk_warn_mib=ecfg.disk_warn_mib, controller_warn_s=ecfg.controller_warn_s,
+                                extra_warnings=list(notes))
+
+        for name, srv in (("edge-mt4", edge_srv), ("edge-status", status_srv)):
+            t = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.5}, name=name, daemon=True)
+            t.start()
+            threads.append(srv)
+        old_sigs = _install_signals(stop)
+        print(f"工作站執行器已啟動：MT4 → {listen['mt4']}；狀態 → http://{listen['status']}/edge/v1/status；"
+              f"根目錄 {ecfg.root}" + ("；令牌已配置" if token else "；未配置令牌（只限本機）"), flush=True)
+        if on_ready:
+            on_ready(edge_srv, status_srv)
+        last_periodic = last_status = 0.0
+        while not stop.wait(0.1):
+            t = time.monotonic()
+            if t - last_periodic >= ecfg.periodic_every_s:
+                last_periodic = t
+                try:
+                    edge_srv.receiver.periodic()
+                except Exception as e:          # noqa: BLE001 - 後台工作不許讓主程式死
+                    sys.stderr.write(f"接收端定期工作出錯：{type(e).__name__}: {e}\n")
+                try:
+                    res = outbox.prune()
+                    notes[:] = [f"已刪除過期且已確認的寄件匣分段 {', '.join(res['deleted'])}"] if res["deleted"] else []
+                except (OutboxError, OSError) as e:
+                    notes[:] = [f"寄件匣清理失敗：{e}"]
+            if t - last_status >= ecfg.status_every_s:
+                last_status = t
+                try:
+                    atomic_write_json(ecfg.status_file, status())
+                except OSError as e:
+                    sys.stderr.write(f"寫狀態檔失敗：{e}\n")
+        return 0
+    finally:
+        for srv in (edge_srv, status_srv):
+            if srv is not None:
+                if srv in threads:               # 只對已在 serve_forever 的呼叫 shutdown，否則會一直等
+                    srv.shutdown()
+                srv.server_close()
+        if edge_srv is not None:
+            edge_srv.stop()
+            edge_srv.receiver.close()
+        for sig, h in old_sigs.items():
+            try:
+                signal.signal(sig, h)
+            except (OSError, ValueError):
+                pass
+        if outbox is not None:
+            outbox.close()
+        lock.release()
+        print("工作站執行器已停止。", flush=True)

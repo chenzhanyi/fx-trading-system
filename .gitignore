@@ -19,3 +19,7 @@ __pycache__/
 /strategies/*/抽查/*.npz
 # 新規則單取代舊實現時，舊抽查目錄整體封存到 .versions/superseded/ 下；同樣不收 npz 附件。
 /strategies/*/.versions/superseded/*/抽查/*.npz
+
+# 工作站執行器（fx edge）：本機根目錄與本機覆寫檔不入庫
+/.edge/
+/config/edge.local.yaml
