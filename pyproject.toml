@@ -5,7 +5,7 @@ requires-python = ">=3.10"
 dependencies = ["pandas", "pyarrow", "requests", "pyyaml"]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+dev = ["pytest", "pytest-xdist"]
 
 [project.scripts]
 fx = "fx.cli:main"
