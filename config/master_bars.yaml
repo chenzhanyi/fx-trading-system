@@ -37,6 +37,6 @@ source_digits:            # 報價精度（MT4 digits）；不符 ⟹ 當根拒�
 # ── 下游切換（運行設定，不進政策指紋）──
 serve_as_source: fxcm-usdreal03   # 管道登記的來源 ID；讀這個來源的服務中品種 ⟹ 回傳主 K 線
 serve:                            # 改 true 前先跑 fx master compare / shadow-parity，並經用戶同意
-  EURUSD: false
+  EURUSD: true    # 2026-12-13 用戶同意先切 EURUSD
   XAUUSD: false
-build_in_readers: true            # 影子／fx-next 讀行情時順手推進主 K 線（有鎖；落後超過 1 天不在讀者裡補）
+build_in_readers: true            # 影子／fx-next 讀行情時順手推進主 K 線（有鎖；落後超過 4 天不在讀者裡補）

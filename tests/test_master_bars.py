@@ -604,3 +604,18 @@ def test_three_way_disagreement_waits_grace_then_takes_priority(tmp_path, policy
     row = env.master().loc[minute(0)]
     assert row["source"] == REAL and "sources_disagree" in flags(row)
     assert row["master_decided_at"] == minute(1) + pd.Timedelta(seconds=120)
+
+
+def test_reader_catches_up_across_a_weekend(tmp_path, policy):
+    """週五收盤 → 週日開盤超過 2 天：讀者仍要自己把主 K 線推過週末，否則服務中的品種開盤後停住。"""
+    env = Env(tmp_path, policy)
+    env.write(REAL, rows(range(-5, 3), recv=2))
+    env.write(DEMO, rows(range(-5, 3), recv=1))
+    env.advance(minute(3))
+    front = env.store.frontier(SYM)[0]
+    env.builder.clock = lambda: front + pd.Timedelta(days=2, hours=2)
+    env.builder._last_advance.clear()   # 不受讀者 2 秒節流影響
+    live = MasterLiveStore(FakeOld(), env.store, {**policy, "build_in_readers": True}, env.builder)
+    live.read(REAL, SYM, start=minute(0), end=minute(1))
+    status = env.builder.read_status(SYM)
+    assert status["behind"] is False and status["checked_at"] == (front + pd.Timedelta(days=2, hours=2)).isoformat()

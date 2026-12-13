@@ -3,7 +3,7 @@
 - MasterLiveStore：serve.<品種> 為 true 且讀的是 serve_as_source ⟹ 回傳主 K 線的 bar 行；
   否則原樣轉發舊路徑（ContinuousLiveStore）。route_for 回 None ⟹ runner 走單一來源分支。
 - MasterBrokerEmpty：服務中的品種回傳主 K 線的 empty 區間；否則原樣轉發 BrokerEmpty。
-- build_in_readers：讀之前順手推進主 K 線（有鎖、非阻塞、節流；落後超過 1 天不補）。任何建造錯誤
+- build_in_readers：讀之前順手推進主 K 線（有鎖、非阻塞、節流；落後超過 4 天不補）。任何建造錯誤
   只寫進主 K 線狀態檔與 stderr，絕不讓讀者失敗。
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ from .builder import MasterBuilder, receiver_heartbeats
 from .policy import load_policy, master_dir
 from .store import MasterStore
 
-READER_CATCHUP = pd.Timedelta(days=1)
+READER_CATCHUP = pd.Timedelta(days=4)   # 須跨過週末（週五收盤→週日開盤 > 2 天）與長假；補 4 天約 3 秒
 EMPTY_WINDOW = pd.Timedelta(days=14)
 
 
