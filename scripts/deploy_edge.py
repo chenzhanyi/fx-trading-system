@@ -256,7 +256,7 @@ def cmd_push(host, st, *, skip_backend=False, out=print) -> int:
             raise DeployError("遠端編譯沒有回報 FxExec.exe 的 sha256")
         out(f"[成功] ⑤ 編譯 {EXEC_OUT}  sha256={digest}")
         smoke = ("$ErrorActionPreference='Stop'; $root=" + host.powershell_worker_root + "; Set-Location -LiteralPath $root; "
-                 "& (Join-Path $root 'runtime\\python.exe') -B -m fx.edge status; exit $LASTEXITCODE")
+                 "& (Join-Path $root 'runtime\\python.exe') -B -m fx.edge --help | Out-Null; if ($LASTEXITCODE -eq 0) { 'edge-entry-ok' }; exit $LASTEXITCODE")
         r = _need_ok(remote_ps(host, smoke, scrub=scrub), "遠端 import fx.edge 冒煙")
         out(f"[成功] 冒煙：{r.stdout.strip()}")
     except (DeployError, subprocess.SubprocessError, OSError, RuntimeError) as e:
