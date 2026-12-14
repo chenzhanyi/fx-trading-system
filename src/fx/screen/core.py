@@ -38,7 +38,7 @@ SCREEN_FILES = ["src/fx/screen/core.py", "src/fx/screen/runs.py", "src/fx/screen
                 "src/fx/screen/audit.py", "src/fx/web/market_cache.py", "src/fx/data/cache_files.py",
                 "src/fx/data/cot.py", "src/fx/data/cot_live.py", "src/fx/data/cot_extension.py",
                 "src/fx/data/cot_index.py", "src/fx/data/cot_context.py", "src/fx/data/cot_prefix.py",
-                "src/fx/screen/v2_second_round.py",
+                "src/fx/screen/v2_second_round.py", "src/fx/screen/holdout_cost.py",
                 "src/fx/inbox/cot_eligibility.py",
                 "src/fx/data/config.py", "src/fx/inbox/dependencies.py", "src/fx/inbox/ingest.py",
                 "src/fx/inbox/extract.py", "src/fx/inbox/packet.py", "src/fx/inbox/scan.py",

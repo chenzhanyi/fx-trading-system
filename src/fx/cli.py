@@ -457,6 +457,38 @@ def cmd_screen_holdout(args):
     print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
 
 
+def cmd_holdout_cost(args):
+    """保留段成本快照：status 只讀不寫；freeze 只在兩個品種所有必需桶都合格時寫一次不可變快照。"""
+    from .data import config as data_config
+    from .screen import holdout_cost as hc
+
+    live_dir = data_config.ROOT / data_config.settings()["bridge"]["live_dir"]
+    store = hc.default_store()
+    try:
+        existing = hc.active_profile(store)
+    except hc.HoldoutCostError:
+        existing = None
+    if existing is not None:
+        sha, profile = existing
+        print(json.dumps({"frozen": True, "model_id": profile["model_id"], "profile_sha256": sha,
+                          "cutoff_utc": profile["cutoff_utc"]}, ensure_ascii=False, indent=2))
+        return
+    report = hc.readiness(hc.read_real03_frames(live_dir), data_config.symbols())
+    brief = {"frozen": False, "ready": report["ready"], "cutoff_utc": report["cutoff_utc"],
+             "symbols": {s: {k: b.get(k) for k in ("ready", "required_bucket_count", "missing_buckets", "excluded")}
+                         for s, b in report["symbols"].items()}}
+    if args.action == "status" or not report["ready"]:
+        print(json.dumps(brief, ensure_ascii=False, indent=2))
+        if args.action == "freeze":
+            sys.exit("保留段成本快照未凍結：仍有不合格的必需桶")
+        return
+    cutoff = report["cutoff_utc"]
+    profile = hc.build_profile(hc.read_real03_frames(live_dir, end=cutoff), data_config.symbols(), cutoff=cutoff)
+    sha, path = hc.freeze(profile, store)
+    print(json.dumps({"frozen": True, "profile_sha256": sha, "path": str(path), "cutoff_utc": cutoff},
+                     ensure_ascii=False, indent=2))
+
+
 def cmd_screen_upgrade(args):
     """Persist the family's upgrade intent before the strategy is edited."""
     from .screen.v2_upgrade import declare_upgrade
@@ -587,6 +619,9 @@ def main(argv=None):
     ho.add_argument("family", help="兩輪制家族代號")
     ho.add_argument("--symbol", required=True, help="家族所屬品種，例如 EURUSD")
     ho.set_defaults(func=cmd_screen_holdout)
+    hcp = sub.add_parser("holdout-cost", help="保留段成本快照（Real03 UTC 星期×小時點差）：status 只看不寫，freeze 合格才凍結")
+    hcp.add_argument("action", choices=["status", "freeze"])
+    hcp.set_defaults(func=cmd_holdout_cost)
     up = sub.add_parser("screen-upgrade", help="在修改策略前登記兩輪制升版理由與測試變體")
     up.add_argument("code", help="目前已凍結且已登記兩輪制的策略代號")
     up.add_argument("--symbol", required=True, help="家族所屬品種，例如 EURUSD")

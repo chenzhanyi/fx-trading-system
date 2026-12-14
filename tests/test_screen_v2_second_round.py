@@ -23,6 +23,15 @@ EVIDENCE = {"tunable_parameters": True,
 FINGERPRINTS = {"sheet_sha256": H1, "code_sha256": H2}
 
 
+def _cost_pin(spread_price=0.00002, symbol="EURUSD"):
+    """A synthetic holdout cost pin: every UTC weekday/hour bucket carries the same spread."""
+    buckets = {f"{d}/{h:02d}": {"weekday": d, "hour_utc": h, "spread_price": spread_price}
+               for d in range(7) for h in range(24)}
+    return {"cost_model_id": "holdout_cost_real03_how_v1", "profile_sha256": "f" * 64,
+            "profile_cutoff_utc": "2026-12-01T00:00:00+00:00",
+            "profile": {"symbols": {symbol: {"buckets": buckets}}}}
+
+
 def _rules(enabled=True):
     cfg = v2_rules.load_rules().config
     cfg["enabled"] = enabled
@@ -405,7 +414,9 @@ def test_production_provider_reads_only_the_injected_fake_data_file(tmp_path, mo
     data_dir = root / "data"
     fake_market_file = data_dir / "m1" / "EURUSD" / "2024.parquet"
     fake_market_file.parent.mkdir(parents=True)
-    pd.DataFrame({"time": pd.to_datetime(["2024-01-01T00:00:00Z"], utc=True)}).to_parquet(fake_market_file)
+    pd.DataFrame({"time": pd.to_datetime(["2024-01-01T00:00:00Z"], utc=True),
+                  **{f"{side}_{f}": [1.1] for side in ("bid", "ask") for f in ("open", "high", "low", "close")}}
+                 ).to_parquet(fake_market_file)
     ledger_path = tmp_path / "family.sqlite3"
     db = _registered(ledger_path, code="alpha_i01", version_id="alpha_i01:v1")
     enabled = _rules(True)
@@ -440,7 +451,7 @@ def test_production_provider_reads_only_the_injected_fake_data_file(tmp_path, mo
     monkeypatch.setattr("fx.backtest.run_backtest", fake_backtest)
     qualification = {"symbol": "EURUSD", "family_id": "alpha", "strategy_code": "alpha_i01", "strategy_version": 1,
                      "first_round_record": {"timeframe": "M1"}, "sheet_sha256": sheet_hash,
-                     "code_sha256": code_hash, "deps_sha256": deps_hash}
+                     "code_sha256": code_hash, "deps_sha256": deps_hash, "holdout_cost": _cost_pin()}
     qualification["first_round_record"]["round1"] = {
         "expectancy_lots": 1.0, "symbol_spec": {"pip_size": 0.0001, "contract_size": 100000,
             "lot_step": 0.01, "min_lot": 0.01, "quote_currency": "USD", "digits": 5,
@@ -542,7 +553,8 @@ def test_production_provider_runs_real_engine_on_synthetic_disk_data(tmp_path, m
     qualification = {"symbol": "EURUSD", "family_id": "alpha", "strategy_code": "alpha_i01",
         "strategy_version": 1, "first_round_record": {"timeframe": "M1", "round1": {
             "expectancy_lots": 1.0, "symbol_spec": spec}}, "sheet_sha256": sheet_hash,
-        "code_sha256": code_hash, "deps_sha256": deps_hash, "rules_hash": enabled.config_sha256}
+        "code_sha256": code_hash, "deps_sha256": deps_hash, "rules_hash": enabled.config_sha256,
+        "holdout_cost": _cost_pin()}
     result = _production_holdout_provider(qualification, reservation,
         settings={"backtest": {"warmup_days": 0, "initial_balance": 1000},
                   "segments": {"holdout": ["2024-01-01T00:00:00Z", None]}}, ledger_path=ledger_path)

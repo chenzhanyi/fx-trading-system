@@ -29,6 +29,10 @@ class HoldoutPass:
     version_id: str | None = None
     reservation_id: str | None = None
     ledger_path: Path | None = None
+    # 兩輪制第二輪的保留段成本口徑（保留段成本模型的代號與快照）；給了就追加寫進使用記錄，舊記錄沒有這三欄。
+    cost_model_id: str | None = None
+    profile_sha256: str | None = None
+    profile_cutoff_utc: str | None = None
 
 
 def _ts(x):
@@ -53,9 +57,11 @@ def overlaps_holdout(segments: dict, start, end) -> bool:
     return after_start and before_end
 
 
-def _write_log(log_path: Path, strategy: str, symbol: str, timeframe: str, start, end) -> None:
-    line = "\t".join([datetime.now(timezone.utc).isoformat(timespec="seconds"), strategy, symbol,
-                      timeframe, str(_ts(start)), str(_ts(end))])
+def _write_log(log_path: Path, strategy: str, symbol: str, timeframe: str, start, end,
+               extra: tuple[str, ...] = ()) -> None:
+    fields = [datetime.now(timezone.utc).isoformat(timespec="seconds"), strategy, symbol,
+              timeframe, str(_ts(start)), str(_ts(end)), *extra]
+    line = "\t".join(str(f) for f in fields)
     log_path = Path(log_path)
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with open(log_path, "a", encoding="utf-8") as f:
@@ -168,6 +174,11 @@ def check_run(segments: dict | None, start, end, holdout: HoldoutPass | None, *,
                            "保留段只在最後驗收時顯式使用一次；命令行要加 --holdout 才放行。")
     if not isinstance(holdout, HoldoutPass):
         raise TypeError("holdout 只接受 HoldoutPass（顯式放行）")
+    # 成本口徑三欄在消耗任何預約之前驗：要嘛全給、要嘛全不給（舊口徑）。
+    cost = (holdout.cost_model_id, holdout.profile_sha256, holdout.profile_cutoff_utc)
+    if any(v is not None for v in cost) and not all(
+            isinstance(v, str) and v and "\t" not in v and "\n" not in v for v in cost):
+        raise HoldoutError("保留段成本口徑三欄（cost_model_id、profile_sha256、profile_cutoff_utc）須同時給出")
     v2_meta = _v2_strategy_metadata(holdout.strategy)
     from ..data import config
     ledger_value = (config.settings().get("screen_v2") or {}).get("family_ledger")
@@ -221,7 +232,8 @@ def check_run(segments: dict | None, start, end, holdout: HoldoutPass | None, *,
         log_path = config.path("holdout_log")
     else:
         log_path = holdout.log_path
-    _write_log(log_path, holdout.strategy, symbol, timeframe, start, end)
+    _write_log(log_path, holdout.strategy, symbol, timeframe, start, end,
+               cost if cost[0] is not None else ())
     return True
 
 

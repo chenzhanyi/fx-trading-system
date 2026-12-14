@@ -276,6 +276,8 @@ def _production_holdout_provider(qualification: dict, reservation: HoldoutReserv
     from ..strategies.loader import load_class, load_module
 
     symbol, code = qualification["symbol"], qualification["strategy_code"]
+    # 成本口徑必須在預約前由 preflight 釘住；缺了就在讀任何行情之前退出（預約釋放、家族不封閉）。
+    cost_pin = _pinned_holdout_cost(qualification)
     code_dir = data_config.ROOT / "strategies" / code
     _assert_frozen_version(code_dir, qualification)
     _assert_current_candidate(qualification, settings)
@@ -318,8 +320,18 @@ def _production_holdout_provider(qualification: dict, reservation: HoldoutReserv
             and math.isfinite(float(frozen_spec[key])) and float(frozen_spec[key]) > 0
             for key in required_spec) or frozen_spec.get("quote_currency") != "USD"):
         raise SecondRoundError("第一輪凍結記錄缺少完整有效的 symbol 單位快照")
+    from . import holdout_cost
+    try:
+        # 保留段成本模型：OANDA 中價 ± Real03 UTC 星期×小時點差之半；引擎仍以 CostModel("data") 讀。
+        m1 = holdout_cost.apply(m1, symbol, cost_pin["profile"], start=start, segments=segments,
+                                spec=frozen_spec)
+    except holdout_cost.HoldoutCostError as exc:
+        # 回測守衛尚未消耗預約、沒有任何成績 ⟹ 整次拒絕並釋放預約（不靜默略過缺桶）。
+        raise TransientSecondRoundError(f"保留段成本改寫拒絕：{exc}") from exc
     holdout = HoldoutPass(code, family_id=reservation.family_id, version_id=reservation.version_id,
-                          reservation_id=reservation.reservation_id, ledger_path=ledger_path)
+                          reservation_id=reservation.reservation_id, ledger_path=ledger_path,
+                          cost_model_id=cost_pin["cost_model_id"], profile_sha256=cost_pin["profile_sha256"],
+                          profile_cutoff_utc=cost_pin["profile_cutoff_utc"])
     result = run_backtest(m1, strategy, symbol=symbol, spec=dict(frozen_spec),
                           timeframe=qualification["first_round_record"]["timeframe"], start=start, end=end,
                           cost=CostModel("data", slippage_pips=0.0), sizing=Sizing("fixed", lots=screen_lots),
@@ -340,10 +352,40 @@ def _production_holdout_provider(qualification: dict, reservation: HoldoutReserv
     spec = frozen_spec
     denom = float(spec["pip_size"]) * float(spec["contract_size"]) * screen_lots
     values = np.asarray([float(t["pnl_usd"]) / denom for t in trades], dtype=float)
+    costs = np.asarray([float(t["cost_usd"]) / denom for t in trades], dtype=float)
     summary = summarize(trades, float(settings["backtest"]["initial_balance"]))
+    # 成本另列：成交筆數、毛點數（未扣成本）、成本點數；淨點數＝毛－成本。
     return {"n_trades": len(trades), "expectancy_pips": float(values.mean()) if len(values) else None,
+            "net_pips": float(values.sum()), "cost_pips": float(costs.sum()),
+            "gross_pips": float(values.sum() + costs.sum()),
             "cost_usd": summary.get("cost_usd", {}), "net_pnl_usd": summary.get("net_pnl_usd"),
             "cot_evidence": cot_evidence}
+
+
+def _pinned_holdout_cost(qualification: dict) -> dict:
+    pin = qualification.get("holdout_cost")
+    if (not isinstance(pin, dict) or not isinstance(pin.get("profile"), dict)
+            or not all(isinstance(pin.get(k), str) and pin.get(k)
+                       for k in ("cost_model_id", "profile_sha256", "profile_cutoff_utc"))):
+        raise TransientSecondRoundError("缺少預約前釘住的保留段成本快照；保留段未讀取")
+    return pin
+
+
+def _pin_holdout_cost(qualification: dict, store: Path | None = None) -> dict:
+    """預約前：載入唯一一份凍結的保留段成本快照並核對品種；任何不合格 ⟹ 拒絕預約。"""
+    from . import holdout_cost
+    symbol = qualification["symbol"]
+    try:
+        sha, profile = holdout_cost.active_profile(store)
+        holdout_cost.check_symbol(profile, symbol, data_config.symbol(symbol))
+    except OSError as exc:
+        raise TransientSecondRoundError(f"保留段成本快照暫時無法讀取：{exc}") from exc
+    except (holdout_cost.HoldoutCostError, KeyError, ValueError, TypeError) as exc:
+        raise SecondRoundError(f"保留段成本模型未就緒，拒絕保留段預約：{exc}") from None
+    pin = {"cost_model_id": profile["model_id"], "profile_sha256": sha,
+           "profile_cutoff_utc": profile["cutoff_utc"], "profile": profile}
+    qualification["holdout_cost"] = pin
+    return pin
 
 
 def _assert_frozen_version(code_dir: Path, qualification: dict) -> None:
@@ -397,6 +439,7 @@ def _production_preflight(qualification: dict, settings: dict) -> None:
     code_dir = data_config.ROOT / "strategies" / qualification["strategy_code"]
     _assert_frozen_version(code_dir, qualification)
     _assert_current_candidate(qualification, settings)
+    _pin_holdout_cost(qualification)
 
 
 def _execute_family(family_id: str, symbol: str, *, settings: dict, rules: RulesSnapshot,
@@ -523,6 +566,10 @@ def _execute_family(family_id: str, symbol: str, *, settings: dict, rules: Rules
                   "reserved_at": reservation.created_at, "qualification": qualification["shadow"],
                   "cohort_id": qualification.get("cohort_id"),
                   "first_round_floor_pips": qualification["first_round_floor_pips"]}
+    cost_pin = qualification.get("holdout_cost")
+    if isinstance(cost_pin, dict):
+        # 新口徑只記在之後的第二輪事件上；之前的審計行沒有這三欄，讀作舊口徑（holdout_cost.LEGACY_MODEL_ID）。
+        base_audit.update({k: cost_pin.get(k) for k in ("cost_model_id", "profile_sha256", "profile_cutoff_utc")})
     if cot_binding is not None:
         base_audit.update(cot_binding=cot_binding, cot_coverage=cot_coverage,
                           cot_pin=qualification.get("cot_pin"))
@@ -555,6 +602,9 @@ def _execute_family(family_id: str, symbol: str, *, settings: dict, rules: Rules
         holdout_result = {"n_trades": n_trades, "minimum_trades": required,
                           "expectancy_pips": float(expectancy), "passed": True,
                           "cost_usd": result.get("cost_usd", {}), "net_pnl_usd": result.get("net_pnl_usd")}
+        for key in ("gross_pips", "cost_pips", "net_pips"):
+            if key in result:
+                holdout_result[key] = result[key]
         if cot_store is not None:
             holdout_result.update(cot_evidence_sha256=cot_evidence["evidence_sha256"],
                 cot_base_manifest_sha256=cot_store.base_manifest_sha256,
