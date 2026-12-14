@@ -111,6 +111,19 @@ def _journal_intersects_gap(cfg, gate, now) -> bool:
         return True
 
 
+def _advance_served_master(live) -> list[str]:
+    """推進主 K 線中所有服務中的品種（live 不是主 K 線包裝、或沒開 build_in_readers ⟹ 什麼都不做）。"""
+    policy = getattr(live, "policy", None)
+    if getattr(live, "builder", None) is None or not isinstance(policy, dict):
+        return []
+    done = []
+    for symbol, on in (policy.get("serve") or {}).items():
+        if on:
+            live._build(symbol)
+            done.append(symbol)
+    return done
+
+
 def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broker_empty=None, routes=None,
          gap_release_gate=None, incremental_bars=False, incremental_bars_audit_every=0, targets=None,
          edge_apply=None, package_mirror=None):
@@ -345,6 +358,10 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                             break
                         print(f"工作站影子併帳失敗（不影響 Mac 管道）：{type(exc).__name__}: {exc}",
                               file=sys.stderr, flush=True)
+                # 總台的主 K 線是對照與匯總的底本：服務中的品種即使 Mac 上已沒有影子在讀（都搬去工作站），
+                # 也每輪推進一次，免得停滯告警誤報、compare 拿不到新資料。建造器自帶鎖與節流，失敗只記錄。
+                if not stop_requested.is_set():
+                    _advance_served_master(live)
                 if package_mirror is not None and not stop_requested.is_set():
                     try:
                         package_mirror.run_once(edge_registry or {})

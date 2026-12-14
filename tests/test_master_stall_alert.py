@@ -72,3 +72,25 @@ def test_receipts_wire_master_stall_into_shadow_row(tmp_path, monkeypatch):
     ms._attach_success_receipts(tmp_path, rows, {})
     assert rows[0]["problem_level"] == "attention"
     assert "主 K 線 EURUSD" in rows[0]["error_summary"]
+
+
+def test_shadow_loop_advances_served_master_even_without_mac_readers():
+    """黃金影子全搬到工作站後 Mac 上沒有讀者：影子循環仍要推進服務中的品種，否則停滯告警誤報。"""
+    from fx.shadow.cli import _advance_served_master
+
+    class Live:
+        def __init__(self, serve):
+            self.policy = {"serve": serve}
+            self.builder = object()
+            self.built = []
+
+        def _build(self, symbol):
+            self.built.append(symbol)
+
+    live = Live({"EURUSD": True, "XAUUSD": True})
+    assert _advance_served_master(live) == ["EURUSD", "XAUUSD"] and live.built == ["EURUSD", "XAUUSD"]
+    off = Live({"EURUSD": True, "XAUUSD": False})
+    assert _advance_served_master(off) == ["EURUSD"]
+    plain = Live({"EURUSD": True}); plain.builder = None
+    assert _advance_served_master(plain) == [] and plain.built == []
+    assert _advance_served_master(object()) == []
