@@ -7,10 +7,13 @@
 - 開發段、驗證段、影子一律不經過這裡；區間起點早於保留段起點即拋錯（防誤用）。
 - 快照凍結後不再更新，存於 ``data/state/holdout-cost/<profile sha256>/profile.json``；
   換樣本只能另開 v2（且須在任何保留段使用之前）。
-- 缺桶一律拒絕：不插值、不借相鄰小時、不回退到 OANDA 點差。
+- 缺桶回退（2026-12-14 主代理按授權裁定，沿用用戶 11-22 裁定的影子斷檔點差規則 v2 梯子）：
+  每桶依序 real03（Real03 實時根中位數，≥60 分鐘、≥3 週）→ demo02_relaxed（Demo02 實時根中位數
+  × 放寬係數，門檻相同）→ screen_worst（篩選統一較差點差）。Real03 有值但未達門檻 ⟹ 取
+  max(該值, 下一級)。仍不插值、不借相鄰小時、不回退到 OANDA 點差；快照沒有的桶 ⟹ 整次拒絕。
 - 只支持以美元報價的品種（方案未涵蓋其他報價貨幣；帳戶貨幣為美元）。
 
-本模組本身不讀任何 OANDA 保留段價格；它只讀 Real03 實時分鐘的點差欄位。
+本模組本身不讀任何 OANDA 保留段價格；它只讀 Real03／Demo02 實時分鐘的點差欄位。
 """
 from __future__ import annotations
 
@@ -30,8 +33,13 @@ from ..data.quality import open_mask
 MODEL_ID = "holdout_cost_real03_how_v1"
 # 舊結論（沒有 cost_model_id 欄位的第二輪審計事件／使用記錄）一律讀作這個口徑：OANDA 數據自帶點差。
 LEGACY_MODEL_ID = "oanda_data_spread"
-PROFILE_SCHEMA = 1
+PROFILE_SCHEMA = 2
 SOURCE = "fxcm-usdreal03"
+TIERS = ("real03", "demo02_relaxed", "screen_worst")
+# 凍結條件：兩個品種每個必需桶都有某一級值；截止時刻＝執行凍結時「現在 − 15 分鐘」所在整點（留給遲到的實時根）。
+FREEZE_CONDITION = "every_required_bucket_has_a_tier_value"
+CUTOFF_RULE = "floor_hour(freeze_time - 15min)"
+CUTOFF_LAG = pd.Timedelta(minutes=15)
 SYMBOLS = ("EURUSD", "XAUUSD")
 MIN_UNIQUE_MINUTES = 60
 MIN_DISTINCT_WEEKS = 3
@@ -98,8 +106,32 @@ def _required_buckets(week_open: str, week_close: str, daily_break) -> tuple[tup
     return tuple((int(k // 24), int(k % 24)) for k in keys)
 
 
-def model_config(symbol_specs: Mapping[str, Mapping]) -> dict:
-    """事前定死的模型參數＋兩個品種的時段與單位（來自 config/symbols.yaml）。"""
+def load_ladder() -> dict:
+    """缺桶回退梯子沿用 config/real03_gap_spread_v2.yaml（用戶 11-22 裁定）：Demo02 來源、放寬係數規則、
+    篩選統一較差點差；並核對較差點差與 settings.yaml screen.fixed_spread_pips 一致。"""
+    from ..bridge.hourly_spread import PROFILE_CONFIG, load_profile_config
+    from ..data import config as data_config
+    try:
+        cfg, sha = load_profile_config(PROFILE_CONFIG)
+    except (OSError, ValueError) as exc:
+        raise HoldoutCostError(f"影子斷檔點差規則 v2 配置無法讀取：{exc}") from exc
+    if cfg.get("schema_version") != 2:
+        raise HoldoutCostError("影子斷檔點差規則配置不是 schema 2")
+    pips = {s: float(cfg["fixed_worse"]["pips"][s]) for s in SYMBOLS}
+    screen = ((data_config.settings().get("screen") or {}).get("fixed_spread_pips") or {})
+    if any(float(screen.get(s, float("nan"))) != pips[s] for s in SYMBOLS):
+        raise HoldoutCostError("篩選統一較差點差與影子斷檔規則 v2 的 fixed_worse 不一致")
+    factor = cfg["demo02"]["demo_to_real_factor"]
+    return {"gap_spread_v2_config_sha256": sha, "demo_source": cfg["demo02"]["source"],
+            "factor_rule": factor["rule"], "minimum_factor": float(factor["minimum_factor"]),
+            "factor_calibration": "buckets_where_real03_and_demo02_both_meet_minutes_and_weeks",
+            "demo_window": "all_live_minutes_before_cutoff",
+            "screen_worst_pips": pips, "order": list(TIERS),
+            "real03_partial_floor": "max(real03_partial_median, next_tier_value)"}
+
+
+def model_config(symbol_specs: Mapping[str, Mapping], ladder: Mapping | None = None) -> dict:
+    """事前定死的模型參數＋兩個品種的時段與單位（來自 config/symbols.yaml）＋缺桶回退梯子。"""
     symbols = {}
     for symbol in SYMBOLS:
         if symbol not in symbol_specs:
@@ -113,7 +145,8 @@ def model_config(symbol_specs: Mapping[str, Mapping]) -> dict:
             "minimum_unique_minutes": MIN_UNIQUE_MINUTES, "minimum_distinct_weeks": MIN_DISTINCT_WEEKS,
             "sample_filter": {"backfill": False, "ask_rule": "live_avg", "spread_n": ">=1",
                               "session": "quality.open_mask"},
-            "cutoff": "first_top_of_hour_all_required_buckets_qualified"}
+            "fallback": dict(load_ladder() if ladder is None else ladder),
+            "freeze_condition": FREEZE_CONDITION, "cutoff": CUTOFF_RULE}
 
 
 def config_sha256(config: Mapping) -> str:
@@ -134,7 +167,7 @@ def qualifying_minutes(frame: pd.DataFrame, session: Mapping, *, cutoff=None) ->
     只讀點差相關欄位；同一分鐘多行時實時根優先、同類取最晚收到的（與 LiveStore 一致）。"""
     missing = set(_SAMPLE_COLUMNS) - set(frame.columns)
     if missing:
-        raise HoldoutCostError(f"Real03 樣本缺欄位：{', '.join(sorted(missing))}")
+        raise HoldoutCostError(f"點差樣本缺欄位：{', '.join(sorted(missing))}")
     cols = list(_SAMPLE_COLUMNS) + (["recv_time"] if "recv_time" in frame.columns else [])
     d = frame.loc[:, cols].copy()
     d["time"] = pd.to_datetime(d["time"], utc=True, errors="coerce")
@@ -187,83 +220,149 @@ def _bucket_qualified_at(rows: pd.DataFrame) -> pd.Timestamp | None:
     return max(t_count, firsts.iloc[MIN_DISTINCT_WEEKS - 1])
 
 
-def readiness(frames: Mapping[str, pd.DataFrame], symbol_specs: Mapping[str, Mapping], *,
-              cutoff=None) -> dict:
-    """純計算、不寫檔：兩個品種所有必需桶是否合格；全部合格時給出凍結截止時刻。"""
-    config = model_config(symbol_specs)
-    out = {"model_id": MODEL_ID, "source": SOURCE, "symbols": {}}
-    latest = None
-    ready = True
-    for symbol in SYMBOLS:
-        session = config["symbols"][symbol]["session"]
-        if symbol not in frames:
-            out["symbols"][symbol] = {"ready": False, "error": "沒有 Real03 樣本"}
-            ready = False
-            continue
-        samples, counts = qualifying_minutes(frames[symbol], session, cutoff=cutoff)
-        missing, buckets = [], {}
-        for day, hour in required_buckets(session):
-            rows = samples[samples["bucket"] == day * 24 + hour]
-            at = _bucket_qualified_at(rows)
-            key = bucket_key(day, hour)
-            buckets[key] = {"minutes": int(len(rows)), "weeks": int(rows["week"].nunique()),
-                            "qualified_at_utc": at.isoformat() if at is not None else None}
-            if at is None:
-                missing.append(key)
+def proposed_cutoff(now=None) -> pd.Timestamp:
+    now = pd.Timestamp.now(tz="UTC") if now is None else _utc(now)
+    return (now - CUTOFF_LAG).floor("h")
+
+
+def _median(rows: pd.DataFrame) -> float:
+    return float(np.median(rows["spread_avg"].to_numpy(dtype=float)))
+
+
+def _symbol_estimates(real: pd.DataFrame, demo: pd.DataFrame | None, session: Mapping, *,
+                      point: float, digits: int, pip_size: float, worst_pips: float,
+                      minimum_factor: float) -> dict:
+    """一個品種：每個必需桶的三級取值（純計算）。"""
+    keys = required_buckets(session)
+    real_by = {bucket_key(d, h): real[real["bucket"] == d * 24 + h] for d, h in keys}
+    demo_by = {}
+    if demo is not None:
+        for d, h in keys:
+            rows = demo[demo["bucket"] == d * 24 + h]
+            same_unit = (np.isclose(rows["point"].to_numpy(dtype=float), point, rtol=0, atol=1e-12).all()
+                         and (rows["digits"].astype(int) == int(digits)).all())
+            demo_by[bucket_key(d, h)] = rows if same_unit else rows.iloc[0:0]
+    real_ok = {k for k, rows in real_by.items() if _bucket_qualified_at(rows) is not None}
+    demo_ok = {k for k, rows in demo_by.items() if _bucket_qualified_at(rows) is not None}
+    calibration = {}
+    for key in sorted(real_ok & demo_ok):
+        dm = _median(demo_by[key])
+        if dm > 0:
+            calibration[key] = {"real03_median": _median(real_by[key]), "demo02_median": dm,
+                                "ratio": _median(real_by[key]) / dm}
+    if calibration:
+        raw = float(np.median([c["ratio"] for c in calibration.values()]))
+        factor = max(minimum_factor, raw)
+        factor_info = {"status": "applied", "value": factor, "raw_median_ratio": raw,
+                       "calibration_bucket_count": len(calibration), "calibration": calibration}
+    else:
+        factor = None
+        factor_info = {"status": "no_calibration_buckets" if demo is not None else "demo02_unavailable",
+                       "value": None, "raw_median_ratio": None, "calibration_bucket_count": 0, "calibration": {}}
+    worst_points = worst_pips * pip_size / point
+    buckets = {}
+    for d, h in keys:
+        key = bucket_key(d, h)
+        rows = real_by[key]
+        drows = demo_by.get(key, real.iloc[0:0])
+        entry = {"weekday": d, "hour_utc": h,
+                 "real03_minutes": int(len(rows)), "real03_weeks": int(rows["week"].nunique()),
+                 "demo02_minutes": int(len(drows)), "demo02_weeks": int(drows["week"].nunique())}
+        if key in real_ok:
+            value, source = _median(rows), "real03"
+        else:
+            if factor is not None and key in demo_ok:
+                entry["demo02_median_points"] = _median(drows)
+                entry["demo_to_real_factor"] = factor
+                value, source = entry["demo02_median_points"] * factor, "demo02_relaxed"
             else:
-                latest = at if latest is None or at > latest else latest
-        out["symbols"][symbol] = {"ready": not missing, "missing_buckets": missing,
-                                  "required_bucket_count": len(buckets), "buckets": buckets,
-                                  "excluded": counts}
-        ready = ready and not missing
-    out["ready"] = ready
-    out["cutoff_utc"] = ((latest.floor("h") + pd.Timedelta(hours=1)).isoformat()
-                         if ready and latest is not None else None)
-    return out
+                entry["screen_worst_pips"] = worst_pips
+                value, source = worst_points, "screen_worst"
+            if len(rows):
+                # Real03 有值但未達門檻：不許低於它。
+                entry["real03_partial_median_points"] = _median(rows)
+                entry["real03_floor_applied"] = bool(entry["real03_partial_median_points"] > value)
+                value = max(value, entry["real03_partial_median_points"])
+        spread_price = value * point
+        entry.update({"source": source, "spread_avg_points_median": float(value),
+                      "spread_price": float(spread_price), "spread_pips": float(spread_price / pip_size)})
+        if len(rows):
+            entry["sample_first_utc"] = rows["time"].iloc[0].isoformat()
+            entry["sample_last_utc"] = rows["time"].iloc[-1].isoformat()
+        buckets[key] = entry
+    counts = {t: sum(b["source"] == t for b in buckets.values()) for t in TIERS}
+    return {"buckets": buckets, "tier_counts": counts, "demo_to_real_factor": factor_info,
+            "real03_floor_applied_count": sum(bool(b.get("real03_floor_applied")) for b in buckets.values())}
 
 
-def build_profile(frames: Mapping[str, pd.DataFrame], symbol_specs: Mapping[str, Mapping], *,
-                  cutoff) -> dict:
-    """在固定截止時刻上計算快照（不含任何牆鐘時間 ⟹ 同一截止時刻重算 SHA 相同）。"""
-    cutoff = _utc(cutoff)
-    if cutoff != cutoff.floor("h"):
-        raise HoldoutCostError("截止時刻必須是整點")
-    config = model_config(symbol_specs)
-    symbols = {}
+def _unit(samples: pd.DataFrame, symbol: str) -> tuple[float, int]:
+    units = sorted({(float(p), int(d)) for p, d in zip(samples["point"], samples["digits"])})
+    if len(units) != 1:
+        raise HoldoutCostError(f"{symbol} 的 Real03 報價單位無法確定：{units}")
+    return units[0]
+
+
+def _compute(frames, symbol_specs, demo_frames, cutoff, ladder):
+    config = model_config(symbol_specs, ladder)
+    fb = config["fallback"]
+    out = {}
     for symbol in SYMBOLS:
         sym_cfg = config["symbols"][symbol]
         if symbol not in frames:
             raise HoldoutCostError(f"{symbol} 沒有 Real03 樣本")
-        samples, counts = qualifying_minutes(frames[symbol], sym_cfg["session"], cutoff=cutoff)
-        if samples["point"].nunique() > 1 or samples["digits"].nunique() > 1:
-            raise HoldoutCostError(f"{symbol} 的 Real03 樣本 point/digits 不一致，拒絕凍結")
-        if samples.empty:
-            raise HoldoutCostError(f"{symbol} 在截止時刻前沒有合格分鐘")
-        point, digits = float(samples["point"].iloc[0]), int(samples["digits"].iloc[0])
-        buckets, missing = {}, []
-        for day, hour in required_buckets(sym_cfg["session"]):
-            rows = samples[samples["bucket"] == day * 24 + hour]
-            key = bucket_key(day, hour)
-            if _bucket_qualified_at(rows) is None:
-                missing.append(key)
-                continue
-            median_points = float(np.median(rows["spread_avg"].to_numpy(dtype=float)))
-            spread_price = median_points * point
-            buckets[key] = {"weekday": day, "hour_utc": hour, "minutes": int(len(rows)),
-                            "weeks": int(rows["week"].nunique()),
-                            "spread_avg_points_median": median_points,
-                            "spread_price": spread_price,
-                            "spread_pips": spread_price / sym_cfg["pip_size"],
-                            "sample_first_utc": rows["time"].iloc[0].isoformat(),
-                            "sample_last_utc": rows["time"].iloc[-1].isoformat()}
-        if missing:
-            raise HoldoutCostError(f"{symbol} 截止 {cutoff.isoformat()} 前仍有不合格的必需桶：{', '.join(missing)}")
-        symbols[symbol] = {"point": point, "digits": digits, "pip_size": sym_cfg["pip_size"],
-                           "sample_start_utc": samples["time"].iloc[0].isoformat(),
-                           "sample_end_utc": samples["time"].iloc[-1].isoformat(),
-                           "excluded": counts, "buckets": buckets}
+        real, real_counts = qualifying_minutes(frames[symbol], sym_cfg["session"], cutoff=cutoff)
+        if real.empty:
+            raise HoldoutCostError(f"{symbol} 在截止時刻前沒有合格的 Real03 實時分鐘，無法確定報價單位")
+        point, digits = _unit(real, symbol)
+        demo, demo_counts = None, None
+        if demo_frames is not None and symbol in demo_frames:
+            demo, demo_counts = qualifying_minutes(demo_frames[symbol], sym_cfg["session"], cutoff=cutoff)
+        est = _symbol_estimates(real, demo, sym_cfg["session"], point=point, digits=digits,
+                                pip_size=sym_cfg["pip_size"], worst_pips=fb["screen_worst_pips"][symbol],
+                                minimum_factor=fb["minimum_factor"])
+        out[symbol] = {"point": point, "digits": digits, "pip_size": sym_cfg["pip_size"],
+                       "sample_start_utc": real["time"].iloc[0].isoformat(),
+                       "sample_end_utc": real["time"].iloc[-1].isoformat(),
+                       "excluded": real_counts, "demo02_excluded": demo_counts, **est}
+    return config, out
+
+
+def readiness(frames: Mapping[str, pd.DataFrame], symbol_specs: Mapping[str, Mapping], *,
+              demo_frames: Mapping[str, pd.DataFrame] | None = None, cutoff=None,
+              ladder: Mapping | None = None) -> dict:
+    """純計算、不寫檔：各品種三級桶數，以及在這個截止時刻能不能凍結。"""
+    cutoff = proposed_cutoff() if cutoff is None else _utc(cutoff)
+    report = {"model_id": MODEL_ID, "source": SOURCE, "cutoff_utc": cutoff.isoformat(),
+              "freeze_condition": FREEZE_CONDITION, "symbols": {}}
+    try:
+        _, symbols = _compute(frames, symbol_specs, demo_frames, cutoff, ladder)
+    except HoldoutCostError as exc:
+        report.update(ready=False, error=str(exc))
+        return report
+    for symbol, body in symbols.items():
+        report["symbols"][symbol] = {
+            "required_bucket_count": len(body["buckets"]), "tier_counts": body["tier_counts"],
+            "real03_floor_applied_count": body["real03_floor_applied_count"],
+            "demo_to_real_factor": body["demo_to_real_factor"]["value"],
+            "calibration_bucket_count": body["demo_to_real_factor"]["calibration_bucket_count"],
+            "non_real03_buckets": {k: b["source"] for k, b in body["buckets"].items() if b["source"] != "real03"},
+            "excluded": body["excluded"], "demo02_excluded": body["demo02_excluded"]}
+    report["ready"] = True
+    return report
+
+
+def build_profile(frames: Mapping[str, pd.DataFrame], symbol_specs: Mapping[str, Mapping], *,
+                  cutoff, demo_frames: Mapping[str, pd.DataFrame] | None = None,
+                  ladder: Mapping | None = None) -> dict:
+    """在固定截止時刻上計算快照（不含任何牆鐘時間 ⟹ 同一截止時刻重算 SHA 相同）。"""
+    cutoff = _utc(cutoff)
+    if cutoff != cutoff.floor("h"):
+        raise HoldoutCostError("截止時刻必須是整點")
+    config, symbols = _compute(frames, symbol_specs, demo_frames, cutoff, ladder)
     return {"model_id": MODEL_ID, "schema": PROFILE_SCHEMA, "source": SOURCE,
-            "cutoff_utc": cutoff.isoformat(), "config": config, "config_sha256": config_sha256(config),
+            "cutoff_utc": cutoff.isoformat(), "freeze_condition": FREEZE_CONDITION,
+            "tier_counts": {s: b["tier_counts"] for s, b in symbols.items()},
+            "config": config, "config_sha256": config_sha256(config),
             "code_sha256": code_sha256(), "symbols": symbols}
 
 
@@ -337,13 +436,28 @@ def validate_profile(profile: Mapping) -> dict:
         need = {bucket_key(d, h) for d, h in required_buckets(session)}
         if need - set(buckets):
             raise HoldoutCostError(f"{symbol} 快照缺必需桶：{', '.join(sorted(need - set(buckets)))}")
+        fb = config.get("fallback") or {}
+        worst = float(fb["screen_worst_pips"][symbol]) * float(body["pip_size"]) / float(body["point"])
         for key, bucket in buckets.items():
             value = bucket.get("spread_price")
-            if (int(bucket.get("minutes", 0)) < MIN_UNIQUE_MINUTES or int(bucket.get("weeks", 0)) < MIN_DISTINCT_WEEKS
-                    or isinstance(value, bool) or not isinstance(value, (int, float))
-                    or not np.isfinite(value) or value < 0
-                    or not np.isclose(value, float(bucket["spread_avg_points_median"]) * float(body["point"]),
-                                      rtol=0, atol=1e-12)):
+            points = bucket.get("spread_avg_points_median")
+            source = bucket.get("source")
+            ok = (source in TIERS and not isinstance(value, bool) and isinstance(value, (int, float))
+                  and isinstance(points, (int, float)) and np.isfinite(value) and value >= 0
+                  and np.isclose(value, float(points) * float(body["point"]), rtol=0, atol=1e-12))
+            if ok and source == "real03":
+                ok = int(bucket.get("real03_minutes", 0)) >= MIN_UNIQUE_MINUTES and int(bucket.get("real03_weeks", 0)) >= MIN_DISTINCT_WEEKS
+            elif ok:
+                floor = float(bucket.get("real03_partial_median_points", 0.0))
+                if source == "demo02_relaxed":
+                    nxt = float(bucket["demo02_median_points"]) * float(bucket["demo_to_real_factor"])
+                    ok = (int(bucket.get("demo02_minutes", 0)) >= MIN_UNIQUE_MINUTES
+                          and int(bucket.get("demo02_weeks", 0)) >= MIN_DISTINCT_WEEKS
+                          and float(bucket["demo_to_real_factor"]) >= float(fb.get("minimum_factor", 1.0)))
+                else:
+                    nxt = worst
+                ok = ok and np.isclose(float(points), max(nxt, floor), rtol=1e-12, atol=1e-9)
+            if not ok:
                 raise HoldoutCostError(f"{symbol} 快照桶 {key} 無效")
     return dict(profile)
 
@@ -366,8 +480,8 @@ def active_profile(store: Path | None = None) -> tuple[str, dict]:
     """唯一一份 v1 凍結快照；沒有 ⟹ 拒絕（失敗即封閉）。"""
     paths = _profile_paths(default_store() if store is None else store)
     if not paths:
-        raise HoldoutCostError(f"保留段成本快照 {MODEL_ID} 尚未凍結（Real03 樣本未達每桶 "
-                               f"{MIN_UNIQUE_MINUTES} 分鐘、{MIN_DISTINCT_WEEKS} 週）；拒絕保留段預約")
+        raise HoldoutCostError(f"保留段成本快照 {MODEL_ID} 尚未凍結（須先執行 fx holdout-cost freeze）；"
+                               "拒絕保留段預約")
     if len(paths) > 1:
         raise HoldoutCostError(f"{MODEL_ID} 有多份凍結快照，拒絕使用")
     return paths[0].parent.name, load_profile(paths[0])
@@ -429,13 +543,22 @@ def apply(m1: pd.DataFrame, symbol: str, profile: Mapping, *, start, segments: M
     return out
 
 
-# ── 讀真 Real03（只供命令行；測試不用） ─────────────────
-def read_real03_frames(live_dir: Path, *, end=None) -> dict[str, pd.DataFrame]:
+# ── 讀真 Real03／Demo02（只供命令行；測試不用） ─────────
+def read_frames(live_dir: Path, *, end=None) -> tuple[dict[str, pd.DataFrame], dict[str, pd.DataFrame] | None]:
+    """只取點差相關欄位。Demo02 讀不到 ⟹ None（該級整個跳過，與斷檔規則 v2 相同）。"""
     from ..bridge.livestore import LiveStore
     store = LiveStore(Path(live_dir))
-    frames = {}
-    for symbol in SYMBOLS:
-        frame = store.read(SOURCE, symbol, end=end)
-        keep = [c for c in (*_SAMPLE_COLUMNS, "recv_time") if c in frame.columns]
-        frames[symbol] = frame.loc[:, keep].copy()
-    return frames
+    keep_cols = (*_SAMPLE_COLUMNS, "recv_time")
+
+    def read(source):
+        out = {}
+        for symbol in SYMBOLS:
+            frame = store.read(source, symbol, end=end)
+            out[symbol] = frame.loc[:, [c for c in keep_cols if c in frame.columns]].copy()
+        return out
+    real = read(SOURCE)
+    try:
+        demo = read(load_ladder()["demo_source"])
+    except (OSError, ValueError):
+        demo = None
+    return real, demo

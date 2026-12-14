@@ -54,6 +54,13 @@ def _frames(frame_fn) -> dict:
 
 
 WINTER_SUMMER = ["2026-01-05T00:00:00Z", "2026-07-06T00:00:00Z"]
+CUTOFF = "2026-07-27T00:00:00Z"
+LADDER = {"gap_spread_v2_config_sha256": "0" * 64, "demo_source": "fxcm-usddemo02",
+          "factor_rule": "max_1_median_real03_over_demo02_calibration_buckets", "minimum_factor": 1.0,
+          "factor_calibration": "buckets_where_real03_and_demo02_both_meet_minutes_and_weeks",
+          "demo_window": "all_live_minutes_before_cutoff",
+          "screen_worst_pips": {"EURUSD": 1.6, "XAUUSD": 53.0}, "order": list(hc.TIERS),
+          "real03_partial_floor": "max(real03_partial_median, next_tier_value)"}
 
 
 _PROFILE_CACHE: dict = {}
@@ -62,9 +69,9 @@ _PROFILE_CACHE: dict = {}
 def _profile():
     if not _PROFILE_CACHE:
         frames = _frames(lambda: _real03_frame(WINTER_SUMMER))
-        report = hc.readiness(frames, SPECS)
+        report = hc.readiness(frames, SPECS, cutoff=CUTOFF, ladder=LADDER)
         assert report["ready"], report
-        _PROFILE_CACHE["v"] = (json.dumps(hc.build_profile(frames, SPECS, cutoff=report["cutoff_utc"])), report)
+        _PROFILE_CACHE["v"] = (json.dumps(hc.build_profile(frames, SPECS, cutoff=CUTOFF, ladder=LADDER)), report)
     text, report = _PROFILE_CACHE["v"]
     return json.loads(text), dict(report)
 
@@ -184,32 +191,124 @@ def test_bucket_needs_sixty_minutes_from_three_distinct_weeks():
         assert (hc._bucket_qualified_at(samples) is not None) is ok
 
 
-def test_readiness_lists_missing_buckets_and_winter_only_samples_never_qualify():
+def test_winter_only_samples_leave_summer_buckets_to_the_screen_worst_spread():
     frames = _frames(lambda: _real03_frame(["2026-01-05T00:00:00Z"], n_weeks=4))
-    report = hc.readiness(frames, SPECS)
-    assert not report["ready"] and report["cutoff_utc"] is None
-    assert report["symbols"]["EURUSD"]["missing_buckets"] == ["Sun/21"]
-    assert report["symbols"]["XAUUSD"]["missing_buckets"] == ["Mon/22", "Tue/22", "Wed/22", "Thu/22", "Sun/22"]
-    with pytest.raises(hc.HoldoutCostError, match="不合格"):
-        hc.build_profile(frames, SPECS, cutoff="2026-02-02T00:00:00Z")
+    report = hc.readiness(frames, SPECS, cutoff="2026-02-02T00:00:00Z", ladder=LADDER)
+    assert report["ready"] and report["cutoff_utc"] == "2026-02-02T00:00:00+00:00"
+    assert report["symbols"]["EURUSD"]["non_real03_buckets"] == {"Sun/21": "screen_worst"}
+    assert report["symbols"]["XAUUSD"]["non_real03_buckets"] == {
+        k: "screen_worst" for k in ("Mon/22", "Tue/22", "Wed/22", "Thu/22", "Sun/22")}
+    assert report["symbols"]["EURUSD"]["tier_counts"] == {"real03": 120, "demo02_relaxed": 0, "screen_worst": 1}
+    profile = hc.build_profile(frames, SPECS, cutoff="2026-02-02T00:00:00Z", ladder=LADDER)
+    assert profile["symbols"]["EURUSD"]["buckets"]["Sun/21"]["spread_pips"] == pytest.approx(1.6)
+    assert profile["symbols"]["XAUUSD"]["buckets"]["Mon/22"]["spread_pips"] == pytest.approx(53.0)
+    assert profile["freeze_condition"] == hc.FREEZE_CONDITION
+    assert profile["tier_counts"]["XAUUSD"]["screen_worst"] == 5
+    hc.validate_profile(profile)
+
+
+def _bucket_frame(start, weeks, minutes_per_week, spread, *, point=1e-5, digits=5):
+    rows = []
+    for w in range(weeks):
+        rows += list(pd.date_range(pd.Timestamp(start) + pd.Timedelta(weeks=w), periods=minutes_per_week, freq="min"))
+    return pd.DataFrame({"time": rows, "backfill": False, "ask_rule": "live_avg", "spread_n": 1,
+                         "spread_avg": float(spread), "point": point, "digits": digits})
+
+
+def _est(real, demo, minimum_factor=1.0, worst=1.6):
+    real_s, _ = hc.qualifying_minutes(real, EUR_SESSION)
+    demo_s = None if demo is None else hc.qualifying_minutes(demo, EUR_SESSION)[0]
+    return hc._symbol_estimates(real_s, demo_s, EUR_SESSION, point=1e-5, digits=5, pip_size=1e-4,
+                                worst_pips=worst, minimum_factor=minimum_factor)
+
+
+def test_ladder_order_real03_then_demo02_times_factor_then_screen_worst():
+    # 校準桶 Mon/10：Real03 6 點、Demo02 3 點 ⟹ 比值 2 ⟹ 係數 2。
+    real = _bucket_frame("2026-01-05T10:00Z", 3, 20, 6)
+    demo = pd.concat([_bucket_frame("2026-01-05T10:00Z", 3, 20, 3),
+                      _bucket_frame("2026-01-06T11:00Z", 3, 20, 4)])      # Tue/11 只有 Demo02
+    est = _est(real, demo)
+    b = est["buckets"]
+    assert b["Mon/10"]["source"] == "real03" and b["Mon/10"]["spread_avg_points_median"] == 6
+    assert est["demo_to_real_factor"]["value"] == 2.0
+    assert b["Tue/11"]["source"] == "demo02_relaxed" and b["Tue/11"]["spread_avg_points_median"] == 8
+    assert b["Wed/12"]["source"] == "screen_worst" and b["Wed/12"]["spread_avg_points_median"] == pytest.approx(16)
+    assert est["tier_counts"]["real03"] == 1 and est["tier_counts"]["demo02_relaxed"] == 1
+
+
+def test_factor_never_narrows_and_needs_calibration_buckets():
+    real = _bucket_frame("2026-01-05T10:00Z", 3, 20, 3)
+    demo = pd.concat([_bucket_frame("2026-01-05T10:00Z", 3, 20, 6), _bucket_frame("2026-01-06T11:00Z", 3, 20, 4)])
+    est = _est(real, demo)
+    assert est["demo_to_real_factor"]["value"] == 1.0                     # 比值 0.5 ⟹ 夾到 1.0
+    assert est["buckets"]["Tue/11"]["spread_avg_points_median"] == 4
+    # 沒有校準桶（Real03 一個合格桶都沒有）⟹ 整個跳過 Demo02 這一級。
+    est = _est(_bucket_frame("2026-01-05T10:00Z", 2, 20, 3), demo)
+    assert est["demo_to_real_factor"]["value"] is None
+    assert est["buckets"]["Tue/11"]["source"] == "screen_worst"
+
+
+def test_demo02_bucket_needs_the_same_sixty_minutes_three_weeks_and_unit():
+    real = _bucket_frame("2026-01-05T10:00Z", 3, 20, 6)
+    calib = _bucket_frame("2026-01-05T10:00Z", 3, 20, 6)
+    for demo_extra in (_bucket_frame("2026-01-06T11:00Z", 2, 30, 4),                  # 只有 2 週
+                       _bucket_frame("2026-01-06T11:00Z", 3, 19, 4),                  # 57 分鐘
+                       _bucket_frame("2026-01-06T11:00Z", 3, 20, 4, point=1e-4, digits=4)):  # 單位不同
+        est = _est(real, pd.concat([calib, demo_extra]))
+        assert est["buckets"]["Tue/11"]["source"] == "screen_worst"
+
+
+def test_real03_partial_value_is_a_floor_for_lower_tiers():
+    real = pd.concat([_bucket_frame("2026-01-05T10:00Z", 3, 20, 6),
+                      _bucket_frame("2026-01-06T11:00Z", 2, 30, 40),       # Tue/11 未達門檻但點差 40
+                      _bucket_frame("2026-01-07T12:00Z", 1, 10, 2)])       # Wed/12 未達門檻且點差 2
+    demo = pd.concat([_bucket_frame("2026-01-05T10:00Z", 3, 20, 6), _bucket_frame("2026-01-06T11:00Z", 3, 20, 4)])
+    b = _est(real, demo)["buckets"]
+    assert b["Tue/11"]["source"] == "demo02_relaxed" and b["Tue/11"]["real03_floor_applied"]
+    assert b["Tue/11"]["spread_avg_points_median"] == 40
+    assert b["Wed/12"]["source"] == "screen_worst" and not b["Wed/12"]["real03_floor_applied"]
+    assert b["Wed/12"]["spread_avg_points_median"] == pytest.approx(16)
+
+
+def test_validate_rejects_a_fallback_bucket_below_its_floor_or_with_wrong_tier_value():
+    frames = _frames(lambda: _real03_frame(["2026-01-05T00:00:00Z"], n_weeks=4))
+    profile = hc.build_profile(frames, SPECS, cutoff="2026-02-02T00:00:00Z", ladder=LADDER)
+    for mutate in (lambda b: b.update(spread_avg_points_median=1.0, spread_price=1e-5),
+                   lambda b: b.update(real03_partial_median_points=99.0),
+                   lambda b: b.update(source="real03")):
+        bad = json.loads(json.dumps(profile))
+        mutate(bad["symbols"]["EURUSD"]["buckets"]["Sun/21"])
+        with pytest.raises(hc.HoldoutCostError, match="Sun/21"):
+            hc.validate_profile(bad)
+
+
+def test_ladder_reuses_the_gap_spread_v2_config_and_matches_screen_worst():
+    from fx.bridge.hourly_spread import PROFILE_CONFIG
+    import hashlib
+    ladder = hc.load_ladder()
+    assert ladder["gap_spread_v2_config_sha256"] == hashlib.sha256(PROFILE_CONFIG.read_bytes()).hexdigest()
+    assert ladder["screen_worst_pips"] == {"EURUSD": 1.6, "XAUUSD": 53.0}
+    assert ladder["demo_source"] == "fxcm-usddemo02" and ladder["minimum_factor"] == 1.0
 
 
 def test_profile_is_reproducible_and_uses_only_minutes_before_the_cutoff():
     profile, report = _profile()
-    cutoff = pd.Timestamp(report["cutoff_utc"])
-    assert cutoff == cutoff.floor("h") and cutoff <= pd.Timestamp("2026-07-27T00:00:00Z")
+    assert report["cutoff_utc"] == pd.Timestamp(CUTOFF).isoformat()
     # 截止之後再來的分鐘（點差完全不同）不影響快照。
     later = _frames(lambda: pd.concat([_real03_frame(WINTER_SUMMER),
                                        _real03_frame(["2026-08-03T00:00:00Z"], 2, spread_shift=500)]))
-    again = hc.build_profile(later, SPECS, cutoff=report["cutoff_utc"])
+    again = hc.build_profile(later, SPECS, cutoff=CUTOFF, ladder=LADDER)
     assert hc.profile_sha256(again) == hc.profile_sha256(profile)
     bucket = profile["symbols"]["XAUUSD"]["buckets"]["Tue/05"]
-    assert bucket["spread_avg_points_median"] == 10 + 1 * 24 + 5
+    assert bucket["source"] == "real03" and bucket["spread_avg_points_median"] == 10 + 1 * 24 + 5
     assert bucket["spread_price"] == pytest.approx(39 * 1e-3) and bucket["spread_pips"] == pytest.approx(3.9)
-    assert bucket["weeks"] >= 3 and bucket["minutes"] >= 60
+    assert bucket["real03_weeks"] >= 3 and bucket["real03_minutes"] >= 60
+    assert profile["tier_counts"]["EURUSD"] == {"real03": 121, "demo02_relaxed": 0, "screen_worst": 0}
     excluded = profile["symbols"]["EURUSD"]["excluded"]
     assert {"backfill_excluded", "out_of_session_excluded"} <= set(excluded)
-    assert profile["symbols"]["EURUSD"]["sample_end_utc"] < report["cutoff_utc"]
+    assert profile["symbols"]["EURUSD"]["sample_end_utc"] < CUTOFF.replace("Z", "+00:00")
+    assert hc.proposed_cutoff("2026-12-14T15:10:00Z") == pd.Timestamp("2026-12-14T14:00:00Z")
+    assert hc.proposed_cutoff("2026-12-14T15:20:00Z") == pd.Timestamp("2026-12-14T15:00:00Z")
 
 
 def test_freeze_is_write_once_content_addressed_and_tamper_evident(tmp_path):
@@ -274,7 +373,7 @@ def test_new_audit_events_carry_cost_basis_and_prior_lines_stay_legacy(tmp_path)
     ledger_path, audit_path = tmp_path / "family.sqlite3", tmp_path / "audit.jsonl"
     db = _registered(ledger_path)
     store = tmp_path / "store"
-    sha, _ = hc.freeze(_profile()[0], store)
+    sha, _ = hc.freeze(_profile()[0], store)  # noqa
     legacy_line = json.dumps({"event": "complete", "family_id": "older", "holdout": {"n_trades": 9}}) + "\n"
     audit_path.write_text(legacy_line, encoding="utf-8")
 

@@ -458,7 +458,7 @@ def cmd_screen_holdout(args):
 
 
 def cmd_holdout_cost(args):
-    """保留段成本快照：status 只讀不寫；freeze 只在兩個品種所有必需桶都合格時寫一次不可變快照。"""
+    """保留段成本快照：status 只讀不寫；freeze 以「現在 − 15 分鐘」所在整點為截止，每個必需桶都有某一級值才寫一次。"""
     from .data import config as data_config
     from .screen import holdout_cost as hc
 
@@ -471,21 +471,21 @@ def cmd_holdout_cost(args):
     if existing is not None:
         sha, profile = existing
         print(json.dumps({"frozen": True, "model_id": profile["model_id"], "profile_sha256": sha,
-                          "cutoff_utc": profile["cutoff_utc"]}, ensure_ascii=False, indent=2))
+                          "cutoff_utc": profile["cutoff_utc"], "tier_counts": profile.get("tier_counts")},
+                         ensure_ascii=False, indent=2))
         return
-    report = hc.readiness(hc.read_real03_frames(live_dir), data_config.symbols())
-    brief = {"frozen": False, "ready": report["ready"], "cutoff_utc": report["cutoff_utc"],
-             "symbols": {s: {k: b.get(k) for k in ("ready", "required_bucket_count", "missing_buckets", "excluded")}
-                         for s, b in report["symbols"].items()}}
+    cutoff = hc.proposed_cutoff()
+    real, demo = hc.read_frames(live_dir, end=cutoff)
+    report = hc.readiness(real, data_config.symbols(), demo_frames=demo, cutoff=cutoff)
     if args.action == "status" or not report["ready"]:
-        print(json.dumps(brief, ensure_ascii=False, indent=2))
-        if args.action == "freeze":
-            sys.exit("保留段成本快照未凍結：仍有不合格的必需桶")
+        print(json.dumps({"frozen": False, **report}, ensure_ascii=False, indent=2))
+        if args.action == "freeze" and not report["ready"]:
+            sys.exit(f"保留段成本快照未凍結：{report.get('error')}")
         return
-    cutoff = report["cutoff_utc"]
-    profile = hc.build_profile(hc.read_real03_frames(live_dir, end=cutoff), data_config.symbols(), cutoff=cutoff)
+    profile = hc.build_profile(real, data_config.symbols(), cutoff=cutoff, demo_frames=demo)
     sha, path = hc.freeze(profile, store)
-    print(json.dumps({"frozen": True, "profile_sha256": sha, "path": str(path), "cutoff_utc": cutoff},
+    print(json.dumps({"frozen": True, "profile_sha256": sha, "path": str(path),
+                      "cutoff_utc": profile["cutoff_utc"], "tier_counts": profile["tier_counts"]},
                      ensure_ascii=False, indent=2))
 
 
@@ -619,7 +619,7 @@ def main(argv=None):
     ho.add_argument("family", help="兩輪制家族代號")
     ho.add_argument("--symbol", required=True, help="家族所屬品種，例如 EURUSD")
     ho.set_defaults(func=cmd_screen_holdout)
-    hcp = sub.add_parser("holdout-cost", help="保留段成本快照（Real03 UTC 星期×小時點差）：status 只看不寫，freeze 合格才凍結")
+    hcp = sub.add_parser("holdout-cost", help="保留段成本快照（Real03 UTC 星期×小時點差，缺桶照斷檔規則 v2 回退）：status 只看不寫，freeze 凍結一次")
     hcp.add_argument("action", choices=["status", "freeze"])
     hcp.set_defaults(func=cmd_holdout_cost)
     up = sub.add_parser("screen-upgrade", help="在修改策略前登記兩輪制升版理由與測試變體")
