@@ -221,7 +221,7 @@ edge:
   disk_warn_mib: 1024
   controller_warn_s: 900     # Mac 超過這麼久沒拉取 ⟹ 面板亮燈（工作站照跑）
   shadow:                    # E2 影子上工作站（工作站端）：執行器起影子子進程＋寄件匣發佈器；false ⟹ 與 E1 完全相同
-    enabled: false
+    enabled: true            # 2026-12-14 用戶「開始 E2」：辦公室先跑 parallel 驗證
     poll_seconds: 5          # 影子進程每輪間隔
     publish_every_s: 3       # 發佈器間隔（在執行器主循環內）
   pull:                      # Mac 端 fx edge pull
