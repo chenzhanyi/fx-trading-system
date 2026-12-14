@@ -1,7 +1,8 @@
 """edge 段設定：config/settings.yaml 的 `edge:`，工作站上可再疊一份本機覆寫檔。
 
 覆寫檔（預設 config/edge.local.yaml，或環境變數 FX_EDGE_CONFIG 指定）是一個 YAML 映射，
-可含 `edge:` 與 `bridge:` 兩段，按鍵淺層覆蓋同名段（例如工作站上改埠、改 symbol_map、改令牌檔）。
+可含 `edge:`、`bridge:`、`shadow:` 三段，按鍵淺層覆蓋同名段（例如工作站上改埠、改 symbol_map、改令牌檔；
+shadow 段給工作站影子進程的 closures／增量選項，工作站上沒有 settings.yaml）。
 環境變數 FX_EDGE_ROOT 可覆蓋 edge.root（測試與臨時演練用）。
 """
 from __future__ import annotations
@@ -14,7 +15,7 @@ from pathlib import Path
 import yaml
 
 DEFAULT_OVERRIDE = "config/edge.local.yaml"
-OVERRIDE_SECTIONS = ("edge", "bridge")
+OVERRIDE_SECTIONS = ("edge", "bridge", "shadow")
 
 
 class EdgeConfigError(Exception):
@@ -22,7 +23,7 @@ class EdgeConfigError(Exception):
 
 
 def merged_settings(base: dict | None = None, root: Path | None = None) -> dict:
-    """settings.yaml ＋ 本機覆寫檔（只覆蓋 edge / bridge 兩段）。"""
+    """settings.yaml ＋ 本機覆寫檔（只覆蓋 edge / bridge / shadow 三段）。"""
     from ..data import config
     if base is not None:
         st = dict(base)
@@ -69,6 +70,9 @@ class EdgeConfig:
     disk_warn_mib: int = 1024
     controller_warn_s: int = 900
     pull: dict = field(default_factory=dict)
+    shadow_enabled: bool = False          # edge.shadow.enabled：E2 影子進程＋發佈器（預設關）
+    shadow_poll_seconds: float = 5.0      # edge.shadow.poll_seconds：影子進程每輪間隔
+    shadow_publish_every_s: float = 3.0   # edge.shadow.publish_every_s：發佈器間隔（執行器主循環內）
 
     @property
     def live_dir(self) -> Path:
@@ -98,6 +102,26 @@ class EdgeConfig:
     def lock_file(self) -> Path:
         return self.root / "run" / "edge.lock"
 
+    @property
+    def shadow_dir(self) -> Path:
+        return self.root / "shadow"
+
+    @property
+    def master_dir(self) -> Path:
+        return self.root / "master"
+
+    @property
+    def shadow_status_file(self) -> Path:
+        return self.root / "state" / "shadow_status.json"
+
+    @property
+    def shadow_lock_file(self) -> Path:
+        return self.root / "run" / "shadow.lock"
+
+    @property
+    def shadow_stop_file(self) -> Path:
+        return self.root / "run" / "shadow-stop"
+
     @classmethod
     def from_settings(cls, st: dict, project_root: Path) -> "EdgeConfig":
         e = dict(st.get("edge") or {})
@@ -123,6 +147,20 @@ class EdgeConfig:
                 if not 0.05 <= v <= 300:
                     raise EdgeConfigError(f"edge.{k} 應在 0.05–300 秒")
                 setattr(cfg, k, v)
+        sh = e.get("shadow")
+        if sh is not None:
+            if not isinstance(sh, dict):
+                raise EdgeConfigError("edge.shadow 必須是映射")
+            enabled = sh.get("enabled", False)
+            if not isinstance(enabled, bool):
+                raise EdgeConfigError(f"edge.shadow.enabled 應為布林，收到 {enabled!r}")
+            cfg.shadow_enabled = enabled
+            for k, attr in (("poll_seconds", "shadow_poll_seconds"), ("publish_every_s", "shadow_publish_every_s")):
+                if sh.get(k) is not None:
+                    v = sh[k]
+                    if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0.05 <= float(v) <= 300:
+                        raise EdgeConfigError(f"edge.shadow.{k} 應在 0.05–300 秒，收到 {v!r}")
+                    setattr(cfg, attr, float(v))
         if cfg.mt4_port and cfg.mt4_port == cfg.status_port:
             raise EdgeConfigError("edge.mt4_port 與 edge.status_port 不能相同")
         return cfg

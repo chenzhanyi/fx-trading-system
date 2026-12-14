@@ -34,6 +34,11 @@ EXEC_OUT = "FxExec.exe"
 REMOTE_DIRS = ("config", EDGE_DIR, f"{EDGE_DIR}/run", f"{EDGE_DIR}/secret")
 # 本機檔 → 相對遠端根的路徑（固定表）。第二組存在才傳（可能還在被別人寫）。
 STATIC_FILES = (("config/symbols.yaml", "config/symbols.yaml"),
+                 # E2 影子進程的行情組裝（fx.shadow.compose）會讀：主 K 線政策、影子行情路由、
+                 # 路由為 merged 時的斷檔點差規則（程式碼本身由 ① 後端整包 src/fx 送上去）
+                 ("config/master_bars.yaml", "config/master_bars.yaml"),
+                 ("config/shadow_feed_merge.yaml", "config/shadow_feed_merge.yaml"),
+                 ("config/real03_gap_spread_v2.yaml", "config/real03_gap_spread_v2.yaml"),
                 ("apps/EdgeExec/FxExec.cs", "FxExec.cs"),
                 ("apps/EdgeExec/FxExec.manifest", "FxExec.manifest"),
                 ("apps/EdgeExec/build.ps1", "build.ps1"))
@@ -42,7 +47,9 @@ OPTIONAL_FILES = (("apps/EdgeExec/Install-Edge.ps1", "Install-Edge.ps1"),
 BRIDGE_KEYS = ("symbol_map", "heartbeat_s", "backfill_days", "gap_min_minutes", "live_max_delay_s", "future_tol_s",
                "clock_skew_warn_s", "max_body_kb", "max_bars", "jump_pct")
 EDGE_KEYS = ("bind", "mt4_port", "status_port", "retention_days", "status_every_s", "periodic_every_s",
-             "disk_warn_mib", "controller_warn_s")
+             "disk_warn_mib", "controller_warn_s", "shadow")
+# 影子行情組裝要的 settings.shadow 鍵（工作站上沒有 settings.yaml；經覆寫檔的 shadow 段帶過去）
+SHADOW_KEYS = ("closures", "incremental_bars", "incremental_bars_audit_every")
 CONTROL = {"status": "status", "hold": "hold", "release": "release"}      # 子命令 → fx edge 子命令（固定）
 _REL_RE = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_./-]{0,100}")
 _SHA_RE = re.compile(r"[0-9a-f]{64}")
@@ -77,7 +84,8 @@ def build_override(host, st: dict) -> dict:
     e.update({"root": root_abs, "bind": "127.0.0.1", "token_file": token_path})
     b = {k: (st.get("bridge") or {})[k] for k in BRIDGE_KEYS if (st.get("bridge") or {}).get(k) is not None}
     b.update({"allow_ips": ["127.0.0.1"], "history_check": False, "token_file": token_path})
-    return {"edge": e, "bridge": b}
+    sh = {k: (st.get("shadow") or {})[k] for k in SHADOW_KEYS if k in (st.get("shadow") or {})}
+    return {"edge": e, "bridge": b, "shadow": sh}
 
 
 def override_text(host, st: dict) -> str:

@@ -547,8 +547,10 @@ LATE_CHECK_WINDOW = pd.Timedelta(days=7)
 class Pipeline:
     def __init__(self, journal: Journal, live: LiveStore, *, closures=None, delay_s=180, host=None,
                  broker_empty: BrokerEmpty | None = None, incremental_bars=False,
-                 incremental_bars_audit_every=0, targets=None):
+                 incremental_bars_audit_every=0, targets=None, executor_label="mac"):
         self.journal, self.live = journal, live
+        # 帳本狀態 executor 欄：Mac 本機推進記 "mac"；工作站影子進程（E2）記 "edge"。
+        self.executor_label = executor_label
         # 目標持倉單輸出口（實盤並軌 P1，只記不送）：None ⟹ 不記。只讀已提交狀態，失敗不影響影子。
         self.targets = targets
         self.target_error = None
@@ -910,7 +912,7 @@ class Pipeline:
             ledgers = self.execution.ledgers()
             execution_state = self.execution.snapshot()
             cot_evidence = _cot_evidence(self.execution, settings.get("cot_binding"), settings)
-            executor = "mac"
+            executor = self.executor_label
         else:
             def remote_rows(frame):
                 def strict(value):

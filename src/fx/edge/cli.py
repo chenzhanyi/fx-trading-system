@@ -1,4 +1,4 @@
-"""fx edge run | status | hold | release | outbox follow --from N | outbox verify | pull --host ID"""
+"""fx edge run | shadow | status | hold | release | outbox follow --from N | outbox verify | pull --host ID"""
 from __future__ import annotations
 
 import json
@@ -11,6 +11,12 @@ def add_args(p):
     x.add_argument("--mt4-port", type=int, help="覆蓋 edge.mt4_port")
     x.add_argument("--status-port", type=int, help="覆蓋 edge.status_port")
     x.set_defaults(func=cmd_run)
+    x = sub.add_parser("shadow", help="工作站影子進程（E2；通常由執行器啟動與看管，不必手動跑）")
+    x.add_argument("--root", help="覆蓋 edge.root（執行器啟動時會傳自己的根目錄）")
+    x.add_argument("--parent-pid", type=int, help="父進程（執行器）PID；它消失時影子進程自己退出")
+    x.add_argument("--poll-seconds", type=float, help="覆蓋 edge.shadow.poll_seconds")
+    x.add_argument("--once", action="store_true", help="只跑一輪就退出")
+    x.set_defaults(func=cmd_shadow)
     x = sub.add_parser("status", help="打印執行器狀態檔（JSON）")
     x.set_defaults(func=cmd_status)
     x = sub.add_parser("hold", help="建立 run/hold：執行器退出（碼 4）且被擋住不能再啟動（冪等）")
@@ -46,6 +52,22 @@ def cmd_run(args):
     if args.status_port is not None:
         ecfg.status_port = args.status_port
     _fail(run(ecfg, st))
+
+
+def cmd_shadow(args):
+    from pathlib import Path
+
+    from .settings import EdgeConfigError, load
+    from .shadow_lane import main
+    try:
+        ecfg, st = load()
+    except EdgeConfigError as e:
+        sys.exit(f"影子進程沒有啟動：{e}")
+    if args.root:
+        ecfg.root = Path(args.root)
+    if args.poll_seconds is not None and not 0.05 <= args.poll_seconds <= 300:
+        sys.exit("影子進程沒有啟動：--poll-seconds 應在 0.05–300 秒")
+    _fail(main(ecfg, st, parent_pid=args.parent_pid, poll_seconds=args.poll_seconds, once=args.once))
 
 
 def cmd_hold(args):

@@ -123,6 +123,7 @@ def _attach_success_receipts(root, rows, cot):
                 # 與影子頁同一句話（控制台計劃 P0-4）；完整時段清單留在 pending_reason
                 row["detail"] = (row.get("detail", "") + "；" + pause["summary"]).strip("；")
             _note_master_stall(row, root, sources)
+            _note_edge_shadow_alarm(row, root)
         elif service == "relay-demo":
             _enrich_relay(row, sources.get("fxcm-usddemo02"), "windows-mt4",
                           "FXCM-USDDemo02", now_epoch, stale_after)
@@ -192,6 +193,40 @@ def _master_stall_texts(root, sources) -> list[str]:
 
 def _note_master_stall(row, root, sources):
     texts = _master_stall_texts(root, sources)
+    if not texts:
+        return
+    problems = [row["error_summary"]] if row.get("error_summary") else []
+    for text in texts:
+        _note(row, problems, "attention", text)
+    row["error_summary"] = "；".join(problems)
+    row["detail"] = "；".join(x for x in (row.get("detail"), *texts) if x)
+
+
+def _edge_shadow_alarm_texts(root) -> list[str]:
+    """E2 併帳器的告警（data/edge/<工作站>/shadow_alarm.json，每管道一條）：該管道已停止併帳。"""
+    import os
+    try:
+        pull = ((system_settings().get("edge") or {}).get("pull") or {})
+        raw = Path(os.environ.get("FX_EDGE_PULL_DIR") or pull.get("data_dir") or "data/edge")
+        base = raw if raw.is_absolute() else Path(root) / raw
+        paths = sorted(base.glob("*/shadow_alarm.json"))
+    except Exception:  # noqa: BLE001 — 讀不到設定或目錄就不查
+        return []
+    out = []
+    for path in paths:
+        try:
+            alarms = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            out.append(f"工作站影子告警檔讀不懂：{path.parent.name}")
+            continue
+        for name, item in sorted(alarms.items() if isinstance(alarms, dict) else ()):
+            reason = str((item or {}).get("reason") or "原因未記錄") if isinstance(item, dict) else "原因未記錄"
+            out.append(f"工作站影子 {name}（{path.parent.name}）停止併帳：{reason[:200]}")
+    return out
+
+
+def _note_edge_shadow_alarm(row, root):
+    texts = _edge_shadow_alarm_texts(root)
     if not texts:
         return
     problems = [row["error_summary"]] if row.get("error_summary") else []

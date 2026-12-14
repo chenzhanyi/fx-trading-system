@@ -7,6 +7,9 @@
   stop-request 存在 ⟹ 運行中看到就刪掉並乾淨退出碼 0（啟動時殘留的舊 stop-request 直接清掉）。
 - 退出碼：0 正常停止／3 已有實例／4 設定錯誤或 hold／5 MT4 埠或狀態埠綁不上；其他致命錯誤走未捕獲例外（Python 預設 1）。
 - 收 SIGTERM / SIGINT（Windows 另有 SIGBREAK = CTRL_BREAK_EVENT）⟹ 乾淨退出。
+- edge.shadow.enabled（E2，預設關）：起並看管影子子進程 `python -m fx.edge shadow`（死了退避重啟 5→60 秒；
+  執行器結束時先請求停止、terminate、10 秒後 kill）；主循環每 publish_every_s 秒跑一次發佈器
+  （寄件匣只有執行器一個寫者）；狀態多一個 "shadow" 鍵。關閉時行為與 E1 完全相同。
 """
 from __future__ import annotations
 
@@ -48,6 +51,17 @@ def _install_signals(stop: threading.Event) -> dict:
 EXIT_CONFIG = 6          # 設定錯誤；與暫停（4）分開，面板才不會誤報成「主系統要求暫停」
 
 
+def _shadow_status(ecfg: EdgeConfig, supervisor, publisher) -> dict:
+    """狀態 JSON 的 "shadow" 段：子進程、發佈器、影子進程自己寫的狀態檔（讀不到就 null）。"""
+    import json
+    try:
+        lane = json.loads(ecfg.shadow_status_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        lane = None
+    return {"process": supervisor.summary(), "publisher": publisher.summary() if publisher else None,
+            "lane": lane}
+
+
 def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root: Path | None = None,
         stop: threading.Event | None = None, now=time.time, on_ready=None) -> int:
     """回傳碼：0 正常停止，3 已有實例在跑，4 暫停（hold），5 埠被佔用，6 設定錯誤（令牌、品種表等）。"""
@@ -69,6 +83,7 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
     old_sigs: dict = {}
     rc = 0
     edge_srv = status_srv = outbox = None
+    supervisor = publisher = None
     threads: list = []          # 已在 serve_forever 的伺服器
     try:
         bst = dict(st.get("bridge") or {})
@@ -103,11 +118,27 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
                   "status": f"{ecfg.bind}:{status_srv.server_address[1]}"}
         notes: list[str] = []
 
+        if ecfg.shadow_enabled:
+            from .publisher import Publisher
+            from .shadow_lane import Supervisor, child_argv
+            publisher = Publisher(ecfg.shadow_dir, outbox, now=now)
+            supervisor = Supervisor(child_argv(ecfg.root, os.getpid(), ecfg.shadow_poll_seconds),
+                                    stop_file=ecfg.shadow_stop_file,
+                                    cwd=os.getcwd())
+
         def status() -> dict:
-            return build_status(started_at=started, now=now(), listen=listen, rec=edge_srv.receiver,
-                                outbox=outbox, disk_root=ecfg.root, edge_srv=edge_srv,
-                                disk_warn_mib=ecfg.disk_warn_mib, controller_warn_s=ecfg.controller_warn_s,
-                                extra_warnings=list(notes))
+            extra = list(notes)
+            if publisher is not None:
+                extra += publisher.warnings()
+            if supervisor is not None and supervisor.error:
+                extra.append(supervisor.error)
+            d = build_status(started_at=started, now=now(), listen=listen, rec=edge_srv.receiver,
+                             outbox=outbox, disk_root=ecfg.root, edge_srv=edge_srv,
+                             disk_warn_mib=ecfg.disk_warn_mib, controller_warn_s=ecfg.controller_warn_s,
+                             extra_warnings=extra)
+            if supervisor is not None:
+                d["shadow"] = _shadow_status(ecfg, supervisor, publisher)
+            return d
 
         for name, srv in (("edge-mt4", edge_srv), ("edge-status", status_srv)):
             t = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.5}, name=name, daemon=True)
@@ -118,7 +149,7 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
               f"根目錄 {ecfg.root}" + ("；令牌已配置" if token else "；未配置令牌（只限本機）"), flush=True)
         if on_ready:
             on_ready(edge_srv, status_srv)
-        last_periodic = last_status = last_ctl = 0.0
+        last_periodic = last_status = last_ctl = last_publish = 0.0
         while not stop.wait(0.1):
             t = time.monotonic()
             if t - last_ctl >= CONTROL_CHECK_S:
@@ -134,6 +165,17 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
                         pass
                     rc = 0
                     break
+                if supervisor is not None:
+                    try:
+                        supervisor.poll()
+                    except Exception as e:      # noqa: BLE001 - 看管失敗不許讓執行器死
+                        supervisor.error = f"看管影子進程出錯：{type(e).__name__}: {e}"
+            if publisher is not None and t - last_publish >= ecfg.shadow_publish_every_s:
+                last_publish = t
+                try:
+                    publisher.run_once()
+                except Exception as e:          # noqa: BLE001 - run_once 自己會吞錯；這裡是最後一道
+                    sys.stderr.write(f"影子發佈器出錯：{type(e).__name__}: {e}\n")
             if t - last_periodic >= ecfg.periodic_every_s:
                 last_periodic = t
                 try:
@@ -153,6 +195,11 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
                     sys.stderr.write(f"寫狀態檔失敗：{e}\n")
         return rc
     finally:
+        if supervisor is not None:
+            try:
+                supervisor.stop()
+            except Exception as e:  # noqa: BLE001
+                sys.stderr.write(f"停止影子進程出錯：{type(e).__name__}: {e}\n")
         for srv in (edge_srv, status_srv):
             if srv is not None:
                 if srv in threads:               # 只對已在 serve_forever 的呼叫 shutdown，否則會一直等

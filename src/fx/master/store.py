@@ -6,12 +6,12 @@
 """
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import math
 import os
 import threading
+import time
 from collections import OrderedDict
 from contextlib import contextmanager
 from pathlib import Path
@@ -89,6 +89,45 @@ def normalize(frame: pd.DataFrame) -> pd.DataFrame:
 READ_CACHE_FILES = 64
 
 
+# 跨平台獨占鎖：POSIX 照舊 fcntl.flock；Windows（工作站影子，E2）用 msvcrt.locking 鎖第 0 個位元組。
+# fcntl 只在 POSIX 分支裡 import：工作站 import 本模組時不能碰它。
+_WIN_LOCK_RETRY_S = 0.05
+_IS_NT = os.name == "nt"
+
+
+def _lock_file(handle, blocking: bool) -> bool:
+    if _IS_NT:
+        import msvcrt
+        while True:
+            handle.seek(0)
+            try:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                return True
+            except OSError:
+                if not blocking:
+                    return False
+                time.sleep(_WIN_LOCK_RETRY_S)
+    import fcntl
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+    except BlockingIOError:
+        return False
+    return True
+
+
+def _unlock_file(handle):
+    if _IS_NT:
+        import msvcrt
+        handle.seek(0)
+        try:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        except OSError:
+            pass
+        return
+    import fcntl
+    fcntl.flock(handle, fcntl.LOCK_UN)
+
+
 class MasterStore:
     def __init__(self, root: Path):
         self.root = Path(root)
@@ -109,15 +148,13 @@ class MasterStore:
     def lock(self, symbol: str, *, blocking=True):
         self.sym_dir(symbol).mkdir(parents=True, exist_ok=True)
         with open(self.sym_dir(symbol) / ".lock", "a+") as handle:
-            try:
-                fcntl.flock(handle, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
-            except BlockingIOError:
+            if not _lock_file(handle, blocking):
                 yield False
                 return
             try:
                 yield True
             finally:
-                fcntl.flock(handle, fcntl.LOCK_UN)
+                _unlock_file(handle)
 
     def _read_file(self, path: Path) -> pd.DataFrame:
         """按檔案簽名（裝置、inode、ctime、mtime、大小）快取 normalize 後的結果。

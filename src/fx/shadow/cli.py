@@ -19,6 +19,8 @@ from ..bridge.httpd import paths_from_settings
 from ..bridge.livestore import LiveStore
 from ..data import config
 from .assignments import read_assignments
+from .edge_apply import RegistryError as EdgeRegistryError, edge_owned, read_registry as read_edge_registry
+from .edge_apply import tick_lock as edge_tick_lock
 from .hosts import load_hosts
 from ..live.recorder import TargetRecorder, targets_root
 from .runner import BrokerEmpty, Pipeline, journal_for, journal_root, journals, load_closures, reconcile, register
@@ -49,6 +51,8 @@ def add_args(parser):
     deploy.add_argument("worker")
     deploy.add_argument("--runtime", required=True, type=Path, help="Python 3.14 Windows 嵌入版 ZIP")
     deploy.add_argument("--wheels", required=True, type=Path, help="Windows 對應 wheel 目錄")
+    from .edge_cmd import add_args as add_edge_args
+    add_edge_args(commands.add_parser("edge", help="影子上工作站（E2）：seed | retire | status"))
     parser.set_defaults(func=command)
 
 
@@ -107,7 +111,8 @@ def _journal_intersects_gap(cfg, gate, now) -> bool:
 
 
 def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broker_empty=None, routes=None,
-         gap_release_gate=None, incremental_bars=False, incremental_bars_audit_every=0, targets=None):
+         gap_release_gate=None, incremental_bars=False, incremental_bars_audit_every=0, targets=None,
+         edge_apply=None):
     if not math.isfinite(poll_seconds) or poll_seconds <= 0:
         raise ValueError("輪詢間隔須為正數")
     root.mkdir(parents=True, exist_ok=True)
@@ -226,10 +231,23 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                             last_gate_message = signature
                 assignments = read_assignments(root) if hosts else {}
                 skipped_pipeline_ids = []
-                for journal in journals(root):
+                # E2：登記在 _edge.json、交接中或權威在工作站的管道 Mac 不推進。登記檔讀不懂 ⟹ 本輪一條都不推
+                # （不知道哪條歸工作站，推了可能兩邊同時寫）。沒有登記檔 ⟹ 與以前完全相同。
+                try:
+                    edge_registry = read_edge_registry(root)
+                except EdgeRegistryError as exc:
+                    edge_registry = None
+                    failed = True
+                    pending_reasons.append(f"工作站影子登記檔讀不懂，本輪不推進任何管道：{exc}")
+                    print(f"影子管道暫停：{exc}", file=sys.stderr, flush=True)
+                for journal in (journals(root) if edge_registry is not None else ()):
                     if stop_requested.is_set():
                         break
                     name = journal.directory.name
+                    if edge_owned(edge_registry.get(name)):
+                        _release_edge_worker(workers, name)
+                        pending_reasons.append(f"{name}：帳本由工作站推進（{edge_registry[name]['host']}）")
+                        continue
                     pipeline_config, current_status = journal.info()
                     from .execution import IncrementalAuditError
                     if str(current_status.get("error", "")).startswith(IncrementalAuditError.PREFIX):
@@ -261,55 +279,71 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                         host = None
                     if host is not None and not host.enabled:
                         host = None
+                    # 與 `fx shadow edge seed` 互斥：seed 拿著這把鎖做快照時本輪不推；拿到鎖後再看一次登記。
+                    with edge_tick_lock(root, name) as held:
+                        if not held or _edge_owned_now(root, name):
+                            _release_edge_worker(workers, name)
+                            pending_reasons.append(f"{name}：工作站交接中，本輪不推進")
+                            continue
+                        try:
+                            if name in workers and workers[name].host != host:
+                                workers.pop(name).close()
+                            if name not in workers:
+                                workers[name] = Pipeline(journal, live, closures=closures, delay_s=delay_s, host=host,
+                                                         broker_empty=broker_empty, incremental_bars=incremental_bars,
+                                                         incremental_bars_audit_every=incremental_bars_audit_every,
+                                                         targets=targets)
+                            elif targets is not None and getattr(workers[name], "targets", None) is None:
+                                # 接續重放建的 worker 不記目標；回到日常更新時接上，並立刻按已提交狀態補記一份
+                                # （與新建 Pipeline 時同一步：崩潰後那一份不必等到下一次提交）。
+                                workers[name].targets = targets
+                                record = getattr(workers[name], "_record_targets", None)
+                                if callable(record):
+                                    record()
+                            with _shadow_write_lease(f"shadow-tick:{name}", root) as lease_id, \
+                                    _journaled(root, (name,), f"shadow-tick:{name}", lease_id, "tick"):
+                                workers[name].tick()
+                        except Exception as exc:
+                            from ..operations.admission import AdmissionClosed
+                            if isinstance(exc, AdmissionClosed):
+                                stop_requested.set()
+                                break
+                            worker = workers.pop(name, None)
+                            if worker is not None:
+                                worker.close()
+                            failed = True
+                            message = f"{type(exc).__name__}: {exc}"
+                            try:
+                                # The tick lease has already unwound before we get
+                                # here. Reacquire before writing an error state so a
+                                # concurrent quiesce cannot leave an unlocked journal
+                                # mutation behind.
+                                with _shadow_write_lease(f"shadow-error:{name}", root) as lease_id, \
+                                        _journaled(root, (name,), f"shadow-error:{name}", lease_id,
+                                                   "error-status"):
+                                    _, status = journal.info()
+                                    from .execution import IncrementalAuditError
+                                    if str(status.get("error", "")).startswith(IncrementalAuditError.PREFIX):
+                                        print(f"{name}：{status['error']}", file=sys.stderr, flush=True)
+                                    elif status.get("error") != message:
+                                        journal.set_status({**status, "state": "error", "error": message})
+                                        print(f"{name}：{message}", file=sys.stderr, flush=True)
+                            except Exception as storage_error:
+                                from ..operations.admission import AdmissionClosed
+                                if isinstance(storage_error, AdmissionClosed):
+                                    stop_requested.set()
+                                    break
+                                print(f"{name}：{message}（{storage_error}）", file=sys.stderr, flush=True)
+                if edge_apply is not None and edge_registry and not stop_requested.is_set():
                     try:
-                        if name in workers and workers[name].host != host:
-                            workers.pop(name).close()
-                        if name not in workers:
-                            workers[name] = Pipeline(journal, live, closures=closures, delay_s=delay_s, host=host,
-                                                     broker_empty=broker_empty, incremental_bars=incremental_bars,
-                                                     incremental_bars_audit_every=incremental_bars_audit_every,
-                                                     targets=targets)
-                        elif targets is not None and getattr(workers[name], "targets", None) is None:
-                            # 接續重放建的 worker 不記目標；回到日常更新時接上，並立刻按已提交狀態補記一份
-                            # （與新建 Pipeline 時同一步：崩潰後那一份不必等到下一次提交）。
-                            workers[name].targets = targets
-                            record = getattr(workers[name], "_record_targets", None)
-                            if callable(record):
-                                record()
-                        with _shadow_write_lease(f"shadow-tick:{name}", root) as lease_id, \
-                                _journaled(root, (name,), f"shadow-tick:{name}", lease_id, "tick"):
-                            workers[name].tick()
+                        edge_apply.run_once(edge_registry)
                     except Exception as exc:
                         from ..operations.admission import AdmissionClosed
                         if isinstance(exc, AdmissionClosed):
                             stop_requested.set()
                             break
-                        worker = workers.pop(name, None)
-                        if worker is not None:
-                            worker.close()
-                        failed = True
-                        message = f"{type(exc).__name__}: {exc}"
-                        try:
-                            # The tick lease has already unwound before we get
-                            # here. Reacquire before writing an error state so a
-                            # concurrent quiesce cannot leave an unlocked journal
-                            # mutation behind.
-                            with _shadow_write_lease(f"shadow-error:{name}", root) as lease_id, \
-                                    _journaled(root, (name,), f"shadow-error:{name}", lease_id,
-                                               "error-status"):
-                                _, status = journal.info()
-                                from .execution import IncrementalAuditError
-                                if str(status.get("error", "")).startswith(IncrementalAuditError.PREFIX):
-                                    print(f"{name}：{status['error']}", file=sys.stderr, flush=True)
-                                elif status.get("error") != message:
-                                    journal.set_status({**status, "state": "error", "error": message})
-                                    print(f"{name}：{message}", file=sys.stderr, flush=True)
-                        except Exception as storage_error:
-                            from ..operations.admission import AdmissionClosed
-                            if isinstance(storage_error, AdmissionClosed):
-                                stop_requested.set()
-                                break
-                            print(f"{name}：{message}（{storage_error}）", file=sys.stderr, flush=True)
+                        print(f"工作站影子併帳失敗（不影響 Mac 管道）：{type(exc).__name__}: {exc}",
+                              file=sys.stderr, flush=True)
                 # A safe inspection can succeed while intentionally waiting for
                 # the spread-sample release. Keep that receipt separate from a
                 # complete pass that ticked every eligible journal.
@@ -326,6 +360,20 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
             signal.signal(signal.SIGINT, previous_int)
             for worker in workers.values():
                 worker.close()
+
+
+def _edge_owned_now(root, name):
+    """拿到推進鎖後再讀一次登記；讀不懂 ⟹ 當作歸工作站（寧可不推）。"""
+    try:
+        return edge_owned(read_edge_registry(root).get(name))
+    except EdgeRegistryError:
+        return True
+
+
+def _release_edge_worker(workers, name):
+    worker = workers.pop(name, None)
+    if worker is not None:
+        worker.close()
 
 
 def _shadow_write_lease(owner, ledger_root=None):
@@ -435,22 +483,14 @@ def command(args):
         if args.shadow_action == "add":
             _add(args, root, settings)
         elif args.shadow_action == "run":
-            from .execution import incremental_options
-            incremental_bars, incremental_bars_audit_every = incremental_options(settings.get("shadow") or {})
+            from .compose import build_feed
+            from .feed import GapSpreadReleaseGate
             live, state_file = paths_from_settings(settings, config.ROOT)
-            closures = load_closures((settings.get("shadow") or {}).get("closures", []))
-            delay_s = float(settings.get("bridge", {}).get("live_max_delay_s", 180))
-            if not math.isfinite(delay_s) or delay_s < 0:
-                raise ValueError("bridge.live_max_delay_s 須為非負數")
-            from .feed import ContinuousLiveStore, GapSpreadReleaseGate, load_routes
-            routes = load_routes()
-            raw_live, symbols = LiveStore(live), config.symbols()
-            live_store = ContinuousLiveStore(raw_live, symbols, routes)
-            # 主 K 線（config/master_bars.yaml）：serve 全為 false 時讀取逐字走舊路徑；
-            # build_in_readers 時順手推進主 K 線（只寫 data/master，不動帳本）。
-            from ..master.adapters import wrap as wrap_master
-            live_store, broker_empty = wrap_master(live_store, BrokerEmpty(state_file), raw_live, symbols,
-                                                   settings=settings)
+            # 與工作站影子進程共用同一個組裝函式（設計 §10.2），兩邊不會各抄一份而走樣。
+            feed = build_feed(settings, live, state_file)
+            live_store, broker_empty, raw_live, symbols = feed.live, feed.broker_empty, feed.raw_live, feed.symbols
+            routes, closures, delay_s = feed.routes, feed.closures, feed.delay_s
+            incremental_bars, incremental_bars_audit_every = feed.incremental_bars, feed.incremental_bars_audit_every
             # Keep the historical two-symbol profile checks while gating/replaying
             # only protected symbols that are not served by failover.
             protected_non_failover = any(
@@ -458,14 +498,25 @@ def command(args):
                      and routes.get(symbol, {}).get("mode") == "failover")
                 for symbol in GapSpreadReleaseGate.protected_symbols)
             gap_gate = GapSpreadReleaseGate(raw_live, symbols) if protected_non_failover else None
+            from .edge_apply import EdgeApplier, edge_data_dir, verify_enabled
+            targets = TargetRecorder(targets_root(root, settings))
             rc = _run(root, live_store, once=args.once, poll_seconds=args.poll_seconds,
                       closures=closures, delay_s=delay_s, hosts=load_hosts(settings),
                       broker_empty=broker_empty, routes=routes, gap_release_gate=gap_gate,
                       incremental_bars=incremental_bars,
                       incremental_bars_audit_every=incremental_bars_audit_every,
-                      targets=TargetRecorder(targets_root(root, settings)))
+                      targets=targets,
+                      edge_apply=EdgeApplier(root, edge_data_dir(settings), targets=targets,
+                                             verify=verify_enabled(settings), incremental_bars=incremental_bars,
+                                             incremental_bars_audit_every=incremental_bars_audit_every))
             if rc:
                 sys.exit(rc)
+        elif args.shadow_action == "edge":
+            from .edge_cmd import command as edge_command
+            try:
+                edge_command(args, root, settings)
+            except RuntimeError as exc:
+                sys.exit(f"影子上工作站：{exc}")
         elif args.shadow_action == "auto-enroll":
             print(json.dumps(_auto_enroll(root, settings), ensure_ascii=False, indent=2))
         elif args.shadow_action == "compare":

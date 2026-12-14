@@ -7,6 +7,7 @@
   4. v1 行情請求轉送 Mac 接收端 127.0.0.1:<bridge.port>（帶令牌與 X-FX-Edge-Received-At）。
      2xx ⟹ 前進；5xx／連不上 ⟹ 不前進，斷線退避重連（之後從游標 + 1 重拉）；
      401/403/404/405/411/413/415（設定問題）⟹ 停拉；其他 4xx（內容被拒）⟹ 記 rejected.jsonl 後前進。
+     影子帳本記錄（shadow_protocol.KINDS）不轉送、不記 events.jsonl，只計數（由 Mac 影子併帳器從鏡像讀）。
      其他種類（如 outbox_recovered 事件）不轉送，記 events.jsonl。
   5. 原子更新游標檔 cursor.json（seq + h），再回 ack。
 遠端指令固定（cd 工作站根 && python -u -m fx.edge outbox follow --from <整數>），不接受任意參數。
@@ -28,6 +29,7 @@ from ..bridge import protocol
 from ..bridge.httpd import RECEIVED_AT_HEADER
 from .filelock import FileLock, LockHeld
 from .follow import MAX_WIRE, PROTO, wire
+from .shadow_protocol import KINDS as SHADOW_KINDS
 from .outbox import (GENESIS, SEG_RE, ChainBroken, _last_newline, atomic_write_json, check_record, decode_body,
                      encode_line, iso, parse_iso)
 
@@ -221,7 +223,8 @@ class Puller:
         self.recent: OrderedDict[int, str] = OrderedDict()
         if self.cursor["seq"]:
             self.recent[self.cursor["seq"]] = self.cursor["h"]
-        self.stats = {"forwarded": 0, "duplicates": 0, "rejected": 0, "events": 0, "sessions": 0}
+        self.stats = {"forwarded": 0, "duplicates": 0, "rejected": 0, "events": 0, "sessions": 0,
+                      "shadow": 0}
         self.status = {"state": "starting", "remote_last_seq": None, "last_contact": None, "last_error": None}
         self._last_status = 0.0
 
@@ -302,6 +305,8 @@ class Puller:
                                                       "kind": kind, "reply": payload[:500].decode("utf-8", "replace")})
             else:
                 raise Transient(f"Mac 接收端暫時不可用（HTTP {status}）")
+        elif kind in SHADOW_KINDS:
+            self.stats["shadow"] += 1
         else:
             self.stats["events"] += 1
             self._append_jsonl("events.jsonl", {"seq": seq, "at": rec["at"], "kind": kind,
