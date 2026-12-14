@@ -54,7 +54,7 @@ class Remote:
 
 class SshRemote(Remote):
     # 手機熱點上行窄：scp 不限速會塞滿上行，SSH 保活 15 秒收不到回應就斷（連帶 edge-pull 也斷）。
-    UPLOAD_LIMIT_KBIT = 1200
+    UPLOAD_LIMIT_KBIT = 600
 
     def __init__(self, host, remote_root: str | None = None, *, timeout: int = 120,
                  upload_limit_kbit: int | None = UPLOAD_LIMIT_KBIT):
