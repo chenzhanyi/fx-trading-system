@@ -41,7 +41,8 @@ def _policy(tmp_path, *, serve):
     src = Path(__file__).resolve().parents[1] / "config" / "master_bars.yaml"
     text = src.read_text(encoding="utf-8")
     if not serve:
-        text = text.replace("EURUSD: true", "EURUSD: false").replace("build_in_readers: true", "build_in_readers: false")
+        text = (text.replace("EURUSD: true", "EURUSD: false").replace("XAUUSD: true", "XAUUSD: false")
+                .replace("build_in_readers: true", "build_in_readers: false"))
     p.write_text(text, encoding="utf-8")
     return p
 
