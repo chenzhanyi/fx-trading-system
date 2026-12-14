@@ -124,6 +124,7 @@ def _attach_success_receipts(root, rows, cot):
                 row["detail"] = (row.get("detail", "") + "；" + pause["summary"]).strip("；")
             _note_master_stall(row, root, sources)
             _note_edge_shadow_alarm(row, root)
+            _note_package_alerts(row, root)
         elif service == "relay-demo":
             _enrich_relay(row, sources.get("fxcm-usddemo02"), "windows-mt4",
                           "FXCM-USDDemo02", now_epoch, stale_after)
@@ -227,6 +228,30 @@ def _edge_shadow_alarm_texts(root) -> list[str]:
 
 def _note_edge_shadow_alarm(row, root):
     texts = _edge_shadow_alarm_texts(root)
+    if not texts:
+        return
+    problems = [row["error_summary"]] if row.get("error_summary") else []
+    for text in texts:
+        _note(row, problems, "attention", text)
+    row["error_summary"] = "；".join(problems)
+    row["detail"] = "；".join(x for x in (row.get("detail"), *texts) if x)
+
+
+def _package_alert_texts(root) -> list[str]:
+    """E3 策略包匯總的注意事項（data/edge/<工作站>/packages/state.json）：目標單核對不符、工作站拒收策略包。"""
+    import os
+    try:
+        pull = ((system_settings().get("edge") or {}).get("pull") or {})
+        raw = Path(os.environ.get("FX_EDGE_PULL_DIR") or pull.get("data_dir") or "data/edge")
+        base = raw if raw.is_absolute() else Path(root) / raw
+        from ..shadow.package_mirror import alert_texts
+        return alert_texts(base)
+    except Exception:  # noqa: BLE001 — 讀不到就不查
+        return []
+
+
+def _note_package_alerts(row, root):
+    texts = _package_alert_texts(root)
     if not texts:
         return
     problems = [row["error_summary"]] if row.get("error_summary") else []

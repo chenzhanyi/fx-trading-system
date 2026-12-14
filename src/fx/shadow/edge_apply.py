@@ -641,9 +641,10 @@ class EdgeApplier:
     """`fx shadow run` 每輪呼叫 run_once(登記)；每個登記到的工作站一個 HostApplier。"""
 
     def __init__(self, root, data_dir, *, targets=None, verify=True, incremental_bars=False,
-                 incremental_bars_audit_every=0):
+                 incremental_bars_audit_every=0, observer=None):
         self.root, self.data_dir = Path(root), Path(data_dir)
         self.targets = targets
+        self.observer = observer                  # E3 匯總：每併入一組（edge 階段）收到 (config, status)
         self.verify = verify
         self.incremental_bars = incremental_bars
         self.incremental_bars_audit_every = incremental_bars_audit_every
@@ -653,6 +654,11 @@ class EdgeApplier:
 
     def record_targets(self, lane, status, market):
         """照 Pipeline._record_targets：失敗只記錄、不拋出。"""
+        if self.observer is not None and status is not None and lane.config is not None:
+            try:
+                self.observer(lane.config, status)
+            except Exception:                     # noqa: BLE001 — 匯總是次要輸出，不影響併帳
+                pass
         if self.targets is None or status is None or market is None or lane.config is None:
             return
         try:

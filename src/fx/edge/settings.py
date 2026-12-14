@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -16,6 +17,7 @@ import yaml
 
 DEFAULT_OVERRIDE = "config/edge.local.yaml"
 OVERRIDE_SECTIONS = ("edge", "bridge", "shadow")
+WORKSTATION_RE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}")     # 與 fx.shadow.hosts、fx.edge.package 相同
 
 
 class EdgeConfigError(Exception):
@@ -73,6 +75,9 @@ class EdgeConfig:
     shadow_enabled: bool = False          # edge.shadow.enabled：E2 影子進程＋發佈器（預設關）
     shadow_poll_seconds: float = 5.0      # edge.shadow.poll_seconds：影子進程每輪間隔
     shadow_publish_every_s: float = 3.0   # edge.shadow.publish_every_s：發佈器間隔（執行器主循環內）
+    packages_enabled: bool = False        # edge.packages.enabled：E3 包管理器（預設關）
+    packages_every_s: float = 5.0         # edge.packages.every_s：包管理器間隔（執行器主循環內）
+    workstation: str | None = None        # edge.workstation：本機工作站 id（策略包的 workstation 必須等於它）
 
     @property
     def live_dir(self) -> Path:
@@ -122,6 +127,34 @@ class EdgeConfig:
     def shadow_stop_file(self) -> Path:
         return self.root / "run" / "shadow-stop"
 
+    @property
+    def packages_dir(self) -> Path:
+        return self.root / "packages"
+
+    @property
+    def packages_inbox(self) -> Path:
+        return self.packages_dir / "inbox"
+
+    @property
+    def packages_processed(self) -> Path:
+        return self.packages_dir / "processed"
+
+    @property
+    def packages_store(self) -> Path:
+        return self.packages_dir / "store"
+
+    @property
+    def packages_state_file(self) -> Path:
+        return self.packages_dir / "state.json"
+
+    @property
+    def package_pubkey_file(self) -> Path:
+        return self.root / "secret" / "package_ed25519.pub"
+
+    @property
+    def live_targets_dir(self) -> Path:
+        return self.root / "live_targets"
+
     @classmethod
     def from_settings(cls, st: dict, project_root: Path) -> "EdgeConfig":
         e = dict(st.get("edge") or {})
@@ -161,6 +194,24 @@ class EdgeConfig:
                     if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0.05 <= float(v) <= 300:
                         raise EdgeConfigError(f"edge.shadow.{k} 應在 0.05–300 秒，收到 {v!r}")
                     setattr(cfg, attr, float(v))
+        pkgs = e.get("packages")
+        if pkgs is not None:
+            if not isinstance(pkgs, dict):
+                raise EdgeConfigError("edge.packages 必須是映射")
+            enabled = pkgs.get("enabled", False)
+            if not isinstance(enabled, bool):
+                raise EdgeConfigError(f"edge.packages.enabled 應為布林，收到 {enabled!r}")
+            cfg.packages_enabled = enabled
+            if pkgs.get("every_s") is not None:
+                v = pkgs["every_s"]
+                if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0.05 <= float(v) <= 300:
+                    raise EdgeConfigError(f"edge.packages.every_s 應在 0.05–300 秒，收到 {v!r}")
+                cfg.packages_every_s = float(v)
+        ws = e.get("workstation")
+        if ws is not None:
+            if not isinstance(ws, str) or not WORKSTATION_RE.fullmatch(ws):
+                raise EdgeConfigError(f"edge.workstation 不合法：{ws!r}")
+            cfg.workstation = ws
         if cfg.mt4_port and cfg.mt4_port == cfg.status_port:
             raise EdgeConfigError("edge.mt4_port 與 edge.status_port 不能相同")
         return cfg

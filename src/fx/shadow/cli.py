@@ -4,6 +4,7 @@ from __future__ import annotations
 import fcntl
 import json
 import math
+import os
 import signal
 import sqlite3
 import sys
@@ -112,7 +113,7 @@ def _journal_intersects_gap(cfg, gate, now) -> bool:
 
 def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broker_empty=None, routes=None,
          gap_release_gate=None, incremental_bars=False, incremental_bars_audit_every=0, targets=None,
-         edge_apply=None):
+         edge_apply=None, package_mirror=None):
     if not math.isfinite(poll_seconds) or poll_seconds <= 0:
         raise ValueError("輪詢間隔須為正數")
     root.mkdir(parents=True, exist_ok=True)
@@ -344,6 +345,11 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
                             break
                         print(f"工作站影子併帳失敗（不影響 Mac 管道）：{type(exc).__name__}: {exc}",
                               file=sys.stderr, flush=True)
+                if package_mirror is not None and not stop_requested.is_set():
+                    try:
+                        package_mirror.run_once(edge_registry or {})
+                    except Exception as exc:
+                        print(f"策略包匯總失敗（不影響影子）：{type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
                 # A safe inspection can succeed while intentionally waiting for
                 # the spread-sample release. Keep that receipt separate from a
                 # complete pass that ticked every eligible journal.
@@ -499,7 +505,10 @@ def command(args):
                 for symbol in GapSpreadReleaseGate.protected_symbols)
             gap_gate = GapSpreadReleaseGate(raw_live, symbols) if protected_non_failover else None
             from .edge_apply import EdgeApplier, edge_data_dir, verify_enabled
+            from .package_mirror import PackageMirror
+            from ..live.package_cmd import packages_dir
             targets = TargetRecorder(targets_root(root, settings))
+            mirror = PackageMirror(root, edge_data_dir(settings), packages_dir())
             rc = _run(root, live_store, once=args.once, poll_seconds=args.poll_seconds,
                       closures=closures, delay_s=delay_s, hosts=load_hosts(settings),
                       broker_empty=broker_empty, routes=routes, gap_release_gate=gap_gate,
@@ -508,7 +517,9 @@ def command(args):
                       targets=targets,
                       edge_apply=EdgeApplier(root, edge_data_dir(settings), targets=targets,
                                              verify=verify_enabled(settings), incremental_bars=incremental_bars,
-                                             incremental_bars_audit_every=incremental_bars_audit_every))
+                                             incremental_bars_audit_every=incremental_bars_audit_every,
+                                             observer=mirror.observe),
+                      package_mirror=mirror)
             if rc:
                 sys.exit(rc)
         elif args.shadow_action == "edge":

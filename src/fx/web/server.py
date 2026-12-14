@@ -479,6 +479,12 @@ class Handler(BaseHTTPRequestHandler):
                         status, obj = self._api(method, path, q)
                 except AdmissionClosed as exc:
                     raise ApiError(409, str(exc)) from None
+            elif method == "POST" and self._is_packages(path):
+                # 策略包：核准後要經 SSH 推送（可能數十秒），不在准入鎖內跑；排空時照樣拒收新動作。
+                with self.server._admission_lock:
+                    if self.server._admission_closed:
+                        raise ApiError(409, "控制台正處於停止服務排空階段，暫不接受新作業")
+                status, obj = self._api(method, path, q)
             elif method == "POST" and path not in ("/api/operations/quiesce", "/api/operations/quiesce/release"):
                 with self.server._admission_lock:
                     if self.server._admission_closed and not self._safe_during_quiesce(path):
@@ -529,6 +535,11 @@ class Handler(BaseHTTPRequestHandler):
     def _is_live_mount(path: str) -> bool:
         from .live_mounts import MOUNTS_PATH
         return path == MOUNTS_PATH or path.startswith(MOUNTS_PATH + "/")
+
+    @staticmethod
+    def _is_packages(path: str) -> bool:
+        from .packages import PACKAGES_PATH
+        return path == PACKAGES_PATH or path.startswith(PACKAGES_PATH + "/")
 
     @staticmethod
     def _is_risk(path: str) -> bool:
@@ -1160,6 +1171,8 @@ class Handler(BaseHTTPRequestHandler):
             return spread_reports()
         if Handler._is_live_mount(path):
             return self._live_mounts(method, path, q)
+        if Handler._is_packages(path):
+            return self._packages(method, path)
         if self._is_risk(path):
             if method != "GET":
                 raise ApiError(405, "風控頁面只接受讀取請求")
@@ -1579,6 +1592,26 @@ class Handler(BaseHTTPRequestHandler):
         except MountError as e:                     # 掛載記錄本身讀不出或格式錯：把原因說出來，不吞成泛泛的 500
             raise ApiError(e.status, str(e)) from None
 
+    def _packages(self, method: str, path: str):
+        """真倉頁的策略包區塊：GET 總覽；POST 建立草稿／核准並推送／退回上一版（都要令牌）。"""
+        from .packages import PACKAGES_PATH
+        api = getattr(self.server, "packages", None)
+        if api is None:
+            raise ApiError(404, "沒有這個接口")
+        if method == "GET":
+            if path == PACKAGES_PATH:
+                return api.overview()
+            raise ApiError(404, "沒有這個接口")
+        if method != "POST":
+            raise ApiError(405, "不支持的請求")
+        self._check_token()
+        actions = {PACKAGES_PATH + "/draft": api.draft, PACKAGES_PATH + "/approve": api.approve,
+                   PACKAGES_PATH + "/rollback": api.rollback}
+        fn = actions.get(path)
+        if fn is None:
+            raise ApiError(404, "沒有這個接口")
+        return fn(self._read_json(8192))
+
     def _live_mounts_route(self, lm, method: str, path: str, q: dict):
         from .live_mounts import ACTION_PATH, MOUNTS_PATH
         if method == "GET":
@@ -1764,6 +1797,17 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
     # 跟隨本實例的數據目錄：正式控制台 = data/live_mounts；測試傳臨時 data_dir 時不會碰到真的掛載記錄。
     mounts_dir = Path(os.environ.get("FX_LIVE_MOUNTS_DIR") or Path(app.data_dir) / "live_mounts")
     server.live_mounts = LiveMounts(console, MountStore(mounts_dir), root=config.ROOT)
+    # 策略包（E3）：與掛載同樣跟隨本實例的數據目錄（data/packages）；資格判斷用掛載頁同一套（隨 server.live_mounts）。
+    from ..live.package_cmd import context_from_settings
+    from .packages import PackagesApi
+
+    def _judge(code):
+        from .live_mounts import judge
+        lm = server.live_mounts
+        return judge(lm._row(code), lm._pipelines(), lm._tradable())
+    server.packages = PackagesApi(context_from_settings(
+        config.settings(), data_dir=Path(app.data_dir), judge_fn=_judge,
+        tradable_fn=lambda: server.live_mounts._tradable(), mounts_dir=mounts_dir))
     if inbox_opts is not None:
         from ..inbox.service import Inbox
         server.inbox = Inbox(gen, **inbox_opts)

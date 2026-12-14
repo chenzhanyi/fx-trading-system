@@ -8,6 +8,7 @@
      2xx ⟹ 前進；5xx／連不上 ⟹ 不前進，斷線退避重連（之後從游標 + 1 重拉）；
      401/403/404/405/411/413/415（設定問題）⟹ 停拉；其他 4xx（內容被拒）⟹ 記 rejected.jsonl 後前進。
      影子帳本記錄（shadow_protocol.KINDS）不轉送、不記 events.jsonl，只計數（由 Mac 影子併帳器從鏡像讀）。
+     策略包記錄（PACKAGE_KINDS：package_event、target_book）同樣只鏡像、只計數（由 Mac 策略包匯總從鏡像讀）。
      其他種類（如 outbox_recovered 事件）不轉送，記 events.jsonl。
   5. 原子更新游標檔 cursor.json（seq + h），再回 ack。
 遠端指令固定（cd 工作站根 && python -u -m fx.edge outbox follow --from <整數>），不接受任意參數。
@@ -34,6 +35,7 @@ from .outbox import (GENESIS, SEG_RE, ChainBroken, _last_newline, atomic_write_j
                      encode_line, iso, parse_iso)
 
 STOP_CODES = {401, 403, 404, 405, 411, 413, 415}
+PACKAGE_KINDS = ("package_event", "target_book")      # E3：工作站包管理器回傳（fx.shadow.package_mirror 讀鏡像）
 SESSION_SILENCE_S = 30.0          # 這麼久沒有任何一行（記錄或心跳）⟹ 當作斷線
 BACKOFF_MAX_S = 60.0
 RECENT_KEEP = 20000
@@ -224,7 +226,7 @@ class Puller:
         if self.cursor["seq"]:
             self.recent[self.cursor["seq"]] = self.cursor["h"]
         self.stats = {"forwarded": 0, "duplicates": 0, "rejected": 0, "events": 0, "sessions": 0,
-                      "shadow": 0}
+                      "shadow": 0, "packages": 0}
         self.status = {"state": "starting", "remote_last_seq": None, "last_contact": None, "last_error": None}
         self._last_status = 0.0
 
@@ -307,6 +309,8 @@ class Puller:
                 raise Transient(f"Mac 接收端暫時不可用（HTTP {status}）")
         elif kind in SHADOW_KINDS:
             self.stats["shadow"] += 1
+        elif kind in PACKAGE_KINDS:
+            self.stats["packages"] += 1
         else:
             self.stats["events"] += 1
             self._append_jsonl("events.jsonl", {"seq": seq, "at": rec["at"], "kind": kind,

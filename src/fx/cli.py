@@ -626,6 +626,10 @@ def main(argv=None):
     add_risk_args(sub.add_parser("risk", help="組合模擬帳戶：限額、狀態與重放對照"))
     from .live.cli import add_args as add_live_args
     add_live_args(sub.add_parser("live", help="實盤並軌（只記不送）：fx live fxnext run|status"))
+    from .live.package_cmd import add_args as add_package_args, command as package_command
+    pkg = sub.add_parser("package", help="策略包（E3）：keygen | draft | approve | push | rollback | status")
+    add_package_args(pkg)
+    pkg.set_defaults(func=package_command)
     from .edge.cli import add_args as add_edge_args
     add_edge_args(sub.add_parser("edge", help="工作站自治執行器（E1）：run | status | outbox follow/verify | pull"))
     from .master.cli import add_args as add_master_args

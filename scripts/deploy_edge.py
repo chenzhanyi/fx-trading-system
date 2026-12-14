@@ -29,6 +29,7 @@ from fx.shadow.hosts import load_hosts  # noqa: E402
 
 EDGE_DIR = ".edge"
 TOKEN_REL = f"{EDGE_DIR}/secret/bridge.token"
+PACKAGE_PUB_REL = f"{EDGE_DIR}/secret/package_ed25519.pub"      # E3 策略包驗簽公鑰（私鑰只在 Mac）
 OVERRIDE_REL = "config/edge.local.yaml"
 EXEC_OUT = "FxExec.exe"
 REMOTE_DIRS = ("config", EDGE_DIR, f"{EDGE_DIR}/run", f"{EDGE_DIR}/secret")
@@ -39,6 +40,8 @@ STATIC_FILES = (("config/symbols.yaml", "config/symbols.yaml"),
                  ("config/master_bars.yaml", "config/master_bars.yaml"),
                  ("config/shadow_feed_merge.yaml", "config/shadow_feed_merge.yaml"),
                  ("config/real03_gap_spread_v2.yaml", "config/real03_gap_spread_v2.yaml"),
+                 # E3 包管理器核驗策略包時讀 probe.magics（探測用 magic，策略不得使用）
+                 ("config/live_routing.yaml", "config/live_routing.yaml"),
                 ("apps/EdgeExec/FxExec.cs", "FxExec.cs"),
                 ("apps/EdgeExec/FxExec.manifest", "FxExec.manifest"),
                 ("apps/EdgeExec/build.ps1", "build.ps1"))
@@ -47,7 +50,7 @@ OPTIONAL_FILES = (("apps/EdgeExec/Install-Edge.ps1", "Install-Edge.ps1"),
 BRIDGE_KEYS = ("symbol_map", "heartbeat_s", "backfill_days", "gap_min_minutes", "live_max_delay_s", "future_tol_s",
                "clock_skew_warn_s", "max_body_kb", "max_bars", "jump_pct")
 EDGE_KEYS = ("bind", "mt4_port", "status_port", "retention_days", "status_every_s", "periodic_every_s",
-             "disk_warn_mib", "controller_warn_s", "shadow")
+             "disk_warn_mib", "controller_warn_s", "shadow", "packages")
 # 影子行情組裝要的 settings.shadow 鍵（工作站上沒有 settings.yaml；經覆寫檔的 shadow 段帶過去）
 SHADOW_KEYS = ("closures", "incremental_bars", "incremental_bars_audit_every")
 CONTROL = {"status": "status", "hold": "hold", "release": "release"}      # 子命令 → fx edge 子命令（固定）
@@ -81,7 +84,8 @@ def build_override(host, st: dict) -> dict:
     root_abs = edge_root_abs(host)
     token_path = f"{root_abs}/secret/bridge.token"
     e = {k: (st.get("edge") or {})[k] for k in EDGE_KEYS if (st.get("edge") or {}).get(k) is not None}
-    e.update({"root": root_abs, "bind": "127.0.0.1", "token_file": token_path})
+    e.update({"root": root_abs, "bind": "127.0.0.1", "token_file": token_path,
+              "workstation": host.id})          # E3：策略包的 workstation 必須等於它
     b = {k: (st.get("bridge") or {})[k] for k in BRIDGE_KEYS if (st.get("bridge") or {}).get(k) is not None}
     b.update({"allow_ips": ["127.0.0.1"], "history_check": False, "token_file": token_path})
     sh = {k: (st.get("shadow") or {})[k] for k in SHADOW_KEYS if k in (st.get("shadow") or {})}
@@ -97,6 +101,15 @@ def static_files() -> list[tuple[Path, str]]:
     out = [(ROOT / a, _rel(b)) for a, b in STATIC_FILES]
     out += [(ROOT / a, _rel(b)) for a, b in OPTIONAL_FILES if (ROOT / a).is_file()]
     return out
+
+
+def package_public_key() -> str | None:
+    """本機策略包私鑰對應的公鑰 hex（fx package keygen 產生）；還沒有金鑰 ⟹ None。私鑰不離開本機。"""
+    from fx.live.package_cmd import PackageCmdError, key_path, public_hex
+    try:
+        return public_hex(key_path(ROOT))
+    except PackageCmdError as e:
+        raise DeployError(f"策略包金鑰：{e}") from None
 
 
 def backend_summary() -> dict:
@@ -191,6 +204,11 @@ def cmd_plan(host, st, out=print) -> int:
         out(f"③ 令牌 → {TOKEN_REL}：{'本機可取得（不顯示）' if tok else '本機取不到令牌！push 會中止'}")
     except ConfigError as e:
         out(f"③ 令牌 → {TOKEN_REL}：本機取不到（{e}）")
+    try:
+        pub = package_public_key()
+        out(f"③b 策略包公鑰 → {PACKAGE_PUB_REL}：" + (f"{pub[:16]}…" if pub else "本機尚無金鑰（fx package keygen），略過"))
+    except Exception as e:  # noqa: BLE001 - plan 只是展示
+        out(f"③b 策略包公鑰 → {PACKAGE_PUB_REL}：讀不到（{e}）")
     out("④⑤ 上傳檔案：")
     for local, rel in static_files():
         out(f"     {rel}  <- {local.relative_to(ROOT)}  sha256={sha256_bytes(local.read_bytes())}")
@@ -246,6 +264,15 @@ def cmd_push(host, st, *, skip_backend=False, out=print) -> int:
             expect[TOKEN_REL] = sha256_bytes(tok.encode("utf-8"))
             tf.unlink()
             out("[成功] ③ 上傳令牌檔（內容不顯示）")
+            pub = package_public_key()
+            if pub:
+                pf = Path(tmp) / "package_ed25519.pub"
+                pf.write_bytes(pub.encode("ascii") + b"\n")
+                upload(host, pf, PACKAGE_PUB_REL, scrub)
+                expect[PACKAGE_PUB_REL] = sha256_bytes(pf.read_bytes())
+                out("[成功] ③b 上傳策略包公鑰")
+            else:
+                out("[略過] ③b 策略包公鑰：本機尚無金鑰（先執行 fx package keygen）")
         for local, rel in static_files():
             upload(host, local, rel, scrub)
             expect[rel] = sha256_bytes(local.read_bytes())

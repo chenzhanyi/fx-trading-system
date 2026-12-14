@@ -1,4 +1,5 @@
-/* 真倉：選真倉帳戶（工作站上的 MT4），看已掛載的策略並暫停、恢復、卸下；策略頁的「掛載到真倉」面板也在這裡。 */
+/* 真倉：選真倉帳戶（工作站上的 MT4），看已掛載的策略並暫停、恢復、卸下；策略頁的「掛載到真倉」面板也在這裡。
+   下方「策略包」區塊：各工作站的生效版本、各條狀態、最近事件、目標單核對；建立草稿、核准並推送、退回上一版。 */
 (function () {
   "use strict";
   const FX = window.FX, h = FX.h;
@@ -39,6 +40,9 @@
     main.append(rulesHost);
     const box = h("div", null, FX.loading());
     main.append(box);
+    const pkgBox = h("div", { style: { marginTop: "16px" } });
+    main.append(pkgBox);
+    const pkgPanel = FX.packagePanel(pkgBox);
 
     function remember() { try { if (account) localStorage.setItem(ACCOUNT_KEY, account); } catch (e) { /* 忽略 */ } }
 
@@ -135,7 +139,100 @@
       }
     }
     load();
-    return () => { dead = true; };
+    return () => { dead = true; pkgPanel.stop(); };
+  };
+
+  /* ── 策略包：總台審核後推到真倉工作站的執行清單（目前一律紙上，不送單） ── */
+  const PKG_STATE = { active: ["生效中", "ok"], pending: ["待生效", "idle"], retiring: ["退役中", "warn"], retired: ["已退役", "idle"] };
+  const PKG_NOTICE = "策略包只在工作站上記錄應有的持倉，不會對真倉送出任何指令；正式送單要另行開通。";
+
+  FX.packagePanel = function (host) {
+    let dead = false;
+    const status = h("p.small.muted");
+
+    async function post(path, body, what) {
+      status.textContent = what + "中…";
+      try { await FX.post(path, body); status.textContent = what + "完成。"; }
+      catch (e) { status.textContent = ""; window.alert(what + "失敗：" + e.message); }
+      load();
+    }
+    function draft(ws) {
+      if (!window.confirm(`依目前 ${ws.label} 上已掛載的策略建立策略包草稿？`)) return;
+      post("/api/packages/draft", { workstation: ws.id }, "建立草稿");
+    }
+    function approve(ws, d) {
+      let special = null;
+      const list = d.entries.map((e) => `${e.strategy_id}（${e.eligible ? "合資格" : "不合資格"}）`).join("\n") || "（沒有條目）";
+      const retire = d.retiring.length ? "\n退役：" + d.retiring.map((r) => r.strategy_id).join("、") : "";
+      if (!d.eligible_all) {
+        special = window.prompt(`有策略不合資格，必須特批才能推送。\n${list}${retire}\n\n請填寫特批理由：`, "");
+        if (special === null) return;
+        if (!special.trim()) { window.alert("特批理由不能空白。"); return; }
+      } else if (!window.confirm(`核准並推送到 ${ws.label}？\n${list}${retire}\n\n${PKG_NOTICE}`)) return;
+      post("/api/packages/approve", { workstation: ws.id, draft: d.id, special }, "核准並推送");
+    }
+    function rollback(ws) {
+      const v = ws.active_version;
+      if (!window.confirm(`把 ${ws.label} 從 v${v} 退回上一版？`)) return;
+      if (!window.confirm(`再確認一次：退回後 v${v} 新增的策略會進入退役，只把已有持倉管到出場。確定退回？`)) return;
+      post("/api/packages/rollback", { workstation: ws.id, confirm: true, from: v }, "退回上一版");
+    }
+    function badge(st) {
+      const [label, tone] = PKG_STATE[st] || [st || "未知", "idle"];
+      return h("span.badge." + tone, null, label);
+    }
+    function card(label, value) {
+      return h("div.card", null, h("div.card-label", null, label), h("div.card-value", { style: { fontSize: "var(--fs-md)", fontFamily: "var(--font-sans)" } }, value));
+    }
+    function grid(heads, rows) {
+      return h("table.grid.small", null, h("thead", null, h("tr", null, ...heads.map((t) => h("th", null, t)))), h("tbody", null, ...rows));
+    }
+    function wsView(ws) {
+      const open = (ws.drafts || []).find((d) => !d.approved) || null;
+      const ver = (v) => (v ? "v" + v : "—");
+      const cards = h("div.cards", { style: { marginBottom: "12px" } },
+        card("生效版本", ws.active_version ? ver(ws.active_version) : "尚未生效"),
+        card("待生效", ver(ws.staged_version)), card("已推送", ver(ws.pushed_version)),
+        card("目標單核對", (ws.checks || []).some((c) => c.mismatch) ? h("span.neg", null, "有不符") : h("span.pos", null, "沒有不符")));
+      const alerts = (ws.alerts || []).map((a) => h("div.warn", { style: { marginBottom: "8px" } }, a));
+      const entries = (ws.entries || []).length ? grid(["策略", "影子管道", "下單編號", "狀態", "版本"], ws.entries.map((e) => h("tr", null,
+        h("td", null, e.strategy_id || "—"), h("td.small", null, e.pipeline), h("td", null, e.magic == null ? "—" : String(e.magic)),
+        h("td", null, badge(e.status)), h("td", null, ver(e.version)))))
+        : h("p.muted", null, "工作站還沒有回報任何策略包條目。");
+      const checks = (ws.checks || []).length ? grid(["影子管道", "相符", "不符", "最近一次", "說明"], ws.checks.map((c) => h("tr", null,
+        h("td.small", null, c.pipeline), h("td", null, String(c.match)), h("td", null, c.mismatch ? h("span.neg", null, String(c.mismatch)) : "0"),
+        h("td", null, c.last_label), h("td.small.muted", null, c.last_reason || "")))) : h("p.small.muted", null, "還沒有收到工作站的目標單。");
+      const events = (ws.events || []).length ? h("details", null, h("summary", { style: { cursor: "pointer" } }, `最近事件（${ws.events.length}）`),
+        grid(["時間", "事件", "版本", "影子管道", "原因"], ws.events.map((e) => h("tr", null,
+          h("td.nowrap", null, FX.fmtTime(e.at)), h("td", null, e.label || e.event), h("td", null, ver(e.version)),
+          h("td.small", null, e.pipeline || ""), h("td.small.muted", null, (e.reasons || []).join("；")))))) : null;
+      const draftView = open ? h("div", { style: { margin: "10px 0" } },
+        h("p.small", null, `草稿（${FX.fmtTime(open.created_at)}，接在 ${ver(open.prev_version) === "—" ? "第一版" : ver(open.prev_version)} 之後）`),
+        grid(["策略", "影子管道", "品種／週期", "下單編號", "資格"], open.entries.map((e) => h("tr", null,
+          h("td", null, e.strategy_id), h("td.small", null, e.pipeline), h("td", null, `${e.symbol} ${e.timeframe}`),
+          h("td", null, String(e.magic)),
+          h("td", null, e.eligible ? h("span.pos", null, "符合") : h("span.neg", { title: (e.reasons || []).join("\n") }, "不符合：" + ((e.reasons || [])[0] || "原因未知")))))),
+        open.retiring.length ? h("p.small.muted", null, "這一版移除、進入退役：" + open.retiring.map((r) => r.strategy_id).join("、")) : null) : null;
+      const tools = h("div.toolbar", null,
+        h("button.btn", { type: "button", onclick: () => draft(ws) }, "建立草稿"),
+        h("button.btn.primary", { type: "button", disabled: !open, title: open ? "" : "先建立草稿", onclick: () => approve(ws, open) }, "核准並推送"),
+        h("button.btn", { type: "button", disabled: !ws.can_rollback, title: ws.can_rollback ? "" : "目前沒有可退回的版本", onclick: () => rollback(ws) }, "退回上一版"));
+      return h("div", { "data-workstation": ws.id, style: { marginTop: "12px" } }, h("h4", null, ws.label), cards, ...alerts,
+        entries, h("h4", null, "目標單核對"), checks, events, draftView, tools);
+    }
+    function render(d) {
+      const list = d.workstations || [];
+      FX.fill(host, h("section.panel", null, h("h3", null, "策略包"), h("p.small.muted", null, PKG_NOTICE),
+        !d.has_key ? h("div.warn", null, "總台還沒有簽名金鑰，暫時不能核准。") : null,
+        list.length ? h("div", null, ...list.map(wsView)) : h("p.muted", null, "還沒有工作站在跑影子，暫時不能打包。"), status));
+    }
+    async function load() {
+      try { const d = await FX.get("/api/packages"); if (!dead) render(d); }
+      catch (e) { if (!dead) FX.fill(host, h("section.panel", null, h("h3", null, "策略包"), FX.errorBox("讀取策略包失敗：" + e.message, load))); }
+    }
+    FX.fill(host, h("section.panel", null, h("h3", null, "策略包"), FX.loading()));
+    load();
+    return { stop: () => { dead = true; }, reload: load };
   };
 
   /** 策略詳情頁的「掛載到真倉」面板：列資格檢查、已掛在哪些帳戶，合資格時可選帳戶掛載。 */

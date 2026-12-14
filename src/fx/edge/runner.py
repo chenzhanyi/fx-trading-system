@@ -10,6 +10,8 @@
 - edge.shadow.enabled（E2，預設關）：起並看管影子子進程 `python -m fx.edge shadow`（死了退避重啟 5→60 秒；
   執行器結束時先請求停止、terminate、10 秒後 kill）；主循環每 publish_every_s 秒跑一次發佈器
   （寄件匣只有執行器一個寫者）；狀態多一個 "shadow" 鍵。關閉時行為與 E1 完全相同。
+- edge.packages.enabled（E3，預設關）：主循環每 packages_every_s 秒跑一次包管理器（fx.edge.package_manager：
+  收件匣核驗、生效、退回、目標單）；狀態多一個 "packages" 鍵。關閉時不 import 它（也不載入 pandas），行為不變。
 """
 from __future__ import annotations
 
@@ -83,7 +85,7 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
     old_sigs: dict = {}
     rc = 0
     edge_srv = status_srv = outbox = None
-    supervisor = publisher = None
+    supervisor = publisher = packages = None
     threads: list = []          # 已在 serve_forever 的伺服器
     try:
         bst = dict(st.get("bridge") or {})
@@ -126,10 +128,19 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
                                     stop_file=ecfg.shadow_stop_file,
                                     cwd=os.getcwd())
 
+        if ecfg.packages_enabled:
+            try:
+                from .package_manager import from_config as _packages_from_config
+                packages = _packages_from_config(ecfg, outbox, project_root=project_root, now=now)
+            except Exception as e:      # noqa: BLE001 - 包管理器起不來不許拖垮執行器（收行情照常）
+                notes.append(f"包管理器沒有啟動：{type(e).__name__}: {e}")
+
         def status() -> dict:
             extra = list(notes)
             if publisher is not None:
                 extra += publisher.warnings()
+            if packages is not None:
+                extra += packages.warnings()
             if supervisor is not None and supervisor.error:
                 extra.append(supervisor.error)
             d = build_status(started_at=started, now=now(), listen=listen, rec=edge_srv.receiver,
@@ -138,6 +149,9 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
                              extra_warnings=extra)
             if supervisor is not None:
                 d["shadow"] = _shadow_status(ecfg, supervisor, publisher)
+            if ecfg.packages_enabled:
+                d["packages"] = packages.summary() if packages is not None else {
+                    "enabled": True, "error": "包管理器沒有啟動（見 warnings）"}
             return d
 
         for name, srv in (("edge-mt4", edge_srv), ("edge-status", status_srv)):
@@ -149,7 +163,7 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
               f"根目錄 {ecfg.root}" + ("；令牌已配置" if token else "；未配置令牌（只限本機）"), flush=True)
         if on_ready:
             on_ready(edge_srv, status_srv)
-        last_periodic = last_status = last_ctl = last_publish = 0.0
+        last_periodic = last_status = last_ctl = last_publish = last_packages = 0.0
         while not stop.wait(0.1):
             t = time.monotonic()
             if t - last_ctl >= CONTROL_CHECK_S:
@@ -176,6 +190,12 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
                     publisher.run_once()
                 except Exception as e:          # noqa: BLE001 - run_once 自己會吞錯；這裡是最後一道
                     sys.stderr.write(f"影子發佈器出錯：{type(e).__name__}: {e}\n")
+            if packages is not None and t - last_packages >= ecfg.packages_every_s:
+                last_packages = t
+                try:
+                    packages.run_once()
+                except Exception as e:          # noqa: BLE001 - run_once 自己會吞錯；這裡是最後一道
+                    sys.stderr.write(f"包管理器出錯：{type(e).__name__}: {e}\n")
             if t - last_periodic >= ecfg.periodic_every_s:
                 last_periodic = t
                 try:
