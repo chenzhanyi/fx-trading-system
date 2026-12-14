@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 import zipfile
 
@@ -20,7 +21,92 @@ sys.path.insert(0, str(ROOT / "src"))
 from fx.data import config
 from fx.shadow.hosts import load_hosts, probe
 from fx.stratgen.freeze import deps_sha256
-from fx.web.optimize_remote import _ps
+
+
+
+# ── 傳輸層：ssh/scp 連線層失敗（返回 255 等）的有上限重試 ─────────────────────────
+# 手機熱點＋Tailscale 下連線常被重置；只有「冪等」的呼叫才重試（見每個呼叫點的 retry= 旗標與註解）。
+TRANSPORT_DELAYS = (5, 15, 30, 60)          # 5 次嘗試、4 次退避（5→60 秒）
+_CONN_MARKERS = ("connection reset", "timeout, server not responding", "kex_exchange_identification",
+                 "connection closed", "connection timed out", "broken pipe", "lost connection",
+                 "connection refused", "no route to host")
+
+
+def scrub_text(text, secrets=()):
+    text = text or ""
+    for secret in secrets:
+        if secret:
+            text = text.replace(secret, "***")
+    return text
+
+
+def _transport_failed(result, kind):
+    if result.returncode == 255:
+        return True
+    if kind == "scp" and result.returncode != 0:      # scp 有時把斷線報成 1
+        err = (result.stderr or "").lower()
+        return any(marker in err for marker in _CONN_MARKERS)
+    return False
+
+
+def run_transport(argv, *, timeout, retry=True, scrub=(), kind="ssh", label="遠端指令"):
+    """跑一次 ssh/scp；連線層失敗（255／斷線字樣／逾時）且 retry=True 時退避重試。
+
+    只回傳最後一次的結果（呼叫端自行檢查 returncode）；逾時用盡拋 RuntimeError。
+    retry=False 用於「不冪等」的遠端指令：連線層失敗也只跑一次。
+    重試提示只含返回碼與已遮蔽的 stderr 首行，不含 argv（不洩漏 EncodedCommand／令牌）。
+    """
+    attempts = len(TRANSPORT_DELAYS) + 1 if retry else 1
+    for n in range(attempts):
+        try:
+            result = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8",
+                                    errors="replace", timeout=timeout, check=False)
+            failed = _transport_failed(result, kind)
+            detail = f"返回碼 {result.returncode}"
+            first = scrub_text((result.stderr or "").strip().splitlines()[0] if (result.stderr or "").strip() else "", scrub)
+            if first:
+                detail += f"：{first[:120]}"
+        except subprocess.TimeoutExpired:
+            result, failed, detail = None, True, "逾時"
+        if not failed:
+            return result
+        if n == attempts - 1:
+            if result is None:
+                raise RuntimeError(f"{label} 逾時（已嘗試 {attempts} 次）")
+            return result
+        delay = TRANSPORT_DELAYS[n]
+        print(f"[重試] {label} 連線層失敗（{detail}），{delay} 秒後第 {n + 2}/{attempts} 次嘗試", file=sys.stderr, flush=True)
+        time.sleep(delay)
+    raise AssertionError("unreachable")
+
+
+def _run_ps(host, script, *, timeout, retry=True, label="工作站指令"):
+    script = "$ProgressPreference='SilentlyContinue'; " + script
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    command = host.command("hostname")
+    argv = [*command[:-1], f"powershell -NoProfile -NonInteractive -EncodedCommand {encoded}"]
+    return run_transport(argv, timeout=timeout, retry=retry, label=label)
+
+
+_STAGE_RE = re.compile(r"\.(?:client-install|client-build)-[0-9a-f]{12}|\.fx-launcher-[0-9a-f]{32}")
+_INSTALL_STAGE_RE = re.compile(r"\.client-install-[0-9a-f]{12}")
+STALE_INSTALL_AGE_S = 2 * 86400
+
+
+def is_install_stage_name(name):
+    """嚴格匹配 .client-install-<12 位小寫十六進位>（fullmatch：尾隨換行、路徑片段、大小寫變體都不過）。"""
+    return isinstance(name, str) and _INSTALL_STAGE_RE.fullmatch(name) is not None
+
+
+def _assert_stage_name(stage):
+    if not isinstance(stage, str) or not _STAGE_RE.fullmatch(stage):
+        raise ValueError(f"不合法的暫存目錄名稱：{stage!r}")
+    return stage
+
+
+def install_stage_name(package_digest):
+    """安裝暫存目錄名由本機 package 的 sha256 決定：斷線後重跑 push 沿用同一個目錄，才能續傳。"""
+    return ".client-install-" + package_digest[:12]
 
 
 OPERATOR_CMD = r"""@echo off
@@ -69,7 +155,7 @@ $task = Get-ScheduledTask -TaskName 'FX Workstation Client' -ErrorAction Silentl
     task = if ($task) {{ [ordered]@{{state=[string]$task.State; user=$task.Principal.UserId}} }} else {{ $null }}
 }} | ConvertTo-Json -Depth 6 -Compress
 """
-    response = _ps(host, script, timeout=30, check=False)
+    response = _run_ps(host, script, timeout=30, label="查詢工作站")   # 唯讀 ⟹ 可重試
     if response.returncode:
         raise RuntimeError(f"{host.id} 查詢失敗（返回碼 {response.returncode}）\n{response.stderr.strip()}")
     return json.loads(response.stdout.strip().splitlines()[-1])
@@ -240,8 +326,9 @@ exit $LASTEXITCODE
     return json.loads(output.splitlines()[-1])
 
 
-def _remote_result(host, script, *, timeout=45):
-    result = _ps(host, script, timeout=timeout, check=False)
+def _remote_result(host, script, *, timeout=45, retry=True):
+    """跑固定 PowerShell 模板。retry=True（預設）只限冪等模板：唯讀、或重跑結果相同（見各呼叫點）。"""
+    result = _run_ps(host, script, timeout=timeout, retry=retry)
     if result.returncode:
         output = "\n".join(part.strip() for part in (result.stdout, result.stderr) if part.strip())
         raise RuntimeError(f"{host.id} 工作站指令失敗（返回碼 {result.returncode}）\n{output}")
@@ -293,15 +380,26 @@ def _reviewed_eligibility_artifacts():
     return artifacts
 
 
+_ZIP_EPOCH = (2020, 1, 1, 0, 0, 0)
+
+
+def _zadd(archive, name, data):
+    """固定時間戳與權限：同樣內容的 package 位元組完全相同 ⟹ sha256（及安裝目錄名）穩定，斷線後可續傳。"""
+    info = zipfile.ZipInfo(name, _ZIP_EPOCH)
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.external_attr = 0o644 << 16
+    archive.writestr(info, data.encode("utf-8") if isinstance(data, str) else data)
+
+
 def _package(path, *, install, backend_only=False):
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         if not backend_only:
             for name in ("FxWorker.cs", "FxWorker.manifest", "build.ps1"):
-                archive.write(ROOT / "apps" / "WindowsWorker" / name, f"app/{name}")
+                _zadd(archive, f"app/{name}", (ROOT / "apps" / "WindowsWorker" / name).read_bytes())
         if install:
             if not backend_only:
-                archive.writestr("desktop/Install-Desktop.cmd", OPERATOR_CMD.replace("\n", "\r\n"))
-                archive.writestr("desktop/Install-Desktop.ps1", OPERATOR_SCRIPT)
+                _zadd(archive, "desktop/Install-Desktop.cmd", OPERATOR_CMD.replace("\n", "\r\n"))
+                _zadd(archive, "desktop/Install-Desktop.ps1", OPERATOR_SCRIPT)
             sources = (_backend_sources() if backend_only else
                        [*sorted((ROOT / "src" / "fx" / "workstation").rglob("*.py")),
                         ROOT / "src" / "fx" / "shadow" / "resources.py",
@@ -309,12 +407,12 @@ def _package(path, *, install, backend_only=False):
             if not any(p.name == "__main__.py" for p in sources):
                 raise RuntimeError("工作站客戶端程式尚未完成")
             for source in sources:
-                archive.write(source, source.relative_to(ROOT).as_posix())
+                _zadd(archive, source.relative_to(ROOT).as_posix(), source.read_bytes())
             if backend_only:
                 archived = []
                 for digest, source in _reviewed_eligibility_artifacts():
                     name = f"config/cot/eligibility-history/{digest}.json"
-                    archive.write(source, name)
+                    _zadd(archive, name, source.read_bytes())
                     archived.append({"path": name, "sha256": _sha256(source)})
                 body = {
                     "schema": "fx-windows-cot-backend-package-v1",
@@ -326,61 +424,100 @@ def _package(path, *, install, backend_only=False):
                                           "d548d4780693bfd608a800196d55e337c883e47293159fb4a873bd233a13b7c2"},
                     "excluded": ["data/", "cache/", "market data", "worker journals", "settings.yaml"],
                 }
-                archive.writestr("backend-manifest.json",
-                                 json.dumps(body, ensure_ascii=False, sort_keys=True,
-                                            separators=(",", ":")) + "\n")
+                _zadd(archive, "backend-manifest.json",
+                      json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n")
 
 
 def _upload_once(host, file, remote, timeout=600):
-    import time
-    for attempt in range(5):
-        try:
-            subprocess.run(host.upload_command(file, remote), capture_output=True, check=True, timeout=timeout)
-            return
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            if attempt == 4:
-                raise
-            time.sleep(10 * (attempt + 1))
+    """單檔 scp。冪等（覆寫同一路徑）⟹ 連線層失敗可重試；每塊各自重試，失敗只重傳該塊。"""
+    result = run_transport(host.upload_command(file, remote), timeout=timeout, kind="scp",
+                           label=f"上傳 {Path(file).name}")
+    if result.returncode:
+        err = (result.stderr or "").strip().splitlines()
+        raise RuntimeError(f"{host.id} 上傳 {Path(file).name} 失敗（返回碼 {result.returncode}）"
+                           + (f"：{err[-1][:200]}" if err else ""))
+
+
+_FILE_NAME_RE = re.compile(r"[A-Za-z0-9_.-]{1,80}")
+CHUNK_SIZE = 128 * 1024
+
+
+def _remote_chunk_state(host, stage, name):
+    """唯讀：遠端暫存目錄裡已有哪些 <name>.NNNNN.part（含 sha256），以及整檔 <name> 的 sha256（鍵 __final__）。"""
+    if not _FILE_NAME_RE.fullmatch(name):
+        raise ValueError(f"不合法的檔名：{name!r}")
+    output = _remote_result(host, f"""
+$ErrorActionPreference = 'Stop'
+$dir = Join-Path {host.powershell_worker_root} '{_assert_stage_name(stage)}'
+$o = [ordered]@{{}}
+foreach ($f in @(Get-ChildItem -LiteralPath $dir -File -Filter '{name}.*.part' -ErrorAction SilentlyContinue)) {{
+    $o[$f.Name] = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+}}
+$t = Join-Path $dir '{name}'
+if (Test-Path -LiteralPath $t -PathType Leaf) {{ $o['__final__'] = (Get-FileHash -LiteralPath $t -Algorithm SHA256).Hash.ToLowerInvariant() }}
+$o | ConvertTo-Json -Compress
+""", timeout=60)
+    state = json.loads(output.splitlines()[-1]) if output else {}
+    return state if isinstance(state, dict) else {}
 
 
 def _upload(host, file, stage):
-    """上傳到 stage；大於 192 KB 時切成 128 KB 分塊逐塊重試，遠端核對 SHA 後合併（2026-11-22：
-    出差手機熱點到家裡的直連會丟包，單一 scp 傳幾百 KB 就被 ServerAlive 斷開）。"""
+    """上傳到 stage；大於 192 KB 時切成 128 KB 分塊，上傳前先問遠端已有哪些塊（含 sha256），
+    只傳缺的或不符的；每塊各自重試。最後遠端核對 SHA 後合併（合併指令冪等：整檔已就緒則跳過）。
+    （2026-11-22：出差手機熱點到家裡的直連會丟包，單一 scp 傳幾百 KB 就被 ServerAlive 斷開。）"""
+    _assert_stage_name(stage)
     file = Path(file)
     remote = f"{host.remote_root}/{stage}/{file.name}"
     size = file.stat().st_size
     if size <= 192 * 1024:
         _upload_once(host, file, remote)
         return
-    chunk_size = 128 * 1024
+    whole = _sha256(file)
+    state = _remote_chunk_state(host, stage, file.name)
+    if state.get("__final__") == whole:
+        return                                         # 整檔已在遠端（上次只差後續步驟）
     parts = []
     with tempfile.TemporaryDirectory(prefix="fx-upload-chunks-") as tmp, file.open("rb") as source:
         index = 0
-        while block := source.read(chunk_size):
+        while block := source.read(CHUNK_SIZE):
             part = Path(tmp) / f"{file.name}.{index:05d}.part"
-            part.write_bytes(block)
-            parts.append((part.name, hashlib.sha256(block).hexdigest()))
-            _upload_once(host, part, f"{host.remote_root}/{stage}/{part.name}", timeout=300)
+            digest = hashlib.sha256(block).hexdigest()
+            parts.append((part.name, digest))
+            if state.get(part.name) != digest:
+                part.write_bytes(block)
+                _upload_once(host, part, f"{host.remote_root}/{stage}/{part.name}", timeout=300)
+                part.unlink()
             index += 1
     listing = ",".join(f"@('{name}','{digest}')" for name, digest in parts)
     _remote_result(host, f"""
 $ErrorActionPreference = 'Stop'
 $dir = Join-Path {host.powershell_worker_root} '{stage}'
 $target = Join-Path $dir '{file.name}'
-$out = [IO.File]::Open($target, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::None)
-try {{ foreach ($p in @({listing})) {{ $f = Join-Path $dir $p[0]
-    if ((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant() -ne $p[1]) {{ throw ('chunk checksum mismatch: ' + $p[0]) }}
-    $in = [IO.File]::OpenRead($f); try {{ $in.CopyTo($out) }} finally {{ $in.Dispose() }}; Remove-Item -LiteralPath $f }} }} finally {{ $out.Dispose() }}
-if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -ne '{_sha256(file)}') {{ throw 'uploaded file checksum mismatch' }}
-""", timeout=300)
+$want = '{whole}'
+$parts = @({listing})
+function Get-Sha([string]$path) {{ (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }}
+if (!((Test-Path -LiteralPath $target -PathType Leaf) -and (Get-Sha $target) -eq $want)) {{
+    $tmp = $target + '.merge'
+    $out = [IO.File]::Open($tmp, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try {{ foreach ($p in $parts) {{ $f = Join-Path $dir $p[0]
+        if ((Get-Sha $f) -ne $p[1]) {{ throw ('chunk checksum mismatch: ' + $p[0]) }}
+        $in = [IO.File]::OpenRead($f); try {{ $in.CopyTo($out) }} finally {{ $in.Dispose() }} }} }} finally {{ $out.Dispose() }}
+    if ((Get-Sha $tmp) -ne $want) {{ Remove-Item -LiteralPath $tmp -Force; throw 'uploaded file checksum mismatch' }}
+    Move-Item -LiteralPath $tmp -Destination $target -Force
+}}
+foreach ($p in $parts) {{ $f = Join-Path $dir $p[0]; if (Test-Path -LiteralPath $f) {{ Remove-Item -LiteralPath $f -Force }} }}
+""", timeout=300)           # 冪等：整檔已就緒則只清塊；重跑結果相同
 
 
-def _stage_client(host, stage, *, install, backend_only=False):
-    with tempfile.TemporaryDirectory(prefix="fx-workstation-client-") as tmp:
-        bundle = Path(tmp) / "package.zip"
-        _package(bundle, install=install, backend_only=backend_only)
-        _upload(host, bundle, stage)
-        digest = _sha256(bundle)
+def _build_bundle(tmp, *, install, backend_only=False):
+    bundle = Path(tmp) / "package.zip"
+    _package(bundle, install=install, backend_only=backend_only)
+    return bundle, _sha256(bundle)
+
+
+def _stage_client(host, stage, bundle, digest, *, install, backend_only=False):
+    _upload(host, bundle, stage)
+    # 冪等：先清掉上次（可能中斷的）解壓目錄再解壓；編譯覆寫同一輸出 ⟹ 整段可重試。
     extract = f"""
 $ErrorActionPreference = 'Stop'
 $root = {host.powershell_worker_root}
@@ -388,6 +525,7 @@ $stage = Join-Path $root '{stage}'
 $bundle = Join-Path $stage 'package.zip'
 if ((Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash -ine '{digest}') {{ throw 'Package checksum mismatch' }}
 $package = Join-Path $stage 'package'
+if (Test-Path -LiteralPath $package) {{ Remove-Item -LiteralPath $package -Recurse -Force }}
 Expand-Archive -LiteralPath $bundle -DestinationPath $package
 """
     if backend_only:
@@ -397,19 +535,66 @@ Expand-Archive -LiteralPath $bundle -DestinationPath $package
 $exe = Join-Path $stage 'FxWorker.exe'
 $build = Join-Path $package 'app\\build.ps1'
 powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $build -OutputPath $exe
-if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) {{ throw 'Client build failed' }}
+if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Client build failed' }
 (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
 """, timeout=90).splitlines()[-1]
 
 
 def _create_stage(host, stage):
+    # -Force：目錄已存在也成功（冪等），不清空內容 ⟹ 續傳時保留已傳的塊
     _remote_result(host, f"$ErrorActionPreference='Stop'; $root={host.powershell_worker_root}; "
-                   f"New-Item -ItemType Directory -Path (Join-Path $root '{stage}') | Out-Null")
+                   f"New-Item -ItemType Directory -Force -Path (Join-Path $root '{_assert_stage_name(stage)}') | Out-Null")
 
 
 def _remove_stage(host, stage):
-    _remote_result(host, f"$ErrorActionPreference='Stop'; $root={host.powershell_worker_root}; "
-                   f"Remove-Item -LiteralPath (Join-Path $root '{stage}') -Recurse -Force")
+    # 冪等：不存在即成功；拒絕刪除 reparse point（符號連結／junction）；路徑固定在 remote_root 之下
+    _remote_result(host, f"""$ErrorActionPreference='Stop'; $root={host.powershell_worker_root}
+$p = Join-Path $root '{_assert_stage_name(stage)}'
+$i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
+if ($i) {{
+    if ($i.Attributes -band 'ReparsePoint') {{ throw 'refusing to remove a reparse point' }}
+    Remove-Item -LiteralPath $p -Recurse -Force
+}}""")
+
+
+def stale_install_stages(listing, keep, *, now_age_limit=STALE_INSTALL_AGE_S):
+    """從遠端回報的目錄清單挑出可刪的舊安裝暫存：名稱嚴格匹配、不是當前、超過 2 天、不是 reparse point。"""
+    doomed = []
+    for entry in listing if isinstance(listing, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("name")
+        age = entry.get("age_s")
+        if (is_install_stage_name(name) and name != keep and entry.get("reparse") is False
+                and isinstance(age, (int, float)) and not isinstance(age, bool) and age >= now_age_limit):
+            doomed.append(name)
+    return doomed
+
+
+def cleanup_stale_stages(host, keep):
+    """清掉 remote_root 下超過 2 天、且不是當前安裝的 .client-install-*。盡力而為：回傳 (已刪, 警告)。"""
+    removed, warnings = [], []
+    try:
+        output = _remote_result(host, f"""
+$ErrorActionPreference = 'Stop'
+$root = {host.powershell_worker_root}
+$now = (Get-Date).ToUniversalTime()
+$o = @()
+foreach ($d in @(Get-ChildItem -LiteralPath $root -Directory -Force -Filter '.client-install-*' -ErrorAction SilentlyContinue)) {{
+    $o += [ordered]@{{ name = $d.Name; age_s = [int]($now - $d.LastWriteTimeUtc).TotalSeconds; reparse = [bool]($d.Attributes -band 'ReparsePoint') }}
+}}
+ConvertTo-Json -InputObject @($o) -Compress
+""", timeout=45)
+        listing = json.loads(output.splitlines()[-1]) if output else []
+    except (RuntimeError, ValueError) as exc:
+        return removed, [f"舊暫存清單讀取失敗：{exc}"]
+    for name in stale_install_stages(listing, keep):
+        try:
+            _remove_stage(host, name)
+            removed.append(name)
+        except (RuntimeError, ValueError) as exc:
+            warnings.append(f"{name} 清除失敗：{str(exc).splitlines()[0][:160]}")
+    return removed, warnings
 
 
 def _backend_readiness_code():
@@ -467,7 +652,9 @@ def build(host):
     stage = ".client-build-" + uuid.uuid4().hex[:12]
     _create_stage(host, stage)
     try:
-        return {"build_sha256": _stage_client(host, stage, install=False)}
+        with tempfile.TemporaryDirectory(prefix="fx-workstation-client-") as tmp:
+            bundle, digest = _build_bundle(tmp, install=False)
+            return {"build_sha256": _stage_client(host, stage, bundle, digest, install=False)}
     finally:
         _remove_stage(host, stage)
 
@@ -659,46 +846,83 @@ if (!$startup) {{
 """
 
 
+def _install_invocation(host, stage, script_digest):
+    """執行 install.ps1 的遠端模板（★不冪等 ⟹ 不做傳輸層重試，retry=False）。
+
+    續跑保護：成功時把結果 JSON 寫進 install-result-<腳本摘要>.json；同一暫存目錄再跑時若標記已在，
+    直接回放結果而不重裝（連線在安裝完成後才斷＝不重複安裝）。上次未完成而留下的 backup-* 先搬進
+    retained-*，免得這次安裝覆寫掉可能還需要的還原資料。"""
+    marker = f"install-result-{script_digest[:16]}.json"
+    return f"""
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
+$root = {host.powershell_worker_root}
+$stage = Join-Path $root '{stage}'
+$script = Join-Path $stage 'install.ps1'
+$marker = Join-Path $stage '{marker}'
+if (Test-Path -LiteralPath $marker -PathType Leaf) {{ [IO.File]::ReadAllText($marker).Trim(); exit 0 }}
+if ((Get-FileHash -LiteralPath $script -Algorithm SHA256).Hash -ine '{script_digest}') {{ throw 'Install script checksum mismatch' }}
+$old = @(Get-ChildItem -LiteralPath $stage -File -Filter 'backup-*' -ErrorAction SilentlyContinue)
+if ($old.Count -gt 0) {{
+    $keep = Join-Path $stage ('retained-' + [DateTime]::UtcNow.ToString('yyyyMMddHHmmss'))
+    New-Item -ItemType Directory -Path $keep | Out-Null
+    $old | Move-Item -Destination $keep
+}}
+$lines = @(& powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script -WorkerRoot $root)
+$code = $LASTEXITCODE
+$lines | ForEach-Object {{ $_ }}
+if ($code -eq 0) {{
+    $last = @($lines | Where-Object {{ "$_".Trim() }} | Select-Object -Last 1)
+    if ($last.Count -eq 1) {{ [IO.File]::WriteAllText($marker, [string]$last[0], (New-Object Text.UTF8Encoding($false))) }}
+}}
+exit $code
+"""
+
+
 def install(host, *, owner_shortcuts=True, backend_only=False):
-    stage = ".client-install-" + uuid.uuid4().hex[:12]
-    _create_stage(host, stage)
-    invoked = False
-    try:
-        executable_digest = _stage_client(host, stage, install=True, backend_only=backend_only)
-        with tempfile.TemporaryDirectory(prefix="fx-workstation-install-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="fx-workstation-client-") as tmp:
+        bundle, bundle_digest = _build_bundle(tmp, install=True, backend_only=backend_only)
+        stage = install_stage_name(bundle_digest)      # 由 package sha256 決定 ⟹ 重跑沿用同一目錄、續傳
+        _create_stage(host, stage)
+        try:
+            executable_digest = _stage_client(host, stage, bundle, bundle_digest, install=True,
+                                              backend_only=backend_only)
             script = Path(tmp) / "install.ps1"
             script.write_text(_install_script(executable_digest, deps_sha256()["combined"],
                                               owner_shortcuts=owner_shortcuts, backend_only=backend_only),
                               encoding="utf-8-sig")
             _upload(host, script, stage)
             script_digest = _sha256(script)
-        invoked = True
-        output = _remote_result(host, f"""
-$ErrorActionPreference = 'Stop'
-$root = {host.powershell_worker_root}
-$script = Join-Path $root '{stage}\\install.ps1'
-if ((Get-FileHash -LiteralPath $script -Algorithm SHA256).Hash -ine '{script_digest}') {{ throw 'Install script checksum mismatch' }}
-powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script -WorkerRoot $root
-exit $LASTEXITCODE
-""", timeout=120)
-        result = json.loads(output.splitlines()[-1])
-        result["probe"] = (_informational_probe(host) if backend_only
-                            else probe(host, timeout=12))
-        if not backend_only:
-            saved = ROOT / ".cache" / "windows-client" / host.id
-            saved.mkdir(parents=True, exist_ok=True)
-            for name in ("smoke.json", "smoke.png"):
-                destination = saved / name
-                subprocess.run(host.download_command(f"{host.remote_root}/{stage}/{name}", destination),
-                               capture_output=True, check=True, timeout=30)
-                result[name] = str(destination)
-    except Exception:
-        if not invoked:
-            _remove_stage(host, stage)
-        else:
-            print(f"{host.id} 暫存和還原資料保留在 {host.remote_root}/{stage}", file=sys.stderr)
-        raise
-    _remove_stage(host, stage)
+            output = _remote_result(host, _install_invocation(host, stage, script_digest),
+                                    timeout=120, retry=False)
+            result = json.loads(output.splitlines()[-1])
+            result["probe"] = (_informational_probe(host) if backend_only
+                                else probe(host, timeout=12))
+            if not backend_only:
+                saved = ROOT / ".cache" / "windows-client" / host.id
+                saved.mkdir(parents=True, exist_ok=True)
+                for name in ("smoke.json", "smoke.png"):
+                    destination = saved / name
+                    # 下載只寫本機檔（覆寫）⟹ 冪等，可重試
+                    got = run_transport(host.download_command(f"{host.remote_root}/{stage}/{name}", destination),
+                                        timeout=30, kind="scp", label=f"下載 {name}")
+                    if got.returncode:
+                        raise RuntimeError(f"{host.id} 下載 {name} 失敗（返回碼 {got.returncode}）")
+                    result[name] = str(destination)
+        except Exception:
+            # 失敗一律保留暫存目錄：下次 push 以同一 package 摘要找回它、只補傳缺塊；過期的由清理收掉
+            print(f"{host.id} 暫存和還原資料保留在 {host.remote_root}/{stage}（重跑會續傳）", file=sys.stderr)
+            raise
+    # 成功後的清理只是盡力而為：失敗只警告，不讓整個安裝變失敗
+    try:
+        _remove_stage(host, stage)
+    except (RuntimeError, ValueError) as exc:
+        print(f"[警告] {host.id} 暫存目錄 {stage} 清除失敗：{str(exc).splitlines()[0][:160]}", file=sys.stderr)
+    removed, warnings = cleanup_stale_stages(host, stage)
+    if removed:
+        print(f"[清理] {host.id} 已刪除超過 2 天的舊安裝暫存 {len(removed)} 個", file=sys.stderr)
+    for warning in warnings:
+        print(f"[警告] {host.id} {warning}", file=sys.stderr)
     return result
 
 

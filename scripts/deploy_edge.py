@@ -14,7 +14,7 @@ import re
 import subprocess
 import sys
 import tempfile
-import time
+import time  # noqa: F401  測試以 deploy_edge.time 打樁（退避睡眠）
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,9 +26,11 @@ import yaml  # noqa: E402
 from fx.bridge.httpd import ConfigError, load_token  # noqa: E402
 from fx.data import config  # noqa: E402
 from fx.shadow.hosts import load_hosts  # noqa: E402
+import deploy_windows_client as dwc  # noqa: E402  傳輸層重試（run_transport）與後端安裝共用
 
 EDGE_DIR = ".edge"
 TOKEN_REL = f"{EDGE_DIR}/secret/bridge.token"
+IN_USE_MARK = "FXEXEC_IN_USE"                          # 遠端換檔遇「檔案使用中」的回報記號
 PACKAGE_PUB_REL = f"{EDGE_DIR}/secret/package_ed25519.pub"      # E3 策略包驗簽公鑰（私鑰只在 Mac）
 OVERRIDE_REL = "config/edge.local.yaml"
 EXEC_OUT = "FxExec.exe"
@@ -114,7 +116,6 @@ def package_public_key() -> str | None:
 
 def backend_summary() -> dict:
     try:
-        import deploy_windows_client as dwc
         srcs = dwc._backend_sources()
     except Exception as e:  # noqa: BLE001 - plan 只是展示
         return {"error": f"{type(e).__name__}: {e}"}
@@ -126,7 +127,6 @@ def backend_summary() -> dict:
 
 def _backend_update(host):
     """重用既有的「只更新後端」路徑：deploy_windows_client.install(host, backend_only=True)。"""
-    import deploy_windows_client as dwc
     return dwc.install(host, backend_only=True)
 
 
@@ -137,10 +137,12 @@ def _encoded(script: str) -> str:
         script.encode("utf-16-le")).decode("ascii")
 
 
-def remote_ps(host, script: str, timeout: int = 90, scrub: tuple = ()) -> subprocess.CompletedProcess:
+def remote_ps(host, script: str, timeout: int = 90, scrub: tuple = (), retry: bool = True) -> subprocess.CompletedProcess:
+    """跑固定 PowerShell 模板；ssh 返回 255（連線層失敗）時退避重試。
+
+    retry=True 只許用於冪等模板（唯讀、或重跑結果相同）；本檔每個呼叫點旁都註明了冪等理由。"""
     argv = [*host._base_command(batch=True)[:-1], host.destination, _encoded(script)]
-    r = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                       timeout=timeout, check=False)
+    r = dwc.run_transport(argv, timeout=timeout, retry=retry, scrub=scrub, kind="ssh", label="遠端指令")
     r.stdout, r.stderr = _scrub(r.stdout, scrub), _scrub(r.stderr, scrub)
     return r
 
@@ -154,17 +156,12 @@ def _scrub(text, secrets) -> str:
 
 
 def upload(host, local: Path, rel: str, scrub: tuple = ()) -> None:
+    """scp 上傳；覆寫同一路徑 ⟹ 冪等，連線層失敗可重試。令牌經檔案傳輸，不在 argv／日誌。"""
     rel = f"{host.remote_root}/{_rel(rel)}"
-    last = ""
-    for attempt in range(3):
-        r = subprocess.run(host.upload_command(local, rel), capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=180, check=False)
-        if r.returncode == 0:
-            return
-        last = _scrub((r.stderr or "").strip(), scrub)
-        if attempt < 2:
-            time.sleep(2 * (attempt + 1))
-    raise DeployError(f"上傳 {rel} 失敗：{last[:300]}")
+    r = dwc.run_transport(host.upload_command(local, rel), timeout=180, retry=True, scrub=scrub,
+                          kind="scp", label=f"上傳 {rel}")
+    if r.returncode != 0:
+        raise DeployError(f"上傳 {rel} 失敗：{_scrub((r.stderr or '').strip(), scrub)[:300]}")
 
 
 def _need_ok(r, what: str):
@@ -174,6 +171,7 @@ def _need_ok(r, what: str):
 
 
 def remote_hashes(host, rels: list[str], scrub: tuple = ()) -> dict:
+    """唯讀（只算雜湊）⟹ 可重試。"""
     items = ",".join(f"'{_rel(r)}'" for r in rels)
     script = (f"$ErrorActionPreference='Stop'; $root={host.powershell_worker_root}; $o=[ordered]@{{}}; "
               f"foreach($p in @({items})){{ $f=Join-Path $root $p; "
@@ -184,6 +182,7 @@ def remote_hashes(host, rels: list[str], scrub: tuple = ()) -> dict:
 
 
 def run_edge_control(host, action: str) -> subprocess.CompletedProcess:
+    """status 唯讀；hold／release 是建立／刪除 run/hold 標記（fx edge 文件標明冪等）⟹ 皆可重試。"""
     sub = CONTROL[action]          # KeyError ⟹ 不在白名單
     script = (f"$ErrorActionPreference='Stop'; $root={host.powershell_worker_root}; Set-Location -LiteralPath $root; "
               f"& (Join-Path $root 'runtime\\python.exe') -B -m fx.edge {sub}; exit $LASTEXITCODE")
@@ -215,7 +214,7 @@ def cmd_plan(host, st, out=print) -> int:
     for a, b in OPTIONAL_FILES:
         if not (ROOT / a).is_file():
             out(f"     {b}  （本機尚無 {a}，略過）")
-    out(f"⑤ 遠端編譯 build.ps1 → {EXEC_OUT}（先編到 FxExec.new.exe，成功才換上；執行中的 FxExec 會使換上失敗而中止）")
+    out(f"⑤ 遠端編譯 build.ps1 → {EXEC_OUT}（先編到 FxExec.new.exe，成功才換上；面板執行中換檔失敗只警告，新版待下次關閉面板時換上）")
     return 0
 
 
@@ -244,6 +243,7 @@ def cmd_push(host, st, *, skip_backend=False, out=print) -> int:
                "$d=Join-Path $root '.edge\\secret'; "
                "icacls.exe $d /inheritance:r /grant:r ('*'+$id+':(OI)(CI)F') '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' ('" + DESKTOP_USER + ":(OI)(CI)R') | Out-Null; "
                "if($LASTEXITCODE -ne 0){ throw 'icacls failed' }")
+        # 冪等：New-Item -Force 與 icacls 重跑結果相同 ⟹ 可重試
         _need_ok(remote_ps(host, f"$ErrorActionPreference='Stop'; $root={host.powershell_worker_root}; {mk}; {acl}"),
                  "建立遠端目錄與令牌目錄權限")
         out("[成功] 建立遠端目錄（config、.edge/run、.edge/secret，secret 限本人／SYSTEM／Administrators／桌面帳戶唯讀）")
@@ -282,20 +282,28 @@ def cmd_push(host, st, *, skip_backend=False, out=print) -> int:
         if bad:
             raise DeployError(f"遠端 sha256 不符：{', '.join(bad)}")
         out(f"[成功] 遠端 sha256 核對一致（{len(expect)} 個檔案）")
+        # 冪等：先刪 FxExec.new.exe 再編、編到 .new 成功才換上；重跑結果相同 ⟹ 可重試。
+        # 面板執行中時 FxExec.exe 被鎖、換上會失敗：這是已知情況，回報 FXEXEC_IN_USE 而不是整個 push 失敗。
         build = ("$ErrorActionPreference='Stop'; $root=" + host.powershell_worker_root + "; "
                  f"$new=Join-Path $root 'FxExec.new.exe'; $dst=Join-Path $root '{EXEC_OUT}'; "
                  "if(Test-Path -LiteralPath $new){ Remove-Item -LiteralPath $new -Force }; "
                  "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'build.ps1') -OutputPath $new; "
                  "if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $new -PathType Leaf)){ throw 'FxExec build failed' }; "
-                 "Move-Item -LiteralPath $new -Destination $dst -Force; "
+                 "try { Move-Item -LiteralPath $new -Destination $dst -Force -ErrorAction Stop } "
+                 "catch [System.IO.IOException],[System.UnauthorizedAccessException] { "
+                 "'" + IN_USE_MARK + "'; exit 0 }; "
                  "(Get-FileHash -LiteralPath $dst -Algorithm SHA256).Hash.ToLowerInvariant()")
         r = _need_ok(remote_ps(host, build, timeout=180, scrub=scrub), "遠端編譯 FxExec")
         digest = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else ""
-        if not _SHA_RE.fullmatch(digest):
+        if digest == IN_USE_MARK:
+            out(f"[警告] ⑤ FxExec 面板執行中，新版待下次關閉面板時換上（新版已編成 FxExec.new.exe，{EXEC_OUT} 仍是舊版；不算 push 失敗）")
+        elif not _SHA_RE.fullmatch(digest):
             raise DeployError("遠端編譯沒有回報 FxExec.exe 的 sha256")
-        out(f"[成功] ⑤ 編譯 {EXEC_OUT}  sha256={digest}")
+        else:
+            out(f"[成功] ⑤ 編譯 {EXEC_OUT}  sha256={digest}")
         smoke = ("$ErrorActionPreference='Stop'; $root=" + host.powershell_worker_root + "; Set-Location -LiteralPath $root; "
                  "& (Join-Path $root 'runtime\\python.exe') -B -m fx.edge --help | Out-Null; if ($LASTEXITCODE -eq 0) { 'edge-entry-ok' }; exit $LASTEXITCODE")
+        # 唯讀 ⟹ 可重試
         r = _need_ok(remote_ps(host, smoke, scrub=scrub), "遠端 import fx.edge 冒煙")
         out(f"[成功] 冒煙：{r.stdout.strip()}")
     except (DeployError, subprocess.SubprocessError, OSError, RuntimeError) as e:
@@ -308,7 +316,7 @@ def cmd_push(host, st, *, skip_backend=False, out=print) -> int:
 def cmd_control(host, action: str, out=print) -> int:
     try:
         r = run_edge_control(host, action)
-    except (subprocess.SubprocessError, OSError) as e:
+    except (subprocess.SubprocessError, OSError, RuntimeError) as e:
         out(f"[失敗] 遠端 {action}：{e}")
         return 1
     if r.stdout.strip():
