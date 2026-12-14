@@ -122,6 +122,7 @@ def _attach_success_receipts(root, rows, cot):
             if pause["summary"]:
                 # 與影子頁同一句話（控制台計劃 P0-4）；完整時段清單留在 pending_reason
                 row["detail"] = (row.get("detail", "") + "；" + pause["summary"]).strip("；")
+            _note_master_stall(row, root, sources)
         elif service == "relay-demo":
             _enrich_relay(row, sources.get("fxcm-usddemo02"), "windows-mt4",
                           "FXCM-USDDemo02", now_epoch, stale_after)
@@ -145,6 +146,59 @@ def _attach_success_receipts(root, rows, cot):
                               "last_bars": {symbol: (item or {}).get("last_bar")
                                             for symbol, item in (data.get("symbols") or {}).items()}}
                         for sid, data in sources.items() if isinstance(data, dict)}}
+
+
+MASTER_STALL_S = 600   # 來源已有新根、主 K 線卻沒跟上超過這麼久 ⟹ 影子讀到的行情停住了
+
+
+def _master_stall_texts(root, sources) -> list[str]:
+    """已切主 K 線（serve=true）的品種：來源最後一根比主 K 線前沿新 MASTER_STALL_S 以上 ⟹ 卡在某一分鐘。
+
+    以來源最後一根為準而不是牆鐘：每週五來源停送、週末休市、本機斷網時兩者一起停，不算卡住；
+    只有「來源有數據、主 K 線不發布」才報（2026-12-14 實例：等一段沒人確認的缺口，卡了整個週末到開市後）。"""
+    import os
+    try:
+        from ..master.policy import load_policy
+        policy = load_policy(Path(root) / "config" / "master_bars.yaml")
+    except Exception:  # noqa: BLE001 — 沒有主 K 線設定就不查
+        return []
+    raw = os.environ.get("FX_MASTER_DIR") or (system_settings().get("master") or {}).get("dir") or "data/master"
+    mdir = Path(raw) if Path(raw).is_absolute() else Path(root) / raw
+    src = (sources or {}).get(policy.get("serve_as_source")) or {}
+    out = []
+    for symbol, on in sorted((policy.get("serve") or {}).items()):
+        if not on:
+            continue
+        last = ((src.get("symbols") or {}).get(symbol) or {}).get("last_bar")
+        try:
+            status = json.loads((mdir / symbol / "status.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            status = {}
+        front = status.get("frontier")
+        if not last or not front:
+            continue
+        try:
+            lag = (datetime.fromisoformat(str(last).replace("Z", "+00:00"))
+                   - datetime.fromisoformat(str(front).replace("Z", "+00:00"))).total_seconds()
+        except (ValueError, TypeError):
+            continue
+        if lag <= MASTER_STALL_S:
+            continue
+        reason = ((status.get("waiting") or {}).get("reason") or "").strip()
+        text = f"主 K 線 {symbol} 停在 {_local_clock(front) or front}，來源已到 {_local_clock(last) or last}"
+        out.append(text + (f"：{reason[:160]}" if reason else ""))
+    return out
+
+
+def _note_master_stall(row, root, sources):
+    texts = _master_stall_texts(root, sources)
+    if not texts:
+        return
+    problems = [row["error_summary"]] if row.get("error_summary") else []
+    for text in texts:
+        _note(row, problems, "attention", text)
+    row["error_summary"] = "；".join(problems)
+    row["detail"] = "；".join(x for x in (row.get("detail"), *texts) if x)
 
 
 def system_settings():
