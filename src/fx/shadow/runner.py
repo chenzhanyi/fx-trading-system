@@ -24,8 +24,8 @@ from ..data import config
 from ..data.quality import open_mask
 from ..stratgen.freeze import deps_sha256, freeze_status, read_freeze
 from ..stratgen.sheet import SHEET_NAME, TIMEFRAMES, parse
-from .execution import (BAR_COLUMNS, ForwardExecution, IncrementalAuditError,
-                        incremental_options as _execution_incremental_options)
+from .execution import (BAR_COLUMNS, OUTAGE, ForwardExecution, IncrementalAuditError, is_outage_miss,
+                        outage_from_flags, incremental_options as _execution_incremental_options)
 from .journal import Journal, encode
 from .remote import RemoteError, RemoteWorker
 
@@ -544,6 +544,20 @@ def _skip_summary(skips, late):
 LATE_CHECK_WINDOW = pd.Timedelta(days=7)
 
 
+def _outage_summary(previous, new_rows):
+    """影子狀態裡的「斷網錯過」：累計筆數與最近一筆（信號時刻、方向、種類、原進場價或掛單價）。"""
+    count = int((previous or {}).get("count") or 0) + len(new_rows)
+    last = new_rows[-1]
+    return {"count": count, "last": {"signal_time": pd.Timestamp(last["signal_time"]).isoformat(),
+                                     "direction": last.get("direction"), "kind": last.get("kind"),
+                                     "price": last.get("price")}}
+
+
+def outage_misses(rejects) -> list:
+    """拒單帳本裡的「斷網錯過」各筆（重放、頁面共用）。"""
+    return [row for row in rejects or () if is_outage_miss(row)]
+
+
 class Pipeline:
     def __init__(self, journal: Journal, live: LiveStore, *, closures=None, delay_s=180, host=None,
                  broker_empty: BrokerEmpty | None = None, incremental_bars=False,
@@ -763,6 +777,10 @@ class Pipeline:
         if "source" not in market:
             market = market.assign(source=settings["source"])
         market = market.rename(columns={"ticks": "volume"})
+        # 斷網旗標：只認本機主 K 線（master wrap 帶來的 master_flags；工作站＝工作站自己的 .edge/master）。
+        # 旗標隨 K 線列入帳本（bar_row），之後的重放與核對只讀帳本，不再看任何主 K 線。
+        if "master_flags" in market:
+            market[OUTAGE] = pd.Series(outage_from_flags(market["master_flags"]), index=market.index, dtype=object)
         for column in BAR_COLUMNS:
             if column not in market:
                 market[column] = None
@@ -1023,6 +1041,12 @@ class Pipeline:
                 execution_state = self.execution.snapshot()
                 cot_evidence = _cot_evidence(self.execution, settings.get("cot_binding"), settings)
                 executor = "mac"
+        new_misses = [row for row in ledgers["rejects"][offsets["rejects"]:] if is_outage_miss(row)]
+        if new_misses:
+            status["network_outage_misses"] = _outage_summary(self.status.get("network_outage_misses"), new_misses)
+            print(f"{settings['id']}：斷網錯過 " + "、".join(
+                f"{pd.Timestamp(row['signal_time']).isoformat()} {row['direction']}" for row in new_misses),
+                file=sys.stderr, flush=True)
         status.update(as_of=combined["time"].iloc[-1] + M1_STEP,
                       execution=execution_state,
                       m1_bars=self.status.get("m1_bars", 0) + len(eligible),

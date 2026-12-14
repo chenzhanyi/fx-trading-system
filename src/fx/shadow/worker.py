@@ -211,6 +211,7 @@ def dispatch(request):
         from ..stratgen.freeze import deps_sha256
         return {"host": socket.gethostname(), "platform": platform.system(),
                 "deps_sha256": deps_sha256()["combined"], "protocol": 1,
+                "features": ["network_outage"],
                 "resource_policy": "enabled" if applied else "disabled",
                 "resource_limits_applied": applied,
                 "resource_limits": diagnostics() if applied else None,

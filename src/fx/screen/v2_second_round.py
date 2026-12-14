@@ -128,7 +128,16 @@ def _reconcile_snapshot(journal, saved: dict, closures) -> dict:
             "n_trades": len(saved["trades"]), "as_of": saved["status"].get("as_of"),
             "snapshot_sha256": canonical_hash({"config": saved["config"], "status": saved["status"],
                 "trades": saved["trades"], "orders": saved["orders"], "rejects": saved["rejects"],
-                "market_sha256": hashlib.sha256(market.to_json(orient="split", date_format="iso").encode()).hexdigest()})}
+                "market_sha256": hashlib.sha256(_market_for_hash(market).to_json(
+                    orient="split", date_format="iso").encode()).hexdigest()})}
+
+
+def _market_for_hash(market):
+    """沒有任何斷網根 ⟹ 不含 network_outage 欄（與加欄之前的雜湊相同）。"""
+    from ..shadow.execution import OUTAGE, outage_mask
+    if OUTAGE in market and not outage_mask(market[OUTAGE]).any():
+        return market.drop(columns=[OUTAGE])
+    return market
 
 
 def _production_qualification(symbol: str, family_id: str, *, ledger: LineageLedger,

@@ -10,6 +10,13 @@ class RemoteError(RuntimeError):
     pass
 
 
+OUTAGE_FEATURE = "network_outage"
+
+
+def _has_outage(rows) -> bool:
+    return any(isinstance(row, dict) and row.get(OUTAGE_FEATURE) is True for row in rows or ())
+
+
 class RemoteWorker:
     def __init__(self, host, *, timeout=8.0, init_timeout=60.0):
         self.host = host
@@ -19,6 +26,7 @@ class RemoteWorker:
         self.init_timeout = init_timeout
         self.process = None
         self.ready = False
+        self.features = ()
 
     def _request(self, payload, timeout=None):
         if self.process is None or self.process.poll() is not None:
@@ -66,6 +74,9 @@ class RemoteWorker:
         ping = self._request({"op": "ping"})
         if ping.get("protocol") != 1 or ping.get("deps_sha256") != config.get("deps_sha256"):
             raise RemoteError("worker_incompatible")
+        features = ping.get("features")
+        self.features = tuple(features) if isinstance(features, list) else ()
+        self._require_outage(market)
         response = self._request({"op": "init", "name": config["id"], "config": config,
                                   "strategy": strategy, "market": market}, timeout=self.init_timeout)
         self.ready = True
@@ -74,7 +85,13 @@ class RemoteWorker:
     def advance(self, name, market):
         if not self.ready:
             raise RemoteError("worker_not_initialized")
+        self._require_outage(market)
         return self._request({"op": "advance", "name": name, "market": market})
+
+    def _require_outage(self, rows):
+        """舊版工作端不認 network_outage 欄（會靜默當成沒斷網）⟹ 行情裡有斷網根就不交給它，本輪改在 Mac 算。"""
+        if OUTAGE_FEATURE not in self.features and _has_outage(rows):
+            raise RemoteError("worker_outdated: 不支援斷網旗標")
 
     def close(self):
         self.ready = False

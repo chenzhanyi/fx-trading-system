@@ -133,7 +133,8 @@ class ShadowLane:
         ledgers = getattr(worker, "ledgers", None) or {}
         e.update(as_of=_iso_or_none(status.get("as_of")), last_bar_time=last_bar,
                  ledger_state=status.get("state"), ledger_error=status.get("error"),
-                 trades=len(ledgers.get("trades") or []))
+                 trades=len(ledgers.get("trades") or []),
+                 network_outage_misses=status.get("network_outage_misses"))
 
     # ── 一輪 ────────────────────────────────────────────
     def step(self):

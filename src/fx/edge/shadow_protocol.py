@@ -14,6 +14,13 @@ from contextlib import closing
 from pathlib import Path
 
 VERSION = 1
+# v2（2026-12-14，斷網錯過）：K 線列可以帶 "network_outage": true。行仍是 sqlite 原字串、格式不變；
+# 只有這組增量裡有帶旗標的 K 線才標 v2，其餘照舊 v1（逐位元組與舊版相同）。
+# 舊 Mac（只認 v1）遇到 v2 ⟹ 「協定版本不對」停止併帳，不會讀進旗標卻在重放時丟掉它；
+# 新 Mac 兩版都收，但 v1 記錄裡出現旗標 ⟹ 拒收（不該存在的組合）。
+VERSION_OUTAGE = 2
+ACCEPTED_VERSIONS = (VERSION, VERSION_OUTAGE)
+OUTAGE_KEY = "network_outage"
 KIND_COMMIT = "shadow_commit"
 KIND_STATUS = "shadow_status"
 KINDS = (KIND_COMMIT, KIND_STATUS)
@@ -90,6 +97,21 @@ def _check_counts(base) -> dict:
     return base
 
 
+def bar_has_outage(row: str) -> bool:
+    """一行 K 線（sqlite 原字串）是否帶斷網旗標。先比子字串，命中才解析。"""
+    if OUTAGE_KEY not in row:
+        return False
+    try:
+        data = json.loads(row)
+    except ValueError:
+        return False
+    return isinstance(data, dict) and data.get(OUTAGE_KEY) is True
+
+
+def version_for(bars: list) -> int:
+    return VERSION_OUTAGE if any(bar_has_outage(row) for _, row in bars) else VERSION
+
+
 def _dump(obj) -> bytes:
     return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
@@ -100,7 +122,7 @@ def commit_bodies(pipeline: str, base: dict, delta: dict, *, max_bars: int = MAX
     _check_counts(base)
     if not (delta["bars"] or delta["ledger"] or delta["skips"]):
         return []
-    head = {"v": VERSION, "pipeline": pipeline, "config_sha256": delta["config_sha256"],
+    head = {"v": version_for(delta["bars"]), "pipeline": pipeline, "config_sha256": delta["config_sha256"],
             "strategy_sha256": delta["strategy_sha256"], "base": base}
     tail = {"ledger": delta["ledger"], "skips": delta["skips"], "status": delta["status"]}
     empty_tail = {"ledger": [], "skips": [], "status": None}
@@ -139,8 +161,9 @@ def parse_body(kind: str, body: bytes) -> dict:
         obj = json.loads(body.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as exc:
         raise ProtocolError(f"記錄不是合法 JSON：{exc}") from None
-    if not isinstance(obj, dict) or obj.get("v") != VERSION:
-        raise ProtocolError("協定版本不對")
+    if not isinstance(obj, dict) or type(obj.get("v")) is not int or obj.get("v") not in ACCEPTED_VERSIONS:
+        raise ProtocolError(f"協定版本不對（收到 v{obj.get('v') if isinstance(obj, dict) else '?'}，"
+                            f"本機只認 {'／'.join(f'v{v}' for v in ACCEPTED_VERSIONS)}；請先更新這一端）")
     for key in ("pipeline", "config_sha256", "strategy_sha256"):
         if not isinstance(obj.get(key), str):
             raise ProtocolError(f"缺 {key}")
@@ -163,6 +186,8 @@ def parse_body(kind: str, body: bytes) -> dict:
         raise ProtocolError("行格式不對")
     if obj["final"] != isinstance(obj["status"], str):
         raise ProtocolError("只有最後一片帶 status")
+    if obj["v"] == VERSION and any(bar_has_outage(row) for _, row in obj["bars"]):
+        raise ProtocolError("v1 記錄裡的 K 線帶斷網旗標（應為 v2）")
     return obj
 
 

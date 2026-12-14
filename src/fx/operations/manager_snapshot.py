@@ -125,6 +125,7 @@ def _attach_success_receipts(root, rows, cot):
             _note_master_stall(row, root, sources)
             _note_edge_shadow_alarm(row, root)
             _note_package_alerts(row, root)
+            _note_outage_misses(row, root)
         elif service == "relay-demo":
             _enrich_relay(row, sources.get("fxcm-usddemo02"), "windows-mt4",
                           "FXCM-USDDemo02", now_epoch, stale_after)
@@ -252,6 +253,71 @@ def _package_alert_texts(root) -> list[str]:
 
 def _note_package_alerts(row, root):
     texts = _package_alert_texts(root)
+    if not texts:
+        return
+    problems = [row["error_summary"]] if row.get("error_summary") else []
+    for text in texts:
+        _note(row, problems, "attention", text)
+    row["error_summary"] = "；".join(problems)
+    row["detail"] = "；".join(x for x in (row.get("detail"), *texts) if x)
+
+
+OUTAGE_WINDOW_S = 24 * 3600
+_OUTAGE_CACHE: dict = {}
+
+
+def _recent(stamp, now=None) -> bool:
+    age = _age_s(stamp, now)
+    return age is not None and -300 <= age <= OUTAGE_WINDOW_S
+
+
+def _direction_word(value) -> str:
+    return {"long": "做多", "short": "做空"}.get(value, str(value or "方向未記"))
+
+
+def _ledger_outage(path: Path):
+    """一本影子帳本狀態裡的斷網錯過摘要；按檔案時間快取，沒變就不重讀。"""
+    import sqlite3
+    try:
+        key = tuple((p.stat().st_mtime_ns, p.stat().st_size) if p.exists() else None
+                    for p in (path, path.with_name(path.name + "-wal")))
+    except OSError:
+        return None
+    cached = _OUTAGE_CACHE.get(path)
+    if cached is not None and cached[0] == key:
+        return cached[1]
+    try:
+        from contextlib import closing
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            status = json.loads(db.execute("SELECT status FROM pipeline WHERE id = 1").fetchone()[0])
+        value = status.get("network_outage_misses") if isinstance(status, dict) else None
+    except Exception:  # noqa: BLE001 — 讀不到就不提示
+        value = None
+    _OUTAGE_CACHE[path] = (key, value)
+    return value
+
+
+def _outage_miss_texts(root) -> list[str]:
+    """最近 24 小時有「斷網錯過」的影子管道（信號時刻在 24 小時內）。"""
+    try:
+        from ..shadow.pass_receipt import configured_ledger_root
+        base = configured_ledger_root(root, system_settings())
+        ledgers = sorted(base.glob("*/ledger.sqlite3"))
+    except Exception:  # noqa: BLE001
+        return []
+    out = []
+    for path in ledgers:
+        summary = _ledger_outage(path)
+        last = (summary or {}).get("last") if isinstance(summary, dict) else None
+        if not isinstance(last, dict) or not _recent(last.get("signal_time")):
+            continue
+        out.append(f"影子 {path.parent.name} 因斷網錯過信號：最近一筆 {last.get('signal_time')} "
+                   f"{_direction_word(last.get('direction'))}，累計 {summary.get('count')} 筆（錯過的不補下）")
+    return out
+
+
+def _note_outage_misses(row, root):
+    texts = _outage_miss_texts(root)
     if not texts:
         return
     problems = [row["error_summary"]] if row.get("error_summary") else []
@@ -609,6 +675,12 @@ def _enrich_fxnext(row):
         if st.get("state") in ("paused", "error", "gap", "warmup_incomplete"):
             _note(row, problems, "failure" if st.get("state") == "error" else "attention",
                   f"{pid}：{st.get('state')}（{st.get('reason')}）")
+        misses = st.get("network_outage_misses")
+        last = (misses or {}).get("last") if isinstance(misses, dict) else None
+        if isinstance(last, dict) and _recent(last.get("as_of_bar")):
+            _note(row, problems, "attention",
+                  f"{pid} 因斷網錯過信號：最近一筆 {last.get('as_of_bar')} {_direction_word(last.get('side'))}，"
+                  f"累計 {misses.get('count')} 筆（錯過的不補下）")
     row["error_summary"] = "；".join(problems) or None
     # 紙上對照期（只讀對照結果；讀不到就不列）
     compare = []

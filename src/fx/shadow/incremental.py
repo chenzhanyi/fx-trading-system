@@ -503,6 +503,7 @@ class IncrementalExecution(ForwardExecution):
             raise IncrementalAuditError("market is missing time")
         if len(market) < self._input_len:
             raise IncrementalAuditError("input prefix shrank below the execution cursor")
+        self._sync_outage(market)          # 斷網旗標（只掃新增列）；判據在 ForwardExecution._decide
         if len(market) == self._input_len:
             end = market["time"].iloc[-1] + M1_STEP
             if pd.isna(end):

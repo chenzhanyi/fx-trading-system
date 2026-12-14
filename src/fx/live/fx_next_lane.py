@@ -47,7 +47,10 @@ from .recorder import TargetRecorder, targets_root
 WORKER = fnb.WORKER.with_name("fx_next_live_worker.py")
 PRICE_FIELDS = fnb.PRICE_FIELDS
 QUOTE_COLS = [f"{s}_{f}" for s in ("bid", "ask") for f in ("open", "high", "low", "close")]
-BAR_COLS = ["time", *PRICE_FIELDS, "source", "backfill"]
+OUTAGE = "network_outage"
+# network_outage：這一分鐘是本機斷網後補回的根（主K線設計 §15）。舊的已接收分鐘檔沒有這一欄 ⟹ 視為沒有斷網。
+BAR_COLS = ["time", *PRICE_FIELDS, "source", "backfill", OUTAGE]
+MISSES_FILE = "outage_misses.jsonl"
 NY = "America/New_York"
 M1 = pd.Timedelta(minutes=1)
 RETRY_AFTER_S = 30.0
@@ -181,6 +184,8 @@ def _norm_bars(frame: pd.DataFrame) -> pd.DataFrame:
     out["volume"] = out["volume"].fillna(0.0)
     out["source"] = out["source"].astype(str)
     out["backfill"] = out["backfill"].fillna(False).astype(bool)
+    from ..shadow.execution import outage_mask
+    out[OUTAGE] = outage_mask(out[OUTAGE])
     return out.reset_index(drop=True)
 
 
@@ -262,6 +267,9 @@ class MarketFeed:
         market = market.rename(columns={"ticks": "volume"})
         if "backfill" not in market:
             market["backfill"] = False
+        if "master_flags" in market:              # 只認本機主 K 線的旗標（與影子同一口徑）
+            from ..shadow.execution import outage_from_flags
+            market[OUTAGE] = pd.Series(outage_from_flags(market["master_flags"]), index=market.index, dtype=object)
         numeric = market.loc[:, QUOTE_COLS].apply(pd.to_numeric, errors="coerce")
         invalid = ~np.isfinite(numeric.to_numpy(dtype=float, na_value=np.nan)).all(axis=1)
         blocked = market.loc[invalid, "time"]
@@ -534,6 +542,106 @@ class TradeLog:
 
 
 # ── 單條管道 ──────────────────────────────────────────
+# ── 斷網錯過（主K線設計 §15）──────────────────────────
+def _leg_ids(book: dict | None) -> set:
+    if not book or book.get("status") != "ok":
+        return set()
+    return {leg["leg_id"] for leg in (book.get("positions") or []) + (book.get("pending") or [])}
+
+
+def last_ok_book(path: Path) -> dict | None:
+    """targets.jsonl 裡最後一份 status=ok 的目標（網關手上真正有的就是它）；只在斷網判定根才讀。"""
+    from .target_book import decode_book
+    if not path.exists():
+        return None
+    for line in reversed(path.read_bytes().splitlines()):
+        try:
+            book = decode_book(line.decode("utf-8"))
+        except Exception:                 # 檔尾半行（讀取端截掉的那種）
+            continue
+        if book.get("status") == "ok":
+            return book
+    return None
+
+
+def _suppressed(leg_id: str, missed: set) -> bool:
+    """錯過的 leg 本身，以及它的分批段（:x／:r）與加倉腿（.p）。"""
+    return leg_id in missed or any(leg_id.startswith(m + ":") or leg_id.startswith(m + ".") for m in missed)
+
+
+class OutageMisses:
+    """fx-next 的「斷網錯過」：記哪些 leg 因判定根收盤時斷網而沒新增（之後也一直不補）。
+
+    檔案 ``<lane>/<管道>/outage_misses.jsonl``，每行 {as_of_bar, leg_id, book: positions|pending, side, type,
+    price, recorded_at}；在寫目標之前追加（崩潰後重算同一根 ⟹ 按 (as_of_bar, leg_id) 去重，結果不變）。"""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.rows = []
+        if path.exists():
+            data = path.read_bytes()
+            for line in data[:data.rfind(b"\n") + 1].splitlines():
+                self.rows.append(json.loads(line))
+        self.keys = {(r["as_of_bar"], r["leg_id"]) for r in self.rows}
+        self.ids = {r["leg_id"] for r in self.rows}
+
+    def append(self, row: dict):
+        if (row["as_of_bar"], row["leg_id"]) in self.keys:
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.path, "ab") as stream:
+            stream.write((json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8"))
+            stream.flush()
+            os.fsync(stream.fileno())
+        self.rows.append(row)
+        self.keys.add((row["as_of_bar"], row["leg_id"]))
+        self.ids.add(row["leg_id"])
+
+    def summary(self) -> dict | None:
+        if not self.rows:
+            return None
+        last = self.rows[-1]
+        return {"count": len(self.rows), "last": {k: last.get(k) for k in ("as_of_bar", "leg_id", "side", "type",
+                                                                          "price")}}
+
+
+def apply_outage(book: dict, *, outage: bool, previous: dict | None, misses: OutageMisses, recorded_at) -> list:
+    """同一判據套到 fx-next 的目標：判定根收盤時斷網 ⟹ 上一份 ok 目標裡沒有的 leg（新倉、新掛單）不新增，
+    記一筆斷網錯過；已錯過的 leg 之後各份也一直不列（錯過的不補下）。既有的照列。回傳本次新記的錯過。
+
+    book 就地修改（重算 intent_sha256 並校驗）；status 不是 ok 的原樣不動。"""
+    from .target_book import intent_sha256, validate
+    if book.get("status") != "ok":
+        return []
+    new = []
+    if outage:
+        existing = _leg_ids(previous)
+        for where in ("positions", "pending"):
+            for leg in book[where]:
+                lid = leg["leg_id"]
+                if lid in existing or _suppressed(lid, misses.ids):
+                    continue
+                price = leg.get("price") if where == "pending" else leg.get("entry_price")
+                new.append({"as_of_bar": book["as_of_bar"], "leg_id": lid, "book": where, "side": leg["side"],
+                            "type": leg.get("type") if where == "pending" else "market",
+                            "price": price, "recorded_at": iso(recorded_at)})
+        for row in new:
+            misses.append(row)
+    if not misses.ids:
+        return new
+    kept = {where: [leg for leg in book[where] if not _suppressed(leg["leg_id"], misses.ids)]
+            for where in ("positions", "pending")}
+    if any(len(kept[w]) != len(book[w]) for w in kept):
+        book.update(kept)
+        book["intent_sha256"] = intent_sha256(book)
+        validate(book)
+    return new
+
+
+def iso(value) -> str:
+    return pd.Timestamp(value).isoformat()
+
+
 class FxNextLane:
     def __init__(self, spec, *, root: Path, recorder: TargetRecorder, feed: MarketFeed, evaluator_factory,
                  clock=None, log=None, now_fn=None):
@@ -546,6 +654,7 @@ class FxNextLane:
         self.frame = None
         self.n_warmup = 0
         self.trades = None
+        self.misses = None
         self.retry_at = 0.0
         self.period_s = TIMEFRAME_MINUTES[spec.timeframe] * 60 if spec.timeframe in TIMEFRAME_MINUTES else 0
         self.collision = None             # 與我方影子管道同名（共用目標單目錄）⟹ 暫停，見 run()
@@ -724,6 +833,9 @@ class FxNextLane:
         last = self.recorder.last(self.spec.id)
         after = None if last is None else _minute(last["as_of_bar"])
         minutes = _arrays(self.frame[["time", *PRICE_FIELDS]])[0]
+        from ..shadow.execution import outage_mask
+        flagged = (outage_mask(self.frame[OUTAGE]) if OUTAGE in self.frame
+                   else np.zeros(len(minutes), dtype=bool))
         events = decision_events(minutes, self.spec.timeframe, self.go_live_min, after)
         symbol_spec = self.feed.symbols[self.spec.symbol]
         recorded = 0
@@ -750,6 +862,18 @@ class FxNextLane:
                                        valid_until=pd.Timestamp(valid_until * 60, unit="s", tz="UTC"),
                                        recorded_at=self.clock(), engine_version=version, fingerprint=fingerprint,
                                        invalid_reason=invalid)
+            # 判據（與影子同）：判定根最後一分鐘（B − 1）帶 network_outage ⟹ 不新增持倉與掛單。
+            k = int(np.searchsorted(minutes, as_of - 1))
+            outage = bool(k < len(minutes) and minutes[k] == as_of - 1 and flagged[k])
+            previous = None
+            if outage:
+                previous = last if last is not None and last.get("status") == "ok" else \
+                    last_ok_book(self.recorder.path(self.spec.id))
+            missed = apply_outage(book, outage=outage, previous=previous, misses=self.misses,
+                                  recorded_at=self.clock())
+            if missed:
+                self.status["network_outage_misses"] = self.misses.summary()
+                self.log("斷網錯過：" + "、".join(f"{r['leg_id']}（{r['side']}）" for r in missed))
             if _crash_due("book_partial"):
                 from .target_book import encode_book
                 payload = (encode_book(book) + "\n").encode("utf-8")
@@ -793,6 +917,9 @@ class FxNextLane:
                 return 0
             if self.trades is None:
                 self.trades = TradeLog(self.dir / "trades.jsonl")
+            if self.misses is None:
+                self.misses = OutageMisses(self.dir / MISSES_FILE)
+                self.status["network_outage_misses"] = self.misses.summary()
             admitted = self._admit(now)
             books = self._evaluate_pending(stop)
         except PinMismatch as exc:

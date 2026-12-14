@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 
 from ..backtest.ledger import _jsonable
-from .execution import BAR_COLUMNS
+from .execution import BAR_COLUMNS, bar_row
 
 
 def encode(value):
@@ -72,7 +72,7 @@ class Journal:
     def commit(self, market, status, ledgers, offsets, skips=()):
         with self.connect(write=True) as db:
             db.executemany("INSERT INTO bars VALUES (?, ?)",
-                           ((row["time"].value, encode(row)) for row in market.to_dict("records")))
+                           ((row["time"].value, encode(bar_row(row))) for row in market.to_dict("records")))
             if skips:
                 db.execute(SKIPS_DDL)
                 db.executemany("INSERT INTO skips VALUES (?, ?, ?)",

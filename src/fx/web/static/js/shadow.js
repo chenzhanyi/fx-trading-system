@@ -56,6 +56,10 @@
         `券商無報價，已略過 ${skipped.minutes} 分鐘`,
         skipped.primary_only_minutes ? `（其中 ${skipped.primary_only_minutes} 分鐘因備援來源停止回報，僅憑主來源確認）` : "") : null,
       skipped?.late_count ? h("div.small.neg", null, `略過後又收到 ${skipped.late_count} 根（已採用序列不改寫）`) : null,
+      status.network_outage_misses?.count ? h("div.small.warn", {
+        title: status.network_outage_misses.last ? "最近一筆 " + FX.fmtTime(status.network_outage_misses.last.signal_time)
+          + "（" + ({ long: "做多", short: "做空" }[status.network_outage_misses.last.direction] || "方向未記") + "）" : null },
+        `斷網錯過 ${status.network_outage_misses.count} 筆（收盤時斷網，未開倉、未掛單，事後不補）`) : null,
       sourceOffline ? h("div.small.warn", null, "來源長期離線，持倉狀態凍結；停在 ", FX.fmtTime(status.as_of, "sec"), "（", FX.tzLabel(), "）") : null,
       status.error ? h("div.small.neg", null, FX.reasonLabel ? FX.reasonLabel(status.error, status.error) : status.error) : null);
   }
