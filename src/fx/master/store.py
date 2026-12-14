@@ -161,14 +161,17 @@ class MasterStore:
 
         日檔只經 append 的「寫暫存檔再 os.replace」改變，換檔即換 inode，簽名必變。
         回傳 .copy()：pandas 寫時複製下近乎零成本，呼叫方改動不會碰到快取。"""
-        st = path.stat()
-        signature = (st.st_dev, st.st_ino, st.st_ctime_ns, st.st_mtime_ns, st.st_size)
-        with self._cache_lock:
-            hit = self._cache.get(path)
-            if hit is not None and hit[0] == signature:
-                self._cache.move_to_end(path)
-                return hit[1].copy()
-        frame = normalize(pd.read_parquet(path))
+        with open(path, "rb") as handle:
+            # 簽名與內容都取自同一個已打開的 handle：按路徑讀時 pyarrow 會多次打開檔案，
+            # 寫者在其間 os.replace 會讓舊 footer 套到新檔上（"Page was smaller than expected"）。
+            st = os.fstat(handle.fileno())
+            signature = (st.st_dev, st.st_ino, st.st_ctime_ns, st.st_mtime_ns, st.st_size)
+            with self._cache_lock:
+                hit = self._cache.get(path)
+                if hit is not None and hit[0] == signature:
+                    self._cache.move_to_end(path)
+                    return hit[1].copy()
+            frame = normalize(pd.read_parquet(handle))
         with self._cache_lock:
             self._cache[path] = (signature, frame)
             self._cache.move_to_end(path)

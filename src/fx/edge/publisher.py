@@ -4,10 +4,11 @@
 - published.json（seed 寫入；格式固定）：
     {"v":1, "base":{"bars":N,"trades":N,"orders":N,"rejects":N,"skips":N},
      "config_sha256":…, "strategy_sha256":…, "status_sha256":…, "status_at": ISO 或 null}
-- 有新行 ⟹ 先記 publish_inflight.json（這組的 base 與目標行數）→ commit_bodies 切片 → 逐片
+- 有新行 ⟹ 先記 publish_inflight.json（這組的 base、目標行數與狀態文字）→ commit_bodies 切片 → 逐片
   append(shadow_commit) → 全部寫完才原子更新 published.json、刪 inflight。
   崩潰在中途 ⟹ 下次從舊 base 重發整組，且只發到 inflight 記下的目標行數：影子進程在這之間又寫了新行，
-  重發的內容仍與崩潰前那組逐行相同（Mac 的重複判定要求「已原樣存在」，多出的行會被當成接不上）。
+  重發的內容（含狀態文字）仍與崩潰前那組逐行相同（Mac 的重複判定要求「已原樣存在」，多出的行會被當成接不上；
+  狀態若換成新的，Mac 重放核對會不符而停止併帳）。
   多出的行留到下一組。
 - 沒新行、狀態文字變了、距上次發狀態 ≥ 30 秒（或從沒發過）⟹ 發 shadow_status。
 - 停用（disabled）的管道照樣發佈：retire 要等最後的記錄送完。
@@ -79,9 +80,14 @@ def read_published(path: Path) -> dict:
     return obj
 
 
-def _truncate(delta: dict, base: dict, target: dict) -> dict:
-    """把增量截到 target 行數（重發崩潰前那一組用）。"""
+def _truncate(delta: dict, base: dict, target: dict, status: str | None) -> dict:
+    """把增量截到 target 行數（重發崩潰前那一組用）。
+
+    狀態文字也要用崩潰前那一組的（inflight 記下的）：影子在這之間又推進過，帳本現在的 status 是新行之後的
+    持倉與帳戶，配上截短的行，Mac 重放核對必然「持倉或賬戶狀態不同」而停止併帳（kill -9 演練照出）。"""
     out = dict(delta)
+    if status is not None:
+        out["status"] = status
     out["bars"] = delta["bars"][:target["bars"] - base["bars"]]
     out["ledger"] = [r for r in delta["ledger"] if r[1] < target[r[0]]]
     out["skips"] = delta["skips"][:target["skips"] - base["skips"]]
@@ -89,18 +95,22 @@ def _truncate(delta: dict, base: dict, target: dict) -> dict:
     return out
 
 
-def _read_inflight(path: Path, base: dict, counts: dict) -> dict | None:
-    """崩潰前記下的目標行數；與目前 base 不接、或超出帳本現有行數 ⟹ 作廢（回 None）。"""
+def _read_inflight(path: Path, base: dict, counts: dict) -> tuple[dict, str | None] | None:
+    """崩潰前記下的目標行數與狀態文字；與目前 base 不接、或超出帳本現有行數 ⟹ 作廢（回 None）。
+    舊版 inflight 沒記狀態 ⟹ 狀態為 None（沿用帳本現在的狀態，即舊行為）。"""
     try:
         obj = json.loads(path.read_text(encoding="utf-8"))
         if obj.get("base") != base:
             return None
         target = sp._check_counts(obj.get("counts"))
+        status = obj.get("status")
+        if not isinstance(status, (str, type(None))):
+            return None
     except (OSError, ValueError, AttributeError, sp.ProtocolError):
         return None
     if any(not base[k] <= target[k] <= counts[k] for k in sp.COUNT_KEYS):
         return None
-    return target
+    return target, status
 
 
 class Publisher:
@@ -136,14 +146,17 @@ class Publisher:
         if shrunk:
             raise PublishError(f"帳本行數少於已發佈（{', '.join(shrunk)}），拒發")
         inflight_path = d / INFLIGHT
-        target = _read_inflight(inflight_path, base, delta["counts"])
-        if target is not None:
-            delta = _truncate(delta, base, target)
+        inflight = _read_inflight(inflight_path, base, delta["counts"])
+        target = None
+        if inflight is not None:
+            target, inflight_status = inflight
+            delta = _truncate(delta, base, target, inflight_status)
         bodies = sp.commit_bodies(name, base, delta, max_bars=self.max_bars, max_bytes=self.max_bytes)
         st_sha = status_sha256(delta["status"])
         if bodies:
             if target is None:
-                atomic_write_json(inflight_path, {"base": base, "counts": delta["counts"]})
+                atomic_write_json(inflight_path, {"base": base, "counts": delta["counts"],
+                                                  "status": delta["status"]})
             for body in bodies:
                 self.outbox.append(sp.KIND_COMMIT, name, body, self.now())
             t = self.now()

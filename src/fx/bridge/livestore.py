@@ -86,6 +86,18 @@ def atomic_write_parquet(df: pd.DataFrame, path: Path) -> None:
     _fsync_dir(path.parent)
 
 
+def read_parquet_once(path, **kwargs) -> pd.DataFrame:
+    """只打開一次檔案的 ``pd.read_parquet``。
+
+    以路徑呼叫時 pyarrow 會多次按路徑打開同一檔（先讀 footer、再讀資料頁）。寫者
+    os.replace 換檔若落在兩次打開之間，舊 footer 會套在新檔的位移上，報
+    ``OSError: Unexpected end of stream: Page was smaller (…) than expected (…)``
+    （12-08/09 影子 fxcm-eur-cz1 那一次）。寫入端的原子替換擋不住這種讀法；從同一個
+    handle 讀，讀到的永遠是同一個 inode 的完整內容。"""
+    with open(path, "rb") as handle:
+        return pd.read_parquet(handle, **kwargs)
+
+
 def normalize(df: pd.DataFrame) -> pd.DataFrame:
     out = df.reindex(columns=LIVE_COLS).copy()
     out["time"] = pd.to_datetime(out["time"], utc=True).dt.as_unit("ns")
@@ -140,26 +152,30 @@ class LiveStore:
 
         影子與主 K 線每 5 秒讀一次年歸檔與當日分片，休市時檔案完全不變。寫入一律經
         atomic_write_parquet（換 inode），簽名必變。時間欄不是帶時區的 datetime 時退回原讀法。"""
-        st = f.stat()
-        signature = (st.st_dev, st.st_ino, st.st_ctime_ns, st.st_mtime_ns, st.st_size)
-        with self._cache_lock:
-            hit = self._cache.get(f)
-            if hit is not None and hit[0] == signature:
-                self._cache.move_to_end(f)
-                raw = hit[1]
-            else:
-                raw = None
-        if raw is None:
-            raw = pd.read_parquet(f)
+        with open(f, "rb") as handle:
+            # 簽名取自已打開的同一個檔案（fstat），內容也從這個 handle 讀：寫者 os.replace 換檔時
+            # 我們讀的仍是同一個 inode，簽名與內容一致。
+            st = os.fstat(handle.fileno())
+            signature = (st.st_dev, st.st_ino, st.st_ctime_ns, st.st_mtime_ns, st.st_size)
             with self._cache_lock:
-                self._cache[f] = (signature, raw)
-                self._cache.move_to_end(f)
-                while len(self._cache) > READ_CACHE_FILES:
-                    self._cache.popitem(last=False)
-        if not filters:
-            return raw.copy()
-        if "time" not in raw or not isinstance(raw["time"].dtype, pd.DatetimeTZDtype):
-            return pd.read_parquet(f, filters=filters)
+                hit = self._cache.get(f)
+                if hit is not None and hit[0] == signature:
+                    self._cache.move_to_end(f)
+                    raw = hit[1]
+                else:
+                    raw = None
+            if raw is None:
+                raw = pd.read_parquet(handle)
+                with self._cache_lock:
+                    self._cache[f] = (signature, raw)
+                    self._cache.move_to_end(f)
+                    while len(self._cache) > READ_CACHE_FILES:
+                        self._cache.popitem(last=False)
+            if not filters:
+                return raw.copy()
+            if "time" not in raw or not isinstance(raw["time"].dtype, pd.DatetimeTZDtype):
+                handle.seek(0)
+                return pd.read_parquet(handle, filters=filters)
         mask = pd.Series(True, index=raw.index)
         if start is not None:
             mask &= raw["time"] >= start
@@ -201,7 +217,7 @@ class LiveStore:
 
     def read_day(self, source: str, symbol: str, day: str) -> pd.DataFrame:
         f = self.sym_dir(source, symbol) / "m1" / "day" / f"{day}.parquet"
-        return normalize(pd.read_parquet(f)) if f.exists() else normalize(pd.DataFrame(columns=LIVE_COLS))
+        return normalize(read_parquet_once(f)) if f.exists() else normalize(pd.DataFrame(columns=LIVE_COLS))
 
     def read(self, source: str, symbol: str, start=None, end=None) -> pd.DataFrame:
         """[start, end) 的實時 M1（UTC），按查詢時間篩選年文件和分片後合併去重。"""
@@ -342,5 +358,5 @@ def empty_frame() -> pd.DataFrame:
     return _EMPTY_TEMPLATE.copy()
 
 
-__all__ = ["LiveStore", "LIVE_COLS", "dedup", "normalize", "source_id", "atomic_write_parquet", "empty_frame",
+__all__ = ["LiveStore", "LIVE_COLS", "dedup", "normalize", "source_id", "atomic_write_parquet", "read_parquet_once", "empty_frame",
            "KEEP_DAYS"]

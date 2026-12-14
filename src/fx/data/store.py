@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -50,9 +51,14 @@ def merge_write(data_dir: Path, symbol: str, df: pd.DataFrame) -> dict[int, int]
             part = pd.concat([pd.read_parquet(f), part], ignore_index=True)
         part = (part.drop_duplicates("time", keep="last")
                     .sort_values("time").reset_index(drop=True))
-        tmp = f.with_suffix(".tmp")
-        part.to_parquet(tmp, index=False)
-        tmp.replace(f)
+        # 暫存檔名帶 pid：兩個寫者（oanda 同步與歸檔匯入）共用固定的 "<年>.tmp" 時，
+        # 一方 rename 的可能是另一方寫到一半的檔。
+        tmp = f.with_name(f".{f.name}.tmp-{os.getpid()}")
+        try:
+            part.to_parquet(tmp, index=False)
+            tmp.replace(f)
+        finally:
+            tmp.unlink(missing_ok=True)
         out[int(year)] = len(part)
     return out
 
