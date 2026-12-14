@@ -53,8 +53,13 @@ class Remote:
 
 
 class SshRemote(Remote):
-    def __init__(self, host, remote_root: str | None = None, *, timeout: int = 120):
+    # 手機熱點上行窄：scp 不限速會塞滿上行，SSH 保活 15 秒收不到回應就斷（連帶 edge-pull 也斷）。
+    UPLOAD_LIMIT_KBIT = 1200
+
+    def __init__(self, host, remote_root: str | None = None, *, timeout: int = 120,
+                 upload_limit_kbit: int | None = UPLOAD_LIMIT_KBIT):
         from .hosts import _remote_path
+        self.upload_limit_kbit = upload_limit_kbit
         self.host = host
         self.root = _remote_path(remote_root or host.remote_root, "remote_root", allow_absolute=False)
         self.timeout = timeout
@@ -94,6 +99,8 @@ class SshRemote(Remote):
 
     def upload(self, local, rel):
         argv = self.host.upload_command(local, f"{self.root}/{_rel(rel)}")
+        if self.upload_limit_kbit:
+            argv = [argv[0], "-l", str(int(self.upload_limit_kbit)), *argv[1:]]
         result = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                 timeout=max(self.timeout, 600), check=False)
         if result.returncode != 0:
@@ -232,7 +239,13 @@ def seed(root, data_dir, name, host_id, phase, remote: Remote, *, force=False, l
             if seed_master_fn is not None:
                 seed_master_fn(remote, out=out)
             remote.mkdir(rdir)
-            remote.upload(snap, f"{rdir}/ledger.sqlite3")
+            # 帳本是 JSON 文字，壓縮後約剩 1/14：先壓再傳、遠端解開，再核對解開後的 sha256
+            import zipfile
+            packed = Path(work) / "_ledger.zip"
+            with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED) as zf:
+                zf.write(snap, "ledger.sqlite3")
+            remote.upload(packed, f"{rdir}/_ledger.zip")
+            remote.extract_zip(f"{rdir}/_ledger.zip", rdir)
             if remote.sha256(f"{rdir}/ledger.sqlite3") != local_sha:
                 raise RuntimeError("工作站上的帳本 sha256 與快照不同")
             remote.upload(pub_file, f"{rdir}/published.json")

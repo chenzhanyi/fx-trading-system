@@ -62,6 +62,13 @@ class FakeRemote(edge_cmd.Remote):
         self._op("rename", rel, new_name)
         self._p(rel).rename(self._p(rel).parent / new_name)
 
+    def extract_zip(self, rel_zip, rel_dest):
+        import zipfile
+        self._op("extract_zip", rel_zip, rel_dest)
+        with zipfile.ZipFile(self._p(rel_zip)) as zf:
+            zf.extractall(self._p(rel_dest))
+        self._p(rel_zip).unlink()
+
 
 @pytest.fixture
 def world(tmp_path):
@@ -78,7 +85,7 @@ def test_seed_parallel_uploads_ledger_then_published_then_ready(world, tmp_path)
     result = edge_cmd.seed(world.root, world.data_dir, world.name, world.host, "parallel", remote, out=lambda *_: None)
     rdir = f".edge/shadow/{world.name}"
     assert [op for op in remote.ops if op[0] in ("upload", "put_empty")] == [
-        ("upload", f"{rdir}/ledger.sqlite3"), ("upload", f"{rdir}/published.json"), ("put_empty", f"{rdir}/.ready")]
+        ("upload", f"{rdir}/_ledger.zip"), ("upload", f"{rdir}/published.json"), ("put_empty", f"{rdir}/.ready")]
     published = json.loads((remote.base / rdir / "published.json").read_text(encoding="utf-8"))
     assert set(published) == {"v", "base", "config_sha256", "strategy_sha256", "status_sha256", "status_at"}
     with sp.connect_ro(world.journal.path) as db:
