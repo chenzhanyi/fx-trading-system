@@ -569,8 +569,9 @@ def test_settings_packages_section(tmp_path):
             EdgeConfig.from_settings({"edge": bad}, tmp_path)
     repo = Path(__file__).resolve().parents[1]
     st = config.settings()
-    assert st["edge"]["packages"] == {"enabled": False, "every_s": 5}
-    assert EdgeConfig.from_settings(st, repo).packages_enabled is False
+    # 倉庫設定：2026-12-14 E3 演練起開啟；只釘住格式合法且與解析結果一致
+    assert set(st["edge"]["packages"]) == {"enabled", "every_s"}
+    assert EdgeConfig.from_settings(st, repo).packages_enabled is st["edge"]["packages"]["enabled"]
 
 
 def _runner_status(tmp_path, monkeypatch, ecfg):
