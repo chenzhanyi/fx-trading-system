@@ -522,7 +522,9 @@
     const box = h("div"), operationsSourceStatus = h("div"), singleStatus = h("div"), operationsBox = h("div.operations-page");
     singleStatusHost = singleStatus;
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "系統"),
-      h("div.sub", null, "查看受控作業、批次與本機代碼版本；可手動要求行情補齊、控制批次或清除恢復提醒，設置值僅供檢視。"))), singleStatus, operationsSourceStatus, operationsBox, box);
+      h("div.sub", null, "查看受控作業、批次與本機代碼版本；可手動要求行情補齊、控制批次或清除恢復提醒，設置值僅供檢視。"))), singleStatus, operationsSourceStatus,
+      h("section#state-overview", { "aria-label": "工作站狀態總覽" }), operationsBox, box);
+    window.loadStateOverview?.();
     const stopProjection = FX.mountProjection(main, "system", null, "#/system");
     let opTimer = null, opDead = false;
     let lastOperations = null, operationsLastOkAt = null;

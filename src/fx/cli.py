@@ -538,6 +538,8 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     from .regime.cli_all_versions import register as register_regime_cli
     register_regime_cli(sub)
+    from .diag.state_overview import add_args as add_diag_args
+    add_diag_args(sub.add_parser("diag", help="唯讀診斷"))
     dp = sub.add_parser("data", help="數據分析工具")
     dsub = dp.add_subparsers(dest="data_cmd", required=True)
     sr = dsub.add_parser("spread-report", help="比較 M1 歷史與實時點差")
