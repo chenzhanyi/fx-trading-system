@@ -14,6 +14,7 @@
 //|   從不擅自改價、改量、改止損；券商錯誤碼原樣回報。                             |
 //| - 開倉／掛單在含糊錯誤後重試前，先重掃訂單與歷史的註釋：已有此 cid ⟹ 當成功，不再下。|
 //| - 2.02：重試迴圈每次送出前再查 not_after，過期即回報 expired（不在過期後成交）。          |
+//| - 2.05：令牌去掉前後空白；令牌為空就不帶令牌標頭（接收端回 401，一看就知道），啟動時提示令牌是否已填。|
 //| - 2.04：InpGuard="host"（按電腦走）：守衛不看帳號與真假倉，跟隨終端當下登入的帳戶，        |
 //|   帳戶類型照實回報，真倉能否下單由工作站網關決定；指令帶 acct 時須等於當下帳號，      |
 //|   否則拒絕（帳戶已切換）。同一路徑的連線錯誤每 60 秒最多記一次。                    |
@@ -21,11 +22,11 @@
 //|   commission（網關按券商實際盈虧算熔斷與回撤；核對合約大小）。                    |
 //+------------------------------------------------------------------+
 #property copyright "外匯交易系統"
-#property version   "2.04"
+#property version   "2.05"
 #property strict
 #property description "下單 EA（橋接協議 v2）：只在指定模擬帳戶上執行網關指令。"
 
-#define EA_VERSION   "2.04"
+#define EA_VERSION   "2.05"
 #define MAX_SYMS     32
 #define MAX_DONE     500
 #define MAX_RESULTS  50
@@ -106,7 +107,8 @@ int OnInit()
    LoadDone();
    EventSetTimer(1);
    Print("FxOrderEA ", EA_VERSION, " 已啟動：", g_n, " 個品種 → ", g_url, "；守衛 ",
-         (GuardOk() ? "通過" : "未通過（不會取指令）"), "；已處理 cid ", g_doneN, " 條");
+         (GuardOk() ? "通過" : "未通過（不會取指令）"), "；已處理 cid ", g_doneN, " 條；模式 ", InpGuard,
+         (InpToken == "" ? "；⚠ 令牌未填（請載入 FxOrderEA.set）" : "；令牌已填"));
    return(INIT_SUCCEEDED);
   }
 
@@ -292,7 +294,9 @@ int Post(const string path, const string body, string &resp)
    string rheaders;
    int n = StringToCharArray(body, data, 0, WHOLE_ARRAY, CP_UTF8);
    if(n > 0) ArrayResize(data, n - 1);
-   string headers = "Content-Type: application/json\r\nX-FX-Bridge-Token: " + InpToken + "\r\n";
+   string tok = StringTrimLeft(StringTrimRight(InpToken));   // MQL4：回傳去掉空白後的新字串
+   string headers = "Content-Type: application/json\r\n";
+   if(tok != "") headers += "X-FX-Bridge-Token: " + tok + "\r\n";
    ResetLastError();
    int code = WebRequest("POST", g_url + path, headers, InpTimeoutMs, data, result, rheaders);
    resp = CharArrayToString(result, 0, WHOLE_ARRAY, CP_UTF8);
