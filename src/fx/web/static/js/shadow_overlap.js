@@ -32,7 +32,8 @@
     if (mounted.has(host)) return mounted.get(host)();
     let available = null, sequence = 0;
     const selected = new Set();
-    const choices = h("div.toolbar", { role: "group", "aria-label": "選擇比較的影子管道" });
+    const choices = h("div.toolbar", { role: "group", "aria-label": "選擇比較的影子管道",
+      style: { maxHeight: "12rem", overflowY: "auto", overflowWrap: "anywhere", marginBlock: "10px" } });
     const output = h("div", { "aria-live": "polite" });
     const all = h("button.btn", { type: "button", disabled: true, onclick: () => {
       for (const input of choices.querySelectorAll("input")) {
@@ -77,7 +78,7 @@
       }
     }
     host.classList.add("panel");
-    FX.fill(host, h("h3", null, "共同時段比較"),
+    FX.fill(host, h("h3", { style: { marginTop: 0 } }, "共同時段比較"),
       h("p.small.muted", null, "只計入在共同時段內開倉並平倉的交易。比較需滿 14 天，每條管道至少有 1 筆完整平倉。"),
       choices, h("div.toolbar", null, all, reload), output);
     mounted.set(host, refresh);
