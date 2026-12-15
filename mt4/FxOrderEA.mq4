@@ -14,6 +14,7 @@
 //|   從不擅自改價、改量、改止損；券商錯誤碼原樣回報。                             |
 //| - 開倉／掛單在含糊錯誤後重試前，先重掃訂單與歷史的註釋：已有此 cid ⟹ 當成功，不再下。|
 //| - 2.02：重試迴圈每次送出前再查 not_after，過期即回報 expired（不在過期後成交）。          |
+//| - 2.06：InpGuard 預設 host；InpToken 空著 ⟹ 讀 MQL4/Files/FxOrderEA.token（工作站執行器放的），不必載入參數檔。|
 //| - 2.05：令牌去掉前後空白；令牌為空就不帶令牌標頭（接收端回 401，一看就知道），啟動時提示令牌是否已填。|
 //| - 2.04：InpGuard="host"（按電腦走）：守衛不看帳號與真假倉，跟隨終端當下登入的帳戶，        |
 //|   帳戶類型照實回報，真倉能否下單由工作站網關決定；指令帶 acct 時須等於當下帳號，      |
@@ -22,18 +23,18 @@
 //|   commission（網關按券商實際盈虧算熔斷與回撤；核對合約大小）。                    |
 //+------------------------------------------------------------------+
 #property copyright "外匯交易系統"
-#property version   "2.05"
+#property version   "2.06"
 #property strict
 #property description "下單 EA（橋接協議 v2）：只在指定模擬帳戶上執行網關指令。"
 
-#define EA_VERSION   "2.05"
+#define EA_VERSION   "2.06"
 #define MAX_SYMS     32
 #define MAX_DONE     500
 #define MAX_RESULTS  50
 
 input string InpUrl        = "http://127.0.0.1";   // 網關地址（經 Windows 本機轉接；不帶路徑，結尾不要斜線）
 input string InpToken      = "";                   // 共享令牌（與接收端相同）
-input string InpGuard      = "account";            // account = 只許下面的模擬帳號；host = 按電腦走，跟隨當下登入的帳戶
+input string InpGuard      = "host";               // account = 只許下面的模擬帳號；host = 按電腦走，跟隨當下登入的帳戶
 input int    InpLogin      = 0;                    // account 模式：只許這個帳號（0 = 一律不交易）
 input string InpServer     = "FXCM-USDDemo02";     // 只許這個服務器
 input string InpSymbols    = "EURUSD,XAUUSD";      // 管理的品種（券商品種名）
@@ -61,6 +62,8 @@ string   g_resJson[];
 int      g_resN = 0;
 datetime g_backoffUntil = 0;
 string   g_errPath = "";
+string   g_token = "";
+string   g_tokenFrom = "";
 datetime g_errAt = 0;
 int      g_backoff = 1;
 
@@ -105,10 +108,11 @@ int OnInit()
    ArrayResize(g_resCid, MAX_RESULTS);
    ArrayResize(g_resJson, MAX_RESULTS);
    LoadDone();
+   LoadToken();
    EventSetTimer(1);
    Print("FxOrderEA ", EA_VERSION, " 已啟動：", g_n, " 個品種 → ", g_url, "；守衛 ",
          (GuardOk() ? "通過" : "未通過（不會取指令）"), "；已處理 cid ", g_doneN, " 條；模式 ", InpGuard,
-         (InpToken == "" ? "；⚠ 令牌未填（請載入 FxOrderEA.set）" : "；令牌已填"));
+         (g_token == "" ? "；⚠ 令牌未填（參數與 MQL4/Files/FxOrderEA.token 都沒有）" : "；令牌已填（" + g_tokenFrom + "）"));
    return(INIT_SUCCEEDED);
   }
 
@@ -120,6 +124,18 @@ void OnDeinit(const int reason)
 void OnTick() {}
 
 //+------------------------------------------------------------------+
+void LoadToken()
+  {
+   g_token = StringTrimLeft(StringTrimRight(InpToken));     // MQL4：回傳去掉空白後的新字串
+   g_tokenFrom = "輸入參數";
+   if(g_token != "") return;
+   int h = FileOpen("FxOrderEA.token", FILE_READ | FILE_TXT | FILE_ANSI);
+   if(h == INVALID_HANDLE) { g_tokenFrom = ""; return; }
+   if(!FileIsEnding(h)) g_token = StringTrimLeft(StringTrimRight(FileReadString(h)));
+   FileClose(h);
+   g_tokenFrom = (g_token != "" ? "令牌檔" : "");
+  }
+
 bool GuardOk()
   {
    if(InpGuard == "host") return(AccountNumber() > 0 && IsConnected());
@@ -294,7 +310,7 @@ int Post(const string path, const string body, string &resp)
    string rheaders;
    int n = StringToCharArray(body, data, 0, WHOLE_ARRAY, CP_UTF8);
    if(n > 0) ArrayResize(data, n - 1);
-   string tok = StringTrimLeft(StringTrimRight(InpToken));   // MQL4：回傳去掉空白後的新字串
+   string tok = g_token;
    string headers = "Content-Type: application/json\r\n";
    if(tok != "") headers += "X-FX-Bridge-Token: " + tok + "\r\n";
    ResetLastError();

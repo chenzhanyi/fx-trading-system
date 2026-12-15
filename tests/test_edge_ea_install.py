@@ -48,3 +48,12 @@ def test_single_unmatched_terminal_is_used(tmp_path):
     _src(root, {"FxOrderEA.ex4": b"v2"})
     ei.install_once(root, ad)
     assert (t / "MQL4/Experts/FxOrderEA.ex4").read_bytes() == b"v2"
+
+
+def test_token_file_goes_to_files_without_hash(tmp_path):
+    root, ad = tmp_path / "edge", tmp_path / "ad"
+    t = _term(ad, "A", r"C:\Program Files (x86)\FXCM MetaTrader 4")
+    _src(root, {"FxOrderEA.token": b"sekret"})
+    r = ei.install_once(root, ad)
+    assert (t / "MQL4/Files/FxOrderEA.token").read_bytes() == b"sekret"
+    assert r["copied"][0].startswith("FxOrderEA.token →")

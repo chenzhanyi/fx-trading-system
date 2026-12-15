@@ -13,7 +13,8 @@ import shutil
 import time
 from pathlib import Path
 
-ALLOWED = {"FxOrderEA.ex4": "Experts", "FxOrderEA.set": "Presets"}
+ALLOWED = {"FxOrderEA.ex4": "Experts", "FxOrderEA.set": "Presets", "FxOrderEA.token": "Files"}
+SECRET = {"FxOrderEA.token"}           # 不在結果裡記雜湊
 ORIGIN_HINT = "fxcm metatrader 4"
 
 
@@ -67,14 +68,15 @@ def install_once(root: Path, appdata: Path | None = None) -> dict:
             dest = t / "MQL4" / ALLOWED[f.name] / f.name
             try:
                 sha = _sha(f)
+                tag = f.name if f.name in SECRET else f"{f.name}@{sha[:8]}"
                 if dest.is_file() and _sha(dest) == sha:
-                    out["same"].append(f"{f.name}@{sha[:8]}")
+                    out["same"].append(tag)
                     continue
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 tmp = dest.with_name(dest.name + ".fxtmp")
                 shutil.copyfile(f, tmp)
                 os.replace(tmp, dest)
-                out["copied"].append(f"{f.name}@{sha[:8]} → {dest}")
+                out["copied"].append(f"{tag} → {dest}")
             except OSError as e:
                 out["errors"].append(f"{f.name} → {dest}：{e}")
     return out
