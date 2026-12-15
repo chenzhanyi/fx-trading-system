@@ -33,6 +33,9 @@ CONTROL_CHECK_S = 1.0          # 控制檔檢查間隔（規格 ≤3 秒）
 _PORT_BUSY_ERRNOS = {errno.EADDRINUSE, errno.EACCES, 10048, 10013}     # 後兩個是 Windows 的 WSAEADDRINUSE / WSAEACCES
 
 
+EA_INSTALL_EVERY_S = 60.0
+
+
 def _install_signals(stop: threading.Event) -> dict:
     if threading.current_thread() is not threading.main_thread():
         return {}
@@ -164,6 +167,7 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
         if on_ready:
             on_ready(edge_srv, status_srv)
         last_periodic = last_status = last_ctl = last_publish = last_packages = 0.0
+        last_ea = -1e9
         while not stop.wait(0.1):
             t = time.monotonic()
             if t - last_ctl >= CONTROL_CHECK_S:
@@ -207,6 +211,13 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
                     notes[:] = [f"已刪除過期且已確認的寄件匣分段 {', '.join(res['deleted'])}"] if res["deleted"] else []
                 except (OutboxError, OSError) as e:
                     notes[:] = [f"寄件匣清理失敗：{e}"]
+            if t - last_ea >= EA_INSTALL_EVERY_S:
+                last_ea = t
+                try:
+                    from .ea_install import run_and_record as _ea_install
+                    _ea_install(Path(ecfg.root), Path(ecfg.root) / "state" / "ea_install.json")
+                except Exception as e:          # noqa: BLE001 - 放檔失敗不許讓執行器死
+                    sys.stderr.write(f"放置 MT4 檔案出錯：{type(e).__name__}: {e}\n")
             if t - last_status >= ecfg.status_every_s:
                 last_status = t
                 try:
