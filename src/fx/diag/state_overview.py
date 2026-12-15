@@ -92,6 +92,13 @@ class _Check:
             self.flag("error", f"{label}無法讀取")
             return {}
 
+    def station_record(self, path, label, id_key, host):
+        obj = self.object(path, label)
+        if id_key in obj and obj[id_key] != host:
+            self.flag("error", f"{label}的工作站代號不符")
+            return {}
+        return obj
+
     def directories(self, path):
         try:
             return {p.name for p in self.checked_path(path, directory=True).iterdir()
@@ -116,7 +123,7 @@ class _Check:
 def _pull(root, base, now):
     check = _Check(root)
     # The status and cursor are separate atomic files. The live cursor can advance after a heartbeat.
-    reported = check.object(base / "pull_status.json", "拉取回報")
+    reported = check.station_record(base / "pull_status.json", "拉取回報", "host", base.name)
     cursor = check.object(base / "cursor.json", "拉取進度")
     try:
         check.checked_path(base / "alarm.json")
@@ -156,7 +163,7 @@ def _pipeline(root, name, entry, alarms, now):
     check = _Check(root)
     latest = state = mirror_latest = None
     phase = entry.get("phase")
-    if entry.get("phase") == "handover":
+    if phase == "handover":
         check.flag("lagging", "帳本正在交接")
     alarm = alarms.get(name)
     if isinstance(alarm, dict) and entry.get("since") and alarm.get("since") == entry["since"]:
@@ -172,7 +179,9 @@ def _pipeline(root, name, entry, alarms, now):
             check.flag("error", "影子帳本回報異常")
         elif state in ("gap", "stale", "paused", "waiting"):
             check.flag("lagging", SHADOW_STATES[state])
-        elif state not in (None, "current", "closed"):
+        elif state is None:
+            check.flag("lagging", "帳本尚未回報狀態")
+        elif state not in ("current", "closed"):
             check.flag("error", "無法識別影子帳本的狀態")
         if latest is None:
             check.flag("lagging", "帳本尚無行情")
@@ -207,8 +216,8 @@ def _shadow(root, base, pipelines, cursor, now, edge):
         alarms = check.object(base / "shadow_alarm.json", "影子併帳告警")
         applied = _number(snapshot.get("seq"))
         groups = snapshot.get("pending_groups")
-        if isinstance(groups, list):
-            pending = len(groups)
+        if isinstance(groups, list) and all(isinstance(name, str) and PIPELINE.fullmatch(name) for name in groups):
+            pending = groups
         if snapshot and (applied is None or pending is None):
             check.flag("error", "影子併帳進度格式有誤")
     rows = [_pipeline(root, name, entry, alarms, now) for name, entry in sorted(pipelines.items())]
@@ -220,13 +229,14 @@ def _shadow(root, base, pipelines, cursor, now, edge):
             # edge.pull flushes the mirror *before* advancing cursor.json. An applier can see it first.
             check.flag("lagging", "併帳已讀到較新的回傳，等候拉取進度核對")
         elif pending:
-            check.flag("lagging", f"有 {pending} 組帳本資料仍待收齊")
+            check.flag("lagging", f"有 {len(pending)} 組帳本資料仍待收齊")
         elif lag:
             check.flag("lagging", f"尚有 {lag} 筆回傳待核對")
         elif applied is None or cursor is None:
             check.flag("lagging", "尚未取得可核對的併帳與拉取進度")
     return check.result("併帳已追平拉取進度" if edge else "已讀取本機管理的影子帳本",
-                        applied_seq=applied, lag=lag, pending_groups=pending, pipelines=rows)
+                        applied_seq=applied, cursor_seq=cursor, lag=lag, pending_groups=pending,
+                        pending_group_count=len(pending) if pending is not None else None, pipelines=rows)
 
 
 def _versions(check, path, rejected):
@@ -246,6 +256,9 @@ def _versions(check, path, rejected):
                     raise
                 if not isinstance(record, dict):
                     raise ValueError
+                if record.get("workstation", path.parent.name) != path.parent.name:
+                    check.flag("error", "總台推送紀錄的工作站代號不符")
+                    continue
                 kind = record.get("kind")
                 if kind == "package":
                     version = _number(record.get("version"))
@@ -271,7 +284,7 @@ def _versions(check, path, rejected):
 
 def _packages(root, base, host):
     check = _Check(root)
-    state = check.object(base / "packages" / "state.json", "工作站策略包回報")
+    state = check.station_record(base / "packages" / "state.json", "工作站策略包回報", "workstation", host)
     rejected = state.get("rejected", {})
     if not isinstance(rejected, dict):
         check.flag("error", "策略包拒收紀錄格式有誤")
@@ -313,6 +326,9 @@ def _event_time(check, path):
                     check.flag("lagging", "最後一筆網關事件仍待寫完")
                     continue
                 raise
+            if isinstance(event, dict) and event.get("workstation", path.parent.parent.name) != path.parent.parent.name:
+                check.flag("error", "網關事件的工作站代號不符")
+                return None
             stamp = _utc(event.get("at")) if isinstance(event, dict) else None
             if stamp is None:
                 raise ValueError
@@ -328,7 +344,7 @@ def _event_time(check, path):
 
 def _gateway(root, base, now, summary_age):
     check = _Check(root)
-    snapshot = check.object(base / "gateway" / "latest.json", "網關摘要")
+    snapshot = check.station_record(base / "gateway" / "latest.json", "網關摘要", "workstation", base.name)
     event_at = _event_time(check, base / "gateway" / "events.jsonl")
     if event_at and (_utc(event_at) - now).total_seconds() > FUTURE_TOLERANCE_S:
         check.flag("error", "網關事件晚於總台時鐘")
@@ -442,8 +458,12 @@ def details(section, report):
                 ("最近錯誤", report["last_error"] or "—"),
                 ("拉取告警", {True: "有", False: "無", None: "無法讀取"}[report["alarm"]])]
     if section == "shadow":
-        pairs = [("已併帳", text(report["applied_seq"])), ("待核對筆數", text(report["lag"])),
-                 ("待收齊組數", text(report["pending_groups"]))]
+        pairs = []
+        if report["applied_seq"] is not None or report["cursor_seq"] is not None:
+            pairs = [("已併帳／已拉取", f"{text(report['applied_seq'])}／{text(report['cursor_seq'])}"),
+                     ("待核對筆數", text(report["lag"])), ("待收齊組數", text(report["pending_group_count"]))]
+            if report["pending_groups"]:
+                pairs.append(("待收齊的管道", "、".join(report["pending_groups"])))
         for p in report["pipelines"]:
             source = "本機正式帳本" if p["phase"] == "parallel" else "最新行情"
             value = f"{source} {text(p['latest_bar'])}"
@@ -467,7 +487,7 @@ SECTION_LABELS = {"pull": "行情與帳本回傳", "shadow": "影子帳本", "pa
 
 
 def format_report(report):
-    lines = [f"狀態總覽  {report['checked_at']} UTC  {STATUS_LABELS[report['status']]}"]
+    lines = [f"狀態總覽（UTC）  {report['checked_at']}  {STATUS_LABELS[report['status']]}"]
     if report["discovery_note"]:
         lines.append(report["discovery_note"])
     for host in report["workstations"]:

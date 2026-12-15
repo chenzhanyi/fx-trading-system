@@ -75,7 +75,7 @@ def test_normal_report_fields_and_utc(root):
     host, = snapshot["workstations"]
     assert host["pull"]["lag"] == 0 and host["pull"]["last_contact"] == snapshot["checked_at"]
     assert host["pull"]["alarm"] is False
-    assert host["shadow"]["applied_seq"] == 30 and host["shadow"]["pending_groups"] == 0
+    assert host["shadow"]["applied_seq"] == 30 and host["shadow"]["pending_groups"] == []
     assert host["shadow"]["pipelines"][0]["latest_bar"] == "2026-12-16T08:59:00Z"
     assert host["packages"]["expected_version"] == host["packages"]["active_version"] == 2
     gw = host["gateway"]
@@ -93,7 +93,8 @@ def test_pull_and_apply_lags_pending_alarms_and_staggered_writes(root):
     put(base / "shadow_apply.json", {"seq": 22, "read_seq": 29, "pending_groups": ["part"]})
     host = station(root)
     assert (host["pull"]["status"], host["pull"]["lag"]) == ("lagging", 7)
-    assert (host["shadow"]["status"], host["shadow"]["lag"], host["shadow"]["pending_groups"]) == ("lagging", 7, 1)
+    assert (host["shadow"]["status"], host["shadow"]["lag"], host["shadow"]["pending_group_count"]) == ("lagging", 7, 1)
+    assert host["shadow"]["pending_groups"] == ["part"] and host["shadow"]["cursor_seq"] == 29
     put(base / "cursor.json", {"seq": 38})
     assert station(root)["pull"]["status"] == "lagging" and station(root)["pull"]["lag"] is None
     put(base / "alarm.json", {"reason": "資料不符"})
@@ -188,6 +189,17 @@ def test_all_hosts_partial_files_and_invalid_location(root, tmp_path):
     bad = tmp_path / "empty"
     assert diag.state_overview(bad, now=NOW)["workstations"] == []
     assert not bad.exists()
+
+
+def test_identity_mismatch_never_displays_another_stations_account(root):
+    base = root / "edge" / HOST
+    put(base / "gateway/latest.json", {"workstation": "other", "login": 98765432})
+    put(base / "pull_status.json", {"host": "other", "state": "connected"})
+    put(base / "packages/state.json", {"workstation": "other", "active_version": 9})
+    host = station(root)
+    assert all(host[k]["status"] == "error" for k in ("pull", "packages", "gateway"))
+    assert host["gateway"]["login"] is None and host["packages"]["active_version"] is None
+    assert "98765432" not in json.dumps(host)
 
 
 def test_live_wal_latest_bar_without_writing_source(root):

@@ -33,7 +33,7 @@
       const note = h("div.small.muted", { role: "status" });
       const body = h("div");
       fill(root, h("div.panel", null,
-        h("div.operation-head", null, h("h2", null, "工作站狀態總覽"), refresh), note, body));
+        h("div.toolbar", null, h("h2", null, "工作站狀態總覽"), refresh), note, body));
       panel = { refresh, note, body, busy: false, seen: false };
       panels.set(root, panel);
     }
