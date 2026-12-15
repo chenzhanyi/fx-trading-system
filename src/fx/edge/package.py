@@ -9,7 +9,7 @@
 
 公開 API（失敗一律拋 ``PackageError``，``reasons`` 列出全部中文原因）：
 - ``validate_manifest(obj, *, reserved_magics=()) -> obj``：manifest v1 嚴格校驗（不明欄位拒收、型別、值域、
-  mode 只許 paper、資格與特批、magic／pipeline 不重複、strategy_id = 代號:v版本）；
+  mode 只許 paper／exec、資格與特批、magic／pipeline 不重複、strategy_id = 代號:v版本）；
 - ``build_manifest(...) -> dict``：組一份 manifest 並校驗；
 - ``canonical(obj) -> bytes``：規範 JSON（鍵排序、緊湊、ensure_ascii=False、UTF-8、allow_nan=False）；
 - ``package_sha256(manifest | bytes) -> str``；
@@ -35,10 +35,12 @@ from . import ed25519
 SCHEMA = "fx.strategy_package"
 CONTROL_SCHEMA = "fx.package_control"
 VERSION = 1
-MODES = ("paper",)                     # E3 一律紙上；live 由 E4/E5 的工作站程式碼另開閘門，不靠包的內容
+MODES = ("paper", "exec")              # paper：只走紙上帳；exec（E4）：送到工作站當下登入的帳戶（真倉另有工作站閘門）
 SIZINGS = ("risk", "fixed")
 APPROVAL_KINDS = ("review", "special")
 CONTROL_ACTIONS = ("rollback",)
+ARM_ACTIONS = ("arm_real", "disarm_real")   # E4 真倉閘門：開啟／撤銷某個真倉帳號的送單（簽名控制單，帶帳號）
+LOGIN_MAX = 2 ** 31 - 1
 TIMEFRAMES = ("M1", "M5", "M15", "H1", "H4", "D1")   # 有 K 線邊界規則（fx.data.resample + M1）的周期
 ELIGIBILITY_KEYS = ("frozen", "passed", "shadow", "symbol")   # 資格四條（與掛載頁同一套）
 MAGIC_MAX = 2 ** 31 - 1                # 與 fx.live.routing.MAGIC_RE_MAX 相同（不 import：live 端帶 pandas）
@@ -51,6 +53,7 @@ ENTRY_KEYS = frozenset({"strategy_id", "strategy", "version", "pipeline", "code_
                         "mode", "eligibility", "special"})
 RETIRING_KEYS = frozenset({"strategy_id", "pipeline", "magic", "since_version"})
 CONTROL_KEYS = frozenset({"schema", "v", "workstation", "action", "from", "to", "issued_at"})
+ARM_CONTROL_KEYS = frozenset({"schema", "v", "workstation", "action", "login", "issued_at"})
 # 工作站核驗：條目與管道帳本 config 必須逐項一致的欄位（條目鍵 → config 鍵）。
 CONFIG_MATCH = (("strategy", "strategy"), ("version", "version"), ("code_sha256", "code_sha256"),
                 ("sheet_sha256", "sheet_sha256"), ("symbol", "symbol"), ("timeframe", "timeframe"))
@@ -221,7 +224,7 @@ def _check_entry(e, where, problems) -> bool:
     if e["max_drawdown_pct"] is not None and not _in_range(e["max_drawdown_pct"], 0, 100):
         bad("max_drawdown_pct 必須在 (0, 100] 或 null")
     if e["mode"] not in MODES:
-        bad("mode 只許 paper（E3 一律紙上）")
+        bad("mode 只許 paper／exec")
     el = e["eligibility"]
     if _keys(el, frozenset(ELIGIBILITY_KEYS), f"{where}.eligibility", problems):
         if not all(isinstance(el[k], bool) for k in ELIGIBILITY_KEYS):
@@ -380,8 +383,10 @@ def verify_signed(public: bytes, manifest_bytes: bytes, sig_bytes: bytes, *, res
 
 # ── 控制單（退回）─────────────────────────────────────
 def validate_control(obj) -> dict:
-    """控制單 v1 嚴格校驗：rollback 的 from、to 為正整數且 to < from。"""
+    """控制單 v1 嚴格校驗：rollback 的 from、to 為正整數且 to < from；arm_real／disarm_real 帶真倉帳號 login。"""
     problems: list[str] = []
+    if isinstance(obj, dict) and obj.get("action") in ARM_ACTIONS:
+        return _validate_arm(obj)
     if not _keys(obj, CONTROL_KEYS, "控制單", problems):
         raise PackageError(problems)
     if obj["schema"] != CONTROL_SCHEMA or not _is_int(obj["v"]) or obj["v"] != VERSION:
@@ -400,6 +405,30 @@ def validate_control(obj) -> dict:
     if problems:
         raise PackageError(problems)
     return obj
+
+
+def _validate_arm(obj) -> dict:
+    problems: list[str] = []
+    if not _keys(obj, ARM_CONTROL_KEYS, "真倉控制單", problems):
+        raise PackageError(problems)
+    if obj["schema"] != CONTROL_SCHEMA or not _is_int(obj["v"]) or obj["v"] != VERSION:
+        problems.append(f"schema 必須是 {CONTROL_SCHEMA} v{VERSION}")
+    if not isinstance(obj["workstation"], str) or not WORKSTATION_RE.fullmatch(obj["workstation"]):
+        problems.append("workstation 不合法")
+    if not _is_int(obj["login"], 1, LOGIN_MAX):
+        problems.append(f"login 必須是 1–{LOGIN_MAX} 的整數（真倉帳號）")
+    if parse_utc(obj["issued_at"]) is None:
+        problems.append("issued_at 必須是 UTC ISO 時刻（+00:00）")
+    if problems:
+        raise PackageError(problems)
+    return obj
+
+
+def build_arm_control(*, workstation: str, login: int, arm: bool, issued_at: str | None = None) -> dict:
+    """真倉開啟（arm=True）／撤銷（arm=False）控制單。工作站只接受 issued_at 比該帳號上一份更晚的（防重放舊單）。"""
+    c = {"schema": CONTROL_SCHEMA, "v": VERSION, "workstation": workstation,
+         "action": "arm_real" if arm else "disarm_real", "login": login, "issued_at": issued_at or utc_now_iso()}
+    return validate_control(c)
 
 
 def build_control(*, workstation: str, from_version: int, to_version: int, issued_at: str | None = None,
@@ -496,7 +525,7 @@ def check_against_local(manifest, *, local_deps_sha256: str, active_version: int
                         reserved_magics=()) -> list[str]:
     """工作站對一份**已驗簽**的包做本機核驗；回傳原因列表（空 = 通過）。不拋。
 
-    - manifest：verify_signed 的結果（這裡仍會再跑一次 validate_manifest，含 mode 全為 paper、magic 不重複）；
+    - manifest：verify_signed 的結果（這裡仍會再跑一次 validate_manifest，含 mode 只許 paper／exec、magic 不重複）；
     - local_deps_sha256：本機 ``deps_sha256()["combined"]``；
     - active_version：本機目前生效版本（還沒有 ⟹ 0）；
     - pipeline_configs：本機影子管道 id → 帳本 config（journal 的 config dict）；

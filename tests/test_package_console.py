@@ -104,6 +104,9 @@ OVERVIEW = {
     "workstations": [{
         "id": WS, "label": "辦公室工作站", "active_version": 3, "staged_version": None, "pushed_version": 3,
         "expected_version": 3, "can_rollback": True,
+        "gateway": {"login": 7000123, "trade_mode": "real", "trade_label": "真倉", "armed": False,
+                    "send_state": "real_unarmed", "send_label": "真倉未開啟", "send_tone": "warn", "equity": 1000.0,
+                    "currency": "USD", "positions": 0, "foreign": 1, "new_risk_block": None, "at": "2026-12-15T01:00:00+00:00"},
         "alerts": ["工作站 辦公室工作站 的 p-eur 目標單核對不符（近一天 1 份）"],
         "entries": [{"pipeline": "p-eur", "strategy_id": "yt_alpha:v1", "magic": 20263003, "status": "active", "version": 3},
                     {"pipeline": "p-old", "strategy_id": "yt_old:v1", "magic": 20263004, "status": "retiring",
@@ -134,8 +137,8 @@ const host = document.createElement("div");
 const panel = FX.packagePanel(host);
 await new Promise(setImmediate); await new Promise(setImmediate);
 const text = host.textContent;
-assert.ok(text.includes("不會對真倉送出任何指令"));
-for (const s of ["辦公室工作站", "v3", "生效中", "退役中", "20263003", "有不符", "目標單核對不符", "不符合：當前版本沒有通過篩選", "這一版移除、進入退役：yt_alpha:v1"])
+assert.ok(text.includes("真倉要另行開啟，未開啟時只算不送"));
+for (const s of ["目前登入帳戶", "真倉 7000123", "真倉未開啟", "辦公室工作站", "v3", "生效中", "退役中", "20263003", "有不符", "目標單核對不符", "不符合：當前版本沒有通過篩選", "這一版移除、進入退役：yt_alpha:v1"])
   assert.ok(text.includes(s), s);
 for (const bad of ["/api/", "§", "magic", "sha", "intent", "manifest", "SSH", "寄件匣"])
   assert.ok(!text.includes(bad), bad);
@@ -190,3 +193,24 @@ def test_js_source_has_no_mechanism_words_in_package_copy():
     visible = " ".join(a or b for a, b in strings if re.search(r"[一-鿿]", a or b))
     for word in ("§", "magic", "sha", "intent", "manifest", "SSH", "寄件匣"):
         assert word not in visible, word
+
+
+def test_overview_shows_workstation_logged_in_account(pk_site):
+    srv, env = pk_site
+    env.pipe("p-eur", "yt_alpha")
+    view = req(srv, "GET", "/api/packages")[1]["workstations"][0]
+    assert view["gateway"] is None
+    g = env.tmp / "edge" / WS / "gateway"
+    g.mkdir(parents=True)
+    (g / "latest.json").write_text(json.dumps({
+        "login": 52147990, "trade_mode": "demo", "current": True, "armed": False, "send_state": "sending",
+        "send_label": "可送單", "funds": {"equity": 5000.0}, "currency": "USD", "positions": [{"ticket": 1}],
+        "foreign_tickets": 2, "at": "2026-12-15T01:00:00+00:00"}), encoding="utf-8")
+    view = req(srv, "GET", "/api/packages")[1]["workstations"][0]
+    gv = view["gateway"]
+    assert (gv["trade_label"], gv["send_label"], gv["send_tone"], gv["positions"], gv["foreign"]) == (
+        "模擬帳戶", "可送單", "ok", 1, 2)
+    from fx.web import packages as wp
+    texts = " ".join([*wp.TRADE_LABELS.values(), *wp.EVENT_LABELS.values()])
+    for word in ("/api/", "§", "magic", "sha", "SSH", "寄件匣"):
+        assert word not in texts

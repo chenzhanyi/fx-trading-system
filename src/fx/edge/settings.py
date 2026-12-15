@@ -78,6 +78,10 @@ class EdgeConfig:
     packages_enabled: bool = False        # edge.packages.enabled：E3 包管理器（預設關）
     packages_every_s: float = 5.0         # edge.packages.every_s：包管理器間隔（執行器主循環內）
     workstation: str | None = None        # edge.workstation：本機工作站 id（策略包的 workstation 必須等於它）
+    gateway_enabled: bool = False         # edge.gateway.enabled：E4 本機下單網關（預設關；關 ⟹ v2 照舊回 503）
+    gateway_send_enabled: bool = False    # edge.gateway.send_enabled：工作站總開關（預設 false = 只算不送）
+    gateway_every_s: float = 1.0          # edge.gateway.every_s：網關週期工作間隔（執行器主循環內）
+    gateway_summary_every_s: float = 60.0  # edge.gateway.summary_every_s：當下帳戶摘要至少多久回傳一次
 
     @property
     def live_dir(self) -> Path:
@@ -152,6 +156,10 @@ class EdgeConfig:
         return self.root / "secret" / "package_ed25519.pub"
 
     @property
+    def gateway_dir(self) -> Path:
+        return self.root / "gateway"
+
+    @property
     def live_targets_dir(self) -> Path:
         return self.root / "live_targets"
 
@@ -207,6 +215,27 @@ class EdgeConfig:
                 if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0.05 <= float(v) <= 300:
                     raise EdgeConfigError(f"edge.packages.every_s 應在 0.05–300 秒，收到 {v!r}")
                 cfg.packages_every_s = float(v)
+        gw = e.get("gateway")
+        if gw is not None:
+            if not isinstance(gw, dict):
+                raise EdgeConfigError("edge.gateway 必須是映射")
+            unknown = set(gw) - {"enabled", "send_enabled", "every_s", "summary_every_s"}
+            if unknown:
+                raise EdgeConfigError(f"edge.gateway 有不認識的鍵 {sorted(unknown)}")
+            for k, attr in (("enabled", "gateway_enabled"), ("send_enabled", "gateway_send_enabled")):
+                v = gw.get(k, False)
+                if not isinstance(v, bool):
+                    raise EdgeConfigError(f"edge.gateway.{k} 應為布林，收到 {v!r}")
+                setattr(cfg, attr, v)
+            for k, attr, lo, hi in (("every_s", "gateway_every_s", 0.05, 30),
+                                    ("summary_every_s", "gateway_summary_every_s", 5, 3600)):
+                if gw.get(k) is not None:
+                    v = gw[k]
+                    if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= float(v) <= hi:
+                        raise EdgeConfigError(f"edge.gateway.{k} 應在 {lo}–{hi} 秒，收到 {v!r}")
+                    setattr(cfg, attr, float(v))
+            if cfg.gateway_enabled and not cfg.packages_enabled:
+                raise EdgeConfigError("edge.gateway.enabled 需要 edge.packages.enabled（策略與路由參數來自策略包）")
         ws = e.get("workstation")
         if ws is not None:
             if not isinstance(ws, str) or not WORKSTATION_RE.fullmatch(ws):

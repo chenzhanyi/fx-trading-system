@@ -12,6 +12,9 @@
   （寄件匣只有執行器一個寫者）；狀態多一個 "shadow" 鍵。關閉時行為與 E1 完全相同。
 - edge.packages.enabled（E3，預設關）：主循環每 packages_every_s 秒跑一次包管理器（fx.edge.package_manager：
   收件匣核驗、生效、退回、目標單）；狀態多一個 "packages" 鍵。關閉時不 import 它（也不載入 pandas），行為不變。
+- edge.gateway.enabled（E4，預設關，要求包管理器開著）：執行器內的本機下單網關（fx.edge.gateway_host），v2 三條
+  路徑交給它；主循環每 gateway_every_s 秒跑週期工作與回傳；狀態多一個 "gateway" 鍵。起不來 ⟹ 記注意事項，
+  v2 照舊回 503，收行情照常。總開關 edge.gateway.send_enabled 開了但沒有令牌 ⟹ 照算不送。
 """
 from __future__ import annotations
 
@@ -88,7 +91,7 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
     old_sigs: dict = {}
     rc = 0
     edge_srv = status_srv = outbox = None
-    supervisor = publisher = packages = None
+    supervisor = publisher = packages = gateway = None
     threads: list = []          # 已在 serve_forever 的伺服器
     try:
         bst = dict(st.get("bridge") or {})
@@ -138,8 +141,23 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
             except Exception as e:      # noqa: BLE001 - 包管理器起不來不許拖垮執行器（收行情照常）
                 notes.append(f"包管理器沒有啟動：{type(e).__name__}: {e}")
 
+        if ecfg.gateway_enabled:
+            if packages is None:
+                notes.append("本機下單網關沒有啟動：包管理器沒有啟動")
+            else:
+                try:
+                    from .gateway_host import from_config as _gateway_from_config
+                    gateway = _gateway_from_config(ecfg, outbox, packages, project_root=project_root,
+                                                   symbols=symbols, token_ok=bool(token), now=now)
+                    edge_srv.gateway = gateway
+                    if ecfg.gateway_send_enabled and not token:
+                        notes.append("下單總開關已開但沒有配置令牌：只算不送")
+                except Exception as e:      # noqa: BLE001 - 網關起不來不許拖垮執行器（收行情照常，v2 回 503）
+                    notes.append(f"本機下單網關沒有啟動：{type(e).__name__}: {e}")
+        gateway_notes: list[str] = []
+
         def status() -> dict:
-            extra = list(notes)
+            extra = list(notes) + gateway_notes
             if publisher is not None:
                 extra += publisher.warnings()
             if packages is not None:
@@ -155,6 +173,9 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
             if ecfg.packages_enabled:
                 d["packages"] = packages.summary() if packages is not None else {
                     "enabled": True, "error": "包管理器沒有啟動（見 warnings）"}
+            if ecfg.gateway_enabled:
+                d["gateway"] = gateway.summary() if gateway is not None else {
+                    "enabled": True, "error": "本機下單網關沒有啟動（見 warnings）"}
             return d
 
         for name, srv in (("edge-mt4", edge_srv), ("edge-status", status_srv)):
@@ -166,7 +187,7 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
               f"根目錄 {ecfg.root}" + ("；令牌已配置" if token else "；未配置令牌（只限本機）"), flush=True)
         if on_ready:
             on_ready(edge_srv, status_srv)
-        last_periodic = last_status = last_ctl = last_publish = last_packages = 0.0
+        last_periodic = last_status = last_ctl = last_publish = last_packages = last_gateway = 0.0
         last_ea = -1e9
         while not stop.wait(0.1):
             t = time.monotonic()
@@ -200,6 +221,13 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
                     packages.run_once()
                 except Exception as e:          # noqa: BLE001 - run_once 自己會吞錯；這裡是最後一道
                     sys.stderr.write(f"包管理器出錯：{type(e).__name__}: {e}\n")
+            if gateway is not None and t - last_gateway >= ecfg.gateway_every_s:
+                last_gateway = t
+                try:
+                    gateway.tick()
+                    gateway_notes[:] = gateway.warnings()
+                except Exception as e:          # noqa: BLE001 - 網關週期工作不許讓執行器死
+                    gateway_notes[:] = [f"本機下單網關週期工作出錯：{type(e).__name__}: {e}"]
             if t - last_periodic >= ecfg.periodic_every_s:
                 last_periodic = t
                 try:
@@ -239,6 +267,11 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
         if edge_srv is not None:
             edge_srv.stop()
             edge_srv.receiver.close()
+        if gateway is not None:
+            try:
+                gateway.close()
+            except Exception as e:  # noqa: BLE001
+                sys.stderr.write(f"關閉本機下單網關出錯：{type(e).__name__}: {e}\n")
         for sig, h in old_sigs.items():
             try:
                 signal.signal(sig, h)

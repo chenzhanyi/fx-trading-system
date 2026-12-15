@@ -72,6 +72,14 @@ class Journal:
         for i, at, k, s, c, d in rows:
             yield {"id": i, "at": at, "kind": k, "strategy": s, "cid": c, "data": json.loads(d)}
 
+    def events_after(self, after_id: int, limit: int = 500) -> list[dict]:
+        """id 大於 after_id 的事件（按 id，最多 limit 筆）：工作站把帳本增量送回總台用。"""
+        with self.lock:
+            rows = self.db.execute("SELECT id, at, kind, strategy, cid, data FROM events WHERE id > ? ORDER BY id "
+                                   "LIMIT ?", (int(after_id), int(limit))).fetchall()
+        return [{"id": i, "at": at, "kind": k, "strategy": s, "cid": c, "data": json.loads(d)}
+                for i, at, k, s, c, d in rows]
+
     def count(self, kind: str | None = None) -> int:
         with self.lock:
             if kind is None:

@@ -73,7 +73,7 @@ STATE_VERSION = 1
 EVENT_KIND = "package_event"
 TARGET_KIND = "target_book"
 EVENTS = ("received", "rejected", "staged", "entry_effective", "active", "rolled_back", "retired_done",
-          "control_rejected")
+          "control_rejected", "real_armed", "real_disarmed")
 PKG_RE = re.compile(r"pkg-([1-9][0-9]{0,8})")
 CTL_RE = re.compile(r"ctl-[A-Za-z0-9_-]{1,64}")
 READY, JSON_SUFFIX, SIG_SUFFIX = ".ready", ".json", ".sig"
@@ -99,17 +99,25 @@ def new_state(workstation: str | None) -> dict:
     - entry_state：pipeline → package.entry_state（閘門狀態）；retiring：pipeline → {"done", "done_at"}；
     - staged：生效中的版本（見 ``_stage``）或 null；
     - handled：收件匣裡已處理、待搬走的項目；targets_sent：pipeline → 已送進寄件匣的目標單 seq；
-    - queue：待送進寄件匣的事件；recent_events：最近事件摘要（給狀態頁）。
+    - queue：待送進寄件匣的事件；recent_events：最近事件摘要（給狀態頁）；
+    - real_arm（E4，舊檔沒有 ⟹ 視為空）：真倉帳號（字串）→ {"armed", "issued_at", "control_sha256", "at"}。
+      只接受 issued_at 比該帳號上一份更晚的開啟／撤銷控制單（舊單重放無效）。
     """
     return {"v": STATE_VERSION, "workstation": workstation, "active_version": 0, "active_package_sha256": None,
             "active_retiring": [], "seen_versions": [], "entry_state": {}, "retiring": {}, "staged": None,
-            "handled": {}, "targets_sent": {}, "queue": [], "recent_events": [], "updated_at": None}
+            "handled": {}, "targets_sent": {}, "queue": [], "recent_events": [], "updated_at": None,
+            "real_arm": {}}
+
+
+OPTIONAL_STATE_KEYS = ("real_arm",)            # E4 才加的鍵：E3 寫的 state.json 沒有，載入時補上
 
 
 def _check_state(obj) -> dict:
-    keys = set(new_state(None))
+    keys = set(new_state(None)) - set(OPTIONAL_STATE_KEYS)
     if not isinstance(obj, dict) or obj.get("v") != STATE_VERSION or not keys <= set(obj):
         raise ManagerError(f"state.json 格式不對（應為 v={STATE_VERSION}，含 {sorted(keys)}）")
+    if not isinstance(obj.setdefault("real_arm", {}), dict):
+        raise ManagerError("state.json 的 real_arm 不對")
     if type(obj["active_version"]) is not int or obj["active_version"] < 0:
         raise ManagerError("state.json 的 active_version 不對")
     for p, s in obj["entry_state"].items():
@@ -590,6 +598,28 @@ class PackageManager:
         st["staged"] = staged
         self._event(st, "staged", version=m["version"], sha=sha, detail=self._staged_detail(staged))
 
+    def _on_arm(self, st, stem, c, sha):
+        """真倉開啟／撤銷（E4）：已驗簽。workstation 必須是本機；issued_at 必須晚於該帳號上一份（防重放）。"""
+        reasons = []
+        if c["workstation"] != self.workstation:
+            reasons.append(f"控制單是給工作站 {c['workstation']} 的，本機是 {self.workstation}")
+        login = str(c["login"])
+        prev = st["real_arm"].get(login)
+        if prev is not None:
+            last = pk.parse_utc(prev.get("issued_at"))
+            if last is not None and pk.parse_utc(c["issued_at"]) <= last:
+                reasons.append(f"控制單簽發時刻 {c['issued_at']} 不晚於帳號 {login} 上一份（{prev.get('issued_at')}），"
+                               "疑為重放的舊單")
+        if reasons:
+            self._event(st, "control_rejected", version=st["active_version"], sha=sha, reasons=reasons,
+                        detail={"file": stem, "control": c, "active_version": st["active_version"]})
+            return
+        arm = c["action"] == "arm_real"
+        st["real_arm"][login] = {"armed": arm, "issued_at": c["issued_at"], "control_sha256": sha,
+                                 "at": iso(self.now()), "file": stem}
+        self._event(st, "real_armed" if arm else "real_disarmed", version=st["active_version"], sha=sha,
+                    detail={"login": c["login"], "issued_at": c["issued_at"], "file": stem})
+
     def _on_control(self, st, stem, data, sig, sha, key, problem):
         reasons, c, target, plan = [], None, None, None
         if problem:
@@ -601,6 +631,8 @@ class PackageManager:
                 c = pk.verify_control(key, data, sig)
             except pk.PackageError as exc:
                 reasons.extend(exc.reasons)
+        if c is not None and c["action"] in pk.ARM_ACTIONS:
+            return self._on_arm(st, stem, c, sha)
         if c is not None:
             if c["workstation"] != self.workstation:
                 reasons.append(f"控制單是給工作站 {c['workstation']} 的，本機是 {self.workstation}")
@@ -804,6 +836,52 @@ class PackageManager:
                                 "entry_state": es})
             self._save(st)
 
+    # ── E4 網關要的：路由條目、風控數值、真倉開啟 ─────────────
+    def real_armed(self, login) -> bool:
+        """真倉帳號 login 此刻是否已由總台簽名開啟（撤銷後為 False；包管理器壞了一律 False）。"""
+        if self.fatal:
+            return False
+        return bool((self.state.get("real_arm") or {}).get(str(login), {}).get("armed"))
+
+    def _entry_from_store(self, pipeline: str) -> dict | None:
+        """退役中的條目：在本機保存的包裡找最近一版把它列為條目的那一條（拿 sizing 等路由參數）。"""
+        for v in sorted(self.state["seen_versions"], reverse=True):
+            try:
+                m = self._manifest(v, None)
+            except (ManagerError, OSError, ValueError, pk.PackageError):
+                continue
+            e = next((x for x in m["entries"] if x["pipeline"] == pipeline), None)
+            if e is not None:
+                return e
+        return None
+
+    def routing_entries(self) -> dict:
+        """網關的策略登記（pipeline → 條目 + role）：閘門狀態裡的每條（生效中與退役中；退役已完畢、仍未被
+        打包端移除的也在，讓網關把倉管到最後）。條目參數優先取待生效的包，再取生效中的包，再取保存的舊包。"""
+        st = self.state
+        if self.fatal:
+            return {}
+        books = []
+        if st["staged"]:
+            books.append(self._manifest(st["staged"]["version"], st["staged"]["package_sha256"]))
+        if st["active_version"]:
+            books.append(self._manifest(st["active_version"], st["active_package_sha256"]))
+        out = {}
+        for p, es in sorted(st["entry_state"].items()):
+            e = next((x for m in books for x in m["entries"] if x["pipeline"] == p), None) or self._entry_from_store(p)
+            if e is None:
+                continue
+            out[p] = {**e, "role": es["role"],
+                      "retired_done": bool((st["retiring"].get(p) or {}).get("done"))}
+        return out
+
+    def risk_values(self) -> dict | None:
+        """生效中的包的風控數值（manifest.risk；與總台 settings.live_gateway.risk 同一份）；還沒有生效的包 ⟹ None。"""
+        st = self.state
+        if self.fatal or not st["active_version"]:
+            return None
+        return dict(self._manifest(st["active_version"], st["active_package_sha256"])["risk"])
+
     # ── 狀態 ──────────────────────────────────────────────
     def summary(self) -> dict:
         st = self.state
@@ -827,7 +905,9 @@ class PackageManager:
                 "last_run_at": self.last_run_at, "runs": self.runs, "error": error,
                 "errors": {"fatal": self.fatal, "inbox": self.inbox_error, "steps": dict(self.step_errors),
                            "pipelines": dict(self.pipeline_errors)},
-                "recent_events": st["recent_events"][-10:]}
+                "recent_events": st["recent_events"][-10:],
+                "real_arm": {k: {"armed": v.get("armed"), "issued_at": v.get("issued_at")}
+                             for k, v in sorted((st.get("real_arm") or {}).items())}}
 
     def warnings(self) -> list[str]:
         out = []

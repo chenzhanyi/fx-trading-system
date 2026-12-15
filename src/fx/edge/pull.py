@@ -9,6 +9,8 @@
      401/403/404/405/411/413/415（設定問題）⟹ 停拉；其他 4xx（內容被拒）⟹ 記 rejected.jsonl 後前進。
      影子帳本記錄（shadow_protocol.KINDS）不轉送、不記 events.jsonl，只計數（由 Mac 影子併帳器從鏡像讀）。
      策略包記錄（PACKAGE_KINDS：package_event、target_book）同樣只鏡像、只計數（由 Mac 策略包匯總從鏡像讀）。
+     下單網關記錄（GATEWAY_KINDS，E4）不轉送：gateway_event 追加到 gateway/events.jsonl（按 seq 去重），
+     gateway_summary 原子寫成 gateway/accounts/<帳號>.json；當下登入的帳戶另寫 gateway/latest.json。
      其他種類（如 outbox_recovered 事件）不轉送，記 events.jsonl。
   5. 原子更新游標檔 cursor.json（seq + h），再回 ack。
 遠端指令固定（cd 工作站根 && python -u -m fx.edge outbox follow --from <整數>），不接受任意參數。
@@ -36,6 +38,7 @@ from .outbox import (GENESIS, SEG_RE, ChainBroken, _last_newline, atomic_write_j
 
 STOP_CODES = {401, 403, 404, 405, 411, 413, 415}
 PACKAGE_KINDS = ("package_event", "target_book")      # E3：工作站包管理器回傳（fx.shadow.package_mirror 讀鏡像）
+GATEWAY_KINDS = ("gateway_event", "gateway_summary")  # E4：工作站下單網關回傳（fx.edge.gateway_host）
 SESSION_SILENCE_S = 30.0          # 這麼久沒有任何一行（記錄或心跳）⟹ 當作斷線
 BACKOFF_MAX_S = 60.0
 RECENT_KEEP = 20000
@@ -207,6 +210,19 @@ def ssh_transport(host, remote_root: str):
     return open_session
 
 
+def _last_seq(path: Path) -> int:
+    """jsonl 最後一行的 seq（沒有檔或讀不懂 ⟹ 0）。"""
+    try:
+        with open(path, "rb") as f:
+            size = f.seek(0, os.SEEK_END)
+            f.seek(max(0, size - (1 << 16)))
+            lines = [x for x in f.read().split(b"\n") if x.strip()]
+        seq = json.loads(lines[-1]).get("seq") if lines else 0
+    except (OSError, ValueError):
+        return 0
+    return seq if type(seq) is int else 0
+
+
 # ── 拉取者 ───────────────────────────────────────────────
 class Puller:
     def __init__(self, host_id: str, data_dir: Path, forward, *, now=time.time):
@@ -226,7 +242,7 @@ class Puller:
         if self.cursor["seq"]:
             self.recent[self.cursor["seq"]] = self.cursor["h"]
         self.stats = {"forwarded": 0, "duplicates": 0, "rejected": 0, "events": 0, "sessions": 0,
-                      "shadow": 0, "packages": 0}
+                      "shadow": 0, "packages": 0, "gateway": 0}
         self.status = {"state": "starting", "remote_last_seq": None, "last_contact": None, "last_error": None}
         self._last_status = 0.0
 
@@ -256,6 +272,32 @@ class Puller:
             f.write(json.dumps(obj, ensure_ascii=False) + "\n")
             f.flush()
             os.fsync(f.fileno())
+
+    def _gateway_record(self, rec):
+        """E4 下單網關回傳：讀不懂只計數告警（記 events.jsonl），不停拉。"""
+        try:
+            body = json.loads(decode_body(rec).decode("utf-8"))
+            if not isinstance(body, dict) or type(body.get("login")) is not int:
+                raise ValueError("缺帳號")
+        except (ValueError, UnicodeDecodeError) as e:
+            self._append_jsonl("events.jsonl", {"seq": rec["seq"], "at": rec["at"], "kind": rec["kind"],
+                                                "error": f"讀不懂：{e}"[:200]})
+            return
+        gdir = self.dir / "gateway"
+        if rec["kind"] == "gateway_event":
+            path = gdir / "events.jsonl"
+            if rec["seq"] <= _last_seq(path):
+                return                                   # 崩潰後重拉：已記過
+            gdir.mkdir(parents=True, exist_ok=True)
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"seq": rec["seq"], "received_at": rec["at"], **body}, ensure_ascii=False) + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+            return
+        (gdir / "accounts").mkdir(parents=True, exist_ok=True)
+        atomic_write_json(gdir / "accounts" / f"{body['login']}.json", {**body, "seq": rec["seq"]})
+        if body.get("current"):
+            atomic_write_json(gdir / "latest.json", {**body, "seq": rec["seq"]})
 
     def write_status(self, force: bool = False):
         t = self.now()
@@ -311,6 +353,9 @@ class Puller:
             self.stats["shadow"] += 1
         elif kind in PACKAGE_KINDS:
             self.stats["packages"] += 1
+        elif kind in GATEWAY_KINDS:
+            self.stats["gateway"] += 1
+            self._gateway_record(rec)
         else:
             self.stats["events"] += 1
             self._append_jsonl("events.jsonl", {"seq": seq, "at": rec["at"], "kind": kind,

@@ -16,7 +16,23 @@ TEXT_MAX = 2000
 _PIPE_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,47}")
 EVENT_LABELS = {"received": "已收到", "rejected": "拒收", "staged": "待生效", "entry_effective": "單條生效",
                 "active": "全部生效", "rolled_back": "開始退回", "retired_done": "退役完畢",
-                "control_rejected": "拒收退回指令"}
+                "control_rejected": "拒收控制指令", "real_armed": "真倉已開啟", "real_disarmed": "真倉已撤銷"}
+TRADE_LABELS = {"demo": "模擬帳戶", "real": "真倉", "contest": "比賽帳戶"}
+SEND_TONES = {"sending": "ok", "real_unarmed": "warn", "disabled": "idle", "no_book": "idle", "dry": "warn"}
+
+
+def gateway_view(g: dict | None) -> dict | None:
+    """工作站下單網關回傳的當下帳戶摘要 → 頁面用的幾個欄位（帳戶類型、送單狀態、淨值、系統持倉數）。"""
+    if not isinstance(g, dict) or not g.get("login"):
+        return None
+    funds = g.get("funds") if isinstance(g.get("funds"), dict) else {}
+    return {"login": g.get("login"), "trade_mode": g.get("trade_mode"),
+            "trade_label": TRADE_LABELS.get(g.get("trade_mode"), g.get("trade_mode") or "未知"),
+            "armed": bool(g.get("armed")), "send_state": g.get("send_state"),
+            "send_label": g.get("send_label") or "未知", "send_tone": SEND_TONES.get(g.get("send_state"), "idle"),
+            "equity": funds.get("equity"), "currency": g.get("currency"),
+            "positions": len(g.get("positions") or []), "foreign": g.get("foreign_tickets") or 0,
+            "new_risk_block": g.get("new_risk_block"), "at": g.get("at")}
 OUTCOME_LABELS = {"match": "相符", "mismatch": "不符", "skipped": "略過", "unknown": "無法核對", "error": "出錯"}
 
 
@@ -71,7 +87,7 @@ class PackagesApi:
                 "expected_version": st["expected_version"], "updated_at": reported.get("updated_at"),
                 "entries": st["entries"], "events": st["events"][:15], "checks": checks,
                 "mismatches": st["checks"]["mismatches"][-10:][::-1], "pending_checks": st["checks"]["pending"],
-                "alerts": st["alerts"], "drafts": drafts,
+                "alerts": st["alerts"], "drafts": drafts, "gateway": gateway_view(st.get("gateway")),
                 "can_rollback": bool(reported.get("active_version")) and not reported.get("staged_version")}
 
     def overview(self) -> tuple[int, dict]:

@@ -87,6 +87,9 @@ class GatewayConfig:
     routing_path: Path | None = None
     risk: object = None               # risk_gate.RiskConfig（P4）；None ⟹ 用裁定的預設數值
     symbol_specs: dict = field(default_factory=dict)   # 系統品種 → config/symbols.yaml 的規格（合約、點值、計價幣）
+    # E4 帳戶跟隨（只在工作站執行器內）：account 是這本帳的帳號；模擬帳戶照閘門送，真倉要 real_armed(帳號) 為真
+    follow: bool = False
+    real_armed: object = None         # Callable[[int], bool]；None ⟹ 真倉一律不送
 
     def by_magic(self) -> dict:
         return {s.magic: s for s in self.strategies.values()}
@@ -227,11 +230,23 @@ def load(settings: dict | None = None, *, root=None, routing_path: Path | None =
         risk = parse_risk(lg.get("risk"))
     except RiskConfigError as exc:
         raise RoutingError(f"live_gateway.risk 不合法：{exc}") from exc
+    specs = symbol_specs(doc, smap)
+    return GatewayConfig(
+        send_enabled=send, account=account, strategies=strategies, symbol_map=smap,
+        probe_symbol=psym, probe_magics=pmagics, directory=gateway_dir(settings, root),
+        rules_dir=_abs(lg.get("broker_rules_dir") or DEFAULT_RULES_DIR, root),
+        targets_dir=targets_dir(settings, root), bind=str(lg.get("bind", "127.0.0.1")), port=port,
+        timing=timing, routing_path=Path(path), risk=risk, symbol_specs=specs)
+
+
+def symbol_specs(doc: dict, smap: dict, all_specs: dict | None = None) -> dict:
+    """系統品種 → 網關用的規格：config/symbols.yaml 的規格，再套路由登記表的 broker_contract_size 覆寫。"""
     specs = {}
-    try:
-        all_specs = data_config.symbols()
-    except (OSError, ValueError):
-        all_specs = {}
+    if all_specs is None:
+        try:
+            all_specs = data_config.symbols()
+        except (OSError, ValueError):
+            all_specs = {}
     for sym in smap:
         if sym in all_specs:
             specs[sym] = dict(all_specs[sym])
@@ -243,9 +258,16 @@ def load(settings: dict | None = None, *, root=None, routing_path: Path | None =
         if isinstance(size, bool) or not isinstance(size, (int, float)) or not size > 0:
             raise RoutingError(f"broker_contract_size.{sym} 必須是正數")
         specs[sym]["contract_size"] = float(size)
-    return GatewayConfig(
-        send_enabled=send, account=account, strategies=strategies, symbol_map=smap,
-        probe_symbol=psym, probe_magics=pmagics, directory=gateway_dir(settings, root),
-        rules_dir=_abs(lg.get("broker_rules_dir") or DEFAULT_RULES_DIR, root),
-        targets_dir=targets_dir(settings, root), bind=str(lg.get("bind", "127.0.0.1")), port=port,
-        timing=timing, routing_path=Path(path), risk=risk, symbol_specs=specs)
+    return specs
+
+
+def host_parts(path: Path, all_specs: dict | None = None) -> dict:
+    """E4 工作站：路由登記表裡**仍然有效**的部分——券商品種名、探測用品種與 magic、券商合約覆寫後的規格。
+    帳戶白名單與策略段不用（帳戶跟隨 EA 當下登入的帳號；策略與路由參數來自生效中的策略包）。"""
+    try:
+        doc = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise RoutingError(f"讀不到登記表 {path}：{exc}") from exc
+    _, _, smap, psym, pmagics, _ = parse_routing(doc)
+    return {"symbol_map": smap, "probe_symbol": psym, "probe_magics": pmagics,
+            "symbol_specs": symbol_specs(doc, smap, all_specs)}

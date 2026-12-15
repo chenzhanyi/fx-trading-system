@@ -44,6 +44,13 @@ P5 紙上對照期（paper.py）：登記表 ``mode: paper`` 的策略照樣讀�
 - 券商端沒有止損的系統票據（P4 遺留 A）：風控按「單筆上限」與「入場到目標止損距離」兩者取大；下一份快照立刻對賬
   （不凍結）讓補差補送目標止損；超過一個對賬週期仍沒有止損 ⟹ 告警並記 ``stopless_ticket``。
 
+E4 帳戶跟隨（``cfg.follow``，只在工作站執行器內用；Mac 的 ``fx live gateway`` 一律 False，行為不變）：
+- 一本帳只屬一個帳號（工作站按 EA 快照的帳號分目錄，見 fx.edge.gateway_host）；白名單改成「這本帳的帳號」，
+  模擬帳戶照閘門送單，真倉（非 demo）只有 ``cfg.real_armed(帳號)`` 為真才送，否則照算照記、不送（「真倉未開啟」）；
+- 每條指令帶 ``acct``（EA 2.04 與當下帳號不符 ⟹ -8 拒絕）；-8 回執當作「確定沒執行」（cancelled，不算一次嘗試），
+  換回帳號後同一動作照常重發；
+- 券商規則不是 hedging（含沒有探測結果）⟹ 只停新增風險（減倉照送），不擋全部。
+
 代碼審查 2026-12-01 的修正：
 - 補差與全部平倉：這一版目標已被券商拒絕的動作跳過，不擋住後面的動作；全部平倉被拒的票按 30、60、120…（≤600）秒
   退避用新 cid（seq ``closeall-<id>-r<n>``）再試，最多 12 輪後告警等人工；快照說品種不允許交易 ⟹ 不送，記原因。
@@ -94,7 +101,13 @@ STATUS_FILE = "status.json"
 JOURNAL_FILE = "journal.sqlite"
 MAX_ALERTS = 30
 MAX_PAPER_ACTIONS = 20                  # 紙上一輪最多連續成交幾個動作（每個成交立刻生效，再重算補差）
+ERR_ACCT_SWITCHED = -8                  # EA 2.04：指令的 acct 與當下登入的帳號不符（帳戶已切換）
+REAL_NOT_ARMED = "真倉未開啟"
 ERR_TEXT = {149: "券商禁止對沖（ERR_TRADE_HEDGE_PROHIBITED）", 150: "券商要求先進先出（ERR_TRADE_PROHIBITED_BY_FIFO）"}
+
+
+def _acct_switched(r: dict) -> bool:
+    return r.get("status") == "rejected" and r.get("err") == ERR_ACCT_SWITCHED
 
 
 def cid_for(strategy: str, seq: int, leg: str, action: str, attempt: int, salt: str = "") -> str:
@@ -329,6 +342,11 @@ class Gateway:
         cmd["state"] = r["status"]
         cmd["result"] = r
         cmd["finished_at"] = at
+        if _acct_switched(r):
+            # EA 換了帳號、沒有執行（2.04 的 -8）：確定沒下到任何帳戶 ⟹ 與送出前取消同等，不算一次嘗試
+            cmd["state"] = "cancelled"
+            cmd["lost_reason"] = "EA 已換登別的帳戶（-8）"
+            return
         self.last_effect[s] = at
         if r["status"] != "done" or s == PROBE:
             return
@@ -393,11 +411,22 @@ class Gateway:
             with self.lock:
                 self.alert(f"拒收 {path}：{e.reason}", journal=False)
             return e.status, {"ok": False, "error": e.reason}
+        return 200, self.handle_obj(kind, obj)
+
+    def handle_obj(self, kind: str, obj: dict) -> dict:
+        """已校驗過的請求（工作站的帳戶跟隨層先解析、按帳號分派後直接交進來）。"""
         with self.lock:
             self.skew = obj["times"]["gmt"] - self.now()
             out = getattr(self, "_on_" + kind)(obj)
             self.write_status()
-            return 200, out
+            return out
+
+    def mark_book_stale(self):
+        """帳戶跟隨：MT4 換登到別的帳號 ⟹ 這本帳手上的快照立刻視為過期（不再規劃、不送；換回來時按重連處理：
+        重新對賬、等就緒）。"""
+        with self.lock:
+            if self.book_at is not None:
+                self.book_at = min(self.book_at, self.now() - self.cfg.timing.stale_book_s - 1)
 
     def _identity(self, obj) -> str | None:
         """EA 快照的帳戶身份（服務器、帳號、模擬帳戶）與登記表不符 ⟹ 原因；帳號未填（佔位）只核服務器與模擬。"""
@@ -606,6 +635,8 @@ class Gateway:
             payload = {k: cmd[k] for k in ("cid", "op", "sym", "type", "lots", "price", "sl", "tp", "magic",
                                            "comment", "ticket")}
             payload["not_after"] = int(cmd["deadline"] + self.skew)
+            if self.cfg.follow and self.cfg.account.login is not None:
+                payload["acct"] = int(self.cfg.account.login)       # EA 2.04：換了帳號 ⟹ -8 拒絕，不會下到別的帳戶
             P2.validate_command(payload)
             self._emit("deliver", cmd["strategy"], cmd["cid"], {"n": cmd["deliveries"] + 1,
                                                                 "not_after": payload["not_after"]})
@@ -621,7 +652,8 @@ class Gateway:
             if cmd is None:
                 self.alert(f"收到不認識的指令回執 {r['cid']}")
                 continue
-            if cmd["state"] in ("done", "rejected", "expired"):
+            if cmd["state"] in ("done", "rejected", "expired") or (
+                    cmd["state"] == "cancelled" and cmd.get("result") is not None):
                 continue                                         # 重發的回執：冪等
             if cmd["state"] == "lost":
                 self.alert(f"已判定未執行的指令 {r['cid']} 收到回執（{r['status']}）；按回執更正並凍結", cmd["strategy"])
@@ -629,6 +661,10 @@ class Gateway:
                     self.freeze(cmd["strategy"], f"指令 {r['cid']} 判定與回執矛盾")
             leg = dict(self.legs.get(cmd["strategy"], {}).get(cmd["leg_id"]) or {})    # 回執生效前的 leg
             self._emit("result", cmd["strategy"], r["cid"], {"result": r})
+            if _acct_switched(r):
+                self.alert(f"{cmd['action']} {cmd['leg_id']} 未執行：EA 已換登別的帳戶（-8）；換回這個帳號後照常重發",
+                           cmd["strategy"])
+                continue
             if r["status"] != "done":
                 msg = ERR_TEXT.get(r["err"], r["msg"])
                 self.alert(f"{cmd['action']} {cmd['leg_id']} 被拒（{r['status']}，錯誤 {r['err']}：{msg}）",
@@ -656,7 +692,7 @@ class Gateway:
             return f"策略凍結（{self.frozen[sid]}）"
         if self.flatten:
             return "全部平倉進行中"
-        return self.ready_note() or self.contract_block()
+        return self.ready_note() or self.contract_block() or self.rules_block()
 
     def _stop_escalate(self, cmd, r, leg):
         """補不上止損（券商拒絕改止損，例如價格已越過止損 130、凍結區間 145）：不讓持倉長時間沒有目標止損。
@@ -690,6 +726,13 @@ class Gateway:
     # ── 閘門 ───────────────────────────────────────────
     def _account_ok(self, obj) -> tuple[bool, str]:
         a, acc = self.cfg.account, obj["account"]
+        if self.cfg.follow:
+            if obj["source"]["server"] != a.server or acc["login"] != a.login:
+                return False, f"EA 當下登入的帳戶（{obj['source']['server']} {acc['login']}）不是這本帳的帳戶"
+            if acc["trade_mode"] != "demo" and not (self.cfg.real_armed is not None
+                                                    and self.cfg.real_armed(acc["login"])):
+                return False, f"{REAL_NOT_ARMED}（帳號 {acc['login']} 是真倉，總台還沒有簽發開啟）"
+            return True, ""
         if a.login is None:
             return False, "登記表的帳號未填（佔位），一律不送"
         if obj["source"]["server"] != a.server:
@@ -716,8 +759,8 @@ class Gateway:
                 r.append("終端不允許自動交易")
             if not self.book["terminal"]["connected"]:
                 r.append("終端未連上券商")
-        if not self.probe_mode and self.rules_mode != "hedging":
-            r.append(self.rules_note)
+        if not self.probe_mode and not self.cfg.follow and self.rules_mode != "hedging":
+            r.append(self.rules_note)                 # 帳戶跟隨模式改由 rules_block 只停新增風險
         if self.identity_block is not None:
             r.append(f"最近一份 EA 快照帳戶身份不符：{self.identity_block}")
         if self.reconciled_boot is None or (self.book and self.reconciled_boot != self.book["boot"]):
@@ -1456,7 +1499,7 @@ class Gateway:
         seq = (self.targets.get(sid) or {}).get("seq")
         block = self.new_risk_block()
         if not paper:
-            block = block or self.contract_block()
+            block = block or self.contract_block() or self.rules_block()
         elif self.contract_issues and any(a["risk"] in NEW_RISK for a in actions):
             notes.append(f"{self.contract_block()}：紙上照常成交，真倉策略此刻會停新增風險")
         for a in actions:
@@ -1512,6 +1555,12 @@ class Gateway:
             return None, f"{a['leg_id']} 不在放行時的分批（{'、'.join(sorted(split))}）裡"
         lots = float(split[a["leg_id"]])
         return {**a, "lots": lots, "base": lots, "risk_decision": rid}, None
+
+    def rules_block(self) -> str | None:
+        """帳戶跟隨模式：這個服務器的券商規則不是 hedging（含沒有探測結果）⟹ 停新增風險（減倉照送）。"""
+        if not self.cfg.follow or self.probe_mode or self.rules_mode == "hedging":
+            return None
+        return f"券商規則未確認可對沖（{self.rules_note}）"
 
     def new_risk_block(self) -> str | None:
         """擋下一切新增風險的帳戶層狀態（真倉與紙上都擋；減倉照放）：人工全停、重啟／重連後尚未就緒。"""

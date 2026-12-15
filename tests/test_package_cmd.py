@@ -403,3 +403,37 @@ def test_deploy_push_uploads_package_public_key_with_sha_check(host, remote, mon
     blob = json.dumps(remote.calls) + "\n".join(remote.scripts) + "\n".join(out) + repr(remote.uploads)
     assert secret_hex not in blob
     assert any("sha256 核對一致" in x for x in out)
+
+
+# ── E4：真倉開啟／撤銷、草稿 mode exec ─────────────────────
+def test_arm_and_disarm_real_sign_and_push(env):
+    desk = env.desk
+    out = desk.arm_real(7000123)
+    assert out["pushed"] and out["action"] == "arm_real" and out["name"].endswith("-arm-7000123")
+    base = env.ctx.packages_dir / WS
+    c = pk.verify_control(env.public, (base / f"{out['name']}.json").read_bytes(),
+                          (base / f"{out['name']}.sig").read_bytes())
+    assert (c["action"], c["login"], c["workstation"], c["issued_at"]) == ("arm_real", 7000123, WS, NOW)
+    inbox = pc.INBOX_REMOTE
+    assert ready_order(env.remote)[-1] == ("ready", f"{inbox}/{out['name']}.ready")
+    assert desk.pushes()[-1]["kind"] == "real_arm" and desk.expected_active() == 0
+    off = desk.arm_real(7000123, arm=False, push=False)
+    assert off["action"] == "disarm_real" and not off["pushed"]
+    with pytest.raises(pc.PackageCmdError, match="正整數"):
+        desk.arm_real(0)
+
+
+def test_cli_arm_real_requires_yes_and_draft_mode_exec(env):
+    parser = argparse.ArgumentParser()
+    pc.add_args(parser)
+    with pytest.raises(pc.PackageCmdError, match="--yes"):
+        pc.run(parser.parse_args(["arm-real", "--host", WS, "--login", "7000123"]), env.ctx)
+    out = pc.run(parser.parse_args(["arm-real", "--host", WS, "--login", "7000123", "--yes"]), env.ctx)
+    assert out["action"] == "arm_real" and out["pushed"]
+    out = pc.run(parser.parse_args(["disarm-real", "--workstation", WS, "--login", "7000123", "--no-push"]), env.ctx)
+    assert out["action"] == "disarm_real"
+    env.pipe("p-a", "yt_a")
+    d = pc.run(parser.parse_args(["draft", "--workstation", WS, "--pipeline", "p-a", "--mode", "exec"]), env.ctx)
+    assert [e["mode"] for e in d["entries"]] == ["exec"]
+    v = env.desk.approve(d["id"], special="E4 測試")
+    assert env.desk.manifest(v["version"])["entries"][0]["mode"] == "exec"

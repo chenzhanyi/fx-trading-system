@@ -1,4 +1,4 @@
-"""`fx package keygen|draft|approve|push|rollback|status`：E3 策略包的總台（Mac）端（設計 §12.3、§12.5）。
+"""`fx package keygen|draft|approve|push|rollback|status|arm-real|disarm-real`：E3 策略包的總台（Mac）端（設計 §12.3、§12.5）。
 
 流程：
 - ``keygen``：產生 Ed25519 金鑰。私鑰（32 位元組種子的 hex 一行）只在 Mac 的 ``.cache/secrets/``（目錄 0700、
@@ -10,7 +10,7 @@
     Mac 本機這條管道的帳本 config（edge 階段由併帳器寫，與工作站逐行相同）；
   * 路由參數：上一版已有這條管道 ⟹ 沿用它的 magic（保留與復活都不得換號）；路由登記表有同 strategy_id ⟹ 用它的
     magic／sizing／base_lots／max_lots／priority／max_drawdown_pct；否則按預設、magic 從保留區間自動配號（避開
-    路由登記表、探測用、所有已簽策略包用過的 magic）；mode 一律 paper；
+    路由登記表、探測用、所有已簽策略包用過的 magic）；mode 預設 paper（``--mode exec`` 送單）；
   * 資格四條用掛載頁同一套 ``web.live_mounts.judge``，另要求管道跑的版本就是目前凍結的版本；
   * 上一版有、這一版沒有的條目自動列進 retiring；上一版已在退役、工作站還沒回報退役完畢的照列。
 - ``approve <草稿>``：資格全過 ⟹ kind=review；有不過的必須 ``--special 理由``。版本號＝已簽／工作站見過的最大版本
@@ -21,6 +21,11 @@
 - ``rollback --workstation W``：取工作站回報的生效版本 N 與它的上一版 M，簽發控制單 ``{"action":"rollback",
   "from":N,"to":M}``，同法推送（``ctl-<UTC戳>-<N>-<M>.json/.sig/.ready``）。
 - ``status``：已推送版本、工作站回報的生效版本與各條狀態、最近事件、目標單核對結果。
+- ``arm-real --host W --login N``／``disarm-real``（E4 真倉閘門）：簽發 ``{"action":"arm_real"|"disarm_real",
+  "login":N}`` 控制單，同法推送（``ctl-<UTC戳>-arm-<N>``／``-disarm-<N>``）。工作站只在 MT4 登入的真倉帳號
+  等於 N、且最近一份是開啟時才對真倉送單；撤銷後照算照記、不送。**開啟前必須問用戶**（指令列要 ``--yes``）。
+- ``draft --mode exec``（E4）：條目 mode 為 exec（送到工作站當下登入的帳戶；模擬帳戶直接送，真倉要另行開啟）；
+  預設 paper（只走紙上帳）。
 
 包、控制單、核准與推送紀錄都在 ``data/packages/<工作站>/``（FX_PACKAGES_DIR 可改根目錄）。這裡不碰下單網關、
 不改 config/live_routing.yaml（只讀）。
@@ -437,8 +442,10 @@ class Desk:
             return cands[0]
         raise PackageCmdError("找不到這個工作站對應的真倉帳戶，請指定帳戶", 409)
 
-    def draft(self, pipelines=(), *, account: str | None = None) -> dict:
+    def draft(self, pipelines=(), *, account: str | None = None, mode: str = "paper") -> dict:
         from .mounts import MountStore
+        if mode not in pk.MODES:
+            raise PackageCmdError(f"mode 只能是 {'/'.join(pk.MODES)}", 400)
         problems = []
         edge = self.edge_pipelines()
         configs = {}
@@ -523,7 +530,7 @@ class Desk:
                 "max_lots": route.max_lots if route else None,
                 "priority": route.priority if route else DEFAULT_PRIORITY,
                 "max_drawdown_pct": route.max_drawdown_pct if route else None,
-                "mode": "paper", "eligibility": elig, "special": None})
+                "mode": mode, "eligibility": elig, "special": None})
             notes[name] = {"source": chosen[name], "magic_from": origin, "reasons": reasons}
         retiring = []
         if old is not None:
@@ -726,6 +733,38 @@ class Desk:
             out["pushed"] = True
         return out
 
+    def arm_real(self, login: int, *, arm: bool = True, push: bool = True) -> dict:
+        """E4 真倉閘門：簽發開啟（arm）／撤銷（disarm）某個真倉帳號送單的控制單並推送。"""
+        if isinstance(login, bool) or not isinstance(login, int) or not 0 < login <= pk.LOGIN_MAX:
+            raise PackageCmdError("帳號必須是正整數", 400)
+        secret = load_secret(self.ctx.key_file)
+        word = "arm" if arm else "disarm"
+        with _locked(self.dir):
+            try:
+                control = pk.build_arm_control(workstation=self.ws, login=login, arm=arm, issued_at=self.ctx.clock())
+                data = pk.encode_control(control)
+                sig = pk.sign_control(secret, control)
+                pk.verify_control(ed25519.public_key(secret), data, sig)
+            except pk.PackageError as exc:
+                raise PackageCmdError(exc.reasons) from None
+            name = f"ctl-{_stamp()}-{word}-{login}"
+            try:
+                _write_exclusive(self.dir / f"{name}.json", data)
+                _write_exclusive(self.dir / f"{name}.sig", sig)
+            except FileExistsError:
+                raise PackageCmdError("同一秒內已簽過一份同樣的控制單，請稍後再試", 409) from None
+        out = {"workstation": self.ws, "name": name, "action": control["action"], "login": login,
+               "issued_at": control["issued_at"], "pushed": False}
+        if push:
+            self._upload(self._remote(), [(self.dir / f"{name}.json", f"{INBOX_REMOTE}/{name}.json"),
+                                          (self.dir / f"{name}.sig", f"{INBOX_REMOTE}/{name}.sig")],
+                         f"{INBOX_REMOTE}/{name}.ready")
+            _append_jsonl(self.dir / "pushes.jsonl", {"at": self.ctx.clock(), "kind": "real_arm", "name": name,
+                                                       "action": control["action"], "login": login,
+                                                       "workstation": self.ws})
+            out["pushed"] = True
+        return out
+
     # 狀態
     def status(self, *, events: int = 20) -> dict:
         st = self.reported()
@@ -746,7 +785,13 @@ class Desk:
                 "entries": entries, "events": recent,
                 "checks": {"pipelines": checks.get("pipelines") or {}, "mismatches": (checks.get("mismatches") or [])[-20:],
                            "pending": len(checks.get("pending") or [])},
-                "last_push": pushes[-1] if pushes else None}
+                "last_push": pushes[-1] if pushes else None,
+                "real_arm": st.get("real_arm") or {}, "gateway": self.gateway_view()}
+
+    def gateway_view(self) -> dict | None:
+        """E4：工作站下單網關回傳的當下帳戶摘要（edge pull 寫的 gateway/latest.json）；還沒有 ⟹ None。"""
+        d = _read_json(Path(self.ctx.edge_dir) / self.ws / "gateway" / "latest.json")
+        return d or None
 
 
 # ── CLI ──────────────────────────────────────────────────
@@ -758,6 +803,8 @@ def add_args(parser):
     dr.add_argument("--workstation", required=True)
     dr.add_argument("--pipeline", action="append", default=[], help="直接指定工作站影子管道（可重複；演練用）")
     dr.add_argument("--account", help="真倉帳戶（掛載或設定能唯一確定時可省略）")
+    dr.add_argument("--mode", choices=pk.MODES, default="paper",
+                    help="paper：只走紙上帳（預設）；exec：送到工作站當下登入的帳戶（真倉要另行 arm-real）")
     ap = sub.add_parser("approve", help="核准草稿：簽名、配版本號，預設接著推送")
     ap.add_argument("draft")
     ap.add_argument("--workstation", help="草稿所屬工作站（省略 ⟹ 從草稿檔找）")
@@ -770,6 +817,14 @@ def add_args(parser):
     rb.add_argument("--workstation", required=True)
     st = sub.add_parser("status", help="已推送版本、工作站回報的狀態、最近事件、目標單核對")
     st.add_argument("--workstation")
+    for name, what in (("arm-real", "開啟某個真倉帳號的送單（簽發並推送控制單；必須先問過用戶）"),
+                       ("disarm-real", "撤銷某個真倉帳號的送單（之後照算照記、不送）")):
+        ar = sub.add_parser(name, help=what)
+        ar.add_argument("--host", "--workstation", dest="workstation", required=True)
+        ar.add_argument("--login", type=int, required=True, help="真倉帳號（MT4 AccountNumber）")
+        ar.add_argument("--no-push", action="store_true", help="只簽不推")
+        if name == "arm-real":
+            ar.add_argument("--yes", action="store_true", help="確認用戶已同意開啟真倉送單")
 
 
 def _find_draft_ws(ctx: Context, draft_id: str) -> str:
@@ -788,7 +843,8 @@ def run(args, ctx: Context) -> dict:
         return {"key_file": str(ctx.key_file), "public_key": public,
                 "next": "用 scripts/deploy_edge.py --host <工作站> push 把公鑰推上去"}
     if act == "draft":
-        return Desk(ctx, args.workstation).draft(args.pipeline, account=args.account)
+        return Desk(ctx, args.workstation).draft(args.pipeline, account=args.account,
+                                                 mode=getattr(args, "mode", "paper"))
     if act == "approve":
         ws = args.workstation or _find_draft_ws(ctx, args.draft)
         return Desk(ctx, ws).approve(args.draft, special=args.special, push=not args.no_push)
@@ -796,6 +852,11 @@ def run(args, ctx: Context) -> dict:
         return Desk(ctx, args.workstation).push(args.version)
     if act == "rollback":
         return Desk(ctx, args.workstation).rollback()
+    if act in ("arm-real", "disarm-real"):
+        arm = act == "arm-real"
+        if arm and not getattr(args, "yes", False):
+            raise PackageCmdError("開啟真倉送單會對真實帳戶下單：確認用戶已同意後加 --yes 再執行", 400)
+        return Desk(ctx, args.workstation).arm_real(args.login, arm=arm, push=not args.no_push)
     if act == "status":
         names = [args.workstation] if args.workstation else workstations(ctx)
         return {"workstations": [Desk(ctx, w).status() for w in names]}

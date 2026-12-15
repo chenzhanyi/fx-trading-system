@@ -142,9 +142,9 @@
     return () => { dead = true; pkgPanel.stop(); };
   };
 
-  /* ── 策略包：總台審核後推到真倉工作站的執行清單（目前一律紙上，不送單） ── */
+  /* ── 策略包：總台審核後推到工作站的執行清單（紙上條目只記不送；送單條目跟隨工作站當下登入的帳戶） ── */
   const PKG_STATE = { active: ["生效中", "ok"], pending: ["待生效", "idle"], retiring: ["退役中", "warn"], retired: ["已退役", "idle"] };
-  const PKG_NOTICE = "策略包只在工作站上記錄應有的持倉，不會對真倉送出任何指令；正式送單要另行開通。";
+  const PKG_NOTICE = "策略包在工作站上記錄應有的持倉。紙上條目只記不送；送單條目送到工作站當下登入的帳戶：模擬帳戶照送，真倉要另行開啟，未開啟時只算不送。";
 
   FX.packagePanel = function (host) {
     let dead = false;
@@ -193,7 +193,9 @@
       const cards = h("div.cards", { style: { marginBottom: "12px" } },
         card("生效版本", ws.active_version ? ver(ws.active_version) : "尚未生效"),
         card("待生效", ver(ws.staged_version)), card("已推送", ver(ws.pushed_version)),
-        card("目標單核對", (ws.checks || []).some((c) => c.mismatch) ? h("span.neg", null, "有不符") : h("span.pos", null, "沒有不符")));
+        card("目標單核對", (ws.checks || []).some((c) => c.mismatch) ? h("span.neg", null, "有不符") : h("span.pos", null, "沒有不符")),
+        card("目前登入帳戶", ws.gateway ? `${ws.gateway.trade_label} ${ws.gateway.login}` : "尚未回報"),
+        card("送單狀態", ws.gateway ? h("span.badge." + ws.gateway.send_tone, { title: ws.gateway.new_risk_block || "" }, ws.gateway.send_label) : "—"));
       const alerts = (ws.alerts || []).map((a) => h("div.warn", { style: { marginBottom: "8px" } }, a));
       const entries = (ws.entries || []).length ? grid(["策略", "影子管道", "下單編號", "狀態", "版本"], ws.entries.map((e) => h("tr", null,
         h("td", null, e.strategy_id || "—"), h("td.small", null, e.pipeline), h("td", null, e.magic == null ? "—" : String(e.magic)),

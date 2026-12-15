@@ -37,7 +37,7 @@ KIND_EVENT = "package_event"
 KIND_TARGET = "target_book"
 KINDS = (KIND_EVENT, KIND_TARGET)
 EVENTS = ("received", "rejected", "staged", "entry_effective", "active", "rolled_back", "retired_done",
-          "control_rejected")
+          "control_rejected", "real_armed", "real_disarmed")
 HISTORY_PER_PIPELINE = 2000
 PENDING_MAX = 2000
 PENDING_MAX_S = 6 * 3600
@@ -131,7 +131,7 @@ class HostMirror:
         base = {"v": 1, "workstation": self.host, "active_version": 0, "staged_version": None,
                 "max_seen_version": 0, "accepted_max": 0, "entries": {}, "rejected": {}, "last_event": None,
                 "control_rejected": None, "rolled_back": None, "event_digests": [], "alerts": [],
-                "updated_at": None}
+                "updated_at": None, "real_arm": {}}
         base.update({k: v for k, v in st.items() if k in base})
         return base
 
@@ -282,6 +282,12 @@ class HostMirror:
         detail = ev.get("detail") if isinstance(ev.get("detail"), dict) else {}
         pipe = ev.get("pipeline") if isinstance(ev.get("pipeline"), str) else None
         st["last_event"] = {k: ev.get(k) for k in ("event", "version", "pipeline", "at")}
+        if kind in ("real_armed", "real_disarmed"):           # E4 真倉開啟／撤銷：與版本無關
+            login = detail.get("login")
+            if type(login) is int:
+                st.setdefault("real_arm", {})[str(login)] = {"armed": kind == "real_armed", "at": at,
+                                                             "issued_at": detail.get("issued_at")}
+            return
         if isinstance(version, int) and kind != "control_rejected":
             st["max_seen_version"] = max(st.get("max_seen_version") or 0, version)
         if kind == "rejected":

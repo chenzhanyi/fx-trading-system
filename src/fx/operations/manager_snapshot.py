@@ -246,9 +246,32 @@ def _package_alert_texts(root) -> list[str]:
         raw = Path(os.environ.get("FX_EDGE_PULL_DIR") or pull.get("data_dir") or "data/edge")
         base = raw if raw.is_absolute() else Path(root) / raw
         from ..shadow.package_mirror import alert_texts
-        return alert_texts(base)
+        return alert_texts(base) + gateway_alert_texts(base)
     except Exception:  # noqa: BLE001 — 讀不到就不查
         return []
+
+
+def gateway_alert_texts(base: Path) -> list[str]:
+    """E4 工作站下單網關的注意事項（data/edge/<工作站>/gateway/latest.json：當下登入的帳戶摘要）：
+    登入真倉而未開啟（有送單條目卻只算不送）、券商規則未確認可對沖（停新增風險）、帳戶回撤全停。"""
+    out = []
+    for path in sorted(Path(base).glob("*/gateway/latest.json")):
+        try:
+            g = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(g, dict):
+            continue
+        ws, login = path.parent.parent.name, g.get("login")
+        if g.get("send_state") == "real_unarmed" and g.get("exec_strategies"):
+            out.append(f"工作站 {ws} 目前登入真倉（帳號 {login}），真倉未開啟：送單條目只算不送")
+        rules = g.get("rules") if isinstance(g.get("rules"), dict) else {}
+        if rules and rules.get("mode") != "hedging":
+            out.append(f"工作站 {ws} 帳號 {login} 的券商規則未確認可對沖，停新增風險：{str(rules.get('note'))[:160]}")
+        risk = g.get("risk") if isinstance(g.get("risk"), dict) else {}
+        if risk.get("halted"):
+            out.append(f"工作站 {ws} 帳號 {login} 帳戶回撤全停，需人工恢復")
+    return out
 
 
 def _note_package_alerts(row, root):

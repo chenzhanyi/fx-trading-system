@@ -2,7 +2,9 @@
 
 收行情完全沿用 bridge.httpd.Handler 的檢查（來源、路徑、Origin、分塊、Content-Type、長度、令牌），
 只換兩處：
-- 路徑表多了 v2 三條：本階段一律回 503「本機下單尚未啟用」（檢查照樣先過）。
+- 路徑表多了 v2 三條（檢查照樣先過）：E4 本機下單網關（edge.gateway.enabled）開著 ⟹ 交給執行器內的網關
+  （fx.edge.gateway_host，按 MT4 當下登入的帳戶分帳）；關著或沒起來 ⟹ 回 503「本機下單尚未啟用」。
+  v2 請求不進寄件匣（網關自己把事件與帳戶摘要送回總台）。
 - 分派：交給工作站本機的 Receiver（回補協商在本機完成，回應原樣回給 EA）；回 200 的請求
   在同一把 Receiver 鎖裡追加進寄件匣（順序與本機處理順序一致），追加成功才把 200 回給 EA。
   追加失敗 ⟹ 回 503 讓 EA 重送（本機 Receiver 的落盤按時間去重，重送無害）。
@@ -38,7 +40,12 @@ class EdgeHandler(Handler):
 
     def _dispatch(self, body: bytes, ip: str, now_override):
         if self.path in protocol_v2.PATHS:
-            return 503, dict(V2_DISABLED)
+            gw = self.server.gateway
+            if gw is None:
+                return 503, dict(V2_DISABLED)
+            status, out = gw.handle(self.path, body)
+            self.server.last_order_ea_at = gw.now()
+            return status, out
         rec = self.server.receiver
         with rec.lock:
             at = rec.now()
@@ -74,6 +81,8 @@ class EdgeServer(BridgeServer):
         self.outbox_errors = 0
         self.last_outbox_error: str | None = None
         self.last_ea_at: float | None = None
+        self.gateway = None                   # E4：執行器把 fx.edge.gateway_host.EdgeGateway 掛上來
+        self.last_order_ea_at: float | None = None
         ThreadingHTTPServer.__init__(self, addr, EdgeHandler)
         self.receiver = receiver
         self.cfg = cfg

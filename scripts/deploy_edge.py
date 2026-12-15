@@ -34,7 +34,7 @@ IN_USE_MARK = "FXEXEC_IN_USE"                          # 遠端換檔遇「檔�
 PACKAGE_PUB_REL = f"{EDGE_DIR}/secret/package_ed25519.pub"      # E3 策略包驗簽公鑰（私鑰只在 Mac）
 OVERRIDE_REL = "config/edge.local.yaml"
 EXEC_OUT = "FxExec.exe"
-REMOTE_DIRS = ("config", EDGE_DIR, f"{EDGE_DIR}/run", f"{EDGE_DIR}/secret")
+REMOTE_DIRS = ("config", "config/broker_rules", EDGE_DIR, f"{EDGE_DIR}/run", f"{EDGE_DIR}/secret")
 # 本機檔 → 相對遠端根的路徑（固定表）。第二組存在才傳（可能還在被別人寫）。
 STATIC_FILES = (("config/symbols.yaml", "config/symbols.yaml"),
                  # E2 影子進程的行情組裝（fx.shadow.compose）會讀：主 K 線政策、影子行情路由、
@@ -52,7 +52,7 @@ OPTIONAL_FILES = (("apps/EdgeExec/Install-Edge.ps1", "Install-Edge.ps1"),
 BRIDGE_KEYS = ("symbol_map", "heartbeat_s", "backfill_days", "gap_min_minutes", "live_max_delay_s", "future_tol_s",
                "clock_skew_warn_s", "max_body_kb", "max_bars", "jump_pct")
 EDGE_KEYS = ("bind", "mt4_port", "status_port", "retention_days", "status_every_s", "periodic_every_s",
-             "disk_warn_mib", "controller_warn_s", "shadow", "packages")
+             "disk_warn_mib", "controller_warn_s", "shadow", "packages", "gateway")
 # 影子行情組裝要的 settings.shadow 鍵（工作站上沒有 settings.yaml；經覆寫檔的 shadow 段帶過去）
 SHADOW_KEYS = ("closures", "incremental_bars", "incremental_bars_audit_every")
 CONTROL = {"status": "status", "hold": "hold", "release": "release"}      # 子命令 → fx edge 子命令（固定）
@@ -102,6 +102,8 @@ def override_text(host, st: dict) -> str:
 def static_files() -> list[tuple[Path, str]]:
     out = [(ROOT / a, _rel(b)) for a, b in STATIC_FILES]
     out += [(ROOT / a, _rel(b)) for a, b in OPTIONAL_FILES if (ROOT / a).is_file()]
+    # E4 工作站網關按 MT4 當下登入的服務器取券商規則（hedging／FIFO 探測結果）；沒有該服務器的 ⟹ 停新增風險
+    out += [(p, _rel(f"config/broker_rules/{p.name}")) for p in sorted((ROOT / "config" / "broker_rules").glob("*.json"))]
     return out
 
 

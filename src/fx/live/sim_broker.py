@@ -23,6 +23,7 @@ ERR_INVALID_VOLUME, ERR_PRICE_CHANGED, ERR_REQUOTE, ERR_FROZEN = 131, 135, 138, 
 ERR_CONTEXT_BUSY, ERR_HEDGE, ERR_FIFO, ERR_INVALID_TICKET = 146, 149, 150, 4108
 RETRY_CODES = (ERR_SERVER_BUSY, ERR_PRICE_CHANGED, 136, ERR_REQUOTE, ERR_CONTEXT_BUSY)
 EA_GUARD, EA_EXPIRED, EA_SYMBOL, EA_VOLUME, EA_STOPS, EA_NOTRADE, EA_TICKET = -1, -2, -3, -4, -5, -6, -7
+EA_ACCT = -8                  # 2.04：指令的 acct 與當下登入的帳號不符（帳戶已切換）
 
 
 class Clock:
@@ -327,9 +328,10 @@ class SimOrderEA:
     DONE_FILE = "FxOrderEA_done.csv"
 
     def __init__(self, terminal: SimTerminal, link: SimLink, clock: Clock, *, login=52147990,
-                 server="FXCM-USDDemo02", slippage=3, max_retries=3, book_s=5.0, max_cmds=1):
+                 server="FXCM-USDDemo02", slippage=3, max_retries=3, book_s=5.0, max_cmds=1, guard="account"):
         self.t, self.link, self.clock = terminal, link, clock
         self.inp_login, self.inp_server = login, server
+        self.guard = guard                # account：只許輸入參數的模擬帳號；host（2.04）：跟隨當下登入的帳戶
         self.slippage, self.max_retries, self.book_s, self.max_cmds = slippage, max_retries, book_s, max_cmds
         self.boot = secrets.token_hex(8)
         self.done: dict[str, dict] = {}
@@ -344,21 +346,28 @@ class SimOrderEA:
     def b(self) -> SimBroker:
         return self.t.broker
 
+    @property
+    def done_file(self) -> str:                       # DoneFile()：host 模式按當下帳號各一份
+        return f"FxOrderEA_done_{self.b.login}.csv" if self.guard == "host" else self.DONE_FILE
+
     # LoadDone / SaveDone：MQL4/Files 裡一行一個 cid
     def _load_done(self):
-        for line in self.t.files.get(self.DONE_FILE, []):
+        for line in self.t.files.get(self.done_file, []):
             cid, status, err, ticket = line.split(",")
             self.done[cid] = {"cid": cid, "status": status, "err": int(err), "ticket": int(ticket)}
 
     def _save_done(self, r):
-        self.t.files.setdefault(self.DONE_FILE, []).append(f"{r['cid']},{r['status']},{r['err']},{r['ticket']}")
-        self.t.files[self.DONE_FILE] = self.t.files[self.DONE_FILE][-500:]
+        name = self.done_file
+        self.t.files.setdefault(name, []).append(f"{r['cid']},{r['status']},{r['err']},{r['ticket']}")
+        self.t.files[name] = self.t.files[name][-500:]
 
     def gmt(self) -> int:
         return int(self.clock())
 
     def guard_ok(self) -> bool:                       # GuardOk()
         b = self.b
+        if self.guard == "host":
+            return b.login > 0 and self.t.connected
         return b.trade_mode == "demo" and b.login == self.inp_login and b.server == self.inp_server
 
     def envelope(self):
@@ -451,6 +460,8 @@ class SimOrderEA:
             return self._result(cmd, "expired", EA_EXPIRED, "已過 not_after，不執行")
         if not self.guard_ok():
             return self._result(cmd, "rejected", EA_GUARD, "帳戶守衛未通過")
+        if cmd.get("acct") is not None and int(cmd["acct"]) != b.login:
+            return self._result(cmd, "rejected", EA_ACCT, f"帳戶已切換（指令給 {cmd['acct']}）")
         si = b.symbols.get(cmd["sym"])
         if si is None:
             return self._result(cmd, "rejected", EA_SYMBOL, "品種不存在")
