@@ -150,7 +150,7 @@ def test_dependency_probe_retries_once_before_reporting_office_down(monkeypatch)
 
 def test_start_order_and_stop_order_contract():
     assert sm.START_ORDER == ("bridge", "relay-demo", "relay-office", "edge-pull-office", "cot-poll", "cot-sync",
-                              "shadow", "fxnext-live", "console")
+                              "shadow", "portfolio-risk", "fxnext-live", "console")
     assert sm.START_ORDER.index("edge-pull-office") > sm.START_ORDER.index("bridge")      # 轉送本機接收端 ⟹ 排在 bridge 之後
     assert sm.STOP_ORDER.index("edge-pull-office") < sm.STOP_ORDER.index("bridge")        # 先停回傳再停接收端
     assert not set(sm.MAC_ORDER_SERVICES).intersection(sm.STOP_ORDER + sm.IDS)
@@ -1670,10 +1670,11 @@ def test_invalid_ownership_is_closed(owners):
     require_mac_owner({"execution_owner": {"Demo": "mac"}}, "DEMO")
 
 
-def test_restart_all_retires_loaded_mac_gateway_without_relaunch(monkeypatch, tmp_path):
+@pytest.mark.parametrize("retired", ["order-gateway", "mt4-order-demo", "portfolio-risk"])
+def test_restart_all_retires_disabled_service_without_relaunch(monkeypatch, tmp_path, retired):
     stopped, started = [], []
     monkeypatch.setattr(sm, "service_specs", lambda root: {"bridge": ("bridge", [], None)})
-    monkeypatch.setattr(sm, "_loaded", lambda service, root: service == "order-gateway")
+    monkeypatch.setattr(sm, "_loaded", lambda service, root: service == retired)
     monkeypatch.setattr(sm, "_pid", lambda *a: None)
     monkeypatch.setattr(sm, "_stop_one", lambda s, *a: (stopped.append(s) or True, "ok"))
     monkeypatch.setattr(sm, "_start_one", lambda s, *a: (started.append(s) or True, "ok"))
@@ -1682,4 +1683,40 @@ def test_restart_all_retires_loaded_mac_gateway_without_relaunch(monkeypatch, tm
     monkeypatch.setattr(sm, "_action_services", lambda *a: [])
     monkeypatch.setattr(sm, "_deps", lambda: [])
     assert sm.manage("restart", "all", tmp_path)["ok"]
-    assert "order-gateway" in stopped and started == ["bridge"]
+    assert retired in stopped and started == ["bridge"]
+
+
+def test_portfolio_service_is_opt_in_and_scoped_to_checkout(monkeypatch, tmp_path):
+    settings = sm.config.settings()
+    monkeypatch.setattr(sm.config, "settings", lambda: settings)
+    key = "portfolio-risk"
+    assert key in sm.start_order() and key in sm.stop_order()
+    _, command, port = sm.service_specs(tmp_path)[key]
+    assert command[1:] == ["-u", "-m", "fx", "risk", "monitor"] and port is None
+    monkeypatch.setattr(sm, "_process_cwd", lambda pid: tmp_path)
+    for cmd, root, wanted in [
+        ("python -u -m fx risk monitor", tmp_path, True),
+        ("python -u -m fx risk monitor", tmp_path / "elsewhere", False),
+        ("python -m fx risk status --advance", tmp_path, False),
+    ]:
+        assert sm._is_unmanaged_service_entry(key, "python", cmd, str(root), 101) == wanted
+    settings["risk_account"]["enabled"] = False
+    assert key not in sm.start_order() and key not in sm.service_specs(tmp_path)
+    with pytest.raises(ValueError, match="未知服務"):
+        sm.manage("start", key, tmp_path)
+
+
+def test_portfolio_receipt_does_not_report_live_pid_as_success(tmp_path, monkeypatch):
+    from fx.operations import manager_snapshot
+    from fx.risk import service
+    settings = {"risk_account": {"enabled": True, "database": str(tmp_path / "sample.sqlite3")}}
+    monkeypatch.setattr(manager_snapshot, "system_settings", lambda: settings)
+    row = {"id": "portfolio-risk", "state": "ready", "pid": 15}
+    manager_snapshot._attach_success_receipts(tmp_path, [row], {})
+    assert row["state"] == "degraded" and row["error_summary"] == service.OFFLINE
+    assert row["last_success_utc"] is None
+    observed = "2026-12-15T05:01:00+00:00"
+    monkeypatch.setattr(service.PortfolioClient, "snapshot", {"observed_at": observed, "error": None})
+    row = {"id": "portfolio-risk", "state": "ready", "pid": 15}
+    manager_snapshot._attach_success_receipts(tmp_path, [row], {})
+    assert row["state"] == "ready" and row["last_success_utc"] == observed

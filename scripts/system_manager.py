@@ -29,20 +29,20 @@ sys.path.insert(0, str(ROOT / "src"))
 from fx.data import config  # noqa: E402
 
 ALL_IDS = ("console", "bridge", "shadow", "relay-demo", "relay-office", "edge-pull-office", "cot-poll", "cot-sync",
-           "fxnext-live", "order-gateway", "mt4-order-demo")
+           "portfolio-risk", "fxnext-live", "order-gateway", "mt4-order-demo")
 # fxnext-live：實盤並軌 P2 的 fx-next lane（只記不送），與其他常駐服務一樣由選單列 App 統一管理。
 # order-gateway：實盤並軌 P3 的下單網關（總開關預設關、只許 Demo 帳戶）。
 # mt4-order-demo：只在 live_gateway.order_mt4.mode = headless 時納管（經 SSH 保持 Windows 上無介面下單 MT4）。
 # 倉庫預設 attached：下單 EA 掛在 Administer 桌面原有的 MT4 上，不由本機管理 ⟹ 不出現在服務清單、啟停順序、健康檢查。
 # edge-pull-office 轉送本機接收端 ⟹ 排在 bridge 之後；與 relay-office 互斥（工作站 80 埠只能有一個主人）。
 _ALL_START_ORDER = ("bridge", "relay-demo", "relay-office", "edge-pull-office", "cot-poll", "cot-sync", "shadow",
-                    "fxnext-live", "order-gateway", "mt4-order-demo", "console")
+                    "portfolio-risk", "fxnext-live", "order-gateway", "mt4-order-demo", "console")
 # Quiescence closes new submissions first; stop workers and reverse tunnels while
 # the console is still available to report/rollback, and stop the console last.
-_ALL_STOP_ORDER = ("shadow", "mt4-order-demo", "order-gateway", "fxnext-live", "cot-sync", "cot-poll", "edge-pull-office",
-                   "relay-office", "relay-demo", "bridge", "console")
+_ALL_STOP_ORDER = ("shadow", "mt4-order-demo", "order-gateway", "fxnext-live", "portfolio-risk", "cot-sync", "cot-poll",
+                   "edge-pull-office", "relay-office", "relay-demo", "bridge", "console")
 MAC_ORDER_SERVICES = ("order-gateway", "mt4-order-demo")
-OPTIONAL_IDS = MAC_ORDER_SERVICES
+OPTIONAL_IDS = (*MAC_ORDER_SERVICES, "portfolio-risk")
 # Real03 工作站的 80 埠只能有一個主人：relay-office（SSH 反向轉發）與 edge-pull-office（拉取寄件匣）互斥。
 EXCLUSIVE = {"relay-office": "edge-pull-office", "edge-pull-office": "relay-office"}
 EXCLUSIVE_HINT = {"relay-office": "先停 Real03 工作站回傳", "edge-pull-office": "先停 Real03 行情轉接"}
@@ -93,7 +93,10 @@ def _filter(ids, settings=None):
             _require_mac_order_owner(st)
         except (ValueError, OSError, KeyError, TypeError, AttributeError, yaml.YAMLError):
             mac = False
+    risk = st.get("risk_account")
+    monitor = isinstance(risk, dict) and risk.get("enabled") is True
     return tuple(i for i in ids if (i not in MAC_ORDER_SERVICES or mac)
+                 and (i != "portfolio-risk" or monitor)
                  and (i != "mt4-order-demo" or headless))
 
 
@@ -177,6 +180,7 @@ def service_specs(root=ROOT):
                   for k, v in _relay_commands(settings).items()})
     specs["edge-pull-office"] = ("Real03 工作站回傳",
                                  [str(python), "-u", "-m", "fx", "edge", "pull", "--host", EDGE_PULL_HOST], None)
+    specs["portfolio-risk"] = ("組合模擬風控", [str(python), "-u", "-m", "fx", "risk", "monitor"], None)
     specs["fxnext-live"] = ("fx-next 目標持倉單（只記不送）",
                             [str(python), "-u", "-m", "fx", "live", "fxnext", "run"], None)
     specs["order-gateway"] = ("下單網關（只許 Demo；總開關預設關）",
@@ -358,7 +362,7 @@ def _unmanaged_process(service, root=ROOT, *, managed_pid=None):
 
 
 _PYTHON_SERVICE_IDS = frozenset(("console", "bridge", "shadow", "cot-poll", "cot-sync", "relay-demo", "fxnext-live",
-                                  "order-gateway", "mt4-order-demo", "edge-pull-office"))
+                                  "portfolio-risk", "order-gateway", "mt4-order-demo", "edge-pull-office"))
 
 
 def _is_unmanaged_service_entry(service, executable, command, root_text, pid):
@@ -399,6 +403,7 @@ def _is_unmanaged_service_entry(service, executable, command, root_text, pid):
                 "console": ("fx", ("serve",)),
                 "bridge": ("fx", ("bridge",)),
                 "shadow": ("fx", ("shadow", "run")),
+                "portfolio-risk": ("fx", ("risk", "monitor")),
                 "fxnext-live": ("fx", ("live", "fxnext", "run")),
                 "order-gateway": ("fx", ("live", "gateway", "run")),
                 "mt4-order-demo": ("fx", ("live", "mt4order", "session")),
@@ -931,8 +936,8 @@ def _release_local_quiescence(root, token):
 def manage(action, target="all", root=ROOT):
     root = Path(root).resolve(); specs = dict(service_specs(root))
     configured_services = set(specs)
-    if target in MAC_ORDER_SERVICES:
-        if action in ("start", "restart"):
+    if target in OPTIONAL_IDS:
+        if target in MAC_ORDER_SERVICES and action in ("start", "restart"):
             _require_mac_order_owner()
         elif action in ("stop", "status") and target not in specs:
             specs[target] = (target, [], None)  # 交接前已安裝的舊服務仍可單獨查、停
@@ -975,7 +980,7 @@ def manage(action, target="all", root=ROOT):
         # loaded, or its load state is unknown; never synthesize rollback/start.
         if action in ("stop", "restart") and target == "all":
             # 舊網關可能仍由 launchd 保活，整批重啟也要清理已交接的服務，不准回復它。
-            for service in (ALL_IDS if action == "stop" else MAC_ORDER_SERVICES):
+            for service in (ALL_IDS if action == "stop" else OPTIONAL_IDS):
                 if service in specs:
                     continue
                 installed = (_launch_agents_dir(root) / f"{label_for(service, root)}.plist").is_file()
@@ -1076,7 +1081,8 @@ def manage(action, target="all", root=ROOT):
             if action != "restart" or ok:
                 skipped = batch_skipped() if target == "all" else ()
                 for svc in _ALL_START_ORDER:
-                    if svc in selected and svc not in skipped:
+                    # 整批重啟可停用已退出設定的舊服務，不能拿僅供清理的空指令啟動它。
+                    if svc in selected and svc in configured_services and svc not in skipped:
                         if svc == "relay-office" and office_prepared is not None:
                             good, msg = _start_one(svc, specs, root, office_prepared=office_prepared)
                         else:

@@ -182,6 +182,7 @@ enum ServiceHost {
         case "console": return inner == [python, "-u", "-m", "fx", "serve"] ? command : nil
         case "bridge": return inner == [python, "-u", "-m", "fx", "bridge"] ? command : nil
         case "shadow": return inner == [python, "-u", "-m", "fx", "shadow", "run"] ? command : nil
+        case "portfolio-risk": return inner == [python, "-u", "-m", "fx", "risk", "monitor"] ? command : nil
         case "fxnext-live": return inner == [python, "-u", "-m", "fx", "live", "fxnext", "run"] ? command : nil
         case "order-gateway": return inner == [python, "-u", "-m", "fx", "live", "gateway", "run"] ? command : nil
         case "mt4-order-demo": return inner == [python, "-u", "-m", "fx", "live", "mt4order", "session"] ? command : nil

@@ -140,6 +140,15 @@ def _attach_success_receipts(root, rows, cot):
             row["last_success_utc"] = sync.get("last_success_utc")
             row["error_summary"] = sync.get("error_summary")
             row["success_meaning"] = "windows-mt4 COT HEAD 同步回執完成"
+        elif service == "portfolio-risk" and row.get("state") in ("running", "ready"):
+            from ..risk.service import PortfolioClient
+            snapshot = PortfolioClient(system_settings(), root).snapshot
+            row["success_meaning"] = "組合模擬帳戶最近完成巡檢"
+            row["last_success_utc"] = snapshot.get("observed_at")
+            if snapshot.get("error"):
+                row.update(state="degraded", detail=snapshot["error"], error_summary=snapshot["error"])
+            elif not row["last_success_utc"]:
+                row.update(state="starting", detail="等待組合模擬帳戶首次巡檢")
         elif service == "fxnext-live":
             _enrich_fxnext(row)
         elif service in ("order-gateway", "mt4-order-demo"):

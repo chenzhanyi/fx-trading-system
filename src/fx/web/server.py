@@ -347,8 +347,6 @@ class Server(ThreadingHTTPServer):
         return self._screen_inventory(self.shadow_workers.dispatch_inventory(self._configured_workers()))
 
     def server_close(self):
-        if self.portfolio_monitor is not None:
-            self.portfolio_monitor.close()
         batch_scheduler = getattr(self, "batch_scheduler", None)
         if batch_scheduler is not None:
             batch_scheduler.stop()
@@ -692,8 +690,11 @@ class Handler(BaseHTTPRequestHandler):
             body = self._read_json(1024)
             if not isinstance(body, dict) or set(body) != {"mode", "revision"}:
                 raise ApiError(400, "請指定影子模擬模式與目前版本")
+            from ..risk.service import PortfolioUnavailable
             try:
                 return 200, monitor.change(body["mode"], body["revision"])
+            except PortfolioUnavailable as exc:
+                raise ApiError(503, str(exc)) from None
             except ValueError as exc:
                 raise ApiError(409, str(exc)) from None
         if path == "/api/operations" and method == "GET":
@@ -1954,9 +1955,8 @@ def serve(port: int = DEFAULT_PORT) -> None:
     srv.operations_quiesce = srv.batch_scheduler.quiesce
     srv.operations_release = srv.batch_scheduler.release_quiesce
     srv.batch_scheduler.start()
-    from ..risk.monitor import PortfolioMonitor
-    srv.portfolio_monitor = PortfolioMonitor(config.settings(), ROOT)
-    srv.portfolio_monitor.start()
+    from ..risk.service import PortfolioClient
+    srv.portfolio_monitor = PortfolioClient(config.settings(), ROOT)
 
     def _term(*_):                                 # kill / 關終端：與 Ctrl+C 一樣收尾
         raise KeyboardInterrupt
