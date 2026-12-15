@@ -225,7 +225,7 @@ edge:
     poll_seconds: 5          # 影子進程每輪間隔
     publish_every_s: 3       # 發佈器間隔（在執行器主循環內）
   packages: {enabled: true, every_s: 5}    # 2026-12-14 E3 演練開啟（只寫紙上目標單，不送單）。E3 策略包：工作站包管理器（收件匣核驗、生效、退回、目標單）；false ⟹ 行為不變
-  gateway: {enabled: true, send_enabled: false}   # 2026-12-15 E4：工作站網關跟隨 MT4 當下登入的帳戶（按電腦走）；send_enabled 先關，演練時才開；真倉另需簽名開啟
+  gateway: {enabled: true, send_enabled: true}    # 2026-12-15 E4：工作站網關跟隨 MT4 當下登入的帳戶（按電腦走）；模擬帳戶照策略包 exec 條目送單；真倉另需簽名開啟（arm-real，先問用戶）
   pull:                      # Mac 端 fx edge pull
     autostart: true         # 整批啟動是否帶起 edge-pull-office；false ⟹ 整批啟動跳過它、照常帶 relay-office。
                              # 切換到工作站自治執行時改 true（整批啟動改成跳過 relay-office；兩者互斥，工作站 80 埠只能有一個主人）。
