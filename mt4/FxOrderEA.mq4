@@ -14,22 +14,26 @@
 //|   從不擅自改價、改量、改止損；券商錯誤碼原樣回報。                             |
 //| - 開倉／掛單在含糊錯誤後重試前，先重掃訂單與歷史的註釋：已有此 cid ⟹ 當成功，不再下。|
 //| - 2.02：重試迴圈每次送出前再查 not_after，過期即回報 expired（不在過期後成交）。          |
+//| - 2.04：InpGuard="host"（按電腦走）：守衛不看帳號與真假倉，跟隨終端當下登入的帳戶，        |
+//|   帳戶類型照實回報，真倉能否下單由工作站網關決定；指令帶 acct 時須等於當下帳號，      |
+//|   否則拒絕（帳戶已切換）。同一路徑的連線錯誤每 60 秒最多記一次。                    |
 //| - 2.01：品種回報 lot_size／tick_size／tick_value；已平倉記錄回報 profit／swap／   |
 //|   commission（網關按券商實際盈虧算熔斷與回撤；核對合約大小）。                    |
 //+------------------------------------------------------------------+
 #property copyright "外匯交易系統"
-#property version   "2.03"
+#property version   "2.04"
 #property strict
 #property description "下單 EA（橋接協議 v2）：只在指定模擬帳戶上執行網關指令。"
 
-#define EA_VERSION   "2.03"
+#define EA_VERSION   "2.04"
 #define MAX_SYMS     32
 #define MAX_DONE     500
 #define MAX_RESULTS  50
 
 input string InpUrl        = "http://127.0.0.1";   // 網關地址（經 Windows 本機轉接；不帶路徑，結尾不要斜線）
 input string InpToken      = "";                   // 共享令牌（與接收端相同）
-input int    InpLogin      = 0;                    // 只許這個帳號（0 = 一律不交易）
+input string InpGuard      = "account";            // account = 只許下面的模擬帳號；host = 按電腦走，跟隨當下登入的帳戶
+input int    InpLogin      = 0;                    // account 模式：只許這個帳號（0 = 一律不交易）
 input string InpServer     = "FXCM-USDDemo02";     // 只許這個服務器
 input string InpSymbols    = "EURUSD,XAUUSD";      // 管理的品種（券商品種名）
 input int    InpSlippage   = 3;                    // 市價單允許滑點（point）
@@ -55,6 +59,8 @@ string   g_resCid[];
 string   g_resJson[];
 int      g_resN = 0;
 datetime g_backoffUntil = 0;
+string   g_errPath = "";
+datetime g_errAt = 0;
 int      g_backoff = 1;
 
 //+------------------------------------------------------------------+
@@ -114,13 +120,14 @@ void OnTick() {}
 //+------------------------------------------------------------------+
 bool GuardOk()
   {
+   if(InpGuard == "host") return(AccountNumber() > 0 && IsConnected());
    return(IsDemo() && InpLogin > 0 && AccountNumber() == InpLogin && AccountServer() == InpServer);
   }
 
 //--- 持久化：MQL4/Files/FxOrderEA_done_<帳號>.csv，每行 cid,status,err,ticket,.（結尾的「.」= 整行寫完；2.02 以前的舊行沒有，照收）
 string DoneFile()
   {
-   return("FxOrderEA_done_" + IntegerToString(InpLogin) + ".csv");
+   return("FxOrderEA_done_" + IntegerToString(InpGuard == "host" ? AccountNumber() : InpLogin) + ".csv");
   }
 
 void RememberDone(const string cid, const string status, int err, int ticket)
@@ -289,9 +296,11 @@ int Post(const string path, const string body, string &resp)
    ResetLastError();
    int code = WebRequest("POST", g_url + path, headers, InpTimeoutMs, data, result, rheaders);
    resp = CharArrayToString(result, 0, WHOLE_ARRAY, CP_UTF8);
-   if(code == -1)
+   bool say = (code == 200) || path != g_errPath || TimeLocal() - g_errAt >= 60;
+   if(code != 200 && say) { g_errPath = path; g_errAt = TimeLocal(); }
+   if(code == -1 && say)
       Print("FxOrderEA：連不上網關 ", g_url, path, "（錯誤 ", GetLastError(), "；4060 = WebRequest 白名單沒加）");
-   else if(code != 200)
+   else if(code != 200 && say)
       Print("FxOrderEA：", path, " 回應 HTTP ", code, "：", StringSubstr(resp, 0, 200));
    return(code);
   }
@@ -440,6 +449,8 @@ void Execute(const string c)
      }
    if((long)TimeGMT() > notAfter) { Finish(cid, op, "expired", -2, "已過 not_after，不執行", 0, 0, 0, 0); return; }
    if(!GuardOk()) { Finish(cid, op, "rejected", -1, "帳戶守衛未通過", 0, 0, 0, 0); return; }
+   string acct = JGet(c, "\"acct\":");
+   if(acct != "" && StringToInteger(acct) != AccountNumber()) { Finish(cid, op, "rejected", -8, "帳戶已切換（指令給 " + acct + "）", 0, 0, 0, 0); return; }
    if(MarketInfo(sym, MODE_DIGITS) <= 0) { Finish(cid, op, "rejected", -3, "品種不存在", 0, 0, 0, 0); return; }
    if(op == "open" || op == "pending")
      {

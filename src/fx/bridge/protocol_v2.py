@@ -171,6 +171,7 @@ RESPONSE_SCHEMA = {
         "comment": ("str", True, "訂單註釋（fx2:<cid>:<leg8>，≤ 31 字）"),
         "ticket": ("int", True, "modify/close/delete 的票據；其他為 0"),
         "not_after": ("int", True, "EA 時鐘（TimeGMT()）上的期限：過了就不執行，回報 expired"),
+        "acct": ("int", False, "（2.04）預期的帳號；與 EA 當下登入的帳號不同 ⟹ 拒絕（-8 帳戶已切換）"),
     },
     "results_reply": {
         "ok": ("bool", True, "true"),
