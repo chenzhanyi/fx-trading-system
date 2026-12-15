@@ -1128,6 +1128,10 @@ class Handler(BaseHTTPRequestHandler):
             self._check_token()
             from .state_overview import overview
             return 200, overview(self.server)
+        if method == "GET" and path == "/api/diag/shadow-overlap":
+            self._check_token()
+            from .shadow_overlap import overview
+            return 200, overview(self.server, q)
         if method == "GET" and path == "/api/diag/threads":
             # 進程內診斷：逐執行緒 CPU 與堆疊取樣（只讀，需頁面令牌）
             self._check_token()
