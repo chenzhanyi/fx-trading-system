@@ -33,6 +33,11 @@ n_decisions 為 0 不記；與末份 n_decisions 相同且 intent_sha256 相同�
 所以 seq 與 recorded_at 以外的欄位只由帳本內容（＋該條閘門狀態）決定，總台可用同樣輸入重算比對。
 退役條目的推導結果 done ⟹ 記下這一份後發 retired_done，之後不再產出。
 
+E4 驗收演練（§13.3；drill- 演練條目，見 package.is_drill）：沒有影子帳本，不做上面的推導；目標單只來自簽名的
+``drill_book`` 控制單（``_on_drill``：條目已生效、issued_at 比該管道上一份新且不超過 10 分鐘、品種相符、退役中只收
+空目標），照包內 strategy_id 組成目標單寫進同一個 targets.jsonl。演練條目進退役 ⟹ 最後一份不是空的就自動補一份
+空目標（網關清倉），然後 retired_done。state.json 的 drill 鍵記每條演練管道最近受理的控制單。
+
 崩潰安全：
 - 每一步在 state 的副本上改，整份原子寫入後才算數；要送進寄件匣的事件先排進 state.queue（與狀態變更同一次
   寫入），送出後才從 queue 移除 ⟹ 崩潰重發的是同一份位元組，總台以內容相同判重。
@@ -73,7 +78,7 @@ STATE_VERSION = 1
 EVENT_KIND = "package_event"
 TARGET_KIND = "target_book"
 EVENTS = ("received", "rejected", "staged", "entry_effective", "active", "rolled_back", "retired_done",
-          "control_rejected", "real_armed", "real_disarmed")
+          "control_rejected", "real_armed", "real_disarmed", "drill_book", "drill_rejected")
 PKG_RE = re.compile(r"pkg-([1-9][0-9]{0,8})")
 CTL_RE = re.compile(r"ctl-[A-Za-z0-9_-]{1,64}")
 READY, JSON_SUFFIX, SIG_SUFFIX = ".ready", ".json", ".sig"
@@ -83,6 +88,8 @@ TARGETS_FILE = "targets.jsonl"
 TAIL_BYTES = 1 << 20
 RECENT_EVENTS = 30
 M1_STEP = pd.Timedelta(minutes=1)
+DRILL_MAX_AGE_S = 600          # 演練控制單簽發超過這麼久才到 ⟹ 拒收（傳輸卡住的舊單不該再下單）
+DRILL_FUTURE_S = 120           # 簽發時刻比本機鐘快超過這麼多 ⟹ 拒收（時鐘不對）
 
 
 class ManagerError(Exception):
@@ -106,10 +113,10 @@ def new_state(workstation: str | None) -> dict:
     return {"v": STATE_VERSION, "workstation": workstation, "active_version": 0, "active_package_sha256": None,
             "active_retiring": [], "seen_versions": [], "entry_state": {}, "retiring": {}, "staged": None,
             "handled": {}, "targets_sent": {}, "queue": [], "recent_events": [], "updated_at": None,
-            "real_arm": {}}
+            "real_arm": {}, "drill": {}}
 
 
-OPTIONAL_STATE_KEYS = ("real_arm",)            # E4 才加的鍵：E3 寫的 state.json 沒有，載入時補上
+OPTIONAL_STATE_KEYS = ("real_arm", "drill")    # E4 才加的鍵：E3 寫的 state.json 沒有，載入時補上
 
 
 def _check_state(obj) -> dict:
@@ -118,6 +125,8 @@ def _check_state(obj) -> dict:
         raise ManagerError(f"state.json 格式不對（應為 v={STATE_VERSION}，含 {sorted(keys)}）")
     if not isinstance(obj.setdefault("real_arm", {}), dict):
         raise ManagerError("state.json 的 real_arm 不對")
+    if not isinstance(obj.setdefault("drill", {}), dict):
+        raise ManagerError("state.json 的 drill 不對")
     if type(obj["active_version"]) is not int or obj["active_version"] < 0:
         raise ManagerError("state.json 的 active_version 不對")
     for p, s in obj["entry_state"].items():
@@ -633,6 +642,8 @@ class PackageManager:
                 reasons.extend(exc.reasons)
         if c is not None and c["action"] in pk.ARM_ACTIONS:
             return self._on_arm(st, stem, c, sha)
+        if c is not None and c["action"] in pk.DRILL_ACTIONS:
+            return self._on_drill(st, stem, c, sha)
         if c is not None:
             if c["workstation"] != self.workstation:
                 reasons.append(f"控制單是給工作站 {c['workstation']} 的，本機是 {self.workstation}")
@@ -663,6 +674,111 @@ class PackageManager:
                     detail={"from": c["from"], "to": c["to"], "control_sha256": sha, "file": stem,
                             **self._staged_detail(staged)})
 
+    def _on_drill(self, st, stem, c, sha):
+        """E4 驗收演練目標（已驗簽）：只給生效中的 drill- 演練條目；退役中只收空目標（清倉）。
+
+        目標單照包內條目的 strategy_id／指紋組成（fx.live.drill.build_book），seq 接本機 targets.jsonl，
+        判定根 = 現在（分鐘）且嚴格遞增，有效到 判定根 + valid_s。寫進本機目標檔後由下一次 flush 補送寄件匣
+        （與影子推導的目標單同一條路），網關照包的路由與風控執行。"""
+        from ..live.drill import build_book
+        from ..live.target_book import TargetBookError
+        p = c["pipeline"]
+        reasons = []
+        if c["workstation"] != self.workstation:
+            reasons.append(f"控制單是給工作站 {c['workstation']} 的，本機是 {self.workstation}")
+        es = st["entry_state"].get(p)
+        entry = self.routing_entries().get(p)
+        flat = not c["positions"] and not c["pending"]
+        if es is None or entry is None:
+            reasons.append(f"演練管道 {p} 不是已生效的策略包條目（等它的條目生效後再送）")
+        elif es["role"] == "retiring":
+            if (st["retiring"].get(p) or {}).get("done"):
+                reasons.append(f"演練管道 {p} 已退役完畢")
+            elif not flat:
+                reasons.append(f"演練管道 {p} 退役中：只收空目標（清倉）")
+        issued = pk.parse_utc(c["issued_at"]).timestamp()
+        now = self.now()
+        prev = (st["drill"].get(p) or {}).get("issued_at")
+        last_issued = pk.parse_utc(prev)
+        if last_issued is not None and issued <= last_issued.timestamp():
+            reasons.append(f"控制單簽發時刻 {c['issued_at']} 不晚於該管道上一份（{prev}），疑為重放的舊單")
+        if now - issued > DRILL_MAX_AGE_S:
+            reasons.append(f"控制單簽發已超過 {DRILL_MAX_AGE_S} 秒（{c['issued_at']}），過期不收")
+        elif issued - now > DRILL_FUTURE_S:
+            reasons.append(f"控制單簽發時刻 {c['issued_at']} 比本機時鐘晚太多")
+        book = None
+        if not reasons:
+            bad_sym = sorted({x.get("symbol") for x in c["positions"] + c["pending"]} - {entry["symbol"]})
+            if bad_sym:
+                reasons.append(f"演練目標的品種 {bad_sym} 與條目 {entry['symbol']} 不同")
+        if not reasons:
+            last = self._last(p)
+            ts = pd.Timestamp(now, unit="s", tz="UTC")
+            as_of = ts.floor("min")
+            if last is not None and as_of <= pd.Timestamp(last["as_of_bar"]):
+                as_of = pd.Timestamp(last["as_of_bar"]) + M1_STEP
+            try:
+                book = build_book(p, 1 if last is None else last["seq"] + 1, as_of,
+                                  as_of + pd.Timedelta(seconds=c["valid_s"]), c["positions"], c["pending"],
+                                  recorded_at=ts, strategy_id=entry["strategy_id"],
+                                  fingerprint={"code_sha256": entry["code_sha256"],
+                                               "sheet_sha256": entry["sheet_sha256"]})
+                line = encode_book(book)
+            except (TargetBookError, ValueError, TypeError, KeyError) as exc:
+                reasons.append(f"演練目標不是合格的目標單：{str(exc)[:300]}")
+        if reasons:
+            # 被拒的也記一筆（只記在 rejected 底下；受理時刻 issued_at 不動 ⟹ 防重放的基準不變），總台據此判斷結果
+            st["drill"].setdefault(p, {})["rejected"] = {"issued_at": c["issued_at"], "reasons": reasons[:5],
+                                                         "file": stem, "at": iso(now)}
+            self._event(st, "drill_rejected", version=st["active_version"], sha=sha, reasons=reasons, pipeline=p,
+                        detail={"file": stem, "issued_at": c["issued_at"]})
+            return
+        try:
+            append_line(self._targets_path(p), line)
+        except BaseException:
+            self._last_book.pop(p, None)
+            raise
+        self._last_book[p] = book                       # 寄件匣由這一輪的 flush_end 補送（_resend_targets）
+        st["drill"][p] = {**(st["drill"].get(p) or {}), "issued_at": c["issued_at"], "control_sha256": sha,
+                          "at": iso(now), "file": stem, "seq": book["seq"]}
+        self._event(st, "drill_book", version=st["active_version"], sha=sha, pipeline=p,
+                    detail={"file": stem, "issued_at": c["issued_at"], "seq": book["seq"],
+                            "as_of_bar": book["as_of_bar"], "valid_until": book["valid_until"],
+                            "positions": len(c["positions"]), "pending": len(c["pending"])})
+
+    def _drill_retire(self, p: str):
+        """退役中的演練條目：最後一份目標不是空的 ⟹ 自動補一份空目標（清倉；退役由簽名的包觸發）；空了 ⟹ 退役完畢。"""
+        from ..live.drill import build_book
+        es = self.state["entry_state"][p]
+        if es["role"] != "retiring" or (self.state["retiring"].get(p) or {}).get("done"):
+            return
+        last = self._last(p)
+        if last is not None and (last.get("positions") or last.get("pending")):
+            entry = self.routing_entries().get(p)
+            if entry is None:
+                raise ManagerError(f"演練管道 {p} 找不到條目，無法自動清倉")
+            ts = pd.Timestamp(self.now(), unit="s", tz="UTC")
+            as_of = max(ts.floor("min"), pd.Timestamp(last["as_of_bar"]) + M1_STEP)
+            book = build_book(p, last["seq"] + 1, as_of, as_of + pd.Timedelta(hours=2), [], [], recorded_at=ts,
+                              strategy_id=entry["strategy_id"],
+                              fingerprint={"code_sha256": entry["code_sha256"], "sheet_sha256": entry["sheet_sha256"]})
+            line = encode_book(book)
+            try:
+                append_line(self._targets_path(p), line)
+            except BaseException:
+                self._last_book.pop(p, None)
+                raise
+            self._last_book[p] = book
+            self._send_pending(p, last_line=line.encode("utf-8"))
+            last = book
+        st = copy.deepcopy(self.state)
+        st["retiring"][p] = {**(st["retiring"].get(p) or {}), "done": True, "done_at": iso(self.now())}
+        version = st["staged"]["version"] if st["staged"] else st["active_version"]
+        self._event(st, "retired_done", version=version, sha=None, pipeline=p,
+                    detail={"as_of_bar": None if last is None else last["as_of_bar"],
+                            "seq": None if last is None else last["seq"], "entry_state": es, "drill": True})
+        self._save(st)
+
     def _check_rollback_target(self, m: dict) -> list[str]:
         """退回目標的本機核驗：引擎指紋、管道存在且帳本 config 一致、保留 magic。"""
         reasons = []
@@ -678,6 +794,8 @@ class PackageManager:
             reasons.append("退回目標版本的 engine_deps_sha256 與本機成交引擎指紋不同")
         configs = self._pipeline_configs([e["pipeline"] for e in m["entries"]])
         for e in m["entries"]:
+            if pk.is_drill(e["pipeline"]):
+                continue                                       # 演練條目沒有影子帳本
             cfg = configs.get(e["pipeline"])
             if cfg is None:
                 reasons.append(f"管道 {e['pipeline']} 在本機不存在")
@@ -786,7 +904,10 @@ class PackageManager:
                 self.pipeline_errors.pop(p)
         for p in self._producing():
             try:
-                self._target_one(p)
+                if pk.is_drill(p):
+                    self._drill_retire(p)                      # 演練條目的目標單只來自簽名控制單
+                else:
+                    self._target_one(p)
                 self.pipeline_errors.pop(p, None)
             except Exception as exc:  # noqa: BLE001 - 一條壞不擋別條
                 self.pipeline_errors[p] = f"{type(exc).__name__}: {exc}"

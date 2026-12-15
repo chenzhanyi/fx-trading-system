@@ -37,7 +37,7 @@ KIND_EVENT = "package_event"
 KIND_TARGET = "target_book"
 KINDS = (KIND_EVENT, KIND_TARGET)
 EVENTS = ("received", "rejected", "staged", "entry_effective", "active", "rolled_back", "retired_done",
-          "control_rejected", "real_armed", "real_disarmed")
+          "control_rejected", "real_armed", "real_disarmed", "drill_book", "drill_rejected")
 HISTORY_PER_PIPELINE = 2000
 PENDING_MAX = 2000
 PENDING_MAX_S = 6 * 3600
@@ -418,7 +418,10 @@ class HostMirror:
         """回 (結果, 說明) 或 None（延後）。"""
         from ..edge.package import PackageError
         from ..edge.package_gate import derive_gated
+        from ..edge.package import is_drill
         book = item["book"]
+        if is_drill(item["pipeline"]):
+            return "unknown", "演練條目的目標單來自簽名控制單，不由影子帳本推導（不重算）"
         if book.get("engine") != "native":
             return "unknown", "不是我方引擎的目標單"
         if not self._settled(item):

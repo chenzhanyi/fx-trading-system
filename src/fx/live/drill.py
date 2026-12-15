@@ -105,12 +105,15 @@ def script(p: float) -> list[dict]:
     ]
 
 
-def build_book(pipeline, seq, as_of, valid_until, positions, pending, recorded_at=None) -> dict:
-    sid = PIPELINES[pipeline]
+def build_book(pipeline, seq, as_of, valid_until, positions, pending, recorded_at=None, *, strategy_id=None,
+               fingerprint=None) -> dict:
+    """strategy_id／fingerprint 省略 ⟹ 用本模組兩條演練管道的登記（E4 工作站的演練條目由包管理器傳入包內的值）。"""
+    sid = strategy_id or PIPELINES[pipeline]
+    fp = fingerprint or {"code_sha256": _h(sid + ":code"), "sheet_sha256": _h(sid + ":sheet")}
     book = {
         "schema": SCHEMA, "schema_version": SCHEMA_VERSION, "strategy_id": sid, "engine": "native",
         "engine_version": _h("drill-engine"),
-        "strategy_fingerprint": {"code_sha256": _h(sid + ":code"), "sheet_sha256": _h(sid + ":sheet")},
+        "strategy_fingerprint": dict(fp),
         "pipeline": pipeline, "seq": seq, "as_of_bar": iso_utc(as_of), "valid_until": iso_utc(valid_until),
         "decision_timeframe": "M1", "status": "ok", "invalid_reason": None,
         "positions": positions, "pending": pending,

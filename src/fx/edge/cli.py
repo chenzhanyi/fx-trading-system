@@ -1,4 +1,4 @@
-"""fx edge run | shadow | status | hold | release | outbox follow --from N | outbox verify | pull --host ID"""
+"""fx edge run | shadow | status | drill-status | hold | release | outbox follow --from N | outbox verify | pull --host ID"""
 from __future__ import annotations
 
 import json
@@ -19,6 +19,11 @@ def add_args(p):
     x.set_defaults(func=cmd_shadow)
     x = sub.add_parser("status", help="打印執行器狀態檔（JSON）")
     x.set_defaults(func=cmd_status)
+    x = sub.add_parser("drill-status", help="E4 驗收演練的唯讀觀測（JSON 一行；總台經 SSH 跑）")
+    x.add_argument("--pipeline", action="append", required=True, help="演練管道（drill- 開頭，可重複）")
+    x.add_argument("--after-id", type=int, default=0, help="只列網關帳本 id 大於它的演練事件")
+    x.add_argument("--replay", action="store_true", help="另用帳本重算全部風控決定（唯讀）")
+    x.set_defaults(func=cmd_drill_status)
     x = sub.add_parser("hold", help="建立 run/hold：執行器退出（碼 4）且被擋住不能再啟動（冪等）")
     x.set_defaults(func=cmd_hold)
     x = sub.add_parser("release", help="刪除 run/hold（冪等）")
@@ -96,6 +101,13 @@ def cmd_status(args):
         print(ecfg.status_file.read_text(encoding="utf-8"))
     except OSError:
         sys.exit(f"沒有狀態檔 {ecfg.status_file}（執行器沒在跑過？）")
+
+
+def cmd_drill_status(args):
+    from .drill_status import main
+    from .settings import load
+    ecfg, _ = load()
+    _fail(main(ecfg.root, args.pipeline, after_id=max(0, args.after_id), replay=args.replay))
 
 
 def cmd_follow(args):

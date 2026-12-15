@@ -15,6 +15,8 @@
 - ``package_sha256(manifest | bytes) -> str``；
 - ``sign_manifest(secret, manifest) -> sig``／``verify_signed(public, manifest_bytes, sig) -> manifest``；
 - ``build_control``／``validate_control``／``sign_control``／``verify_control``：退回控制單；
+- ``build_arm_control``（真倉開啟／撤銷）、``build_drill_control``（E4 驗收演練目標，只許 drill- 演練條目）；
+- ``is_drill(pipeline)``：演練條目（drill- 管道；沒有影子帳本，工作站核驗不比對帳本 config）；
 - ``check_against_local(manifest, ...) -> list[str]``：工作站核驗（空列表 = 通過）；
 - ``plan_transition(old, new, *, strict=True) -> dict``：兩版之間的保留／新增／移除／退役差異；
 - ``validate_entry_state`` / ``entry_state``：交給 ``package_gate.gate_book`` 的每條狀態。
@@ -40,6 +42,15 @@ SIZINGS = ("risk", "fixed")
 APPROVAL_KINDS = ("review", "special")
 CONTROL_ACTIONS = ("rollback",)
 ARM_ACTIONS = ("arm_real", "disarm_real")   # E4 真倉閘門：開啟／撤銷某個真倉帳號的送單（簽名控制單，帶帳號）
+# E4 驗收演練（§13.3 P5 重跑）：管道代號以 drill- 開頭的條目是「演練條目」——沒有影子帳本，目標單只來自
+# 總台簽名的 drill_book 控制單（包管理器照包內 strategy_id 組成目標單寫進 live_targets，網關照常按包的路由與
+# 風控送單）。演練條目必須：代號 drill_…、mode exec、sizing fixed、base_lots 與 max_lots ≤ DRILL_MAX_LOTS、特批理由。
+DRILL_PREFIX = "drill-"
+DRILL_ACTIONS = ("drill_book",)
+DRILL_MAX_LOTS = 0.02
+DRILL_MAX_LEGS = 4
+DRILL_VALID_S = (60, 7200)
+DRILL_CODE_RE = re.compile(r"drill_[a-z0-9_]{1,42}")
 LOGIN_MAX = 2 ** 31 - 1
 TIMEFRAMES = ("M1", "M5", "M15", "H1", "H4", "D1")   # 有 K 線邊界規則（fx.data.resample + M1）的周期
 ELIGIBILITY_KEYS = ("frozen", "passed", "shadow", "symbol")   # 資格四條（與掛載頁同一套）
@@ -54,6 +65,8 @@ ENTRY_KEYS = frozenset({"strategy_id", "strategy", "version", "pipeline", "code_
 RETIRING_KEYS = frozenset({"strategy_id", "pipeline", "magic", "since_version"})
 CONTROL_KEYS = frozenset({"schema", "v", "workstation", "action", "from", "to", "issued_at"})
 ARM_CONTROL_KEYS = frozenset({"schema", "v", "workstation", "action", "login", "issued_at"})
+DRILL_CONTROL_KEYS = frozenset({"schema", "v", "workstation", "action", "pipeline", "issued_at", "valid_s",
+                                "positions", "pending"})
 # 工作站核驗：條目與管道帳本 config 必須逐項一致的欄位（條目鍵 → config 鍵）。
 CONFIG_MATCH = (("strategy", "strategy"), ("version", "version"), ("code_sha256", "code_sha256"),
                 ("sheet_sha256", "sheet_sha256"), ("symbol", "symbol"), ("timeframe", "timeframe"))
@@ -130,6 +143,11 @@ def parse_utc(value) -> datetime | None:
     if t.tzinfo is None or t.utcoffset() != timedelta(0):
         return None
     return t
+
+
+def is_drill(pipeline) -> bool:
+    """演練條目（管道代號以 drill- 開頭）：沒有影子帳本，目標單只來自簽名的 drill_book 控制單。"""
+    return isinstance(pipeline, str) and pipeline.startswith(DRILL_PREFIX)
 
 
 def _is_int(v, lo=None, hi=None) -> bool:
@@ -236,6 +254,18 @@ def _check_entry(e, where, problems) -> bool:
         ok = False
     if e["special"] is not None and not _text(e["special"]):
         bad(f"special 必須是非空字串（≤{TEXT_MAX} 字）或 null")
+    if is_drill(e["pipeline"]):
+        if not isinstance(e["strategy"], str) or not DRILL_CODE_RE.fullmatch(e["strategy"]):
+            bad("演練條目（drill- 管道）的 strategy 必須是 drill_ 開頭的代號")
+        if e["mode"] != "exec" or e["sizing"] != "fixed":
+            bad("演練條目只許 mode exec、sizing fixed")
+        if not _in_range(e["base_lots"], 0, DRILL_MAX_LOTS) or e["max_lots"] is None \
+                or not _in_range(e["max_lots"], 0, DRILL_MAX_LOTS):
+            bad(f"演練條目的 base_lots 與 max_lots 必須在 (0, {DRILL_MAX_LOTS}]")
+        if not _text(e["special"]):
+            bad("演練條目必須特批並寫理由（special）")
+    elif isinstance(e["strategy"], str) and e["strategy"].startswith("drill_"):
+        bad("drill_ 開頭的代號只許用在演練條目（drill- 管道）")
     return ok
 
 
@@ -387,6 +417,8 @@ def validate_control(obj) -> dict:
     problems: list[str] = []
     if isinstance(obj, dict) and obj.get("action") in ARM_ACTIONS:
         return _validate_arm(obj)
+    if isinstance(obj, dict) and obj.get("action") in DRILL_ACTIONS:
+        return _validate_drill(obj)
     if not _keys(obj, CONTROL_KEYS, "控制單", problems):
         raise PackageError(problems)
     if obj["schema"] != CONTROL_SCHEMA or not _is_int(obj["v"]) or obj["v"] != VERSION:
@@ -422,6 +454,50 @@ def _validate_arm(obj) -> dict:
     if problems:
         raise PackageError(problems)
     return obj
+
+
+def _validate_drill(obj) -> dict:
+    """演練目標控制單：pipeline 必須是 drill- 管道；positions／pending 是目標單的條目（逐條的細格式由工作站
+    組成目標單時按 fx.live.target_book 校驗），手數一律 null（按包內 base_lots 下單）；valid_s 是目標有效秒數。"""
+    problems: list[str] = []
+    if not _keys(obj, DRILL_CONTROL_KEYS, "演練控制單", problems):
+        raise PackageError(problems)
+    if obj["schema"] != CONTROL_SCHEMA or not _is_int(obj["v"]) or obj["v"] != VERSION:
+        problems.append(f"schema 必須是 {CONTROL_SCHEMA} v{VERSION}")
+    if not isinstance(obj["workstation"], str) or not WORKSTATION_RE.fullmatch(obj["workstation"]):
+        problems.append("workstation 不合法")
+    if not isinstance(obj["pipeline"], str) or not PIPELINE_RE.fullmatch(obj["pipeline"]) \
+            or not is_drill(obj["pipeline"]):
+        problems.append(f"pipeline 必須是 {DRILL_PREFIX} 開頭的演練管道")
+    if parse_utc(obj["issued_at"]) is None:
+        problems.append("issued_at 必須是 UTC ISO 時刻（+00:00）")
+    if not _is_int(obj["valid_s"], *DRILL_VALID_S):
+        problems.append(f"valid_s 必須是 {DRILL_VALID_S[0]}–{DRILL_VALID_S[1]} 的整數")
+    legs = []
+    for k in ("positions", "pending"):
+        if not isinstance(obj[k], list):
+            problems.append(f"{k} 必須是列表")
+        else:
+            legs += obj[k]
+    if len(legs) > DRILL_MAX_LEGS:
+        problems.append(f"演練目標最多 {DRILL_MAX_LEGS} 條（持倉＋掛單）")
+    for i, leg in enumerate(legs):
+        if not isinstance(leg, dict):
+            problems.append(f"第 {i + 1} 條不是物件")
+        elif leg.get("lots") is not None:
+            problems.append(f"第 {i + 1} 條的 lots 必須是 null（手數按包內 base_lots）")
+    if problems:
+        raise PackageError(problems)
+    return obj
+
+
+def build_drill_control(*, workstation: str, pipeline: str, positions: list, pending: list, valid_s: int = 3600,
+                        issued_at: str | None = None) -> dict:
+    """演練目標控制單（E4 驗收）。工作站只接受 issued_at 比該管道上一份更晚、且不太舊的（防重放）。"""
+    c = {"schema": CONTROL_SCHEMA, "v": VERSION, "workstation": workstation, "action": DRILL_ACTIONS[0],
+         "pipeline": pipeline, "issued_at": issued_at or utc_now_iso(), "valid_s": valid_s,
+         "positions": list(positions), "pending": list(pending)}
+    return validate_control(c)
 
 
 def build_arm_control(*, workstation: str, login: int, arm: bool, issued_at: str | None = None) -> dict:
@@ -550,6 +626,8 @@ def check_against_local(manifest, *, local_deps_sha256: str, active_version: int
     configs = pipeline_configs if isinstance(pipeline_configs, dict) else {}
     for i, e in enumerate(manifest["entries"]):
         p = e["pipeline"]
+        if is_drill(p):
+            continue                                            # 演練條目沒有影子帳本（目標單只來自簽名控制單）
         cfg = configs.get(p)
         if not isinstance(cfg, dict):
             reasons.append(f"entries[{i}] 的管道 {p} 在本機不存在")
@@ -564,6 +642,8 @@ def check_against_local(manifest, *, local_deps_sha256: str, active_version: int
             reasons.append(f"entries[{i}] 管道 {p} 的帳本引擎指紋與包不同")
     for i, r in enumerate(manifest["retiring"]):
         p = r["pipeline"]
+        if is_drill(p):
+            continue
         cfg = configs.get(p)
         if not isinstance(cfg, dict):
             reasons.append(f"retiring[{i}] 的管道 {p} 在本機不存在")

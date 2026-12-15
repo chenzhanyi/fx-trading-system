@@ -765,6 +765,104 @@ class Desk:
             out["pushed"] = True
         return out
 
+    # E4 驗收演練（§13.3；scripts/p5_edge_acceptance.py）
+    def drill_package(self, drill_entries: list[dict], *, note: str, push: bool = True) -> dict:
+        """以目前應生效的版本為底，**只換 drill- 演練條目**：非演練條目、風控數值、引擎指紋原樣沿用上一版；
+        上一版的演練條目不在 drill_entries 裡 ⟹ 進退役（工作站會自動補空目標清倉）。特批（note）簽名後推送。"""
+        note = note.strip() if isinstance(note, str) else ""
+        if not note or len(note) > pk.TEXT_MAX:
+            raise PackageCmdError("演練包必須寫特批理由", 400)
+        bad = [e.get("pipeline") for e in drill_entries if not pk.is_drill(e.get("pipeline"))]
+        if bad:
+            raise PackageCmdError(f"只許演練條目（{pk.DRILL_PREFIX} 管道）：{bad}", 400)
+        secret = load_secret(self.ctx.key_file)
+        _, routing_magics, probe, _ = self.routing()
+        with _locked(self.dir):
+            prev = self.expected_active()
+            if prev < 1:
+                raise PackageCmdError("這個工作站還沒有生效中的策略包，演練包要以它為底", 409)
+            old = self.manifest(prev)
+            version = self.next_version()
+            new_pipes = {e["pipeline"] for e in drill_entries}
+            used = self.all_package_magics()
+            problems = []
+            for e in drill_entries:
+                owner = used.get(e["magic"])
+                if (owner is not None and owner[1] != e["pipeline"]) or e["magic"] in routing_magics:
+                    problems.append(f"演練管道 {e['pipeline']} 的 magic {e['magic']} 已被別的條目或路由登記表用過")
+            reported = self.reported().get("entries") or {}
+            retiring = []
+            for e in old["entries"]:
+                if pk.is_drill(e["pipeline"]) and e["pipeline"] not in new_pipes:
+                    retiring.append({"strategy_id": e["strategy_id"], "pipeline": e["pipeline"], "magic": e["magic"],
+                                     "since_version": version})
+            for r in old["retiring"]:
+                done = (reported.get(r["pipeline"]) or {}).get("status") == "retired"
+                if r["pipeline"] not in new_pipes and not done:
+                    retiring.append(dict(r))
+            entries = [e for e in old["entries"] if not pk.is_drill(e["pipeline"])] + [dict(e) for e in drill_entries]
+            approval = {"kind": "special", "by": "user", "at": self.ctx.clock(), "note": note}
+            if problems:
+                raise PackageCmdError(problems)
+            try:
+                manifest = pk.build_manifest(
+                    workstation=self.ws, account=old["account"], version=version, prev_version=prev,
+                    engine_deps_sha256=old["engine_deps_sha256"], approval=approval, risk=old["risk"],
+                    entries=sorted(entries, key=lambda e: e["pipeline"]),
+                    retiring=sorted(retiring, key=lambda r: r["pipeline"]), created_at=self.ctx.clock(),
+                    reserved_magics=probe)
+                pk.plan_transition(old, manifest, strict=True)
+                data = pk.encode_manifest(manifest)
+                sig = pk.sign_manifest(secret, manifest)
+                pk.verify_signed(ed25519.public_key(secret), data, sig, reserved_magics=probe)
+            except pk.PackageError as exc:
+                raise PackageCmdError(exc.reasons) from None
+            try:
+                _write_exclusive(self.dir / f"pkg-{version}.json", data)
+                _write_exclusive(self.dir / f"pkg-{version}.sig", sig)
+            except FileExistsError:
+                raise PackageCmdError(f"v{version} 已存在（同時有另一次核准？）請重試", 409) from None
+            sha = pk.package_sha256(data)
+            _append_jsonl(self.dir / "approvals.jsonl", {
+                "at": approval["at"], "by": "user", "kind": "special", "note": note, "version": version,
+                "package_sha256": sha, "draft": None, "drill": sorted(new_pipes), "workstation": self.ws})
+        out = {"workstation": self.ws, "version": version, "prev_version": prev, "package_sha256": sha,
+               "drill": sorted(new_pipes), "retiring": [r["pipeline"] for r in manifest["retiring"]], "pushed": False}
+        if push:
+            out["push"] = self.push(version)
+            out["pushed"] = True
+        return out
+
+    def drill_book(self, pipeline: str, positions: list, pending: list, *, valid_s: int = 3600,
+                   push: bool = True) -> dict:
+        """簽發一份演練目標控制單（只給 drill- 演練條目）並推送；工作站照包內條目組成目標單。"""
+        secret = load_secret(self.ctx.key_file)
+        with _locked(self.dir):
+            try:
+                control = pk.build_drill_control(workstation=self.ws, pipeline=pipeline, positions=positions,
+                                                 pending=pending, valid_s=valid_s, issued_at=self.ctx.clock())
+                data = pk.encode_control(control)
+                sig = pk.sign_control(secret, control)
+                pk.verify_control(ed25519.public_key(secret), data, sig)
+            except pk.PackageError as exc:
+                raise PackageCmdError(exc.reasons) from None
+            name = f"ctl-{_stamp()}-{secrets.token_hex(2)}-{pipeline}"
+            try:
+                _write_exclusive(self.dir / f"{name}.json", data)
+                _write_exclusive(self.dir / f"{name}.sig", sig)
+            except FileExistsError:
+                raise PackageCmdError("控制單檔名撞了，請重試", 409) from None
+        out = {"workstation": self.ws, "name": name, "pipeline": pipeline, "issued_at": control["issued_at"],
+               "positions": len(positions), "pending": len(pending), "pushed": False}
+        if push:
+            self._upload(self._remote(), [(self.dir / f"{name}.json", f"{INBOX_REMOTE}/{name}.json"),
+                                          (self.dir / f"{name}.sig", f"{INBOX_REMOTE}/{name}.sig")],
+                         f"{INBOX_REMOTE}/{name}.ready")
+            _append_jsonl(self.dir / "pushes.jsonl", {"at": self.ctx.clock(), "kind": "drill_book", "name": name,
+                                                       "pipeline": pipeline, "workstation": self.ws})
+            out["pushed"] = True
+        return out
+
     # 狀態
     def status(self, *, events: int = 20) -> dict:
         st = self.reported()
