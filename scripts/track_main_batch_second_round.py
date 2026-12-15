@@ -310,47 +310,43 @@ def track_report(path, *, ledger_path, audit_path, settings, blocked_reason=None
                 if field in previous_row:
                     row[field] = previous_row[field]
         else:
-            shadow = _shadow_registration(candidate, pipelines, min_shadow_months, checked_at)
-            row["shadow_registration"] = shadow
-            if shadow["state"] != "shadow_mature_for_full_qualification":
-                row.update(state=shadow["state"], retry_allowed=True)
-            else:
-                previous = previous_row
-                previous_checked = previous.get("last_qualification_at")
-                if previous_checked and (_parse_time(checked_at) - _parse_time(previous_checked)).total_seconds() < qualification_refresh_seconds:
-                    previous_qualification = previous.get("qualification")
-                    previous_state = previous.get("state", "waiting_qualification_refresh")
-                    row.update(state=previous_state, last_qualification_at=previous_checked,
-                               qualification=previous_qualification,
-                               qualification_error=previous.get("qualification_error"), retry_allowed=True)
-                    if (run_cli is not None and previous_qualification and
-                            previous_state.startswith("deferred_")):
-                        reason = before_run() if before_run else None
-                        if reason:
-                            row["state"] = reason
-                        else:
-                            def persist_progress():
-                                partial = {**(report.get("second_round_tracking") or {}), **updated, key: row}
-                                _update_report(path, report, partial)
-                            _invoke_native(candidate, row, run_cli, ledger_path, audit_path, persist_progress)
-                else:
-                    try:
-                        qualification = qualification_fn(candidate, settings, ledger_path)
-                    except Exception as exc:
-                        row.update(state="not_yet_qualified", qualification_error=str(exc)[:1000],
-                                   last_qualification_at=checked_at or now(), retry_allowed=True)
+            # 2026-12-16 裁定：第二輪在影子之前，不再等影子成熟才判資格（影子資格改為掛載前的條件）。
+            previous = previous_row
+            previous_checked = previous.get("last_qualification_at")
+            if previous_checked and (_parse_time(checked_at) - _parse_time(previous_checked)).total_seconds() < qualification_refresh_seconds:
+                previous_qualification = previous.get("qualification")
+                previous_state = previous.get("state", "waiting_qualification_refresh")
+                row.update(state=previous_state, last_qualification_at=previous_checked,
+                           qualification=previous_qualification,
+                           qualification_error=previous.get("qualification_error"), retry_allowed=True)
+                if (run_cli is not None and previous_qualification and
+                        previous_state.startswith("deferred_")):
+                    reason = before_run() if before_run else None
+                    if reason:
+                        row["state"] = reason
                     else:
-                        row["qualification"] = qualification
-                        row["last_qualification_at"] = checked_at or now()
-                        if run_cli is None:
-                            row.update(state="eligible_waiting_native_entry", retry_allowed=True)
-                        elif before_run and (reason := before_run()):
-                            row.update(state=reason, retry_allowed=True)
-                        else:
-                            def persist_progress():
-                                partial = {**(report.get("second_round_tracking") or {}), **updated, key: row}
-                                _update_report(path, report, partial)
-                            _invoke_native(candidate, row, run_cli, ledger_path, audit_path, persist_progress)
+                        def persist_progress():
+                            partial = {**(report.get("second_round_tracking") or {}), **updated, key: row}
+                            _update_report(path, report, partial)
+                        _invoke_native(candidate, row, run_cli, ledger_path, audit_path, persist_progress)
+            else:
+                try:
+                    qualification = qualification_fn(candidate, settings, ledger_path)
+                except Exception as exc:
+                    row.update(state="not_yet_qualified", qualification_error=str(exc)[:1000],
+                               last_qualification_at=checked_at or now(), retry_allowed=True)
+                else:
+                    row["qualification"] = qualification
+                    row["last_qualification_at"] = checked_at or now()
+                    if run_cli is None:
+                        row.update(state="eligible_waiting_native_entry", retry_allowed=True)
+                    elif before_run and (reason := before_run()):
+                        row.update(state=reason, retry_allowed=True)
+                    else:
+                        def persist_progress():
+                            partial = {**(report.get("second_round_tracking") or {}), **updated, key: row}
+                            _update_report(path, report, partial)
+                        _invoke_native(candidate, row, run_cli, ledger_path, audit_path, persist_progress)
         updated[key] = row
     _update_report(path, report, updated)
     return updated

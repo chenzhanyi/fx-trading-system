@@ -574,3 +574,133 @@ def test_tracker_treats_a_released_reservation_as_retriable():
     events.append({"event": "reserved"})
     assert tracker._audit_state(events, {"holdout_reservation": {"status": "reserved"}})[0] == \
         "reserved_no_terminal_audit"
+
+
+# ── 2026-12-16：第二輪在影子之前；結論由 v2_holdout_status 讀出 ─────────────────
+def test_completed_second_round_is_read_back_as_passed_and_failed_as_not(tmp_path):
+    """寫入端（_execute_family）與讀取端（second_round_verdict）同一份帳本＋審計：通過 ⟹ 掛載資格的 holdout 鍵。"""
+    from fx.screen.v2_holdout_status import second_round_verdict
+    ledger_path, audit_path = tmp_path / "family.sqlite3", tmp_path / "audit.jsonl"
+    settings = {"screen_v2": {"family_ledger": str(ledger_path), "second_round_audit": str(audit_path)}}
+    db = _registered(ledger_path)
+    qualification = {"symbol": "EURUSD", "family_id": "alpha", "version_id": "alpha_i01:v1",
+                     "strategy_code": "alpha_i01", "strategy_version": 1,
+                     "first_round_floor_pips": 0.1, "shadow": None}      # 沒有影子也能進第二輪
+    assert second_round_verdict("alpha_i01", 1, settings=settings)["state"] == "none"
+
+    def provider(q, reservation, **kwargs):
+        db.consume_holdout(reservation.reservation_id, symbol="EURUSD", family_id="alpha",
+                           version_id="alpha_i01:v1", strategy_code="alpha_i01")
+        return {"n_trades": 30, "expectancy_pips": 0.2, "cost_usd": {"total": 1.0}}
+
+    _execute_family("alpha", "EURUSD", settings={}, rules=_rules(True), ledger=db, ledger_path=ledger_path,
+                    audit_path=audit_path, qualification_provider=lambda *a, **k: qualification,
+                    holdout_provider=provider, now=datetime(2026, 11, 19, tzinfo=timezone.utc))
+    v = second_round_verdict("alpha_i01", 1, settings=settings)
+    assert v["passed"] and v["n_trades"] == 30
+
+    other_ledger, other_audit = tmp_path / "f2.sqlite3", tmp_path / "a2.jsonl"
+    db2 = _registered(other_ledger)
+
+    def losing(q, reservation, **kwargs):
+        db2.consume_holdout(reservation.reservation_id, symbol="EURUSD", family_id="alpha",
+                            version_id="alpha_i01:v1", strategy_code="alpha_i01")
+        return {"n_trades": 30, "expectancy_pips": -0.2}
+
+    with pytest.raises(Exception):
+        _execute_family("alpha", "EURUSD", settings={}, rules=_rules(True), ledger=db2, ledger_path=other_ledger,
+                        audit_path=other_audit, qualification_provider=lambda *a, **k: qualification,
+                        holdout_provider=losing, now=datetime(2026, 11, 19, tzinfo=timezone.utc))
+    v = second_round_verdict("alpha_i01", 1, settings={"screen_v2": {"family_ledger": str(other_ledger),
+                                                                      "second_round_audit": str(other_audit)}})
+    assert not v["passed"] and v["state"] == "failed"
+
+
+def test_production_qualification_no_longer_reads_shadow_ledgers(tmp_path, monkeypatch):
+    """第二輪資格只看凍結的首輪記錄與家族帳本：影子帳本一條都不讀。"""
+    from fx.screen import legacy_review, v2_correlation
+    from fx.screen import v2_second_round as sr
+    from fx.shadow import runner
+
+    rules = _rules(True)
+    db = LineageLedger(tmp_path / "family.sqlite3")
+    db.register_family("EURUSD", "alpha", "B", SOURCE, version_evidence=EVIDENCE, strategy_code="alpha_i01",
+                       version_id="alpha_i01:v1", freeze_fingerprints=FINGERPRINTS)
+    db.reserve_first_round("EURUSD", "alpha", "alpha_i01:v1", "screen-request", FINGERPRINTS, rules)
+    current = {"version": 1, "sheet_sha256": H1, "code_sha256": H2, "deps": {"combined": "d" * 64}}
+    record = {"passed": True, "first_round_passed": True, "ruleset_id": rules.ruleset_id,
+              "rules_hash": rules.config_sha256, "version": 1, "sheet_sha256": H1, "code_sha256": H2,
+              "lineage": {"family_id": "alpha"}, "symbol": "EURUSD", "screened_at": "2026-11-01T00:00:00Z",
+              "round1": {"iid_lower_bound": 0.3, "moving_block_lower_bound": 0.2, "lower_bound": 0.2}}
+    monkeypatch.setattr(sr, "read_freeze", lambda d: {"current": current})
+    monkeypatch.setattr(sr, "freeze_status", lambda d: {"status": "frozen", "deps_changed": []})
+    monkeypatch.setattr(sr, "_safe_json", lambda p: record)
+    monkeypatch.setattr(legacy_review, "screen_metadata", lambda d, c: {"family_id": "alpha"})
+    monkeypatch.setattr(v2_correlation, "is_current_candidate", lambda *a, **k: (True, "ok"))
+
+    def no_shadow(*a, **k):
+        raise AssertionError("第二輪不該讀影子帳本")
+    monkeypatch.setattr(runner, "journals", no_shadow)
+    monkeypatch.setattr(runner, "journal_root", no_shadow)
+    q = sr._production_qualification("EURUSD", "alpha", ledger=db, settings={}, rules=rules,
+                                     now=datetime(2026, 11, 19, tzinfo=timezone.utc))
+    assert q["strategy_code"] == "alpha_i01" and q["shadow"] is None and q["first_round_floor_pips"] == 0.2
+
+
+def _shadow_env(monkeypatch, trades, *, start="2026-08-01T00:00:00Z", as_of="2026-11-18T00:00:00Z",
+                reconcile=True, pnl=5.0):
+    from fx.screen import v2_second_round as sr
+    from fx.shadow import runner
+    current = {"version": 1, "sheet_sha256": H1, "code_sha256": H2, "deps": {"combined": "d" * 64}}
+    cfg = {"strategy": "alpha_i01", "version": 1, "symbol": "EURUSD", "sheet_sha256": H1, "code_sha256": H2,
+           "deps_sha256": "d" * 64, "start": start, "source": "demo"}
+    snap = {"config": cfg, "status": {"as_of": as_of},
+            "trades": [{"entry_time": f"2026-09-{i + 1:02d}T00:00:00Z", "exit_time": f"2026-09-{i + 1:02d}T05:00:00Z",
+                        "pnl_usd": pnl} for i in range(trades)]}
+    journal = SimpleNamespace(directory=Path("pipe-alpha"), read_snapshot=lambda **k: snap)
+    monkeypatch.setattr(runner, "journals", lambda root: [journal])
+    monkeypatch.setattr(runner, "journal_root", lambda settings: Path("unused"))
+    reconciled = []
+    monkeypatch.setattr(sr, "_reconcile_snapshot", lambda j, s, c: reconciled.append(1) or {
+        "passed": reconcile, "checks": {"trades": reconcile}, "snapshot_sha256": "e" * 64})
+    record = {"screened_at": "2026-07-01T00:00:00Z",
+              "round1": {"expectancy_lots": 0.1, "symbol_spec": {"pip_size": 0.0001, "contract_size": 100000}}}
+    return sr, current, record, reconciled
+
+
+@pytest.mark.parametrize("kw, ok", [
+    ({"trades": 20}, True),
+    ({"trades": 19}, False),                                             # 筆數不足
+    ({"trades": 25, "start": "2026-09-01T00:00:00Z"}, False),             # 加入未滿 3 個月
+    ({"trades": 25, "reconcile": False}, False),                          # 對帳不過
+    ({"trades": 25, "pnl": 0.5}, False),                                  # 期望值低於首輪下界
+    ({"trades": 25, "start": "2026-06-01T00:00:00Z"}, False),             # 加入早於首輪篩選（歷史，不算）
+])
+def test_shadow_qualification_thresholds_match_the_second_round_config(monkeypatch, kw, ok):
+    sr, current, record, reconciled = _shadow_env(monkeypatch, **kw)
+    cfg = v2_rules.load_rules().config
+    assert cfg["second_round"]["shadow"]["minimum_calendar_months"] == 3
+    assert cfg["second_round"]["shadow"]["minimum_closed_trades"] == 20
+    proof = sr._shadow_proof("alpha_i01", 1, "EURUSD", current, record, 1.0, settings={}, rules_config=cfg,
+                             now=datetime(2026, 11, 19, tzinfo=timezone.utc))
+    assert (proof is not None) is ok
+    if ok:
+        assert proof["shadow_pipeline"] == "pipe-alpha" and proof["shadow_closed_trades"] == 20
+    if kw.get("trades", 0) < 20 or "start" in kw or "pnl" in kw:
+        assert reconciled == []                                           # 便宜的條件先擋，不做重放對帳
+
+
+def test_shadow_qualification_wrapper_needs_a_current_two_round_record(monkeypatch):
+    sr, current, record, _ = _shadow_env(monkeypatch, trades=20)
+    full = {**record, "ruleset_id": "two_round_v2", "passed": True, "first_round_passed": True, "version": 1,
+            "sheet_sha256": H1, "code_sha256": H2, "symbol": "EURUSD",
+            "round1": {**record["round1"], "iid_lower_bound": 1.0, "moving_block_lower_bound": 1.0, "lower_bound": 1.0}}
+    monkeypatch.setattr(sr, "read_freeze", lambda d: {"current": current})
+    monkeypatch.setattr(sr, "freeze_status", lambda d: {"status": "frozen", "deps_changed": []})
+    now = datetime(2026, 11, 19, tzinfo=timezone.utc)
+    monkeypatch.setattr(sr, "_safe_json", lambda p: full)
+    out = sr.shadow_qualification("alpha_i01", settings={}, now=now)
+    assert out["passed"] and out["proof"]["version"] == 1
+    for bad in ({"ruleset_id": "legacy_five_gate_v1"}, {"first_round_passed": False}, {"version": 2}):
+        monkeypatch.setattr(sr, "_safe_json", lambda p, b=bad: {**full, **b})
+        assert not sr.shadow_qualification("alpha_i01", settings={}, now=now)["passed"]

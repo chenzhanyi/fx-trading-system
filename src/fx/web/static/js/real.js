@@ -6,8 +6,9 @@
   const STATE = { active: ["已掛載", "ok"], paused: ["已暫停", "warn"] };
   const ACTION = { mount: "掛載", pause: "暫停", resume: "恢復", unmount: "卸下" };
   const NOTICE = "目前只登記掛載關係，不會對真倉送出任何指令；正式送單要另行開通。";
-  const RULES = ["已凍結，且凍結後規則單、實現和系統代碼都沒改", "當前版本通過篩選（舊制通過且已保留舊判也算）",
-    "當前版本已在影子運行", "品種可在真倉交易"];
+  const RULES = ["已凍結，且凍結後規則單、實現和系統代碼都沒改", "當前版本通過首輪篩選（舊制通過且已保留舊判也算）",
+    "當前版本通過第二輪保留段驗證", "當前版本的影子達到上線資格（跑滿最低月數與平倉筆數、對帳全過、期望值不低於首輪下界）",
+    "品種可在真倉交易"];
   const ACCOUNT_KEY = "fx.real.account";
 
   function accountLabel(a) {

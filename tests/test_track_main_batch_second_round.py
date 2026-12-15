@@ -3,6 +3,8 @@ import json
 import pathlib
 import sqlite3
 
+import pytest
+
 
 SCRIPT = pathlib.Path(__file__).parents[1] / "scripts" / "track_main_batch_second_round.py"
 spec = importlib.util.spec_from_file_location("track_main_batch_second_round", SCRIPT)
@@ -142,18 +144,19 @@ def test_manual_or_development_pause_wins_after_read_only_qualification(tmp_path
     assert calls == []
 
 
-def test_young_pipeline_does_not_run_full_replay_qualification(tmp_path):
+@pytest.mark.parametrize("pipelines", [None, [], "young"])
+def test_second_round_no_longer_waits_for_shadow(tmp_path, pipelines):
+    """2026-12-16：第二輪在影子之前——沒有影子、影子未滿月數都直接判第二輪資格。"""
     db_path, report_path, audit_path = _fixture(tmp_path)
     calls = []
     result = tracker.track_report(report_path, ledger_path=db_path, audit_path=audit_path,
-        settings={}, qualification_fn=lambda *_a: calls.append("full-replay"),
-        run_cli=lambda *_a: calls.append("cli"),
-        pipelines=_mature_pipeline(start="2026-10-01T00:00:00Z"),
+        settings={}, qualification_fn=lambda *_a: calls.append("qualify") or {"qualified": True},
+        run_cli=None,
+        pipelines=_mature_pipeline(start="2026-10-01T00:00:00Z") if pipelines == "young" else pipelines,
         checked_at="2026-11-20T00:00:00Z")
     row = result["idea:I01"]
-    assert row["state"] == "waiting_shadow_minimum_months"
-    assert row["shadow_registration"]["pipeline_id"] == "pipe-1"
-    assert calls == []
+    assert calls == ["qualify"] and row["state"] == "eligible_waiting_native_entry"
+    assert "shadow_registration" not in row
 
 
 def test_unchanged_shadow_asof_throttles_repeated_qualification(tmp_path):

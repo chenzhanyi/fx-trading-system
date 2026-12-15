@@ -1,10 +1,21 @@
 """真倉頁的後端：列真倉帳戶（真倉工作站上的 MT4 行情來源）、已掛載策略、可掛載策略，並處理掛載／暫停／恢復／卸下。
 
-資格規則（掛載與恢復時都在後端重判，頁面上的按鈕狀態只是提示）：
+資格規則（掛載與恢復時都在後端重判，頁面上的按鈕狀態只是提示；打包草稿用同一套）：
 1. 已凍結、凍結後規則單／實現／系統代碼都沒改；
-2. 當前凍結版本已通過篩選（策略庫「首輪合格／五道門全過」；或舊制通過且已裁定保留舊判）；
-3. 當前凍結版本已有影子運行管道；
-4. 品種在真倉可交易的品種表裡（config/live_routing.yaml 的 symbol_map，只讀）。
+2. 當前凍結版本已通過首輪篩選（策略庫「首輪合格／五道門全過」；或舊制通過且已裁定保留舊判）；
+3. 當前凍結版本已在它的家族裡通過第二輪保留段驗證（權威記錄見 fx.screen.v2_holdout_status）；
+4. 當前凍結版本的實時影子達到影子資格（config/screen_v2.yaml second_round.shadow：加入滿 3 個月、
+   20 筆平倉、重放對帳全過、期望值不低於首輪較嚴下界；判定見 fx.screen.v2_second_round.shadow_qualification）
+   ——不是「有影子在跑」就算；
+5. 品種在真倉可交易的品種表裡（config/live_routing.yaml 的 symbol_map，只讀）。
+
+生命週期是一條直線（2026-12-16 裁定）：首輪篩選 → 相關性去重 → 第二輪保留段驗證 → 影子運行（第二輪通過才
+加入）→ 掛載資格（本模組：第 3、4 條）→ 策略包核准與簽名 → 工作站執行。第 2 條在兩輪制下只代表首輪合格，
+所以必須有第 3 條。
+
+舊制通過（五道門、已篩 16 份「維持原判」）：按 11-18 裁定，維持原判只保留它的篩選結論（第 2 條照算），
+新規則不回頭重判它；但舊制從未讀過保留段、也進不了第二輪（第二輪只收兩輪制首輪合格的記錄），
+也沒有首輪較嚴下界可判影子資格，所以第 3、4 條不通過——要上真倉須升版本走兩輪制，或在打包時特批並寫理由。
 
 帳戶只收「真倉」：行情來源回報的券商服務器名帶 Real、不帶 Demo。
 這裡只登記掛載，不引用下單網關，不改路由登記表，不會對真倉送任何指令。
@@ -70,8 +81,35 @@ def shadow_pipelines() -> list[dict]:
     return out
 
 
-def judge(row: dict, pipelines: list[dict], tradable: set[str]) -> dict:
-    """純函式：策略庫的一行 + 影子管道 + 可交易品種 ⟹ 資格與逐條檢查。"""
+def second_round(code, version) -> dict:
+    """預設的第二輪結論來源（只讀家族帳本與第二輪審計記錄）。"""
+    from ..screen.v2_holdout_status import second_round_verdict
+    return second_round_verdict(code, version)
+
+
+def shadow_ready(code, version) -> dict:
+    """預設的影子資格來源（只讀策略庫與影子帳本；門檻讀 second_round.shadow）。"""
+    from ..screen.v2_second_round import shadow_qualification
+    out = shadow_qualification(code)
+    proof = out.get("proof") or {}
+    if out.get("passed") and proof.get("version") != version:
+        return {"passed": False, "detail": f"影子資格是 v{proof.get('version')} 的，不是 v{version}"}
+    return out
+
+
+def _call(fn, code, version, what):
+    try:
+        out = fn(code, version)
+    except Exception as exc:                               # noqa: BLE001 — 讀不出來就算不通過
+        return {"passed": False, "detail": f"{what}讀不出來：{type(exc).__name__}"}
+    return out if isinstance(out, dict) else {"passed": False, "detail": f"{what}結果格式不對"}
+
+
+def judge(row: dict, pipelines: list[dict], tradable: set[str], *, holdout_fn=None, shadow_fn=None) -> dict:
+    """策略庫的一行 + 影子管道 + 可交易品種 + 第二輪結論 + 影子資格 ⟹ 資格與逐條檢查。
+
+    holdout_fn / shadow_fn(code, version) -> {"passed", "detail", ...}；省略 ⟹ 讀正式記錄
+    （second_round／shadow_ready）。checks 的順序就是生命週期直線上的順序。"""
     code = row.get("code")
     fz = row.get("freeze") or {}
     version = fz.get("version")
@@ -85,14 +123,33 @@ def judge(row: dict, pipelines: list[dict], tradable: set[str]) -> dict:
     shadows = [p["id"] for p in pipelines
                if p.get("strategy") == code and version is not None and p.get("version") == version]
     symbol = row.get("symbol")
+    r2 = _call(holdout_fn or second_round, code, version, "第二輪記錄") if frozen_ok else None
+    holdout_ok = bool(r2 and r2.get("passed") is True)
+    if r2 is None:
+        holdout_detail = "未凍結或凍結後有改動，沒有可驗證的版本"
+    elif holdout_ok:
+        holdout_detail = r2.get("detail") or "第二輪保留段驗證通過"
+    elif legacy_ok:
+        holdout_detail = "舊制通過（維持原判），未經第二輪保留段驗證"
+    else:
+        holdout_detail = r2.get("detail") or "尚未通過第二輪保留段驗證"
+    if not shadows:
+        sq, shadow_detail = None, "沒有當前版本的影子運行"
+    elif not frozen_ok:
+        sq, shadow_detail = None, "未凍結或凍結後有改動，無法判影子資格"
+    else:
+        sq = _call(shadow_fn or shadow_ready, code, version, "影子資格")
+        shadow_detail = ("、".join(shadows) + "：" + (sq.get("detail") or ("影子資格達標" if sq.get("passed") is True
+                                                                       else "影子資格未達標")))
+    shadow_ok = bool(sq and sq.get("passed") is True)
     checks = [
         {"key": "frozen", "label": "已凍結且之後沒有改動", "ok": frozen_ok,
          "detail": f"凍結 v{version}" if frozen_ok else (fz.get("label") or "未凍結")},
-        {"key": "screen", "label": "當前版本通過篩選", "ok": passed_ok or legacy_ok,
+        {"key": "screen", "label": "當前版本通過首輪篩選", "ok": passed_ok or legacy_ok,
          "detail": "已通過" if passed_ok else "舊制通過、已保留舊判" if legacy_ok
          else (row.get("lifecycle_label") or "未通過")},
-        {"key": "shadow", "label": "當前版本已在影子運行", "ok": bool(shadows),
-         "detail": "、".join(shadows) if shadows else "沒有當前版本的影子運行"},
+        {"key": "holdout", "label": "當前版本通過第二輪保留段驗證", "ok": holdout_ok, "detail": holdout_detail},
+        {"key": "shadow", "label": "當前版本的影子達到上線資格", "ok": shadow_ok, "detail": shadow_detail},
         {"key": "symbol", "label": "品種可在真倉交易", "ok": bool(symbol) and symbol in tradable,
          "detail": symbol or "未知品種"},
     ]
@@ -104,9 +161,10 @@ def judge(row: dict, pipelines: list[dict], tradable: set[str]) -> dict:
 
 class LiveMounts:
     def __init__(self, console, store: MountStore, *, root: Path, pipelines_fn=shadow_pipelines,
-                 tradable_fn=None, workstations_fn=source_workstations):
+                 tradable_fn=None, workstations_fn=source_workstations, holdout_fn=None, shadow_fn=None):
         self.console = console
         self.store = store
+        self._judge_kw = {"holdout_fn": holdout_fn, "shadow_fn": shadow_fn}
         self.root = Path(root)
         self._pipelines = pipelines_fn
         self._tradable = tradable_fn or (lambda: tradable_symbols(self.root))
@@ -161,7 +219,7 @@ class LiveMounts:
     def eligibility(self, code: str, *, pipelines=None, tradable=None) -> dict:
         pipelines = self._pipelines() if pipelines is None else pipelines
         tradable = self._tradable() if tradable is None else tradable
-        out = judge(self._row(code), pipelines, tradable)
+        out = judge(self._row(code), pipelines, tradable, **self._judge_kw)
         out["mounted_on"] = [{"id": m["id"], "account": m["account"], "state": m["state"], "version": m["version"]}
                              for m in self.store.list() if m["strategy"] == code]
         return out
@@ -177,7 +235,7 @@ class LiveMounts:
         mounts = []
         for m in self.store.list(account):
             try:
-                now = judge(self._row(m["strategy"]), pipelines, tradable)
+                now = judge(self._row(m["strategy"]), pipelines, tradable, **self._judge_kw)
             except ApiError as e:
                 now = {"eligible": False, "reasons": [e.message], "version": None}
             drift = now.get("version") != m["version"]
@@ -188,7 +246,7 @@ class LiveMounts:
         candidates = []
         for code in sorted({p["strategy"] for p in pipelines if p.get("strategy")}):
             try:
-                j = judge(self._row(code), pipelines, tradable)
+                j = judge(self._row(code), pipelines, tradable, **self._judge_kw)
             except ApiError:
                 continue
             if j["eligible"]:
@@ -226,7 +284,7 @@ class LiveMounts:
                 return 200, {"mount": self.store.set_state(mount_id, "paused")}
             if action == "resume":
                 m = self.store.get(mount_id)
-                j = judge(self._row(m["strategy"]), self._pipelines(), self._tradable())
+                j = judge(self._row(m["strategy"]), self._pipelines(), self._tradable(), **self._judge_kw)
                 if j["version"] != m["version"]:
                     raise ApiError(409, f"策略已升到 v{j['version']}，請卸下後重新掛載")
                 if not j["eligible"]:

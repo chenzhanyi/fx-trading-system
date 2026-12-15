@@ -1190,8 +1190,10 @@ def screen_rules_view(path=None) -> dict:
                                        "期望值單側下界 > 0"]] if a.get("validation_gate") else []),
             ["A4 相關性去重", f"同品種同類日收益相關 > {(a.get('A4') or {}).get('threshold')} 視為重複"],
             ["B 類筆數至少", f"調參段 {bmin.get('tune_minimum')} 筆、驗證段 {bmin.get('validate_minimum')} 筆"],
-            ["第二輪", "保留段一次＋影子至少 "
+            ["第二輪", "保留段一次；通過後才加入影子"],
+            ["上線前影子", "加入後至少 "
                       f"{((cfg.get('second_round') or {}).get('shadow') or {}).get('minimum_calendar_months')} 個月、"
-                      f"{((cfg.get('second_round') or {}).get('shadow') or {}).get('minimum_closed_trades')} 筆平倉"],
+                      f"{((cfg.get('second_round') or {}).get('shadow') or {}).get('minimum_closed_trades')} 筆平倉、"
+                      "對帳全過、期望值不低於首輪下界"],
         ],
     }

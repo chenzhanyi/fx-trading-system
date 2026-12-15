@@ -83,7 +83,7 @@ class Env:
 
     def judge(self, code):
         flags = self.flags.get(code, {})
-        checks = [{"key": k, "ok": flags.get(k, True)} for k in ("frozen", "screen", "shadow", "symbol")]
+        checks = [{"key": k, "ok": flags.get(k, True)} for k in ("frozen", "screen", "holdout", "shadow", "symbol")]
         return {"strategy": code, "version": self.versions.get(code, 1), "checks": checks,
                 "reasons": [f"{c['key']} 不過" for c in checks if not c["ok"]], "symbol": "EURUSD"}
 
@@ -238,7 +238,8 @@ def test_approve_requires_special_reason_when_ineligible(env):
     env.flags["yt_alpha"] = {"screen": False}
     d = env.desk.draft(["p-eur"])
     assert not d["eligible_all"] and d["entries"][0]["eligibility"] == {"frozen": True, "passed": False,
-                                                                       "shadow": True, "symbol": True}
+                                                                       "shadow": True, "symbol": True,
+                                                                       "holdout": True}
     for special in (None, "   "):
         with pytest.raises(pc.PackageCmdError, match="特批理由"):
             env.desk.approve(d["id"], special=special)
@@ -254,6 +255,51 @@ def test_version_mismatch_between_pipeline_and_frozen_fails_eligibility(env):
     env.versions["yt_alpha"] = 2
     e = env.desk.draft(["p-eur"])["entries"][0]
     assert e["eligibility"]["frozen"] is False and e["eligibility"]["shadow"] is False
+    assert e["eligibility"]["holdout"] is False                   # 第二輪結論是凍結版本的，管道跑的是舊版
+
+
+def test_first_round_pass_without_second_round_needs_special(env):
+    """首輪合格但第二輪沒過：草稿寫五條、holdout 為 false；不寫特批理由不能核准。"""
+    env.pipe("p-eur", "yt_alpha")
+    env.flags["yt_alpha"] = {"holdout": False}
+    d = env.desk.draft(["p-eur"])
+    e = d["entries"][0]
+    assert set(e["eligibility"]) == set(pk.ELIGIBILITY_KEYS) and len(pk.ELIGIBILITY_KEYS) == 5
+    assert e["eligibility"]["holdout"] is False and e["eligibility"]["passed"] is True and not d["eligible_all"]
+    with pytest.raises(pc.PackageCmdError, match="特批理由"):
+        env.desk.approve(d["id"])
+    out = env.desk.approve(d["id"], special="第二輪未完成，演練特批")
+    m = env.desk.manifest(out["version"])
+    assert out["kind"] == "special" and m["entries"][0]["eligibility"]["holdout"] is False
+
+
+def test_second_round_pass_gives_review_with_five_keys(env):
+    env.pipe("p-eur", "yt_alpha")
+    d = env.desk.draft(["p-eur"])
+    assert d["eligible_all"] and d["entries"][0]["eligibility"] == {k: True for k in pk.ELIGIBILITY_KEYS}
+    out = env.desk.approve(d["id"])
+    assert out["kind"] == "review"
+    assert set(env.desk.manifest(out["version"])["entries"][0]["eligibility"]) == set(pk.ELIGIBILITY_KEYS)
+
+
+def test_new_draft_on_top_of_a_four_key_package(env):
+    """工作站上生效中的舊包（四條資格）照樣是新草稿的上一版：新草稿寫五條，交接照常成立。"""
+    env.pipe("p-eur", "yt_alpha")
+    d = env.desk.draft(["p-eur"])
+    v1 = env.desk.approve(d["id"])["version"]
+    path = env.desk.dir / f"pkg-{v1}.json"
+    old = json.loads(path.read_text(encoding="utf-8"))
+    for e in old["entries"]:
+        e["eligibility"] = {k: e["eligibility"][k] for k in pk.LEGACY_ELIGIBILITY_KEYS}
+    data = pk.encode_manifest(old)                                  # 舊四條本身就驗得過
+    path.write_bytes(data)
+    (env.desk.dir / f"pkg-{v1}.sig").write_bytes(pk.sign_manifest(pc.load_secret(env.ctx.key_file), old))
+    env.pipe("p-xau", "yt_beta", symbol="XAUUSD")
+    d2 = env.desk.draft(["p-eur", "p-xau"])
+    assert d2["prev_version"] == v1
+    assert all(set(e["eligibility"]) == set(pk.ELIGIBILITY_KEYS) for e in d2["entries"])
+    v2 = env.desk.approve(d2["id"], push=False)["version"]
+    assert v2 == v1 + 1
 
 
 def test_eligibility_change_after_draft_refuses_approve(env):

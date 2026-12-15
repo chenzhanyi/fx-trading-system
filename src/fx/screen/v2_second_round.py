@@ -1,4 +1,7 @@
-"""Fail-closed family second round: qualify from trusted shadow ledgers, reserve, then read holdout."""
+"""Fail-closed family second round: qualify from frozen first-round records, reserve, then read holdout.
+
+2026-12-16 起第二輪在影子之前；影子資格（second_round.shadow 門檻）改為上線前的資格，見 shadow_qualification。
+"""
 from __future__ import annotations
 
 import json
@@ -140,10 +143,126 @@ def _market_for_hash(market):
     return market
 
 
-def _production_qualification(symbol: str, family_id: str, *, ledger: LineageLedger,
-                               settings: dict, rules: RulesSnapshot, now: datetime) -> dict:
-    """Read frozen records and registered shadow journals; no holdout market source is touched."""
+def _shadow_proof(code: str, frozen_version: int, symbol: str, current: dict, first: dict, floor: float, *,
+                  settings: dict, rules_config: dict, now: datetime) -> dict | None:
+    """影子資格（second_round.shadow 那組門檻）：找一條這個凍結版本的實時影子管道，同時滿足
+    加入後滿 N 個月、加入後完整進出的平倉 ≥ M 筆、期望值不低於首輪較嚴下界、逐項重放對帳全過。
+
+    2026-12-16 起這是**第二輪之後、上線（掛載）之前**的資格，不再是第二輪的前置。條件、口徑與先前
+    第二輪前置完全相同（start_clock＝實際加入時間、不許歷史重放），只是把最貴的重放對帳排到最後。
+    """
     from ..shadow.runner import journal_root, journals, load_closures
+    shadow_cfg = rules_config["second_round"]["shadow"]
+    min_months = int(shadow_cfg["minimum_calendar_months"])
+    min_trades = int(shadow_cfg["minimum_closed_trades"])
+    closures = load_closures((settings.get("shadow") or {}).get("closures", []))
+    for journal in journals(journal_root(settings)):
+        try:
+            snap = journal.read_snapshot(limit=-1, replay=True)
+            config, status = snap["config"], snap["status"]
+            if (config.get("strategy") != code or config.get("version") != frozen_version
+                    or config.get("symbol") != symbol or config.get("simulated") is True
+                    or config.get("sheet_sha256") != current.get("sheet_sha256")
+                    or config.get("code_sha256") != current.get("code_sha256")
+                    or config.get("deps_sha256") != (current.get("deps") or {}).get("combined")):
+                continue
+            enrolled = _datetime(config["start"])
+            screened_at = _datetime(first["screened_at"])
+            if enrolled < screened_at:
+                continue
+            ready_at = _add_months(enrolled, min_months)
+            if now < ready_at:
+                continue
+            as_of = status.get("as_of")
+            if not as_of or _datetime(as_of) < ready_at:
+                continue
+            # A trade only qualifies when its entire lifecycle is inside the
+            # actual enrollment window; pre-enrollment entries closing later
+            # must not manufacture the required shadow sample.
+            trades = [t for t in snap.get("trades", []) if t.get("entry_time") and t.get("exit_time")
+                      and enrolled <= _datetime(t["entry_time"])
+                      and enrolled <= _datetime(t["exit_time"]) <= now]
+            if len(trades) < min_trades:
+                continue
+            screen_lots = float(first.get("round1", {}).get("expectancy_lots", 0))
+            if not math.isfinite(screen_lots) or screen_lots <= 0:
+                continue
+            symbol_spec = first.get("round1", {}).get("symbol_spec") or {}
+            denom = (float(symbol_spec.get("pip_size", 0))
+                     * float(symbol_spec.get("contract_size", 0)) * screen_lots)
+            if not math.isfinite(denom) or denom <= 0:
+                continue
+            values = [float(t["pnl_usd"]) / denom for t in trades]
+            if not values or not all(math.isfinite(x) for x in values):
+                continue
+            expectancy = sum(values) / len(values)
+            if expectancy < floor:
+                continue
+            checks = _reconcile_snapshot(journal, snap, closures.get((config.get("source"), symbol), ()))
+            if checks.get("passed") is not True or not checks.get("checks") or not all(checks["checks"].values()):
+                continue
+            return {"code": code, "version": frozen_version, "first_round_floor_pips": floor,
+                    "shadow_pipeline": journal.directory.name, "shadow_start": config["start"],
+                    "shadow_as_of": as_of, "shadow_months_minimum": min_months,
+                    "shadow_trades_minimum": min_trades,
+                    "shadow_closed_trades": len(trades), "shadow_expectancy_pips": expectancy,
+                    "shadow_reconciliation": checks, "shadow_snapshot_sha256": checks["snapshot_sha256"]}
+        except Exception:
+            # A malformed or concurrently changing pipeline can never qualify.
+            continue
+    return None
+
+
+def shadow_qualification(code: str, *, settings: dict | None = None, rules_config: dict | None = None,
+                         now: datetime | None = None, strategies_dir: Path | None = None) -> dict:
+    """上線前的影子資格（只讀）：``{"passed", "detail", "proof"}``。
+
+    只認兩輪制首輪合格、與當前凍結版本逐項一致的篩選記錄（期望值下界取它的首輪較嚴下界）；門檻讀
+    config/screen_v2.yaml 的 second_round.shadow。舊制（五道門）記錄沒有首輪下界 ⟹ 不通過。"""
+    from .v2_rules import load_rules
+    settings = data_config.settings() if settings is None else settings
+    now = (now or _utc_now()).astimezone(timezone.utc)
+    code_dir = Path(strategies_dir or data_config.ROOT / "strategies") / code
+    try:
+        if rules_config is None:
+            rules_config = json.loads(load_rules()._config_json)
+        fz = read_freeze(code_dir)
+        current = (fz or {}).get("current") if isinstance(fz, dict) else None
+        status = freeze_status(code_dir)
+    except (OSError, ValueError) as exc:
+        return {"passed": False, "detail": f"影子資格讀不出來：{type(exc).__name__}", "proof": None}
+    if (not isinstance(current, dict) or status.get("status") != "frozen" or status.get("deps_changed")):
+        return {"passed": False, "detail": "沒有與凍結版本一致的程式", "proof": None}
+    record = _safe_json(code_dir / "篩選記錄.json")
+    if (not isinstance(record, dict) or record.get("ruleset_id") != "two_round_v2"
+            or record.get("passed") is not True or record.get("first_round_passed") is not True
+            or record.get("version") != current.get("version")
+            or record.get("sheet_sha256") != current.get("sheet_sha256")
+            or record.get("code_sha256") != current.get("code_sha256")):
+        return {"passed": False, "detail": "沒有兩輪制首輪合格的當前版本記錄，無法判影子資格", "proof": None}
+    try:
+        floor = _first_round_floor(record)
+    except SecondRoundError as exc:
+        return {"passed": False, "detail": str(exc), "proof": None}
+    proof = _shadow_proof(code, int(current["version"]), record.get("symbol"), current, record, floor,
+                          settings=settings, rules_config=rules_config, now=now)
+    if proof is None:
+        cfg = rules_config["second_round"]["shadow"]
+        return {"passed": False, "proof": None,
+                "detail": (f"影子尚未達標（需加入滿 {cfg['minimum_calendar_months']} 個月、"
+                           f"{cfg['minimum_closed_trades']} 筆平倉、對帳全過、期望值不低於首輪下界）")}
+    return {"passed": True, "proof": proof,
+            "detail": f"{proof['shadow_pipeline']}：{proof['shadow_closed_trades']} 筆平倉，影子資格達標"}
+
+
+def _production_qualification(symbol: str, family_id: str, *, ledger: LineageLedger,
+                              settings: dict, rules: RulesSnapshot, now: datetime) -> dict:
+    """Read frozen records only; no holdout market source and no shadow ledger is touched.
+
+    2026-12-16 裁定的順序：首輪 → 相關性去重 → **第二輪保留段** → 影子 → 掛載。第二輪不再要求影子資格當前置
+    （影子資格改在掛載／打包時判，見 ``shadow_qualification``）。其餘前置照舊：首輪合格且規則指紋一致、
+    凍結版本一致、目前 cohort 候選、家族已登記並有首輪預約；保留段成本快照在預約前由 preflight 釘住。
+    """
     from .legacy_review import screen_metadata
     from .v2_correlation import is_current_candidate
 
@@ -183,86 +302,26 @@ def _production_qualification(symbol: str, family_id: str, *, ledger: LineageLed
         reservation = ledger.first_round_reservation(symbol, family_id, version["version_id"])
         if reservation is None or reservation["rules_hash"] != rules.config_sha256:
             continue
-        floor = _first_round_floor(record)
+        try:
+            floor = _first_round_floor(record)
+        except SecondRoundError:
+            continue
         candidates.append((int(version["sequence"]), code, int(current["version"]), version["version_id"],
                            record, floor, current))
     if not candidates:
         raise SecondRoundError("找不到此家族與目前規則指紋一致的第一輪合格凍結版本")
     # Choose the earliest registered version deterministically; do not rank versions by results.
     candidates.sort(key=lambda item: item[0])
-    shadow_root = journal_root(settings)
-    closures = load_closures((settings.get("shadow") or {}).get("closures", []))
-    min_months = int(rules.config["second_round"]["shadow"]["minimum_calendar_months"])
-    min_trades = int(rules.config["second_round"]["shadow"]["minimum_closed_trades"])
-    proof = None
-    for seq, code, frozen_version, version_id, first, floor, current in candidates:
-        for journal in journals(shadow_root):
-            try:
-                snap = journal.read_snapshot(limit=-1, replay=True)
-                config, status = snap["config"], snap["status"]
-                if (config.get("strategy") != code or config.get("version") != frozen_version
-                        or config.get("symbol") != symbol or config.get("simulated") is True
-                        or config.get("sheet_sha256") != current.get("sheet_sha256")
-                        or config.get("code_sha256") != current.get("code_sha256")
-                        or config.get("deps_sha256") != (current.get("deps") or {}).get("combined")):
-                    continue
-                enrolled = _datetime(config["start"])
-                screened_at = _datetime(first["screened_at"])
-                if enrolled < screened_at:
-                    continue
-                ready_at = _add_months(enrolled, min_months)
-                if now < ready_at:
-                    continue
-                as_of = status.get("as_of")
-                if not as_of or _datetime(as_of) < ready_at:
-                    continue
-                checks = _reconcile_snapshot(journal, snap, closures.get((config.get("source"), symbol), ()))
-                if checks.get("passed") is not True or not checks.get("checks") or not all(checks["checks"].values()):
-                    continue
-                # A trade only qualifies when its entire lifecycle is inside the
-                # actual enrollment window; pre-enrollment entries closing later
-                # must not manufacture the required shadow sample.
-                trades = [t for t in snap.get("trades", []) if t.get("entry_time") and t.get("exit_time")
-                          and enrolled <= _datetime(t["entry_time"])
-                          and enrolled <= _datetime(t["exit_time"]) <= now]
-                if len(trades) < min_trades:
-                    continue
-                screen_lots = float(first.get("round1", {}).get("expectancy_lots", 0))
-                if not math.isfinite(screen_lots) or screen_lots <= 0:
-                    continue
-                symbol_spec = first.get("round1", {}).get("symbol_spec") or {}
-                denom = (float(symbol_spec.get("pip_size", 0))
-                         * float(symbol_spec.get("contract_size", 0)) * screen_lots)
-                if not math.isfinite(denom) or denom <= 0:
-                    continue
-                values = [float(t["pnl_usd"]) / denom for t in trades]
-                if not values or not all(math.isfinite(x) for x in values):
-                    continue
-                expectancy = sum(values) / len(values)
-                if expectancy < floor:
-                    continue
-                proof = {"code": code, "version": frozen_version, "version_id": version_id,
-                         "sequence": seq, "first_round_floor_pips": floor,
-                         "shadow_pipeline": journal.directory.name, "shadow_start": config["start"],
-                         "shadow_as_of": as_of, "shadow_months_minimum": min_months,
-                         "shadow_closed_trades": len(trades), "shadow_expectancy_pips": expectancy,
-                         "shadow_reconciliation": checks, "shadow_snapshot_sha256": checks["snapshot_sha256"]}
-                break
-            except Exception:
-                # A malformed or concurrently changing pipeline can never qualify.
-                continue
-        if proof:
-            break
-    if proof is None:
-        raise SecondRoundError("尚無影子管道同時滿足三個月、20筆、逐項compare及期望下限")
+    seq, code, frozen_version, version_id, first, floor, current = candidates[0]
     return {"symbol": symbol, "family_id": family_id, "classification": family["classification"],
-            "version_id": proof["version_id"], "strategy_code": proof["code"],
-            "strategy_version": proof["version"], "first_round_record": first,
+            "version_id": version_id, "strategy_code": code,
+            "strategy_version": frozen_version, "first_round_record": first,
             "sheet_sha256": current["sheet_sha256"], "code_sha256": current["code_sha256"],
             "deps_sha256": (current.get("deps") or {}).get("combined"),
             "rules_hash": rules.config_sha256,
             "cohort_id": (first.get("cohort") or {}).get("cohort_id"),
-            "first_round_floor_pips": proof["first_round_floor_pips"], "shadow": proof,
+            "first_round_floor_pips": floor, "shadow": None,
+            "order": "holdout_before_shadow",
             "cot_binding": current.get("cot_binding")}
 
 
@@ -563,7 +622,7 @@ def _execute_family(family_id: str, symbol: str, *, settings: dict, rules: Rules
                   "symbol": symbol, "family_id": family_id, "version_id": reservation.version_id,
                   "ruleset_id": reservation.ruleset_id, "rules_hash": reservation.rules_hash,
                   "start": reservation.start, "end_exclusive": reservation.end_exclusive,
-                  "reserved_at": reservation.created_at, "qualification": qualification["shadow"],
+                  "reserved_at": reservation.created_at, "qualification": qualification.get("shadow"),
                   "cohort_id": qualification.get("cohort_id"),
                   "first_round_floor_pips": qualification["first_round_floor_pips"]}
     cost_pin = qualification.get("holdout_cost")

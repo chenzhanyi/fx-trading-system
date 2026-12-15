@@ -16,6 +16,8 @@ from fx.shadow.assignments import read_assignments
 from fx.shadow.runner import journal_for, journals
 from fx.stratgen.sheet import file_sha256, sheet_sha256
 
+REAL_GATE = enroll.second_round_gate
+
 
 def _strategy(root: Path, code="alpha", *, version=1, passed=True, record=True, symbol="EURUSD", tweak=""):
     d = root / code
@@ -58,6 +60,12 @@ def _inv(*rows):
 
 READY = _inv(("windows-mt4", "ready", {}), ("windows-office", "ready", {"resource_profile": "light"}))  # 辦公室以獨佔（light）回報；倉庫設定 2026-11-22 起改由遠端決定
 OFFLINE = _inv(("windows-mt4", "offline", {}), ("windows-office", "offline", {}))
+
+
+@pytest.fixture(autouse=True)
+def _second_round_passed(monkeypatch):
+    """這裡的多數測試驗加入流程本身：預設當作第二輪已通過；第二輪前置另有專門測試（見檔尾）。"""
+    monkeypatch.setattr(enroll, "second_round_gate", lambda code, version: (True, "第二輪保留段驗證通過"))
 
 
 @pytest.fixture
@@ -453,3 +461,54 @@ def test_register_default_picks_spread_floor_by_strategy_symbol(env):
     assert "spread_floor_pips" not in xau_saved["cost"]
     default_saved, _ = register_default(env.root, "eur-default", eur, "demo", _cfg(), config.symbols()).info()
     assert "spread_floor_pips" not in default_saved["cost"]
+
+
+# ── 2026-12-16：第二輪保留段驗證通過才加入影子 ─────────────────────────────
+def test_gate_function_fails_closed_without_records():
+    ok, why = REAL_GATE("alpha", 1)                      # conftest 已把第二輪記錄改指空的臨時目錄
+    assert ok is False and "第二輪" in why
+
+
+def _v2_ok(monkeypatch):
+    def fake_evaluate(code_dir, symbols, summary):
+        rec = json.loads((code_dir / "篩選記錄.json").read_text())
+        return {"ok": True, "version": rec["version"], "symbol": "EURUSD", "timeframe": "M1", "note": "候選"}
+    monkeypatch.setattr(enroll, "evaluate", fake_evaluate)
+
+
+def test_v2_candidate_waits_for_second_round_then_enrolls(env, monkeypatch):
+    d = _strategy(env.strategies)
+    rec = json.loads((d / "篩選記錄.json").read_text())
+    rec.update(ruleset_id="two_round_v2", rules_hash="a" * 64, first_round_passed=True)
+    (d / "篩選記錄.json").write_text(json.dumps(rec))
+    _v2_ok(monkeypatch)
+    calls = []
+    monkeypatch.setattr(enroll, "second_round_gate",
+                        lambda code, version: calls.append((code, version)) or (False, "等第二輪保留段驗證通過才加入影子：進行中"))
+    out = env.run()
+    assert _pipelines(env.root) == {} and calls == [("alpha", 1)]
+    assert out["pending"] and "第二輪" in out["pending"][0]["reason"]
+    monkeypatch.setattr(enroll, "second_round_gate", lambda code, version: (True, "通過"))
+    env.run()
+    assert list(_pipelines(env.root)) == [enroll.pipeline_id("alpha", 1, "EURUSD")]
+
+
+def test_legacy_pass_is_no_longer_auto_enrolled(env, monkeypatch):
+    _strategy(env.strategies)
+    monkeypatch.setattr(enroll, "second_round_gate", lambda code, version: (False, "尚未進行"))
+    out = env.run()
+    assert _pipelines(env.root) == {}
+    assert out["skipped"] and "舊制通過" in out["skipped"][0]["reason"]
+
+
+def test_gate_never_tears_down_existing_pipelines(env, monkeypatch):
+    """已在跑的影子（含自動加入的）不因新前置被拆掉或重判。"""
+    _strategy(env.strategies)
+    env.run()
+    pid = enroll.pipeline_id("alpha", 1, "EURUSD")
+    before = (env.root / pid / "ledger.sqlite3").read_bytes()
+    monkeypatch.setattr(enroll, "second_round_gate", lambda code, version: (False, "尚未進行"))
+    env.run()
+    assert list(_pipelines(env.root)) == [pid]
+    assert (env.root / pid / "ledger.sqlite3").read_bytes() == before
+    assert [e["event"] for e in _log(env.root)] == ["enrolled"]

@@ -11,7 +11,8 @@
   * 路由參數：上一版已有這條管道 ⟹ 沿用它的 magic（保留與復活都不得換號）；路由登記表有同 strategy_id ⟹ 用它的
     magic／sizing／base_lots／max_lots／priority／max_drawdown_pct；否則按預設、magic 從保留區間自動配號（避開
     路由登記表、探測用、所有已簽策略包用過的 magic）；mode 預設 paper（``--mode exec`` 送單）；
-  * 資格四條用掛載頁同一套 ``web.live_mounts.judge``，另要求管道跑的版本就是目前凍結的版本；
+  * 資格五條（已凍結／首輪合格／第二輪保留段驗證通過／影子達上線資格／品種）用掛載頁同一套 ``web.live_mounts.judge``，
+    另要求管道跑的版本就是目前凍結的版本；
   * 上一版有、這一版沒有的條目自動列進 retiring；上一版已在退役、工作站還沒回報退役完畢的照列。
 - ``approve <草稿>``：資格全過 ⟹ kind=review；有不過的必須 ``--special 理由``。版本號＝已簽／工作站見過的最大版本
   +1，prev_version＝目前應生效的版本（本機推送紀錄扣掉工作站拒收的）。簽名後存 ``pkg-<v>.json/.sig``、記
@@ -412,14 +413,15 @@ class Desk:
         code, version = cfg.get("strategy"), cfg.get("version")
         try:
             j = self.ctx.judge_fn(code)
-        except Exception as exc:                          # noqa: BLE001 — 策略讀不出來：四條都算不過
+        except Exception as exc:                          # noqa: BLE001 — 策略讀不出來：每一條都算不過
             reason = getattr(exc, "message", None) or str(exc) or type(exc).__name__
             return {k: False for k in pk.ELIGIBILITY_KEYS}, [f"策略 {code} 讀不出來：{reason}"]
         checks = {c["key"]: bool(c["ok"]) for c in j.get("checks") or []}
         same = j.get("version") == version
         tradable = self.ctx.tradable_fn()
         elig = {"frozen": checks.get("frozen", False) and same, "passed": checks.get("screen", False),
-                "shadow": checks.get("shadow", False) and same, "symbol": cfg.get("symbol") in tradable}
+                "shadow": checks.get("shadow", False) and same, "symbol": cfg.get("symbol") in tradable,
+                "holdout": checks.get("holdout", False) and same}
         reasons = [r for r in j.get("reasons") or [] if "真倉交易" not in r]
         if not same:
             reasons.append(f"影子管道跑的是 v{version}，策略目前凍結的是 v{j.get('version')}")

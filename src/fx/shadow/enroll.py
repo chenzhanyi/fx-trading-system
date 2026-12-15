@@ -9,7 +9,15 @@ Eligibility (all must hold, fail closed):
   * ``篩選記錄.json`` says ``passed: true`` for exactly that version and both fingerprints;
   * the shared freeze/engine/spec check used by manual registration passes;
   * when ``_篩選總表.json`` covers this exact version, the strategy is one of its survivors
-    (correlation dedupe). If the table does not cover it, it is eligible and the reason says so.
+    (correlation dedupe). If the table does not cover it, it is eligible and the reason says so;
+  * (2026-12-16 ruling) the current frozen version has passed the family second round (holdout)
+    — the lifecycle is first round → correlation dedupe → second round → shadow → mount. This gate only
+    blocks creating *new* pipelines: pipelines that already exist are never torn down or re-judged.
+    Legacy five-gate passes never enter the second round, so they are no longer auto-enrolled.
+
+Manual registration (the console's "加入影子運行" button, ``fx shadow add``) stays the human exception
+path and is not gated here; a strategy shadowed that way still cannot be mounted or packaged without
+the second-round check or a written special approval.
 """
 from __future__ import annotations
 
@@ -124,6 +132,18 @@ def _read_json(path: Path):
         return None
     except (OSError, ValueError):
         return {"__unreadable__": True}
+
+
+def second_round_gate(code: str, version) -> tuple[bool, str]:
+    """新管道的第二輪前置：當前凍結版本須已在家族裡通過第二輪保留段驗證（只讀權威記錄）。"""
+    from ..screen.v2_holdout_status import second_round_verdict
+    try:
+        verdict = second_round_verdict(code, version)
+    except Exception as exc:                         # noqa: BLE001 — 讀不出來 ⟹ 不加入
+        return False, f"第二輪記錄讀不出來：{type(exc).__name__}"
+    if verdict.get("passed") is True:
+        return True, verdict.get("detail") or "第二輪保留段驗證通過"
+    return False, "等第二輪保留段驗證通過才加入影子：" + (verdict.get("detail") or "尚未通過")
 
 
 def evaluate(code_dir: Path, symbols: dict, summary) -> dict | None:
@@ -382,6 +402,11 @@ def scan(root: Path, strategies_dir: Path, cfg: dict, symbols: dict, *, inventor
                                reason=prev.get("reason") if prev.get("status") == "enrolled" else "已自動加入")
                     else:
                         decide(key, "existing", **base, pipeline=have, reason=f"已有同版本管道 {have}（非自動加入）")
+                    continue
+                r2_ok, r2_why = second_round_gate(code, version)
+                if not r2_ok:
+                    decide(key, "pending" if v2_record else "skipped", **base,
+                           reason=r2_why if v2_record else "舊制通過不進第二輪，不再自動加入影子（要上線須升版本走兩輪制）")
                     continue
                 source = settings["sources"].get(symbol)
                 if not source:

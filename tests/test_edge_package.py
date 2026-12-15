@@ -132,6 +132,44 @@ def test_failed_eligibility_requires_special_and_special_approval():
         validate_manifest(manifest([e], approval={**SPECIAL, "note": "  "}))
 
 
+FIVE = {"frozen": True, "passed": True, "shadow": True, "symbol": True, "holdout": True}
+
+
+def test_eligibility_accepts_exactly_the_five_keys_or_the_legacy_four():
+    from fx.edge.package import ELIGIBILITY_KEYS, LEGACY_ELIGIBILITY_KEYS
+    assert ELIGIBILITY_KEYS == ("frozen", "passed", "shadow", "symbol", "holdout")
+    assert set(LEGACY_ELIGIBILITY_KEYS) == set(ELIGIBILITY_KEYS) - {"holdout"}
+    validate_manifest(manifest([entry(eligibility=dict(FIVE))]))                  # 新：五條
+    validate_manifest(manifest([entry()]))                                        # 舊：四條照樣過
+    mixed = manifest([entry("p-a", "yt_a", magic=1), entry("p-b", "yt_b", magic=2, eligibility=dict(FIVE))])
+    validate_manifest(mixed)                                                      # 演練包沿用舊條目＋新條目
+    for bad in ({k: v for k, v in FIVE.items() if k != "symbol"},                 # 缺一條（有 holdout）
+                {"frozen": True, "passed": True, "shadow": True},                 # 舊四條缺一
+                {**FIVE, "extra": True}):
+        with pytest.raises(PackageError, match="eligibility"):
+            validate_manifest(manifest([entry(eligibility=bad)]))
+
+
+def test_second_round_not_passed_requires_special():
+    e = entry(eligibility={**FIVE, "holdout": False})
+    with pytest.raises(PackageError, match=r"special 必填：資格 \['holdout'\]"):
+        validate_manifest(manifest([e], approval=SPECIAL))
+    e["special"] = "第二輪未完成，特批"
+    with pytest.raises(PackageError, match="approval.kind 必須是 special"):
+        validate_manifest(manifest([e]))
+    validate_manifest(manifest([e], approval=SPECIAL))
+
+
+def test_four_key_package_signed_before_the_change_still_verifies_and_hands_over():
+    old = manifest([entry()])
+    data, sig = encode_manifest(old), sign_manifest(KEYS[0], old)
+    assert verify_signed(KEYS[1], data, sig) == old
+    new = manifest([entry(eligibility=dict(FIVE))], version=2, prev=1)
+    plan = plan_transition(old, new, strict=True)
+    back = plan_transition(new, old, strict=False)                                # 退回舊包的方向
+    assert plan and back is not None
+
+
 def test_magic_pipeline_and_strategy_uniqueness():
     a, b = entry("p-a", "yt_a", magic=1), entry("p-b", "yt_b", magic=1)
     with pytest.raises(PackageError, match="magic 1 與 entries"):

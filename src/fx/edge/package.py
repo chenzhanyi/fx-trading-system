@@ -53,7 +53,11 @@ DRILL_VALID_S = (60, 7200)
 DRILL_CODE_RE = re.compile(r"drill_[a-z0-9_]{1,42}")
 LOGIN_MAX = 2 ** 31 - 1
 TIMEFRAMES = ("M1", "M5", "M15", "H1", "H4", "D1")   # 有 K 線邊界規則（fx.data.resample + M1）的周期
-ELIGIBILITY_KEYS = ("frozen", "passed", "shadow", "symbol")   # 資格四條（與掛載頁同一套）
+ELIGIBILITY_KEYS = ("frozen", "passed", "shadow", "symbol", "holdout")   # 資格五條（與掛載頁同一套）；新草稿一律寫五條
+# 2026-12-16 前簽發的包只有四條（沒有 holdout＝第二輪保留段驗證）。舊包照樣驗得過、退得回去：
+# 一條條目的 eligibility 鍵集必須**正好**是五條或舊四條之一（不許缺一半、不許多出不明鍵）。
+LEGACY_ELIGIBILITY_KEYS = ("frozen", "passed", "shadow", "symbol")
+ELIGIBILITY_KEYSETS = (frozenset(ELIGIBILITY_KEYS), frozenset(LEGACY_ELIGIBILITY_KEYS))
 MAGIC_MAX = 2 ** 31 - 1                # 與 fx.live.routing.MAGIC_RE_MAX 相同（不 import：live 端帶 pandas）
 
 TOP_KEYS = frozenset({"schema", "v", "workstation", "account", "version", "prev_version", "engine_deps_sha256",
@@ -244,11 +248,14 @@ def _check_entry(e, where, problems) -> bool:
     if e["mode"] not in MODES:
         bad("mode 只許 paper／exec")
     el = e["eligibility"]
-    if _keys(el, frozenset(ELIGIBILITY_KEYS), f"{where}.eligibility", problems):
-        if not all(isinstance(el[k], bool) for k in ELIGIBILITY_KEYS):
-            bad("eligibility 四條都必須是 true/false")
+    keyset = frozenset(el) if isinstance(el, dict) and frozenset(el) in ELIGIBILITY_KEYSETS \
+        else frozenset(ELIGIBILITY_KEYS)
+    if _keys(el, keyset, f"{where}.eligibility", problems):
+        order = [k for k in ELIGIBILITY_KEYS if k in keyset]
+        if not all(isinstance(el[k], bool) for k in order):
+            bad("eligibility 每一條都必須是 true/false")
         elif not all(el.values()) and not _text(e["special"]):
-            failed = [k for k in ELIGIBILITY_KEYS if not el[k]]
+            failed = [k for k in order if not el[k]]
             bad(f"special 必填：資格 {failed} 不過，必須特批並寫理由")
     else:
         ok = False

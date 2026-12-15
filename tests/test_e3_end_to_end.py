@@ -103,7 +103,7 @@ class World:
     # Mac
     def judge(self, code):
         """資格四條：都不是正式通過篩選的策略（screen 不過）⟹ 演練用特批。"""
-        checks = [{"key": k, "ok": k != "screen"} for k in ("frozen", "screen", "shadow", "symbol")]
+        checks = [{"key": k, "ok": k != "screen"} for k in ("frozen", "screen", "holdout", "shadow", "symbol")]
         return {"strategy": code, "version": 1, "checks": checks, "reasons": ["screen 不過"], "symbol": "EURUSD"}
 
     def remote_for(self, host):

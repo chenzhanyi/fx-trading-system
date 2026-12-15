@@ -13,7 +13,8 @@ import pytest
 from fx.data import config
 from fx.live.mounts import MountError, MountStore
 from fx.web.api import ApiError
-from fx.web.live_mounts import LiveMounts, is_real_server, judge, tradable_symbols, workstation_of
+from fx.web.live_mounts import LiveMounts, is_real_server, tradable_symbols, workstation_of
+from fx.web.live_mounts import judge as real_judge
 from fx.web.server import make_server
 from m6_dom import run_dom
 
@@ -32,29 +33,48 @@ def row(code="good", *, version=2, lifecycle="passed", symbol="EURUSD", deps=(),
 
 PIPES = [{"id": "p-good", "strategy": "good", "version": 2}, {"id": "p-old", "strategy": "old", "version": 1},
          {"id": "p-legacy", "strategy": "legacy", "version": 1}, {"id": "p-bad", "strategy": "bad", "version": 2}]
+# 第二輪通過的（代號, 版本）與影子資格達標的（代號, 版本）；測試裡用替身，不讀真帳本、真影子。
+R2_PASSED = {("good", 2), ("bad", 2)}
+SHADOW_READY = {("good", 2), ("legacy", 1), ("bad", 2), ("good", 3)}
+
+
+def fake_holdout(code, version):
+    ok = (code, version) in R2_PASSED
+    return {"passed": ok, "detail": "第二輪保留段驗證通過" if ok else "尚未進行第二輪保留段驗證"}
+
+
+def fake_shadow(code, version):
+    ok = (code, version) in SHADOW_READY
+    return {"passed": ok, "detail": "影子資格達標" if ok else "影子尚未達標"}
+
+
+def judge(r, pipes, tradable, **kw):
+    kw.setdefault("holdout_fn", fake_holdout)
+    kw.setdefault("shadow_fn", fake_shadow)
+    return real_judge(r, pipes, tradable, **kw)
 
 
 # ── 資格規則 ────────────────────────────────────────────
 def test_judge_all_conditions_met():
     j = judge(row(), PIPES, TRADABLE)
     assert j["eligible"] and j["reasons"] == [] and j["shadow_pipelines"] == ["p-good"]
-    assert [c["key"] for c in j["checks"]] == ["frozen", "screen", "shadow", "symbol"]
+    assert [c["key"] for c in j["checks"]] == ["frozen", "screen", "holdout", "shadow", "symbol"]   # 直線上的順序
 
 
 @pytest.mark.parametrize("kw, key", [
     ({"lifecycle": "frozen"}, "screen"),
     ({"lifecycle": "eliminated"}, "screen"),
-    ({"status": "mismatch"}, "frozen"),
-    ({"deps": ["engine.py"]}, "frozen"),
-    ({"load_error": "boom"}, "frozen"),
-    ({"version": 3}, "shadow"),                     # 影子跑的是 v2，凍結已到 v3
+    ({"status": "mismatch"}, {"frozen", "holdout", "shadow"}),   # 沒有可驗證的版本 ⟹ 後兩條不判
+    ({"deps": ["engine.py"]}, {"frozen", "holdout", "shadow"}),   # 沒有可驗證的版本 ⟹ 後兩條不判
+    ({"load_error": "boom"}, {"frozen", "holdout", "shadow"}),   # 沒有可驗證的版本 ⟹ 後兩條不判
+    ({"version": 3}, {"shadow", "holdout"}),        # 影子跑的是 v2，凍結已到 v3（v3 也沒過第二輪）
     ({"symbol": "GBPUSD"}, "symbol"),
     ({"symbol": None}, "symbol"),
 ])
 def test_judge_each_condition_blocks(kw, key):
     j = judge(row(**kw), PIPES, TRADABLE)
     assert not j["eligible"]
-    assert {c["key"] for c in j["checks"] if not c["ok"]} == {key}
+    assert {c["key"] for c in j["checks"] if not c["ok"]} == (key if isinstance(key, set) else {key})
 
 
 def test_judge_no_shadow_and_unreadable_routing_block():
@@ -67,12 +87,52 @@ def legacy_row(disposition="preserved", passed=True, version=1):
         "state": "none", "legacy_disposition": disposition, "archived": {"passed": passed, "version": 1}})
 
 
-def test_judge_legacy_pass_counts_only_when_preserved_same_version():
-    assert judge(legacy_row(), PIPES, TRADABLE)["eligible"]
-    assert not judge(legacy_row("review"), PIPES, TRADABLE)["eligible"]
-    assert not judge(legacy_row(passed=False), PIPES, TRADABLE)["eligible"]
+def failing(j):
+    return [c["key"] for c in j["checks"] if not c["ok"]]
+
+
+def test_judge_legacy_pass_keeps_screen_verdict_but_never_passes_second_round():
+    """舊制通過「維持原判」只保留首輪篩選結論；舊制沒進過第二輪 ⟹ 不能直接掛載（要升版本或特批打包）。"""
+    j = judge(legacy_row(), PIPES, TRADABLE)
+    assert not j["eligible"] and failing(j) == ["holdout"]
+    assert "舊制通過" in next(c for c in j["checks"] if c["key"] == "holdout")["detail"]
+    assert failing(judge(legacy_row("review"), PIPES, TRADABLE)) == ["screen", "holdout"]
+    assert failing(judge(legacy_row(passed=False), PIPES, TRADABLE)) == ["screen", "holdout"]
     j = judge(legacy_row(version=2), PIPES + [{"id": "p2", "strategy": "legacy", "version": 2}], TRADABLE)
-    assert not j["eligible"] and [c["key"] for c in j["checks"] if not c["ok"]] == ["screen"]
+    assert failing(j) == ["screen", "holdout", "shadow"]
+
+
+def test_first_round_pass_without_second_round_is_not_eligible():
+    j = judge(row(), PIPES, TRADABLE, holdout_fn=lambda c, v: {"passed": False, "detail": "第二輪保留段驗證進行中"})
+    assert not j["eligible"] and failing(j) == ["holdout"]
+    assert any("第二輪" in r for r in j["reasons"])
+
+
+def test_second_round_pass_makes_first_round_pass_eligible():
+    j = judge(row(), PIPES, TRADABLE, holdout_fn=lambda c, v: {"passed": True, "detail": "第二輪保留段驗證通過"})
+    assert j["eligible"] and failing(j) == []
+
+
+def test_running_shadow_is_not_enough_without_shadow_qualification():
+    seen = []
+    j = judge(row(), PIPES, TRADABLE, shadow_fn=lambda c, v: seen.append((c, v)) or {"passed": False, "detail": "x"})
+    assert seen == [("good", 2)] and failing(j) == ["shadow"]
+    j = judge(row(), [], TRADABLE, shadow_fn=lambda c, v: seen.append("no") or {"passed": True})
+    assert failing(j) == ["shadow"] and "no" not in seen          # 沒有當前版本的管道就不判
+
+
+def test_providers_that_raise_fail_closed():
+    def boom(c, v):
+        raise RuntimeError("x")
+    j = judge(row(), PIPES, TRADABLE, holdout_fn=boom, shadow_fn=boom)
+    assert failing(j) == ["holdout", "shadow"]
+
+
+def test_unfrozen_strategy_never_queries_second_round_or_shadow():
+    def boom(c, v):
+        raise AssertionError("不該查")
+    j = judge(row(status="mismatch"), PIPES, TRADABLE, holdout_fn=boom, shadow_fn=boom)
+    assert failing(j) == ["frozen", "holdout", "shadow"]
 
 
 def test_real_account_and_workstation_mapping():
@@ -154,7 +214,8 @@ def site(tmp_path):
     con = FakeConsole()
     default_dir = srv.live_mounts.store.dir
     store = MountStore(tmp_path / "mounts")
-    srv.live_mounts = LiveMounts(con, store, root=ROOT, pipelines_fn=lambda: PIPES, tradable_fn=lambda: TRADABLE)
+    srv.live_mounts = LiveMounts(con, store, root=ROOT, pipelines_fn=lambda: PIPES, tradable_fn=lambda: TRADABLE,
+                                 holdout_fn=fake_holdout, shadow_fn=fake_shadow)
     th = threading.Thread(target=srv.serve_forever, daemon=True)
     th.start()
     yield {"srv": srv, "con": con, "store": store, "dir": tmp_path / "mounts", "default_dir": default_dir,
@@ -185,7 +246,7 @@ def test_overview_lists_only_real_accounts_and_candidates(site):
     assert st == 200
     assert [a["id"] for a in d["accounts"]] == ["fxcm-usdreal03"]
     assert d["accounts"][0]["workstation_label"] == "辦公室工作站"
-    assert sorted(c["strategy"] for c in d["candidates"]) == ["good", "legacy"]
+    assert sorted(c["strategy"] for c in d["candidates"]) == ["good"]     # 舊制通過沒過第二輪，不是候選
 
 
 def test_mount_flow_end_to_end(site):
@@ -202,7 +263,7 @@ def test_mount_flow_end_to_end(site):
     assert req(srv, "POST", "/api/live-mounts/mount", body)[0] == 409
     st, d = req(srv, "GET", "/api/live-mounts?account=fxcm-usdreal03")
     assert [m["strategy"] for m in d["mounts"]] == ["good"] and d["mounts"][0]["eligible_now"]
-    assert [c["strategy"] for c in d["candidates"] if not c["mounted"]] == ["legacy"]
+    assert [c["strategy"] for c in d["candidates"] if not c["mounted"]] == []
     st, v = req(srv, "GET", "/api/live-mounts/strategy/good")
     assert st == 200 and v["eligible"] and v["mounted_on"][0]["account"] == "fxcm-usdreal03"
     assert req(srv, "POST", f"/api/live-mounts/{mid}/pause")[1]["mount"]["state"] == "paused"
@@ -218,7 +279,7 @@ def test_mount_rejects_demo_unknown_and_ineligible(site):
     assert st == 400 and "真倉" in out["error"]
     assert req(srv, "POST", "/api/live-mounts/mount", {"strategy": "good", "account": "nope"})[0] == 400
     st, out = req(srv, "POST", "/api/live-mounts/mount", {"strategy": "bad", "account": "fxcm-usdreal03"})
-    assert st == 409 and "通過篩選" in out["error"]
+    assert st == 409 and "通過首輪篩選" in out["error"]
     assert req(srv, "POST", "/api/live-mounts/mount", {"strategy": "ghost", "account": "fxcm-usdreal03"})[0] == 404
     assert not (site["dir"] / "mounts.json").exists()
 

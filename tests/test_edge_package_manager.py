@@ -356,6 +356,28 @@ def test_rollback_control_rejected_then_accepted(tmp_path):
 
 
 # ── 拒收 ────────────────────────────────────────────────
+def test_four_key_package_then_five_key_package_and_rollback_to_the_four_key_one(tmp_path):
+    """2026-12-16 前簽發的包（資格四條）照樣生效；新包寫五條（多 holdout）；退回舊包照常成立。"""
+    from fx.edge import package as pk
+    env = Env(tmp_path)
+    go_v1(env)                                                            # v1：四條（env.entry 的舊格式）
+    assert set(json.loads((env.root / "packages" / "store" / "pkg-1.json").read_text())["entries"][0]
+               ["eligibility"]) == set(pk.LEGACY_ELIGIBILITY_KEYS)
+    five = {**{k: True for k in pk.ELIGIBILITY_KEYS}, "holdout": False}
+    env.push(env.manifest(2, 1, [env.entry("pa", 20270001, eligibility=five),
+                                 env.entry("pb", 20270002, eligibility=five)]))
+    env.run("10:12:30")
+    env.run("10:13:00")
+    assert env.state()["active_version"] == 2
+    env.push_ctl(build_control(workstation=WS, from_version=2, to_version=1,
+                               issued_at="2024-07-10T10:13:10+00:00"), "ctl-back")
+    env.run("10:13:20")
+    ev = env.events()[-1]
+    assert ev["event"] == "rolled_back" and ev["version"] == 1
+    env.run("10:14:00")
+    assert env.state()["active_version"] == 1 and env.state()["staged"] is None
+
+
 @pytest.mark.parametrize("case,needle", [
     ("tamper", "簽名不符"),
     ("deps", "engine_deps_sha256"),

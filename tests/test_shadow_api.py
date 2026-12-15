@@ -354,6 +354,9 @@ def test_auto_enroll_endpoint_scans_and_listing_tags(site, tmp_path, monkeypatch
         return cfg
 
     monkeypatch.setattr(config, "settings", fake_settings)
+    from fx.shadow import enroll
+    # 自動加入要求第二輪通過（另有專門測試）；這裡驗端點與列表標記，當作第二輪已通過。
+    monkeypatch.setattr(enroll, "second_round_gate", lambda code, version: (True, "第二輪保留段驗證通過"))
     site.auto_enroll_inventory = lambda: []          # no workstation probes in tests
     assert site.auto_enroller is None                # test servers never start the background scan
     status, out = _request(site, "POST", "/api/shadow/_auto", {})
