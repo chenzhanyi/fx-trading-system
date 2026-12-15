@@ -41,7 +41,8 @@ _ALL_START_ORDER = ("bridge", "relay-demo", "relay-office", "edge-pull-office", 
 # the console is still available to report/rollback, and stop the console last.
 _ALL_STOP_ORDER = ("shadow", "mt4-order-demo", "order-gateway", "fxnext-live", "cot-sync", "cot-poll", "edge-pull-office",
                    "relay-office", "relay-demo", "bridge", "console")
-OPTIONAL_IDS = ("mt4-order-demo",)
+MAC_ORDER_SERVICES = ("order-gateway", "mt4-order-demo")
+OPTIONAL_IDS = MAC_ORDER_SERVICES
 # Real03 工作站的 80 埠只能有一個主人：relay-office（SSH 反向轉發）與 edge-pull-office（拉取寄件匣）互斥。
 EXCLUSIVE = {"relay-office": "edge-pull-office", "edge-pull-office": "relay-office"}
 EXCLUSIVE_HINT = {"relay-office": "先停 Real03 工作站回傳", "edge-pull-office": "先停 Real03 行情轉接"}
@@ -59,8 +60,9 @@ def edge_pull_autostart(settings=None) -> bool:
 
 
 def batch_skipped(settings=None) -> tuple:
-    """整批啟動（start/restart all）要跳過的服務：autostart=false 跳過 edge-pull-office，true 改跳過 relay-office。"""
-    return ("relay-office",) if edge_pull_autostart(settings) else ("edge-pull-office",)
+    """整批啟動只選一條辦公室行情路徑，舊 Mac 下單服務只准手動回退。"""
+    relay = "relay-office" if edge_pull_autostart(settings) else "edge-pull-office"
+    return (relay, *MAC_ORDER_SERVICES)
 
 
 def order_mt4_mode(settings=None) -> str:
@@ -73,9 +75,26 @@ def order_mt4_mode(settings=None) -> str:
     return "headless" if mode == "headless" else "attached"
 
 
+def _require_mac_order_owner(settings=None):
+    from fx.live import routing
+    st = config.settings() if settings is None else settings
+    routing.require_mac_owner(st, routing.load(st).account.server)
+
+
 def _filter(ids, settings=None):
-    headless = order_mt4_mode(settings) == "headless"
-    return tuple(i for i in ids if i != "mt4-order-demo" or headless)
+    st = config.settings() if settings is None else settings
+    headless = order_mt4_mode(st) == "headless"
+    owners = st.get("execution_owner")
+    # 正常由工作站執行，不為每次管理器查詢載入交易引擎或解析路由表。
+    mac = isinstance(owners, dict) and "mac" in owners.values()
+    if mac:
+        import yaml
+        try:
+            _require_mac_order_owner(st)
+        except (ValueError, OSError, KeyError, TypeError, AttributeError, yaml.YAMLError):
+            mac = False
+    return tuple(i for i in ids if (i not in MAC_ORDER_SERVICES or mac)
+                 and (i != "mt4-order-demo" or headless))
 
 
 def service_ids(settings=None):
@@ -83,7 +102,7 @@ def service_ids(settings=None):
 
 
 def start_order(settings=None):
-    return _filter(_ALL_START_ORDER, settings)
+    return tuple(s for s in _filter(_ALL_START_ORDER, settings) if s not in MAC_ORDER_SERVICES)
 
 
 def stop_order(settings=None):
@@ -367,8 +386,7 @@ def _is_unmanaged_service_entry(service, executable, command, root_text, pid):
         argv = argv[1:]
     python_exe = exe.startswith("python")
     cwd_required = False
-    if service in ("console", "bridge", "shadow", "cot-poll", "cot-sync", "relay-demo", "fxnext-live",
-                   "order-gateway", "mt4-order-demo", "edge-pull-office"):
+    if service in _PYTHON_SERVICE_IDS:
         if not python_exe:
             return False
         i = 0
@@ -628,6 +646,8 @@ def _service_runner_active(service, root=ROOT):
 
 
 def _start_one(service, specs, root=ROOT, *, office_prepared=None):
+    if service in MAC_ORDER_SERVICES:
+        _require_mac_order_owner()
     state = _describe(service, specs, root)
     other = EXCLUSIVE.get(service)
     if other and not state["pid"] and _service_runner_active(other, root):
@@ -911,6 +931,11 @@ def _release_local_quiescence(root, token):
 def manage(action, target="all", root=ROOT):
     root = Path(root).resolve(); specs = dict(service_specs(root))
     configured_services = set(specs)
+    if target in MAC_ORDER_SERVICES:
+        if action in ("start", "restart"):
+            _require_mac_order_owner()
+        elif action in ("stop", "status") and target not in specs:
+            specs[target] = (target, [], None)  # 交接前已安裝的舊服務仍可單獨查、停
     selected = list(specs) if target == "all" else ([target] if target in specs else [])
     if not selected:
         raise ValueError(f"未知服務：{target}")
@@ -948,9 +973,9 @@ def manage(action, target="all", root=ROOT):
         # Settings may have disabled a relay after its launchd plist was
         # installed. Include omitted jobs when the plist exists, the job is
         # loaded, or its load state is unknown; never synthesize rollback/start.
-        if action == "stop" and target == "all":
-            # 已裝過 plist 的服務（含 attached 模式下不再納管的 mt4-order-demo）照樣停掉，免得留下孤兒
-            for service in ALL_IDS:
+        if action in ("stop", "restart") and target == "all":
+            # 舊網關可能仍由 launchd 保活，整批重啟也要清理已交接的服務，不准回復它。
+            for service in (ALL_IDS if action == "stop" else MAC_ORDER_SERVICES):
                 if service in specs:
                     continue
                 installed = (_launch_agents_dir(root) / f"{label_for(service, root)}.plist").is_file()
@@ -1547,7 +1572,6 @@ def main(argv=None):
                                 request_id=args.request_id, offline_confirm=args.offline_confirm,
                                 identity=args.batch_identity)
         else:
-            if args.target not in ("all", *service_ids()): raise ValueError(f"未知服務：{args.target}")
             result = manage(args.action, args.target)
     except ConsoleApiError as exc:
         result = _console_error_result(exc)
@@ -1609,7 +1633,10 @@ def gateway_control(action, extra, *, by="menubar"):
     if action not in GATEWAY_CONTROLS:
         raise ValueError("用法：gateway halt | close-all-request | close-all-confirm <確認碼> | recovery-options"
                          " | resume <原因> [策略] | unfreeze <策略>")
-    cfg = routing.load(config.settings())
+    settings = config.settings()
+    cfg = routing.load(settings)
+    if action != "recovery-options":
+        routing.require_mac_owner(settings, cfg.account.server)
     directory = cfg.directory
     if action == "halt":
         if extra:

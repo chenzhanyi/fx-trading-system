@@ -155,6 +155,7 @@ def serve(*, probe: bool = False, out: Path | None = None) -> int:
     from . import routing
     st = config.settings()
     cfg = routing.load(st)
+    routing.require_mac_owner(st, cfg.account.server)  # run、probe 都必須在取鎖、綁埠前檢查
     try:
         token = load_token(st.get("bridge") or {}, config.ROOT)
     except ConfigError as e:

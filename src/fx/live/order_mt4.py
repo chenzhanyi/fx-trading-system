@@ -527,7 +527,9 @@ class Session:
 def run_session() -> int:
     from ..data import config
     from ..shadow.hosts import load_hosts
+    from . import routing
     st = config.settings()
+    routing.require_mac_owner(st, routing.load(st).account.server)
     cfg = load_config(st)
     host = load_hosts(st).get(cfg.host)
     if host is None or not host.enabled:
