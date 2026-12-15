@@ -269,6 +269,7 @@ FX.get = async (path, options) => {
 await loadStateOverview();
 assert.ok(root.textContent.includes("1234")); assert.ok(root.textContent.includes("office"));
 assert.ok(root.textContent.includes("UTC")); assert.ok(!root.querySelector("img"));
+assert.ok(root.textContent.includes("2026-12-16 09:00:00"));
 const button = root.querySelector("button");
 assert.equal(button.disabled, false);
 button.click(); await new Promise(setImmediate);
