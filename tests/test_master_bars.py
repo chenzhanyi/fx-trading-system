@@ -3,6 +3,7 @@
 全部用 tmp_path 裡的 LiveStore / MasterStore，不碰真的 data/live、data/master、data/shadow。
 """
 import json
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -378,7 +379,15 @@ def test_adapter_passthrough_when_not_served(tmp_path, policy):
     assert be.ranges_for_sources((REAL, DEMO), SYM) == [("old-both", (REAL, DEMO))]
 
 
-def test_adapter_serves_master_bars_and_empties(tmp_path, policy):
+@pytest.fixture
+def master_query_clock():
+    # 轉接層只查最近 14 天。讓查詢與合成行情同時推進，避免取決於執行測試的日期。
+    with patch("fx.master.adapters.pd", wraps=pd) as clock:
+        clock.Timestamp.now.return_value = minute(6)
+        yield
+
+
+def test_adapter_serves_master_bars_and_empties(tmp_path, policy, master_query_clock):
     env = Env(tmp_path, policy)
     _missing_minute_setup(env, demo_alive=False)
     env.empties[REAL] = [(int(minute(-5).timestamp()), int(minute(1).timestamp()))]
@@ -397,7 +406,7 @@ def test_adapter_serves_master_bars_and_empties(tmp_path, policy):
     assert be.ranges(DEMO, SYM) == [("old", DEMO)]
 
 
-def test_runner_admits_master_bars_and_skips_master_empty(tmp_path, policy):
+def test_runner_admits_master_bars_and_skips_master_empty(tmp_path, policy, master_query_clock):
     """runner._admit 吃主 K 線：缺的分鐘只要主 K 線發布了 empty 就跳過，否則停住。"""
     from fx.shadow.runner import _admit
     env = Env(tmp_path, policy)
