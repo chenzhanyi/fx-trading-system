@@ -263,6 +263,9 @@ def health(t: int, tapes, policy: dict, symbol: str, pip_size: float) -> dict:
     與不到半數的其他來源一致 ⟹ 該分鐘偏離（兩個來源互相不一致時分不出誰錯 ⟹ 不判）。
     偏離比例超過 degrade_ratio ⟹ degraded。
     """
+    # 一或兩個來源時，沒有任何來源能取得兩個同儕的歷史報價。當根的雙來源核對仍由 decide 執行。
+    if len(tapes) in (1, 2):
+        return {}
     xc = policy["cross_check"]
     window = int(xc["health_window_minutes"]) * MIN_NS
     tau_h = t + MIN_NS
