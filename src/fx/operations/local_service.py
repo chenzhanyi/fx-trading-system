@@ -17,34 +17,51 @@ def ownership(directory, owner, busy):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd = os.open(directory / "owner.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "r+") as stream:
-        # A concurrent health check can briefly hold a shared lock while no
-        # owner exists. Allow it to finish, but never start without LOCK_EX.
-        for attempt in range(4):
-            try:
-                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if attempt == 3:
-                    raise RuntimeError(busy) from None
-                time.sleep(.01)
-        stream.truncate(0)
-        stream.write(owner)
-        stream.flush()
+        # Protect the gap between taking the long-lived lease and replacing
+        # the crashed owner's ID. A reader must never pair the new lock with
+        # the previous owner's still-fresh running snapshot.
+        guard = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            for attempt in range(4):
+                try:
+                    fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    fcntl.flock(guard, fcntl.LOCK_UN)
+                    if attempt == 3:
+                        raise RuntimeError(busy) from None
+                    time.sleep(.01)
+            stream.truncate(0)
+            stream.write(owner)
+            stream.flush()
+        finally:
+            os.close(guard)
         yield stream.fileno()
 
 
 def holder(directory):
     import fcntl
     try:
-        fd = os.open(directory / "owner.lock", os.O_RDONLY | os.O_NOFOLLOW)
+        guard = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except FileNotFoundError:
         return None
-    with os.fdopen(fd) as stream:
+    try:
         try:
-            fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            fcntl.flock(guard, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            fd = os.open("owner.lock", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=guard)
         except BlockingIOError:
-            return stream.read(32)
-    return None
+            return ""  # Startup in progress, no usable identity yet.
+        except FileNotFoundError:
+            return None
+        with os.fdopen(fd) as stream:
+            try:
+                fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return stream.read(32)
+        return None
+    finally:
+        os.close(guard)
 
 
 def send(conn, value, *, error):

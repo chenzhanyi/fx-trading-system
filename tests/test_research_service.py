@@ -192,6 +192,29 @@ def test_killed_owner_recovers_durable_backtest_once(runs):
     assert calls == [True]
 
 
+def test_crashed_owner_cannot_become_available_while_successor_acquires_lock(runs, monkeypatch):
+    import fcntl
+    import stat
+    directory = runs / "_research"
+    with owner(runs) as client:
+        prior = client.snapshot()
+    # A hard exit leaves a fresh running snapshot and the former ID on disk.
+    (directory / "status.json").write_text(json.dumps(prior))
+    original = fcntl.flock
+    seen = []
+
+    def observe_before_rewrite(stream, operation):
+        original(stream, operation)
+        fd = stream if isinstance(stream, int) else stream.fileno()
+        if operation & fcntl.LOCK_EX and stat.S_ISREG(os.fstat(fd).st_mode):
+            seen.append(service.snapshot(runs)["available"])
+
+    monkeypatch.setattr(fcntl, "flock", observe_before_rewrite)
+    with service.ownership(directory, uuid.uuid4().hex, "busy"):
+        assert seen == [False]
+        assert service.snapshot(runs)["state"] == "starting"
+
+
 def test_heartbeat_requires_fresh_valid_owner(runs):
     root = runs / "_research"
     identity = uuid.uuid4().hex
