@@ -50,6 +50,7 @@ MISMATCH_REIMPL_MAX = 2         # 抽查不符：帶不符理由自動重寫實�
 FAIL_RETRY_MAX = 2              # 出錯／沒結論：自動重試同一步的次數（沿用 auto_retries 計數，不另計）
 AI_FILL_STATES = {"impl_blocked": "寫實現受阻", "review_unclear": "抽查發現規則含糊", "awaiting_ruling": "規則單仍有未決問題"}
 AI_FAIL_STATES = {"review_failed", "sheet_failed", "impl_failed", "zero_trades", "error", "tunable_failed"}
+INTERRUPT_RESUME_MAX = 3                # 同一步連續中斷幾次後停下等人核實
 AI_AUTO_STATES = set(AI_FILL_STATES) | AI_FAIL_STATES | {"review_mismatch", "engine_gap", "interrupted"}
 AI_BUDGET_RESET = {"rule_fill_rounds": 0, "mismatch_rounds": 0, "auto_retries": 0, "ai_fill_rounds": 0,
                    "auto_next_at": None, "eliminated": None}
@@ -391,16 +392,33 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                 self._queue.append((code, step))
                 self._active.add(code)
 
-    @staticmethod
-    def _hold_interrupted(d, st, step, reason="服務重啟"):
-        note = (f"{reason}時「{stt.STEPS.get(step, step)}」已中斷，結果待核實。"
-                "請核對步驟日誌、生成工具的執行紀錄與已有產物，再決定是否重跑。")
+    def _interruption_hold(self, st, step, steps) -> bool:
+        """中斷的步驟要不要停下等人核實。AI 補完任務照用戶 12-08 裁定自動從同一步續跑：取得流程鎖即證明舊的本機
+        程序已退出，最多多一次外部呼叫；同一步連續中斷 INTERRUPT_RESUME_MAX 次（多半是它拖垮服務）才停下。"""
+        if not self.ai_autopilot_on(st):
+            return True
+        streak = 0
+        for row in reversed(steps):
+            if not isinstance(row, dict) or row.get("step") != step or row.get("outcome") != "interrupted":
+                break
+            streak += 1
+        return streak >= INTERRUPT_RESUME_MAX
+
+    def _hold_interrupted(self, d, st, step, reason="服務重啟"):
         changes = {}
+        steps = list(st.get("steps") or [])
         attempt = st.get("active_attempt")
         if isinstance(attempt, dict) and attempt.get("step") == step:
-            changes["steps"] = [*(st.get("steps") or []), {**attempt, "outcome": "interrupted", "message": note}]
+            steps.append({**attempt, "outcome": "interrupted"})
+        hold = self._interruption_hold(st, step, steps)
+        note = f"{reason}時「{stt.STEPS.get(step, step)}」已中斷" + (
+            "，結果待核實。請核對步驟日誌、生成工具的執行紀錄與已有產物，再決定是否重跑。" if hold
+            else "，會自動從這一步重新執行。")
+        if len(steps) > len(st.get("steps") or []):
+            steps[-1]["message"] = note
+            changes["steps"] = steps
         stt.update(d, state="interrupted", state_note=note, last_step=step, running_step=None,
-                   queued_step=None, handoff_step=None, active_attempt=None, recovery_hold=True, **changes)
+                   queued_step=None, handoff_step=None, active_attempt=None, recovery_hold=hold, **changes)
 
     # ── 路徑 ─────────────────────────────────────────────
     def code_dir(self, code: str) -> Path:
@@ -690,8 +708,13 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                 state, note = "interrupted", "平台關閉，子程序已停止並回收；可從這一步繼續" + ("\n" + note if note else "")
         if state == "interrupted":
             # 叫停本機程序不能證明外部工作未受理；校驗之前也可能已寫入實現。
-            note = f"「{stt.STEPS[rec['step']]}」已中斷，請核對步驟日誌與已有產物後再決定是否重跑。"
-            extra["recovery_hold"] = True
+            current = stt.read(d) or {}
+            hold = self._interruption_hold(current, rec["step"], [*(current.get("steps") or []),
+                                                                  {"step": rec["step"], "outcome": "interrupted"}])
+            note = f"「{stt.STEPS[rec['step']]}」已中斷，" + (
+                "請核對步驟日誌與已有產物後再決定是否重跑。" if hold else "會自動從這一步重新執行。")
+            extra["recovery_hold"] = hold
+            rec["outcome"] = "interrupted"
         rec["finished"] = stt.now_iso()
         t0 = datetime.fromisoformat(rec["started"])
         rec["seconds"] = round((datetime.fromisoformat(rec["finished"]) - t0).total_seconds(), 1)

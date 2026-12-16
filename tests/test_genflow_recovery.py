@@ -86,7 +86,7 @@ def _run_to_crash(tmp, boundary):
 def test_uncertain_step_survives_restart_without_another_call_or_a_success(tmp_path, boundary):
     first = _flow(tmp_path)
     plan = _plan(first, tmp_path)
-    old_plan = plan.create([KEY], {"ruling_mode": "ai"})["plan"]
+    old_plan = plan.create([KEY], {"ruling_mode": "manual"})["plan"]
     code = old_plan["items"][0]["code"]
     plan.shutdown()
     first.shutdown()
@@ -424,3 +424,48 @@ def test_silent_child_holds_lease_until_service_crash_cleanup(tmp_path):
         time.sleep(0.02)
     with service._ownership(directory, "b" * 32):
         assert not (tmp_path / "late-write").exists()
+
+
+def test_ai_task_resumes_same_step_after_crash_and_stops_after_repeated_interruptions(tmp_path):
+    """用戶 12-08：生成流程不等人。AI 補完任務被服務重啟打斷 ⟹ 自動從同一步續跑；同一步連續中斷 3 次才停下核實。"""
+    first = _flow(tmp_path, ai_autopilot=True)
+    plan = _plan(first, tmp_path)
+    code = plan.create([KEY], {"ruling_mode": "ai"})["plan"]["items"][0]["code"]
+    plan.shutdown()
+    first.shutdown()
+    d = first.root / code
+    for n in (1, 2, 3):
+        _run_to_crash(tmp_path, "provider")
+        assert (tmp_path / "calls").read_text().splitlines() == ["sheet"] * n
+        flow = _flow(tmp_path, ai_autopilot=True)
+        st = state.read(d)
+        assert st["state"] == "interrupted" and bool(st["recovery_hold"]) is (n == 3)
+        if n < 3:
+            assert conversion_of(st)["outcome"] != "waiting" and flow.ai_will_advance(st)
+            assert flow.ai_scan() == [code] and flow.is_active(code)
+            assert state.read(d)["queued_step"] == "sheet"
+            flow.shutdown()
+    assert not flow.ai_will_advance(st) and flow.ai_scan() == []
+    assert flow.detail(code)["state_label"] == "中斷待核實"
+    assert flow.start([code])["results"][code] == {"ok": True, "step": "sheet"}
+    flow.shutdown()
+
+
+def test_ai_task_stopped_gracefully_is_resumed_by_plan(tmp_path):
+    first = _flow(tmp_path, ai_autopilot=True)
+    plan = _plan(first, tmp_path)
+    code = plan.create([KEY], {"ruling_mode": "ai"})["plan"]["items"][0]["code"]
+    d = first.root / code
+    state.update(d, state="running", running_step="sheet", queued_step=None, last_step="sheet")
+    rec, _ = first._new_step(d, "sheet")
+    first._finish_step(d, rec, state="interrupted", note="平台關閉")
+    st = state.read(d)
+    assert st["recovery_hold"] is False and st["steps"][-1]["outcome"] == "interrupted"
+    plan.shutdown()
+    first.shutdown()
+    second = _flow(tmp_path, ai_autopilot=True)
+    plan = _plan(second, tmp_path)
+    plan.tick()
+    assert second.is_active(code) and plan.status()["plan"]["counts"] == {"running": 1}
+    plan.shutdown()
+    second.shutdown()
