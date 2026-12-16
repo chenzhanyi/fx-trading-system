@@ -108,10 +108,12 @@ page.destroy();
 ''')
 
 
-def test_generation_controls_retain_work_and_only_cancel_the_displayed_step(console):
+@pytest.mark.parametrize("width", [390, 1280])
+def test_generation_controls_retain_work_and_only_cancel_the_displayed_step(console, width):
     from playwright.sync_api import expect
 
     page, reads, replies, writes = console
+    page.set_viewport_size({"width": width, "height": 844})
     rows = [{"code": "alpha", "name": "待寫規則單", "state": "queued", "state_label": "排隊中"},
             {"code": "beta", "name": "上次的產物", "state": "interrupted", "state_label": "中斷待核實",
              "recovery_hold": True}]
@@ -163,10 +165,12 @@ def test_generation_controls_retain_work_and_only_cancel_the_displayed_step(cons
                                           "expected": {**expected, "tasks": {"alpha": versions["alpha"]}}})]
 
 
-def test_plan_keeps_its_id_and_the_tool_change_made_in_its_form(console):
+@pytest.mark.parametrize("width", [390, 1280])
+def test_plan_keeps_its_id_and_the_tool_change_made_in_its_form(console, width):
     from playwright.sync_api import expect
 
     page, reads, replies, writes = console
+    page.set_viewport_size({"width": width, "height": 844})
     old = {"owner": "service-a", "plan": IDLE, "queue": QUEUE}
     new = {**old, "queue": {**QUEUE, "provider": "claude"}}
     active = {**new, "plan": {"id": "plan-a", "state": "running", "quota": True}}
