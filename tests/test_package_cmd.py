@@ -362,6 +362,26 @@ def test_stale_draft_and_rejected_versions(env):
     assert out["version"] == 2 and desk.manifest(2)["prev_version"] == 0
 
 
+def test_duplicate_push_rejection_does_not_revert_expected_version(env):
+    """12-16 實例：v11 重送被工作站以「已收過」拒收，v11 其實在生效；總台不得退回以前一版為底。"""
+    env.pipe("p-a", "yt_a")
+    env.pipe("p-b", "yt_b")
+    desk = env.desk
+    desk.approve(desk.draft(["p-a"])["id"])
+    env.report(active_version=1)
+    desk.approve(desk.draft(["p-a", "p-b"])["id"])
+    desk.push(2)
+    dup = {"2": {"reasons": ["版本 2 不大於本機已收過的最大版本 2（退回後要重新核准成新版本）"]}}
+    env.report(active_version=1, staged_version=2, max_seen_version=2, rejected=dup)
+    assert desk.expected_active() == 2
+    env.report(active_version=2, staged_version=None, max_seen_version=2, rejected=dup)
+    assert desk.expected_active() == 2
+    assert desk.draft(["p-a"])["prev_version"] == 2
+    # 真的沒受理（生效的仍是 v1）⟹ 照舊不算
+    env.report(active_version=1, staged_version=None, max_seen_version=2, rejected=dup)
+    assert desk.expected_active() == 1
+
+
 def test_no_push_then_push_and_failed_upload_never_marks_ready(env):
     env.pipe("p-a", "yt_a")
     desk = env.desk

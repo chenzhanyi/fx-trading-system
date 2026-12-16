@@ -344,9 +344,11 @@ class Desk:
         return _read_jsonl(self.dir / "approvals.jsonl")
 
     def expected_active(self) -> int:
-        """總台認為目前應生效的版本：照推送紀錄依序走（包 ⟹ 該版；退回 ⟹ to），工作站拒收的包不算。"""
+        """總台認為目前應生效的版本：照推送紀錄依序走（包 ⟹ 該版；退回 ⟹ to），工作站拒收的包不算。
+        工作站正在生效／待生效的版本必定已受理過：它名下的拒收只是重送被擋（或重簽前的舊件），仍算數。"""
         st = self.reported()
         rejected = {int(v) for v in (st.get("rejected") or {}) if str(v).isdigit()}
+        rejected -= {st.get("active_version"), st.get("staged_version")}
         expected = 0
         for p in self.pushes():
             if p.get("kind") == "package" and isinstance(p.get("version"), int) and p["version"] not in rejected:
