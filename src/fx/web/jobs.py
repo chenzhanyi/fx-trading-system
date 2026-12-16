@@ -15,6 +15,8 @@ import sys
 import threading
 import time
 import uuid
+import signal
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
@@ -23,6 +25,9 @@ import pandas as pd
 
 from .api import ApiError, App
 from ..backtest.costs import backtest_overrides_mismatch, validate_cost_value
+from ..edge.outbox import atomic_write_json
+from ..genflow import worker_process
+from ..operations.admission import AdmissionClosed
 
 RERUN_TFS = ["M5", "M15", "H1", "H4", "D1"]
 OPTIMIZE_TFS = ["M1", *RERUN_TFS]
@@ -379,8 +384,12 @@ def _normalized_caller_form(form: dict, req: dict) -> dict:
     return normalized
 
 
-def popen_runner(argv, env, cwd, on_start=None):
-    proc = subprocess.Popen(argv, env=env, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+def popen_runner(argv, env, cwd, on_start=None, *, owner_fd=None):
+    launch = subprocess.Popen
+    if owner_fd is not None:
+        worker_process.bind_owner(owner_fd)
+        launch = worker_process.launch
+    proc = launch(argv, env=env, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             text=True, encoding="utf-8", errors="replace")
     if on_start:
         on_start(proc)
@@ -391,9 +400,13 @@ def popen_runner(argv, env, cwd, on_start=None):
 class JobManager:
     def __init__(self, app: App, *, workers: int = 2, runner=popen_runner, env: dict | None = None,
                  python: str = sys.executable, cwd: Path = ROOT, queue_capacity: int | None = None,
-                 completed_idempotency_ttl: float = 900):
+                 completed_idempotency_ttl: float = 900, admission=None, worker_slots=None):
         self.app = app
         self.runner = runner
+        self.owner_fd = getattr(app, "research_owner_fd", None)
+        self.state_path = app.runs_dir / "_backtest" / "jobs.json" if self.owner_fd is not None else None
+        self.admission = admission
+        self.worker_slots = worker_slots
         self.python = python
         self.cwd = Path(cwd)
         self.env = {**os.environ, **(env or {}), "FX_RUNS_DIR": str(app.runs_dir),
@@ -413,10 +426,90 @@ class JobManager:
         self._procs: dict[str, subprocess.Popen] = {}
         self._stopping = False
         self._shutdown_lock = threading.Lock()
+        if self.state_path is not None and self.state_path.exists():
+            self._restore()
         self._threads = [threading.Thread(target=self._worker, daemon=True, name=f"rerun-{i}")
                          for i in range(workers)]
         for t in self._threads:
             t.start()
+
+    def _save(self):
+        if self.state_path is None:
+            return
+        # Optimizer cases have their own durable batch, tag and replay contract.
+        jobs = [{k: v for k, v in self.jobs[jid].items() if k != "argv"}
+                for jid in self._order if self.jobs[jid]["entrypoint"] == "web"]
+        web_ids = {job["id"] for job in jobs}
+        keys = {key: value for key, value in self._idempotency.items() if value[1] in web_ids}
+        atomic_write_json(self.state_path, {"schema": 1, "jobs": jobs, "idempotency": keys})
+
+    def _restore(self):
+        data = json.loads(self.state_path.read_bytes())
+        if data.get("schema") != 1 or not isinstance(data.get("jobs"), list):
+            raise ValueError("手動回測佇列格式不符")
+        self._idempotency = data["idempotency"]
+        for job in data["jobs"]:
+            jid = job["id"]
+            if (not re.fullmatch("[a-f0-9]{8}", jid) or jid in self.jobs or job["entrypoint"] != "web"
+                    or job["status"] not in ("queued", "running", "done", "failed")):
+                raise ValueError("手動回測收據格式不符")
+            job["argv"] = build_argv(job["request"], job["tag"], self.python)
+            self.jobs[jid] = job
+            self._order.append(jid)
+            if job["status"] == "running" or job.pop("check_result", False):
+                self._restore_running(job, crash=job["status"] == "running")
+            if job["status"] == "queued":
+                self._q.put(jid)
+        self._save()
+
+    def _restore_running(self, job, *, crash):
+        # The owner flock is inherited by the supervisor until its entire workload stops.
+        run_id = self.completed_run(job["tag"], job["request"], "web")
+        if run_id:
+            job.update(status="done", run_id=run_id, finished=_now(), message="已核對並接回完成的回測結果")
+            self._expire_keys(job)
+            return
+        if not crash:
+            return
+        job["interruptions"] = job.get("interruptions", 0) + 1
+        if job["interruptions"] >= 3:
+            job.update(status="failed", finished=_now(), message="同一回測已連續中斷三次，請核對後再提交")
+            self._expire_keys(job)
+        else:
+            job.update(status="queued", started=None, message="上次回測已停止，等待續跑")
+
+    def completed_run(self, tag, request, entrypoint):
+        """After a crash there was no exit code. Check the artifact identity and final file counts."""
+        for path in sorted(self.app.runs_dir.glob("*_" + tag), reverse=True):
+            try:
+                directory = self.app.run_dir(path.name)
+                params = self.app.load_json(directory / "params.json")
+                summary = self.app.load_json(directory / "summary.json")
+                expected = {"tag": tag, "entrypoint": entrypoint, "run_id": path.name,
+                            "strategy_key": request["strategy"], "timeframe": request["tf"], "symbol": request["symbol"]}
+                if (not isinstance(summary, dict) or any(params.get(k) != v for k, v in expected.items())
+                        or any(pd.to_datetime(params.get(k), utc=True) != pd.to_datetime(request[k], utc=True)
+                               for k in ("start", "end"))
+                        or any(params.get("strategy_params", {}).get(k) != v for k, v in request.get("params", {}).items())
+                        or params.get("rerun_audit") != request.get("rerun_audit")
+                        or backtest_overrides_mismatch(params, request)):
+                    continue
+                files = ["trades", "rejects"] + (["orders"] if summary.get("n_orders") else [])
+                for name in files:
+                    rows = self.app.load_json(directory / (name + ".json"))
+                    if not isinstance(rows, list) or summary.get("n_" + name) != len(rows):
+                        break
+                else:
+                    return path.name
+            except (OSError, ValueError, TypeError, AttributeError, KeyError, ApiError):
+                continue
+        return None
+
+    def _expire_keys(self, job):
+        ttl = self.completed_idempotency_ttl if job["status"] == "done" else 0
+        for key, (digest, jid, _) in list(self._idempotency.items()):
+            if jid == job["id"]:
+                self._idempotency[key] = (digest, jid, time.time() + ttl)
 
     def submit(self, form: dict, idempotency_key: str | None = None, *, require_preview: bool = False) -> dict:
         if not isinstance(form, dict):
@@ -482,7 +575,7 @@ class JobManager:
                 ).encode("utf-8")).hexdigest()
             except (TypeError, ValueError, OverflowError, RecursionError):
                 raise ApiError(400, "請求格式不對") from None
-            now = time.monotonic()
+            now = time.time()
             if dedupe:
                 # Explicit client keys identify a submission across changed form content;
                 # without one, identical active/recent web requests collapse by content.
@@ -508,9 +601,15 @@ class JobManager:
                 req = _request_builder()
             if req is None:
                 raise ApiError(400, "請求格式不對")
-            if self._q.qsize() >= self.queue_capacity:
+            # In service mode the optimizer already holds the local slot. Its single
+            # case must enter even when manual jobs fill the queue waiting on that slot.
+            waiting = (sum(j["status"] == "queued" and j["entrypoint"] == "web" for j in self.jobs.values())
+                       if self.state_path is not None else self._q.qsize())
+            if waiting >= self.queue_capacity and (self.state_path is None or entrypoint == "web"):
                 raise ApiError(429, f"回測佇列已滿（最多等待 {self.queue_capacity} 項），請稍後再試")
             jid = uuid.uuid4().hex[:8]
+            while jid in self.jobs:
+                jid = uuid.uuid4().hex[:8]
             job_tag = tag or f"web-{jid}"
             job = {"id": jid, "status": "queued", "created": _now(), "started": None, "finished": None,
                    "request": req, "argv": build_argv(req, job_tag, self.python), "tag": job_tag,
@@ -522,6 +621,15 @@ class JobManager:
             if dedupe:
                 idem = f"key:{idempotency_key}" if idempotency_key is not None else f"content:{request_hash}"
                 self._idempotency[idem] = (request_hash, jid, None)
+            if entrypoint == "web":
+                try:
+                    self._save()
+                except OSError as exc:
+                    self.jobs.pop(jid)
+                    self._order.pop()
+                    if dedupe:
+                        self._idempotency.pop(idem)
+                    raise ApiError(503, "無法保存手動回測，請檢查儲存空間") from exc
             self._q.put(jid)
         return self.public(job)
 
@@ -548,9 +656,40 @@ class JobManager:
             job = self.jobs[jid]
             with self._lock:
                 if self._stopping:
-                    job.update(status="failed", finished=_now(), message="平台已關閉，任務未運行")
+                    if self.state_path is None or job["entrypoint"] != "web":
+                        job.update(status="failed", finished=_now(), message="平台已關閉，任務未運行")
                     continue
-                job.update(status="running", started=_now())
+            manual = job["entrypoint"] == "web"
+            pool = self.worker_slots if manual else None
+            gate = self.admission if manual else None
+            reserved = False
+            try:
+                with gate.work_lease("manual-backtest:" + jid) if gate else nullcontext():
+                    if pool is not None and not pool.acquire("local", "backtest", job_id=jid):
+                        raise AdmissionClosed("等待本機空出運算位置")
+                    reserved = pool is not None
+                    with self._lock:
+                        if self._stopping:
+                            if reserved:
+                                pool.release("local", "backtest", job_id=jid)
+                            if self.state_path is None or not manual:
+                                job.update(status="failed", finished=_now(), message="平台已關閉，任務未運行")
+                            continue
+                        job.update(status="running", started=_now())
+                        if manual:
+                            self._save()
+            except AdmissionClosed:
+                self._q.put(jid)
+                time.sleep(0.2)
+                continue
+            except (OSError, ValueError, RuntimeError) as exc:
+                if reserved:
+                    pool.release("local", "backtest", job_id=jid)
+                with self._lock:
+                    job.update(status="queued", started=None, message=f"派工暫停（{type(exc).__name__}）")
+                self._q.put(jid)
+                time.sleep(0.5)
+                continue
             try:
                 env = self.env
                 if job.get("entrypoint"):
@@ -560,11 +699,20 @@ class JobManager:
                 audit = job["request"].get("rerun_audit")
                 if audit:
                     env = {**env, "FX_RERUN_AUDIT": json.dumps(audit, ensure_ascii=False, sort_keys=True)}
+                if manual and self.owner_fd is not None:
+                    start = pd.Timestamp(job["request"]["start"], tz="UTC")
+                    end = pd.Timestamp(job["request"]["end"], tz="UTC")
+                    if start >= end or end > self.app.holdout_start:
+                        raise ApiError(409, "回測日期已超出目前可用區間")
+                    reject_protected_segments(self.app, start, end)
+                options = {"owner_fd": self.owner_fd} if self.runner is popen_runner else {}
                 rc, out, err = self.runner(job["argv"], env, str(self.cwd),
-                                           on_start=lambda p, j=jid: self._register_proc(j, p))
+                                           on_start=lambda p, j=jid: self._register_proc(j, p), **options)
             except Exception as e:                      # 子進程起不來
                 rc, out, err = -1, "", f"{type(e).__name__}: {e}"
             finally:
+                if reserved:
+                    pool.release("local", "backtest", job_id=jid)
                 with self._lock:
                     self._procs.pop(jid, None)
             run_id = self._find_run(out or "", job["tag"]) if rc == 0 else None
@@ -582,7 +730,9 @@ class JobManager:
                 except (OSError, ValueError, TypeError, ApiError) as exc:
                     acceptance_error = f"回測結果檔案無法驗證（{type(exc).__name__}），未接受結果"
             with self._lock:
-                if self._stopping:
+                if self._stopping and manual and self.state_path is not None and not (rc == 0 and run_id and not acceptance_error):
+                    job.update(status="queued", check_result=True, started=None, message="服務已停止，重啟後續跑")
+                elif self._stopping and self.state_path is None:
                     job.update(status="failed", message="平台已停止，回測已中斷；請重新提交")
                 elif rc == 0 and run_id and acceptance_error is None:
                     job.update(status="done", run_id=run_id, message=(out or "").strip()[-2000:])
@@ -591,13 +741,21 @@ class JobManager:
                     if rc == 0:
                         tail = acceptance_error or ("運行結束但找不到結果目錄。\n" + tail)
                     job.update(status="failed", message=tail or f"運行失敗（返回碼 {rc}）")
-                job["finished"] = _now()
-                if job.get("entrypoint") == "web":
-                    ttl = self.completed_idempotency_ttl if job.get("status") == "done" else 0
-                    expiry = time.monotonic() + ttl
-                    for key, (digest, old_jid, expires) in list(self._idempotency.items()):
-                        if old_jid == jid:
-                            self._idempotency[key] = (digest, old_jid, expiry)
+                if job["status"] != "queued":
+                    job["finished"] = _now()
+                    if manual:
+                        self._expire_keys(job)
+            if manual and self.state_path is not None:
+                while True:
+                    with self._lock:
+                        try:
+                            self._save()
+                            break
+                        except OSError:
+                            if self._stopping:
+                                # The preceding running receipt and the tagged result survive.
+                                break
+                    time.sleep(0.5)
 
     def _find_run(self, stdout: str, tag: str) -> str | None:
         m = re.search(r"已寫 (\S+?)（", stdout)
@@ -620,21 +778,26 @@ class JobManager:
             if not self._stopping:
                 self._procs[jid] = proc
                 return
-        try:
-            proc.terminate()
-        except OSError:
-            pass
+        self._signal(proc, signal.SIGTERM)
         try:
             proc.wait(timeout=2)
         except subprocess.TimeoutExpired:
-            try:
-                proc.kill()
-            except OSError:
-                pass
+            self._signal(proc, signal.SIGKILL)
             try:
                 proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 pass
+
+    def _signal(self, proc, sig):
+        try:
+            if self.owner_fd is not None and self.runner is popen_runner:
+                os.killpg(proc.pid, sig)
+            elif sig == signal.SIGTERM:
+                proc.terminate()
+            else:
+                proc.kill()
+        except OSError:
+            pass
 
     def shutdown(self):
         with self._shutdown_lock:
@@ -642,20 +805,14 @@ class JobManager:
                 self._stopping = True
                 procs = list(self._procs.values())
             for p in procs:
-                try:
-                    p.terminate()
-                except OSError:
-                    pass
+                self._signal(p, signal.SIGTERM)
             # terminate() is advisory; a long-running backtest must not keep the
             # menu-bar stop operation waiting indefinitely.
             for p in procs:
                 try:
                     p.wait(timeout=3)
                 except subprocess.TimeoutExpired:
-                    try:
-                        p.kill()
-                    except OSError:
-                        pass
+                    self._signal(p, signal.SIGKILL)
                     try:
                         p.wait(timeout=2)
                     except subprocess.TimeoutExpired:

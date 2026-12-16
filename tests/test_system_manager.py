@@ -150,7 +150,7 @@ def test_dependency_probe_retries_once_before_reporting_office_down(monkeypatch)
 
 def test_start_order_and_stop_order_contract():
     assert sm.START_ORDER == ("bridge", "relay-demo", "relay-office", "edge-pull-office", "cot-poll", "cot-sync",
-                              "shadow", "genflow", "portfolio-risk", "fxnext-live", "console")
+                              "shadow", "genflow", "research", "portfolio-risk", "fxnext-live", "console")
     assert sm.START_ORDER.index("edge-pull-office") > sm.START_ORDER.index("bridge")      # 轉送本機接收端 ⟹ 排在 bridge 之後
     assert sm.STOP_ORDER.index("edge-pull-office") < sm.STOP_ORDER.index("bridge")        # 先停回傳再停接收端
     assert not set(sm.MAC_ORDER_SERVICES).intersection(sm.STOP_ORDER + sm.IDS)
@@ -1720,7 +1720,7 @@ def test_genflow_service_command_and_unmanaged_detection(monkeypatch, tmp_path):
     assert not sm._is_unmanaged_service_entry("genflow", python, "python -u -m fx serve", str(tmp_path), 101)
 
 
-@pytest.mark.parametrize("service,expected_grace", [("genflow", 30), ("console", 8)])
+@pytest.mark.parametrize("service,expected_grace", [("genflow", 30), ("research", 30), ("console", 8)])
 def test_managed_runner_allows_genflow_to_reap_provider_on_stop(tmp_path, monkeypatch, service, expected_grace):
     spec = importlib.util.spec_from_file_location("service_runner", Path(sm.__file__).with_name("service_runner.py"))
     runner = importlib.util.module_from_spec(spec)
@@ -1832,3 +1832,56 @@ def test_portfolio_receipt_does_not_report_live_pid_as_success(tmp_path, monkeyp
     row = {"id": "portfolio-risk", "state": "ready", "pid": 15}
     manager_snapshot._attach_success_receipts(tmp_path, [row], {})
     assert row["state"] == "ready" and row["last_success_utc"] == observed
+
+
+def test_research_service_identity_and_start_order(tmp_path, monkeypatch):
+    from fx.web import research_service
+    specs = sm.service_specs(tmp_path)
+    assert specs["research"][1][-3:] == ["fx", "research", "serve"]
+    assert sm._ALL_START_ORDER.index("genflow") < sm._ALL_START_ORDER.index("research") < sm._ALL_START_ORDER.index("console")
+    monkeypatch.setattr(research_service, "snapshot", lambda *_: {
+        "available": True, "manager_pid": 1234, "active": [], "listing": {"summary": {"queued": 2}}})
+    assert sm._research_health(tmp_path, 1234, None)[0] == "ready"
+    assert sm._research_health(tmp_path, 1235, None)[0] == "unmanaged"
+
+
+@pytest.mark.parametrize("scenario", ["drained", "busy", "remote", "stale", "foreign"])
+def test_research_stop_checks_new_snapshot_and_releases_own_gate(tmp_path, monkeypatch, scenario):
+    from fx.operations.admission import AdmissionGate
+    from fx.web import research_service
+    gate = AdmissionGate(sm._operations_root(tmp_path))
+    stopped = []
+    monkeypatch.setattr(sm, "_pid", lambda *_: 1234)
+    monkeypatch.setattr(sm, "_quiesce_drain_seconds", lambda: .05)
+    monkeypatch.setattr(sm, "_remote_pending", lambda *_: [1] if scenario == "remote" else [])
+
+    def observe(_):
+        assert not gate.is_open()
+        return {"available": True, "manager_pid": 1235 if scenario == "foreign" else 1234,
+                "active": [{}] if scenario == "busy" else [],
+                "updated_at": 0 if scenario == "stale" else time.time() + .01}
+
+    def stop(*args, **kwargs):
+        assert not gate.is_open()
+        stopped.append(args[0])
+        return True, "done"
+
+    monkeypatch.setattr(research_service, "snapshot", observe)
+    monkeypatch.setattr(sm, "_stop_process", stop)
+    assert sm._stop_one("research", {}, tmp_path)[0] is (scenario == "drained")
+    assert stopped == (["research"] if scenario == "drained" else [])
+    assert gate.is_open()
+
+
+def test_only_live_owner_can_explain_a_running_remote_entry(tmp_path, monkeypatch):
+    from fx.web import optimize_remote as remote
+    path = tmp_path / ".cache/service-manager/remote-cancel-uncertain.json"
+    monkeypatch.setattr(remote, "_CANCEL_DIAGNOSTIC", path)
+    row = {"job_dir": "synthetic", "reason": "worker_running", "host_id": "fake", "tag": "test"}
+    lease = remote._attempt_lock_path(row["job_dir"])
+    lease.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"pending": [row]}))
+    with lease.open("w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        assert not sm._remote_pending(tmp_path)
+    assert sm._remote_pending(tmp_path) == [row]

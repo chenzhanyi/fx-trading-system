@@ -29,17 +29,17 @@ sys.path.insert(0, str(ROOT / "src"))
 from fx.data import config  # noqa: E402
 
 ALL_IDS = ("console", "bridge", "shadow", "relay-demo", "relay-office", "edge-pull-office", "cot-poll", "cot-sync",
-           "genflow", "portfolio-risk", "fxnext-live", "order-gateway", "mt4-order-demo")
+           "genflow", "research", "portfolio-risk", "fxnext-live", "order-gateway", "mt4-order-demo")
 # fxnext-live：實盤並軌 P2 的 fx-next lane（只記不送），與其他常駐服務一樣由選單列 App 統一管理。
 # order-gateway：實盤並軌 P3 的下單網關（總開關預設關、只許 Demo 帳戶）。
 # mt4-order-demo：只在 live_gateway.order_mt4.mode = headless 時納管（經 SSH 保持 Windows 上無介面下單 MT4）。
 # 倉庫預設 attached：下單 EA 掛在 Administer 桌面原有的 MT4 上，不由本機管理 ⟹ 不出現在服務清單、啟停順序、健康檢查。
 # edge-pull-office 轉送本機接收端 ⟹ 排在 bridge 之後；與 relay-office 互斥（工作站 80 埠只能有一個主人）。
 _ALL_START_ORDER = ("bridge", "relay-demo", "relay-office", "edge-pull-office", "cot-poll", "cot-sync", "shadow",
-                    "genflow", "portfolio-risk", "fxnext-live", "order-gateway", "mt4-order-demo", "console")
+                    "genflow", "research", "portfolio-risk", "fxnext-live", "order-gateway", "mt4-order-demo", "console")
 # Quiescence closes new submissions first; stop workers and reverse tunnels while
 # the console is still available to report/rollback, and stop the console last.
-_ALL_STOP_ORDER = ("shadow", "mt4-order-demo", "order-gateway", "fxnext-live", "portfolio-risk", "genflow", "cot-sync", "cot-poll",
+_ALL_STOP_ORDER = ("shadow", "mt4-order-demo", "order-gateway", "fxnext-live", "portfolio-risk", "research", "genflow", "cot-sync", "cot-poll",
                    "edge-pull-office", "relay-office", "relay-demo", "bridge", "console")
 MAC_ORDER_SERVICES = ("order-gateway", "mt4-order-demo")
 OPTIONAL_IDS = (*MAC_ORDER_SERVICES, "portfolio-risk")
@@ -168,6 +168,7 @@ def service_specs(root=ROOT):
     settings = config.settings()
     specs = {
         "console": ("分析控制台", [str(python), "-u", "-m", "fx", "serve"], int((settings.get("console") or {}).get("port", 8801))),
+        "research": ("研究派工", [str(python), "-u", "-m", "fx", "research", "serve"], None),
         "genflow": ("策略生成與收件", [str(python), "-u", "-m", "fx", "genflow", "serve"], None),
         "bridge": ("MT4 橋接接收端", [str(python), "-u", "-m", "fx", "bridge"], int(settings.get("bridge", {}).get("port", 8790))),
         "shadow": ("影子賬本", [str(python), "-u", "-m", "fx", "shadow", "run"], None),
@@ -276,6 +277,21 @@ def _edge_pull_health(root=ROOT, now=None):
     return "waiting", "工作站暫時連不上，交易不受影響"
 
 
+def _research_health(root, pid, unowned):
+    from fx.web.research_service import snapshot
+
+    if unowned:
+        return "unmanaged", unowned
+    view = snapshot(_operations_root(root).parent)
+    if view["available"]:
+        if not pid or pid != view.get("manager_pid"):
+            return "unmanaged", "研究派工程序身分不符"
+        return "ready", f"執行中 {len(view['active'])} 項，篩選排隊 {view['listing']['summary']['queued']} 項"
+    if pid and view["state"] in ("missing", "stopped"):
+        return "starting", "等待研究派工就緒"
+    return ("stopped" if view["state"] == "missing" else view["state"]), view["detail"]
+
+
 def _genflow_health(root, pid, unowned):
     from fx.genflow.service import service_status
 
@@ -297,8 +313,9 @@ def _describe(service, specs, root=ROOT, assume_ready=()):
     name, _, port = specs.get(service, (service, [], None))
     pid = _pid(service, root)
     unowned = _unmanaged_process(service, root, managed_pid=pid)
-    if service == "genflow":
-        state, detail = _genflow_health(root, pid, unowned)
+    if service in ("genflow", "research"):
+        check = _research_health if service == "research" else _genflow_health
+        state, detail = check(root, pid, unowned)
         return {"id": service, "name": name, "state": state, "detail": detail, "pid": pid,
                 "unmanaged_process": unowned}
     if pid and service in assume_ready:
@@ -383,7 +400,7 @@ def _unmanaged_process(service, root=ROOT, *, managed_pid=None):
     return None
 
 
-_PYTHON_SERVICE_IDS = frozenset(("console", "bridge", "shadow", "genflow", "cot-poll", "cot-sync", "relay-demo", "fxnext-live",
+_PYTHON_SERVICE_IDS = frozenset(("console", "bridge", "shadow", "genflow", "research", "cot-poll", "cot-sync", "relay-demo", "fxnext-live",
                                   "portfolio-risk", "order-gateway", "mt4-order-demo", "edge-pull-office"))
 
 
@@ -426,6 +443,7 @@ def _is_unmanaged_service_entry(service, executable, command, root_text, pid):
                 "bridge": ("fx", ("bridge",)),
                 "shadow": ("fx", ("shadow", "run")),
                 "genflow": ("fx", ("genflow", "serve")),
+                "research": ("fx", ("research", "serve")),
                 "portfolio-risk": ("fx", ("risk", "monitor")),
                 "fxnext-live": ("fx", ("live", "fxnext", "run")),
                 "order-gateway": ("fx", ("live", "gateway", "run")),
@@ -682,7 +700,7 @@ def _start_one(service, specs, root=ROOT, *, office_prepared=None):
         return False, f"與 {other} 互斥（工作站 80 埠只能有一個主人）：{EXCLUSIVE_HINT[service]}"
     if state["pid"] and state["state"] == "ready": return True, "已在運行並就緒"
     if state["pid"] and state["state"] == "running": return True, "轉接監控運行中；遠端尚未確認"
-    if service == "genflow" and state["pid"] and state["state"] in ("stale", "unavailable"):
+    if service in ("genflow", "research") and state["pid"] and state["state"] in ("stale", "unavailable"):
         # A stale snapshot cannot authorize a start request to boot out the live job.
         return False, state["detail"]
     if state["pid"] and state["state"] == "starting":
@@ -734,6 +752,36 @@ def _prepare_office_start(root):
 
 
 def _stop_one(service, specs, root=ROOT, *, force_bootout=False):
+    if service != "research" or not _pid(service, root):
+        return _stop_process(service, specs, root, force_bootout=force_bootout)
+    from fx.operations.admission import AdmissionGate
+    from fx.web.research_service import snapshot
+    gate = AdmissionGate(_operations_root(root))
+    token = None
+    try:
+        if gate.is_open():
+            token = secrets.token_urlsafe(32)
+            gate.close(token, timeout=_quiesce_drain_seconds())
+        deadline = time.monotonic() + _quiesce_drain_seconds()
+        # Only a publication made after closing admission can certify a drain.
+        since = time.time()
+        while True:
+            view = snapshot(_operations_root(root).parent)
+            if not view["available"] or view.get("manager_pid") != _pid(service, root):
+                return False, "尚未核實研究派工已排空，未停止服務"
+            if view["updated_at"] > since and not view["active"] and not _remote_pending(root):
+                return _stop_process(service, specs, root, force_bootout=force_bootout)
+            if time.monotonic() >= deadline:
+                return False, "研究工作尚未排空，未停止服務"
+            time.sleep(0.2)
+    except (ValueError, OSError, RuntimeError):
+        return False, "無法確認研究工作已排空，未停止服務"
+    finally:
+        if token and gate.owner_token() == token:
+            gate.release(token)
+
+
+def _stop_process(service, specs, root, *, force_bootout=False):
     pid, loaded = _pid(service, root), _loaded(service, root)
     if loaded is False and not pid and not force_bootout:
         if _describe(service, specs, root)["state"] == "unmanaged":
@@ -827,11 +875,34 @@ def _tailscale_state():
             "summary": "本機 Tailscale 未連線（家裡、辦公室都連不上），請打開 Tailscale 連線"}
 
 
+def _remote_in_flight(directory, entry):
+    # A remote dispatch is journalled *before* transmission. It only becomes
+    # uncertain if the caller loses the lease without getting a terminal reply.
+    if not isinstance(entry, dict) or entry.get("reason") != "worker_running":
+        return False
+    remote = entry.get("job_dir")
+    if not isinstance(remote, str) or not remote:
+        return False
+    lease = directory / "remote-workloads" / (hashlib.sha256(remote.encode()).hexdigest() + ".lock")
+    try:
+        with lease.open("r") as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+    except OSError:
+        pass
+    return False
+
+
 def _remote_pending(root):
     path = Path(root) / ".cache" / "service-manager" / "remote-cancel-uncertain.json"
     try:
         body = json.loads(path.read_text(encoding="utf-8"))
-        return body.get("pending") or []
+        pending = body.get("pending")
+        if not isinstance(pending, list):
+            raise ValueError("取消確認紀錄無法讀取")
+        return [entry for entry in pending if not _remote_in_flight(path.parent, entry)]
     except FileNotFoundError:
         return []
     except (OSError, ValueError, AttributeError):

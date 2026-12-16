@@ -75,8 +75,11 @@ class Server(ThreadingHTTPServer):
     def __init__(self, port: int, app: App, jobs: JobManager, gen=None, token: str | None = None, console=None,
                  screen_runner=None, workstation_checks=False, auto_enroll=False, auto_screen=False,
                  batch_manager=None, operations_snapshot=None, operations_pull=None,
-                 operations_quiesce=None, operations_release=None, external_intake_root: Path | None = None):
+                 operations_quiesce=None, operations_release=None, external_intake_root: Path | None = None,
+                 research=None, research_owner_fd=None, job_options=None):
         self.app = app
+        self.research = research
+        self._headless = research_owner_fd is not None
         self.jobs = jobs
         self.gen = gen
         self.console = console
@@ -98,17 +101,36 @@ class Server(ThreadingHTTPServer):
         self._admission_closed = self._quiesce_token is not None
         self.inbox = None
         self.inbox_drop = None
+        self.token = token or secrets.token_urlsafe(32)
+        self.auto_enroller = None
+        if research is not None:
+            self.shadow_workers = self.screen_jobs = research
+            self.auto_enroll_inventory = lambda: research.snapshot().get("workers", [])
+            super().__init__((HOST, port), Handler)
+            if console is not None:
+                console.address = f"http://{HOST}:{self.server_address[1]}/"
+            if auto_enroll:
+                from ..shadow.enroll import AutoEnroller
+                self.auto_enroller = AutoEnroller(self.auto_enroll_scan, self._auto_enroll_interval)
+                self.auto_enroller.start()
+            return
         from ..shadow.workstations import Workstations
         self.shadow_workers = Workstations()
         from .optimize_manager import Optimizer
         from ..compute_pool import ComputePool
         # 算力池：影子管道的落點與篩選／調優的派發共用同一本賬（每台工作站的記憶體預算）
-        worker_slots = self.compute_pool = ComputePool(inventory=self._pool_inventory, shadow=self._pool_shadow)
+        pool_options, queue_options = {}, {}
+        if self._headless:
+            from .optimize_remote import pending_remote_reservations
+            pool_options["pending_remote"] = pending_remote_reservations
+            queue_options["owner_fd"] = app.research_owner_fd = research_owner_fd
+        worker_slots = self.compute_pool = ComputePool(inventory=self._pool_inventory, shadow=self._pool_shadow,
+                                                      **pool_options)
+        if self._headless:
+            self.jobs = jobs = JobManager(app, admission=self.admission_gate, worker_slots=worker_slots, **job_options)
         self.optimizer = Optimizer(jobs, worker_slots=worker_slots, admission=self.admission_gate)
-        # 服務啟動時生成、嵌在頁面裡的一次性令牌：策略生成的寫操作、重新計算質量統計必須帶上
-        # （防跨站請求觸發本機代理運行或耗時計算）
-        self.token = token or secrets.token_urlsafe(32)
-        super().__init__((HOST, port), Handler)
+        if not self._headless:
+            super().__init__((HOST, port), Handler)
         from .screen_jobs import ScreenJobManager
         from .market_prewarm import MarketPrewarm
         try:
@@ -117,16 +139,20 @@ class Server(ThreadingHTTPServer):
                 auto_enabled=auto_screen,
                 worker_inventory=self.screen_worker_inventory, worker_slots=worker_slots,
                 dispatch_inventory=self.screen_dispatch_inventory if workstation_checks else None,
-                admission=self.admission_gate,
+                admission=self.admission_gate, **queue_options,
                 **({"runner": screen_runner} if screen_runner is not None else {}),
             )
-            self.market_prewarm = MarketPrewarm(app.data_dir, state_dir=app.runs_dir / "_screen" / "market-prewarm")
+            self.market_prewarm = MarketPrewarm(app.data_dir, state_dir=app.runs_dir / "_screen" / "market-prewarm",
+                                                **({"admission": self.admission_gate, **queue_options} if self._headless else {}))
         except BaseException:
             try:
                 if hasattr(self, "screen_jobs"):
                     self.screen_jobs.shutdown()
             finally:
-                super().server_close()
+                if self._headless:
+                    self.jobs.shutdown()
+                else:
+                    super().server_close()
             raise
         self._workstation_stop = Event()
         self._workstation_wake = Event()
@@ -142,7 +168,7 @@ class Server(ThreadingHTTPServer):
             self._cancel_reconcile_thread = Thread(target=self._cancel_reconcile_loop, daemon=True,
                                                    name="remote-cancel-reconcile")
             self._cancel_reconcile_thread.start()
-        if console is not None:
+        if console is not None and not self._headless:
             console.address = f"http://{HOST}:{self.server_address[1]}/"
         # 自動把通過篩選的策略加入影子運行；只在正式控制台啟動（測試用的 make_server 預設不啟動）
         self.auto_enroll_inventory = self.screen_worker_inventory
@@ -175,10 +201,14 @@ class Server(ThreadingHTTPServer):
                     hosts = load_hosts(cfg)
                 except ValueError:
                     hosts = {}
+                view = self.research.snapshot() if self.research else None
+                if view is not None and (not view["available"] or view["bursts"] is None):
+                    return {"state": "waiting_for_research", "message": "等候工作站負載核對完成"}
                 return scan(journal_root(cfg), self.app.strategies_dir, cfg, config.symbols(),
                             inventory=self.auto_enroll_inventory, hosts=hosts,
                             bridge_view=self.console.bridge_view if self.console is not None else None,
-                            bursts=self.compute_pool.bursts(), local_free=self.compute_pool.local_free)
+                            bursts=view["bursts"] if view else self.compute_pool.bursts(),
+                            local_free=(lambda: view["local_free"]) if view else self.compute_pool.local_free)
         except AdmissionClosed:
             return {"state": "waiting_for_admission"}
 
@@ -352,6 +382,8 @@ class Server(ThreadingHTTPServer):
             batch_scheduler.stop()
         if getattr(self, "auto_enroller", None) is not None:
             self.auto_enroller.stop()
+        if self.research is not None:
+            return super().server_close()
         self._workstation_stop.set()
         self._workstation_wake.set()
         if self._workstation_thread is not None:
@@ -380,7 +412,8 @@ class Server(ThreadingHTTPServer):
         finally:
             prewarm.join()
             optimizer.join()
-            super().server_close()
+            if not self._headless:
+                super().server_close()
 
 
 def _generation_request(handler, method, path, key=None):
@@ -894,10 +927,10 @@ class Handler(BaseHTTPRequestHandler):
                     raise ApiError(409, str(exc)) from None
                 self.server._admission_closed = False
                 self.server._quiesce_token = None
-                if self.server.screen_jobs.auto_enabled:
+                if not getattr(self.server, "research", None) and self.server.screen_jobs.auto_enabled:
                     self.server._workstation_wake.set()
-                # Work held at the gate resumes on its own; wake the queues instead of waiting a poll.
-                for queue in (self.server.optimizer, self.server.screen_jobs, self.server.gen):
+                # Independent queues also observe the durable gate directly.
+                for queue in (getattr(self.server, "optimizer", None), self.server.screen_jobs, self.server.gen):
                     wake = getattr(queue, "admission_released", None)
                     if wake is not None:
                         wake()
@@ -938,10 +971,18 @@ class Handler(BaseHTTPRequestHandler):
             return con.quality_trigger()
         if path == "/api/status":
             status, result = con.status()
-            tasks = self.server.screen_jobs.listing()
+            research = getattr(self.server, "research", None)
+            if research is not None:
+                view = research.snapshot()
+                result["research_service"] = {k: view.get(k) for k in ("state", "detail", "available", "updated_at")}
+                if not view["available"]:
+                    return status, result
+                tasks, tune = view["listing"], view["tune"]
+            else:
+                tasks, tune = self.server.screen_jobs.listing(), self.server.optimizer.summary()
             return status, {**result, "screen": {**tasks["summary"], "active": [
                 job for job in tasks["jobs"] if job["state"] in ("queued", "running")
-            ]}, "tune": self.server.optimizer.summary()}
+            ]}, "tune": tune}
         if path == "/api/overview":
             status, result = con.overview()
             return status, {**result, "offnetwork": self.server.offnetwork_visibility()}
@@ -1042,6 +1083,15 @@ class Handler(BaseHTTPRequestHandler):
         return 200, detail
 
     def _api(self, method: str, path: str, q: dict):
+        from .research_service import research_route
+        if research_route(path) and getattr(self.server, "research", None) is not None:
+            try:
+                return self.server.research.forward(self, method, path)
+            except ApiError as exc:
+                if method != "GET" or path != "/api/screen" or exc.status != 503:
+                    raise
+                status, data = api.screen_list(self.server.app)
+                return status, {**data, "research_unavailable": exc.message}
         if method == "GET" and path == "/api/diag/state":
             self._check_token()
             from .state_overview import overview
@@ -1701,7 +1751,8 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
                 token: str | None = None, console_opts: dict | None = None, inbox_opts: dict | None = None,
                 workstation_checks=False, auto_enroll=False, auto_screen=False, batch_manager=None,
                 operations_snapshot=None, operations_pull=None, operations_quiesce=None,
-                operations_release=None, external_intake_root: Path | None = None) -> Server:
+                operations_release=None, external_intake_root: Path | None = None,
+                research_client=False, research_owner_fd=None) -> Server:
     from ..data import config
     from ..strategies import LOAD_ERRORS, REGISTRY
 
@@ -1712,7 +1763,9 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
               registry=registry if registry is not None else REGISTRY,
               load_errors=LOAD_ERRORS if registry is None else {}, strategies_dir=strategies_dir)
     kw = {} if runner is None else {"runner": runner}
-    jobs = JobManager(app, env=env, **kw)
+    from .research_service import ResearchClient
+    research = ResearchClient(app.runs_dir) if research_client else None
+    jobs = None if research_client or research_owner_fd is not None else JobManager(app, env=env, **kw)
     from ..genflow.service import GenerationClient
     if gen is None:
         gen = GenerationClient(app.strategies_dir)
@@ -1722,7 +1775,12 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
                     workstation_checks=workstation_checks, auto_enroll=auto_enroll, auto_screen=auto_screen,
                     batch_manager=batch_manager, operations_snapshot=operations_snapshot,
                     operations_pull=operations_pull, operations_quiesce=operations_quiesce,
-                    operations_release=operations_release, external_intake_root=external_intake_root)
+                    operations_release=operations_release, external_intake_root=external_intake_root,
+                    research=research, research_owner_fd=research_owner_fd, job_options={"env": env, **kw})
+    if research_owner_fd is not None:
+        server.inbox = gen
+        server.optimizer.start()
+        return server
     if hasattr(gen, "set_admission_check"):
         # 生成隊列的每一步（AI 呼叫、校驗回測）開始前都要過同一道准入閘門。
         gen.set_admission_check(lambda: _admission_open(server.admission_gate))
@@ -1749,7 +1807,8 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
     elif inbox_opts is not None:
         from ..inbox.service import Inbox
         server.inbox = Inbox(gen, **inbox_opts)
-    server.optimizer.start()
+    if research is None:
+        server.optimizer.start()
     return server
 
 
@@ -1780,10 +1839,16 @@ def _active_managed_work(server):
 
     Screen jobs and optimizer cases start only through the admission gate, so while a stop
     drains they cannot leave the queue: their queued entries are durable (jobs.json /
-    batch.json) and resume after restart, and only running ones are waited for. In-memory
-    backtest jobs are admitted at submission and do not survive a restart, so queued ones
-    still count.
+    batch.json) and resume after restart. The managed backtest queue is durable as well.
     """
+    research = getattr(server, "research", None)
+    if research is not None:
+        view = research.snapshot()
+        if view["available"]:
+            return view["active"]
+        if view["state"] in ("missing", "stopped"):
+            return []
+        return [{"kind": "research", "state": "read_error"}]
     rows = []
     try:
         for job in server.screen_jobs.listing().get("jobs", []):
@@ -1796,10 +1861,19 @@ def _active_managed_work(server):
         for job in server.jobs.list():
             # 回測任務的公開欄位是 status（見 web/jobs.py public()），不是 state。
             status = job.get("status")
-            if status in ("queued", "running"):
+            if status == "running" or (status == "queued" and not getattr(server, "_headless", False)):
                 rows.append({"kind": "backtest", "id": job.get("id"), "state": status})
     except Exception as exc:
         rows.append({"kind": "backtest", "state": "read_error", "error": str(exc)[:200]})
+    if getattr(server, "_headless", False):
+        from .optimize_remote import pending_remote_reservations
+        try:
+            rows.extend({"kind": "remote", "worker": worker, "state": "pending"}
+                        for worker, _, _ in pending_remote_reservations())
+        except (OSError, ValueError):
+            rows.append({"kind": "remote", "state": "read_error"})
+        rows.extend({"kind": "prewarm", "state": "syncing"} for job in server.market_prewarm.active_jobs()
+                    if job["state"] == "syncing")
     # 生成與收件由獨立服務持鎖，控制台停機不等待也不收回它的工作。
     try:
         optimizer = server.optimizer
@@ -1821,8 +1895,7 @@ def serve(port: int = DEFAULT_PORT) -> None:
     from ..data import config
     ROOT = config.ROOT
 
-    auto_screen = (config.settings().get("console") or {}).get("auto_screen") is True
-    srv = make_server(port, workstation_checks=True, auto_enroll=True, auto_screen=auto_screen)
+    srv = make_server(port, research_client=True, auto_enroll=True)
     from ..operations.batches import BatchOperations, ConsoleBatchScheduler
     scripts_dir = str(ROOT / "scripts")
     if scripts_dir not in sys.path:
@@ -1871,12 +1944,4 @@ def serve(port: int = DEFAULT_PORT) -> None:
     except KeyboardInterrupt:
         pass
     finally:
-        try:
-            srv.server_close()
-        finally:
-            backtests = Thread(target=srv.jobs.shutdown, daemon=True, name="backtest-shutdown")
-            backtests.start()
-            try:
-                backtests.join()
-            finally:
-                _close_ssh_masters()
+        srv.server_close()

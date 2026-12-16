@@ -60,7 +60,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
     // 服務列表一律照 system_manager 回報的 services 顯示（App 不自帶清單）；這裡只是佈局測試要求「生產快照必須有」的服務。
     // 舊 Mac 網關和下單 MT4 僅於手動回退時出現，不列為必有。
     private let ids = ["console", "bridge", "shadow", "relay-demo", "relay-office", "edge-pull-office", "cot-poll", "cot-sync",
-                       "genflow", "portfolio-risk", "fxnext-live"]
+                       "genflow", "research", "portfolio-risk", "fxnext-live"]
     private var statusItem: NSStatusItem!
     private var snapshot: Snapshot?
     private var operation: String?
@@ -365,6 +365,8 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
         case .service("console"):
             if action == .start { impacts = "啟動分析控制台並恢復其工作入口。" }
             else { impacts = "先關閉新工作入場，再等待進行中的工作安全排空，然後\(action == .stop ? "停止" : "重啟")分析控制台。執行中的生成步驟由策略生成與收件服務接續。" }
+        case .service("research"):
+            impacts = action == .start ? "啟動研究派工，核實並接續已保存的作業。" : "等待執行中的研究工作與遠端取消確認完成，保留排隊作業。"
         case .service("genflow"):
             if action == .start { impacts = "啟動策略生成與收件，讀取已保存的進度。" }
             else if action == .stop { impacts = "停止策略生成與收件。執行中的生成步驟會中斷，收件計畫進度會保留。" }
@@ -693,7 +695,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
     private func shortServiceName(_ service: Service) -> String {
         ["console":"控制台", "bridge":"MT4 接收端", "shadow":"影子賬本",
          "relay-demo":"Demo02 行情轉接", "relay-office":"Real03 行情轉接", "edge-pull-office":"Real03 工作站回傳",
-         "cot-poll":"COT 持倉報告", "cot-sync":"COT 家裡同步", "genflow":"策略生成與收件",
+         "cot-poll":"COT 持倉報告", "cot-sync":"COT 家裡同步", "genflow":"策略生成與收件", "research":"研究派工",
          "portfolio-risk":"組合模擬風控", "fxnext-live":"fx-next 目標單",
          "order-gateway":"Mac 下單網關", "mt4-order-demo":"Demo 下單 MT4"][service.id] ?? menuText(service.name, limit: 16)
     }
@@ -1522,6 +1524,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
             ,Service(id: "order-gateway", name: "下單網關（只許 Demo；總開關預設關）", state: "ready", detail: "HTTP 就緒", pid: 109)
             ,Service(id: "mt4-order-demo", name: "Demo 無介面下單 MT4", state: "stopped", detail: "未運行", pid: nil)
             ,Service(id: "portfolio-risk", name: "組合模擬風控", state: "ready", detail: "已完成巡檢", pid: 110)
+            ,Service(id: "research", name: "研究派工", state: "ready", detail: "執行中 2 項", pid: 112)
             ,Service(id: "genflow", name: "策略生成與收件", state: "ready", detail: "執行中 1 項，排隊中 2 項", pid: 111)
         ]
         let digestServiceFixtures = firstServices.enumerated().map { index, service in

@@ -194,6 +194,15 @@
   };
 
   // ── 取數 ────────────────────────────────────────────
+  // 同一頁顯示的研究進度與提交一起核對。其他頁面的讀取不能更新此頁的版本。
+  let researchVersion = "";
+  function rememberResearch(body) {
+    const next = body?.research_version;
+    if (typeof next !== "string") return;
+    const [owner, revision] = next.split(".");
+    const [lastOwner, lastRevision] = researchVersion.split(".");
+    if (owner !== lastOwner || Number(revision) >= Number(lastRevision)) researchVersion = next;
+  }
   FX.get = async function (path, { signal, token = false } = {}) {
     const headers = token ? { Accept: "application/json", "X-FX-Token": FX.token() } : { Accept: "application/json" };
     const r = await fetch(path, { headers, signal });
@@ -204,6 +213,7 @@
       error.status = r.status;
       throw error;
     }
+    if (!signal?.aborted) rememberResearch(body);
     return body;
   };
   // read(signal) 回傳到下次輪詢的毫秒數。離開頁面或切到背景時撤回讀取。
@@ -635,8 +645,13 @@
       const skip = readOnly || confirmedByPage || READ_ONLY_POSTS.some((re) => re.test(path));
       if (!skip && !await window.parent.FX.confirmCoreAction("送出管理表單", path, obj)) throw new Error("已取消送出");
     }
+    const headers = { "Content-Type": "application/json", Accept: "application/json", "X-FX-Token": FX.token() };
+    if (/^\/api\/(jobs|screen|optimize|shadow)(\/|$)/.test(path)) {
+      if (researchVersion) headers["X-Research-Version"] = researchVersion;
+      if (globalThis.crypto?.randomUUID) headers["X-Research-Request"] = crypto.randomUUID().replaceAll("-", "");
+    }
     const r = await fetch(path, {
-      method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", "X-FX-Token": FX.token() },
+      method: "POST", headers,
       body: JSON.stringify(obj),
     });
     let body = null;
@@ -647,6 +662,7 @@
       error.body = body;
       throw error;
     }
+    rememberResearch(body);
     return body;
   };
   let metaPromise = null;
@@ -1374,6 +1390,10 @@
         }
         FX.navCount("gen", (g.awaiting || 0) + (g.needs_you || 0), g.paused ? "fault" : "warn",
           "需要你處理的策略數，包含等裁定、需核對中斷產物、抽查不符、實現受阻、引擎做不到及可凍結的項目");
+      }
+      if (s.research_service?.available === false) {
+        kids.push(lamp("warn", "研究待連線", null, "#/system", s.research_service.detail));
+        FX.navCount("screen", 0, "warn");
       }
       const sc = s.screen;
       const screenActive = (sc?.running || 0) + (sc?.queued || 0);

@@ -503,6 +503,11 @@ def cmd_screen_upgrade(args):
     print("請先提交升級理由文件，再開始修改策略或重新凍結。")
 
 
+def cmd_research(args):
+    from .web.research_service import serve
+    serve()
+
+
 def cmd_genflow(args):
     from .genflow.service import serve
     serve()
@@ -656,6 +661,8 @@ def main(argv=None):
     tb.set_defaults(func=cmd_tune_batch)
     vp = sub.add_parser("serve", help="啟動分析平台（只綁 127.0.0.1）")
     vp.set_defaults(func=cmd_serve)
+    research = sub.add_parser("research", help="研究派工服務")
+    research.add_subparsers(required=True).add_parser("serve").set_defaults(func=cmd_research)
     generation = sub.add_parser("genflow", help="策略生成與收件服務")
     generation.add_subparsers(required=True).add_parser("serve").set_defaults(func=cmd_genflow)
     vp.add_argument("--port", type=int, help="覆蓋 settings.yaml 的 console.port")

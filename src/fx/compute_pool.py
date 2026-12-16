@@ -388,7 +388,7 @@ def _burst_slots(st, shadow_count, ps, row, owner, reservations):
     cost = burst_cost(owner, st["id"], ps)
     limit = st["screen_slots"] if owner == "screen" else 1
     active = len(reservations)
-    if active >= limit or (active and next(iter(reservations.values())).owner != owner):
+    if active >= limit or any(job.owner != owner for job in reservations.values()):
         return 0, "busy"
     row = row or {}
     admission = row["admission"] if isinstance(row.get("admission"), dict) else {}
@@ -589,12 +589,14 @@ class ComputePool:
     Without a positive Windows admission report each station has at most one burst slot.
     """
 
-    def __init__(self, *, settings=None, inventory=None, shadow=None, local_total=None, local_free=None):
+    def __init__(self, *, settings=None, inventory=None, shadow=None, local_total=None, local_free=None,
+                 pending_remote=None):
         self._settings_fn = settings
         self._local_free = local_free
         self._inventory = inventory or (lambda: [])
         self._shadow = shadow
         self._local_total = local_total
+        self._pending_remote = pending_remote
         self._lock = Lock()
         self._reservations: dict[str, dict[str | None, _Reservation]] = {}
         # A tighter undated report keeps the latest known timestamp for ordering incoming samples.
@@ -651,11 +653,25 @@ class ComputePool:
     def _inputs(self):
         return self.settings(), {r.get("id"): r for r in self._rows()}, self._shadow_state()
 
-    def _burst_status(self, worker, owner, probe, inputs):
+    def _effective_reservations(self, ps=None):
+        """Remote execution may outlive its submitting process. Merge those receipts by job ID."""
+        pending = self._pending_remote() if self._pending_remote is not None else ()
+        if not pending:
+            return self._reservations
+        ps = ps or self.settings()
+        reservations = {worker: dict(jobs) for worker, jobs in self._reservations.items()}
+        for worker, owner, job_id in pending:
+            held = reservations.setdefault(worker, {})
+            if job_id not in held:
+                # A recovered receipt has no trustworthy before-probe. Charge its full cost.
+                held[job_id] = _Reservation(owner, burst_cost(owner, worker, ps), 0., {})
+        return reservations
+
+    def _burst_status(self, worker, owner, probe, inputs, reservations):
         """Resolve the dispatch and cached probes under the same lock as the reservations."""
         ps, rows, (ids, assignments, hosts) = inputs
         previous = self._last_probe.get(worker)
-        held = self._reservations.get(worker, {})
+        held = reservations.get(worker, {})
         active_owner = next(iter(held.values())).owner if held else None
         statuses = []
         latest, samples = _probe_samples(rows.get(worker), probe, previous)
@@ -684,11 +700,12 @@ class ComputePool:
         """Reserve one job. An anonymous caller can hold at most one reservation per station."""
         inputs = self._inputs()
         with self._lock:
-            if job_id in self._reservations.get(worker, {}):
+            reservations = self._effective_reservations(inputs[0])
+            if job_id in reservations.get(worker, {}):
                 return False
-            if job_id is not None and any(job_id in held for held in self._reservations.values()):
+            if job_id is not None and any(job_id in held for held in reservations.values()):
                 return False
-            status, observation, samples = self._burst_status(worker, owner, probe, inputs)
+            status, observation, samples = self._burst_status(worker, owner, probe, inputs, reservations)
             if not status["free_slots"]:
                 return False
             cost = burst_cost(owner, worker, inputs[0])
@@ -716,21 +733,22 @@ class ComputePool:
 
     def owners(self) -> dict[str, str]:
         with self._lock:
-            return {w: next(iter(held.values())).owner for w, held in self._reservations.items()}
+            return {w: next(iter(held.values())).owner for w, held in self._effective_reservations().items()}
 
     def bursts(self) -> dict[str, tuple[str, int]]:
         with self._lock:
-            return {w: _burst_summary(held) for w, held in self._reservations.items()}
+            return self._burst_usage()[0]
 
     def _burst_usage(self):
         """The caller holds the lock so the aggregate and its job count describe the same jobs."""
-        return ({w: _burst_summary(held) for w, held in self._reservations.items()},
-                {w: len(held) for w, held in self._reservations.items()})
+        reservations = self._effective_reservations()
+        return ({w: _burst_summary(held) for w, held in reservations.items()},
+                {w: len(held) for w, held in reservations.items()})
 
     def _capacity(self, worker, owner, probe=None):
         inputs = self._inputs()
         with self._lock:
-            return self._burst_status(worker, owner, probe, inputs)[0]
+            return self._burst_status(worker, owner, probe, inputs, self._effective_reservations(inputs[0]))[0]
 
     def screen_capacity(self, worker: str, *, probe=None) -> dict:
         """One consistent view of configured, held and currently admissible screening slots."""

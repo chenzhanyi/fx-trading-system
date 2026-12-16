@@ -157,7 +157,7 @@ enum ServiceHost {
         let pgid = pid_t(raw.intValue)
         guard pgid > 1, getpgid(pgid) == pgid else { return }
         _ = kill(-pgid, SIGTERM)
-        let graceSeconds = service == "genflow" ? 30 : 3
+        let graceSeconds = ["research", "genflow"].contains(service) ? 30 : 3
         for _ in 0..<(graceSeconds * 10) {
             if kill(-pgid, 0) != 0 { return }
             usleep(100_000)
@@ -183,9 +183,9 @@ enum ServiceHost {
         case "console": return inner == [python, "-u", "-m", "fx", "serve"] ? command : nil
         case "bridge": return inner == [python, "-u", "-m", "fx", "bridge"] ? command : nil
         case "shadow": return inner == [python, "-u", "-m", "fx", "shadow", "run"] ? command : nil
-        case "genflow":
+        case "research", "genflow":
             guard command[10] == "127.0.0.1", command[12] == "0" else { return nil }
-            return inner == [python, "-u", "-m", "fx", "genflow", "serve"] ? command : nil
+            return inner == [python, "-u", "-m", "fx", service, "serve"] ? command : nil
         case "portfolio-risk": return inner == [python, "-u", "-m", "fx", "risk", "monitor"] ? command : nil
         case "fxnext-live": return inner == [python, "-u", "-m", "fx", "live", "fxnext", "run"] ? command : nil
         case "order-gateway": return inner == [python, "-u", "-m", "fx", "live", "gateway", "run"] ? command : nil

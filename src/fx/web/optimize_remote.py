@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import base64
 import fcntl
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import hashlib
 import json
 import os
@@ -19,6 +19,7 @@ import uuid
 import zipfile
 
 from ..data import config
+from ..edge.outbox import atomic_write_json
 from ..backtest.costs import backtest_overrides_mismatch
 from .. import remote_timeout as timeout_policy
 from ..shadow.hosts import Host, load_hosts, run_multiplexed
@@ -544,17 +545,8 @@ def _mutate_cancel_diagnostic(mutate, *, create=False):
     lock_path = _CANCEL_DIAGNOSTIC.with_suffix(".lock")
     with lock_path.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            value = json.loads(_CANCEL_DIAGNOSTIC.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            if not create:
-                return
-            value = {"pending": []}
-        pending = mutate([x for x in value.get("pending", []) if isinstance(x, dict)])
-        value = {"updated": _utc_now().isoformat(), "pending": pending}
-        tmp = _CANCEL_DIAGNOSTIC.with_suffix(".tmp")
-        tmp.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, _CANCEL_DIAGNOSTIC)
+        pending = mutate(_pending_cancel_entries())
+        atomic_write_json(_CANCEL_DIAGNOSTIC, {"updated": _utc_now().isoformat(), "pending": pending})
 
 
 def _utc_now():
@@ -562,11 +554,20 @@ def _utc_now():
     return datetime.datetime.now(datetime.timezone.utc)
 
 
-def _record_cancel_uncertain(host, tag, remote, reason):
+def _record_cancel_uncertain(host, tag, remote, reason, reservation_id=None):
     entry = {"host_id": host.id, "tag": tag, "job_dir": remote, "reason": reason,
              "recorded_at": _utc_now().isoformat()}
-    _mutate_cancel_diagnostic(lambda pending: [x for x in pending if x.get("tag") != tag] + [entry],
-                              create=True)
+    if reservation_id is not None:
+        entry["reservation_id"] = reservation_id
+
+    def record(pending):
+        for row in pending:
+            if (row["host_id"], row["tag"], row["job_dir"]) == (host.id, tag, remote):
+                row.update(entry)
+                return pending
+        return [*pending, entry]
+
+    _mutate_cancel_diagnostic(record, create=True)
 
 
 def _clear_cancel_uncertain(tag, job_dir=None):
@@ -585,10 +586,71 @@ RECONCILE_FIRST_DELAY_S = 30
 def _pending_cancel_entries():
     try:
         value = json.loads(_CANCEL_DIAGNOSTIC.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return []
     pending = value.get("pending") if isinstance(value, dict) else None
-    return [x for x in pending or [] if isinstance(x, dict)]
+    if not isinstance(pending, list) or not all(isinstance(row, dict)
+            and all(isinstance(row.get(k), str) and row[k] for k in ("host_id", "tag", "job_dir"))
+            and ("reservation_id" not in row or isinstance(row["reservation_id"], str))
+            and re.fullmatch(r"jobs/[A-Za-z0-9_-]+", row["job_dir"]) for row in pending):
+        raise ValueError("遠端工作收據無法核對")
+    return pending
+
+
+def pending_remote_reservations():
+    """Outstanding durable reservations, including ones inherited from the old console."""
+    return [(row["host_id"], "screen" if row["tag"].startswith("screen-") else "optimize",
+             row.get("reservation_id") or "remote:" + row["job_dir"]) for row in _pending_cancel_entries()]
+
+
+def _attempt_lock_path(remote):
+    return _CANCEL_DIAGNOSTIC.parent / "remote-workloads" / (hashlib.sha256(remote.encode()).hexdigest() + ".lock")
+
+
+@contextmanager
+def _attempt_lease(remote):
+    path = _attempt_lock_path(remote)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as lease:
+        try:
+            fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            if not any(row["job_dir"] == remote for row in _pending_cancel_entries()):
+                path.unlink(missing_ok=True)
+
+
+def run_owned_compute(host, tag, remote, reservation_id, send, cancel):
+    """Persist the exact workspace before sending. Only an exit response or verified stop releases it."""
+    if reservation_id is None:
+        return send(cancel)
+    with _attempt_lease(remote) as owned:
+        if not owned:
+            raise RuntimeError("同一遠端工作已在執行")
+        _record_cancel_uncertain(host, tag, remote, "worker_running", reservation_id)
+        attempted = False
+
+        def request_cancel():
+            nonlocal attempted
+            attempted = True
+            return cancel()
+
+        try:
+            response = send(request_cancel)
+            payload = _parsed_payload(response.stdout)
+            if isinstance(payload, dict) and type(payload.get("ok")) is bool and response.returncode != 255:
+                _clear_cancel_uncertain(tag, remote)
+            elif not attempted:
+                request_cancel()
+            return response
+        except BaseException:
+            if not attempted:
+                request_cancel()
+            raise
 
 
 def _entry_age_s(entry, now):
@@ -617,7 +679,7 @@ def reconcile_cancel_uncertain(*, load_hosts_fn=None, cancel_fn=None, remove_fn=
             return summary
         now = now or _utc_now()
         cancel_fn = cancel_fn or _cancel_remote
-        remove_fn = remove_fn or _remove_workspace
+        remove_fn = remove_fn or (lambda host, job_dir: _remove_workspace(host, job_dir, keep_cancel_sentinel=True))
         if load_hosts_fn is None:
             load_hosts_fn = lambda: load_hosts(config.settings())
         hosts = load_hosts_fn()
@@ -633,7 +695,7 @@ def reconcile_cancel_uncertain(*, load_hosts_fn=None, cancel_fn=None, remove_fn=
                 summary["skipped"].append(tag)
                 continue
             age = _entry_age_s(entry, now)
-            if (tag in active or (entry.get("reason") == "cancel_in_progress"
+            if not entry.get("reservation_id") and (tag in active or (entry.get("reason") == "cancel_in_progress"
                                   and age is not None and age < CANCEL_IN_PROGRESS_GRACE_S)):
                 summary["skipped"].append(tag)
                 continue
@@ -641,12 +703,17 @@ def reconcile_cancel_uncertain(*, load_hosts_fn=None, cancel_fn=None, remove_fn=
             if host is None:
                 summary["skipped"].append(tag)
                 continue
-            try:
-                expected_python = str(Path(host.worker_path("runtime/python.exe"))).replace("/", "\\")
-                confirmed = bool(cancel_fn(host, job_dir, host.worker_path(f"{job_dir}/manifest.json"),
-                                           expected_python, prevent_start=True))
-            except Exception:
-                confirmed = False
+            with _attempt_lease(job_dir) as owned:
+                if not owned or not any(row["job_dir"] == job_dir and row["tag"] == tag
+                                        for row in _pending_cancel_entries()):
+                    summary["skipped"].append(tag)
+                    continue
+                try:
+                    expected_python = str(Path(host.worker_path("runtime/python.exe"))).replace("/", "\\")
+                    confirmed = bool(cancel_fn(host, job_dir, host.worker_path(f"{job_dir}/manifest.json"),
+                                               expected_python, prevent_start=True))
+                except Exception:
+                    confirmed = False
             if not confirmed:
                 attempted = _utc_now().isoformat()
 
@@ -668,6 +735,7 @@ def reconcile_cancel_uncertain(*, load_hosts_fn=None, cancel_fn=None, remove_fn=
                 pass  # leftover workspace is harmless; the process is confirmed gone
             try:
                 _clear_cancel_uncertain(tag, job_dir)
+                _attempt_lock_path(job_dir).unlink(missing_ok=True)
                 summary["cleared"].append(tag)
             except OSError:
                 summary["kept"].append(tag)
@@ -682,7 +750,8 @@ def _cancel_remote(host, remote, manifest_path, expected_python, *, prevent_star
     rel = remote.replace("/", "\\")
     # The screen worker publishes its owner marker before checking this
     # sentinel. Even when no PID has appeared, it cannot start a backtest.
-    before_marker = ("New-Item -ItemType File -Force -Path (Join-Path $job 'cancel.requested') | Out-Null; "
+    before_marker = ("New-Item -ItemType Directory -Force -Path $job | Out-Null; "
+                     "New-Item -ItemType File -Force -Path (Join-Path $job 'cancel.requested') | Out-Null; "
                      "if (!(Test-Path -LiteralPath $f)) { exit 0 }; " if prevent_start else
                      "if (!(Test-Path -LiteralPath $f)) { exit 3 }; ")
     script = ("$ErrorActionPreference='Stop'; $wr=" + host.powershell_worker_root + "; $job=Join-Path $wr '" + esc(rel) + "'; "
@@ -941,7 +1010,7 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
             if confirmed:
                 cancel_state["uncertain"] = False
                 try:
-                    _clear_cancel_uncertain(tag)
+                    _clear_cancel_uncertain(tag, remote)
                 except OSError:
                     pass
             else:
@@ -959,12 +1028,17 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
         telemetry["decision"] = decision
         telemetry["approval_id"] = decision.get("approval_id")
         remote_started = time.monotonic()
-        result = _ps(host, run_script, check=False, timeout=decision["timeout_seconds"], cancel_event=cancel_event,
-                     on_cancel=cancel_compute if cancel_event is not None else None)
+        reservation_id = None
+        if getattr(app, "research_owner_fd", None) is not None:
+            batch_case = re.fullmatch(r"opt-([0-9a-f]{12})-[0-9]+", tag)
+            reservation_id = "optimize:" + (batch_case[1] if batch_case else tag)
+        result = run_owned_compute(host, tag, remote, reservation_id, lambda stop: _ps(
+            host, run_script, check=False, timeout=decision["timeout_seconds"], cancel_event=cancel_event,
+            on_cancel=stop), cancel_compute)
         remote_call = time.monotonic() - remote_started
         telemetry["stage"] = "verify"
         payload = _parsed_payload(result.stdout)
-        if result.returncode and payload is None:
+        if reservation_id is None and result.returncode and payload is None:
             # SSH can disappear while the Windows process keeps running. Ask
             # the identity-checked cancellation endpoint before reporting a
             # plain transport failure.
@@ -1077,7 +1151,7 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
             os.replace(artifact, destination)
         finally:
             shutil.rmtree(staged, ignore_errors=True)
-        _clear_cancel_uncertain(tag)
+        _clear_cancel_uncertain(tag, remote)
         telemetry["details"]["transfer_measurement"] = "complete"
         if decision.get("capped"):
             telemetry["error_kind"] = "predicted_over_cap"

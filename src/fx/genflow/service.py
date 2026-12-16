@@ -8,19 +8,19 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import os
 import re
 import signal
 import socket
 import threading
 import time
 import uuid
-from contextlib import ExitStack, contextmanager, nullcontext
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
 
 from ..edge.outbox import atomic_write_json
 from ..inbox.plan import PlanError
 from ..operations.admission import AdmissionClosed, AdmissionGate
+from ..operations.local_service import holder as _holder, ownership, receive as _read, send
 from . import endpoint, state
 from .endpoint import PLAN
 from .flow import Flow, FlowError, GenConfig
@@ -28,7 +28,6 @@ from .flow import Flow, FlowError, GenConfig
 HEARTBEAT = 2.0
 STALE_SECONDS = 60.0
 TIMEOUT = 45.0
-MAX_FRAME = 64 * 1024 * 1024
 CHANGED = "工作狀態已改變，請重新查看後再操作"
 UNCERTAIN = "尚未收到操作結果，請先重新查看工作進度，避免重複提交"
 DETAIL = {
@@ -41,6 +40,14 @@ DETAIL = {
 }
 
 
+def _ownership(directory, owner):
+    return ownership(directory, owner, "已有策略生成與收件服務使用這個流程目錄")
+
+
+def _write(conn, value):
+    send(conn, value, error=FlowError)
+
+
 def _directory(root):
     path = Path(root).resolve() / ".genflow-service"
     if path.is_symlink():
@@ -51,36 +58,6 @@ def _directory(root):
 def _address(owner):
     # macOS sockaddr_un is short, even when the checkout or temporary test root is long.
     return Path("/tmp") / ("fx-gen-" + owner) / "command"
-
-
-@contextmanager
-def _ownership(directory, owner):
-    import fcntl
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    fd = os.open(directory / "owner.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "r+") as stream:
-        try:
-            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise RuntimeError("已有策略生成與收件服務使用這個流程目錄") from None
-        stream.truncate(0)
-        stream.write(owner)
-        stream.flush()
-        yield stream.fileno()
-
-
-def _holder(directory):
-    import fcntl
-    try:
-        fd = os.open(directory / "owner.lock", os.O_RDONLY | os.O_NOFOLLOW)
-    except FileNotFoundError:
-        return None
-    with os.fdopen(fd) as stream:
-        try:
-            fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return stream.read(32)
-    return None
 
 
 def _status(name, snapshot=None):
@@ -119,24 +96,6 @@ def _current(root):
 def service_status(root):
     """Read-only health check for the menu app and console. Never creates directories."""
     return _current(root)[1]
-
-
-def _write(conn, value):
-    raw = json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
-    if len(raw) > MAX_FRAME:
-        raise FlowError(413, "這次資料量過大，請分批處理")
-    conn.sendall(raw + b"\n")
-
-
-def _read(conn):
-    with conn.makefile("rb") as stream:
-        line = stream.readline(MAX_FRAME + 1)
-    if not line.endswith(b"\n"):
-        raise ValueError("incomplete request")
-    value = json.loads(line)
-    if not isinstance(value, dict):
-        raise ValueError("invalid request")
-    return value
 
 
 def _version(st):

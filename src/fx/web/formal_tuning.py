@@ -728,7 +728,8 @@ class FormalTuning:
                 "reviewable": out["reviewable"] and any(p.get("adjustable") for p in rows), "parameters": rows}
 
     def review(self, code, body):
-        from ..operations.tune_registration import TuneRegistrationError, TuneRegistrationStorageError, register, sheet_parameters
+        from ..operations.tune_registration import (TuneRegistrationError, TuneRegistrationStorageError,
+                                                    build_entry, register, sheet_parameters)
         keys = {"core", "non_core_scan", "constraints"}
         if not isinstance(body, dict) or set(body) != set(IDENTITY) | keys or type(body["version"]) is not int:
             raise api.ApiError(400, "請提供凍結版本、兩個指紋、候選取值及參數約束")
@@ -739,7 +740,16 @@ class FormalTuning:
                 raise api.ApiError(409, "凍結版本已變更，請重新載入搜尋方案")
             try:
                 members = BatchOperations.screen_members(self.root / ".cache")
-                view, _ = self._view(directory, current, _Registry.load(self.root), members)
+                registry = _Registry.load(self.root)
+                match, _ = registry.find(code, current)
+                if getattr(self.server.app, "research_owner_fd", None) is not None and match:
+                    path, entry, *_ = match
+                    if (path.is_relative_to(self.root / "docs" / "auto-tune")
+                            and _document(path).get("registration") == "reviewed"
+                            and _identity(entry) == _identity(current)
+                            and build_entry(directory, override={k: body[k] for k in keys}) == entry):
+                        return self.detail(code)
+                view, _ = self._view(directory, current, registry, members)
             except REGISTRY_ERRORS as exc:
                 raise api.ApiError(409, "無法核對調優清單或所屬批次") from exc
             if not view["reviewable"] or (reason := self._admission(directory, current, members)):

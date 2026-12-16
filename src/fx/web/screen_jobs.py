@@ -347,9 +347,11 @@ def _batch_screen_timeframe(directory, member, frozen):
         return None
 
 
-def _run_screen(argv, env, cwd, *, on_start, on_progress):
-    proc = subprocess.Popen(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            text=True, encoding="utf-8", errors="replace", bufsize=1, start_new_session=True)
+def _run_screen(argv, env, cwd, *, on_start, on_progress, owner_fd=None):
+    from ..genflow import worker_process
+    worker_process.bind_owner(owner_fd)
+    proc = worker_process.launch(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 text=True, encoding="utf-8", errors="replace", bufsize=1)
     on_start(proc)
     spool = tempfile.SpooledTemporaryFile(max_size=MAX_DIAGNOSTIC_BYTES, mode="w+t", encoding="utf-8")
     diagnostic = _BoundedBytes()
@@ -375,11 +377,12 @@ class ScreenJobManager:
     def __init__(self, strategies_dir: Path, data_dir: Path, *, state_dir: Path | None = None,
                  worker_inventory=None, dispatch_inventory=None, worker_slots=None, runner=_run_screen, python=sys.executable,
                  cwd: Path | None = None, probe_interval: float | None = None, auto_enabled: bool = False,
-                 admission=None):
+                 admission=None, owner_fd=None):
         self.strategies_dir, self.data_dir = Path(strategies_dir), Path(data_dir)
         # Console admission gate (operations.admission.AdmissionGate): a queued job only starts
         # under a work lease; a closed gate leaves it queued until the gate is released.
         self.admission = admission
+        self.owner_fd = owner_fd
         self.state_path = Path(state_dir) / "jobs.json" if state_dir is not None else None
         self.worker_inventory = worker_inventory or list
         self.dispatch_inventory = dispatch_inventory or self.worker_inventory
@@ -472,9 +475,12 @@ class ScreenJobManager:
                         except OSError:
                             pass
                     if job["state"] == "running":
-                        self._interrupt(job)
+                        if self.owner_fd is None:
+                            self._interrupt(job)
+                        else:
+                            self._restore_running(job)
                         interrupted = True
-                    elif job["state"] == "queued":
+                    if job["state"] == "queued":
                         self._clock_start(job, "queue")
                     self._remember(job)
                 if interrupted or migrated or self._prune():
@@ -483,6 +489,43 @@ class ScreenJobManager:
             stream.close()
             raise
         self._state_lock = stream
+
+    def _restore_running(self, job):
+        from ..screen.core import read_record
+        try:
+            record = read_record(self.strategies_dir / job["code"])
+        except (OSError, ValueError, KeyError, TypeError):
+            self._finish(job, "error", "上次篩選記錄無法核對，請先查看既有結果", "等待核對")
+            return
+        if isinstance(record, dict) and all(record.get(k) == job[k] for k in ("version", *FINGERPRINT)):
+            self._finish(job, "done", "已核對並接回原凍結版本的篩選記錄", "完成")
+            return
+        job["interruptions"] = job.get("interruptions", 0) + 1
+        if not job.get("supervised") or job["interruptions"] >= 3:
+            job["automatic_retry_held"] = True
+            reason = ("舊平台工作是否停止仍待核對" if not job.get("supervised") else "同一步已連續中斷三次")
+            self._finish(job, "interrupted", reason + "，請先核對篩選收據", "等待核對")
+            return
+        self._change(job, state="queued", worker=None, worker_label=None, started=None, finished=None,
+                     progress_detail=None, progress="等待續跑", message="上次工作已停止，重新核對原凍結版本與驗證段紀錄")
+
+    def _snapshot(self, code, **options):
+        if self.owner_fd is not None:
+            from ..screen.tune_gate import untuned_b_reason
+            from ..stratgen.freeze import read_freeze
+            read_reason = options.get("tune_reason") or untuned_b_reason
+
+            def require_tuning(directory, version):
+                reason = read_reason(directory, version)
+                if reason:
+                    return reason
+                current = (read_freeze(directory) or {}).get("current") or {}
+                if (current.get("screen_v2") or {}).get("classification") != "B":
+                    return "此凍結版本缺少可核對的正式調參紀錄，請先完成調參"
+                return None
+
+            options["tune_reason"] = require_tuning
+        return strategy_snapshot(self.strategies_dir, code, **options)
 
     def _prune(self) -> bool:
         """Keep recent history and the receipts that an open batch still needs for adjudication."""
@@ -786,7 +829,7 @@ class ScreenJobManager:
         previous = self._last_version(code, record)
         if version > previous:
             return True, None
-        if version < previous or last.get("version") != version or last.get("retry_of"):
+        if version < previous or last.get("version") != version or last.get("retry_of") or last.get("automatic_retry_held"):
             return False, None
         if last.get("state") not in ("error", "interrupted"):
             return False, None
@@ -826,7 +869,7 @@ class ScreenJobManager:
             if directory.name in batch_members and not (member and (member.get("ready") or member.get("archived"))):
                 continue
             try:
-                _, frozen, record, reasons = strategy_snapshot(self.strategies_dir, directory.name,
+                _, frozen, record, reasons = self._snapshot(directory.name,
                     validation_log=log, rules=submission["rules"], tune_reason=tune_reason)
             except (ApiError, OSError, ValueError):
                 continue
@@ -888,7 +931,7 @@ class ScreenJobManager:
                 raise ApiError(400, "請選擇已啟用的工作站")
             if not entry.get("research_enabled", True):
                 raise ApiError(400, "此工作站僅供影子行情運行，不接收研究回測或調優")
-        accepted, rejected = [], []
+        accepted, replayed, rejected = [], [], []
         validation_log = validation_log_path()
         try:
             rules_submission = submission_snapshot()
@@ -918,8 +961,8 @@ class ScreenJobManager:
                         raise ApiError(400, "請提供完整的規則單與實現指紋")
                     if isinstance(version, bool) or not isinstance(version, int) or version < 1:
                         raise ApiError(400, "凍結版本須為正整數")
-                    name, fz, record, reasons = strategy_snapshot(
-                        self.strategies_dir, code, validation_log=validation_log, rules=rules_submission["rules"])
+                    name, fz, record, reasons = self._snapshot(
+                        code, validation_log=validation_log, rules=rules_submission["rules"])
                     member = members.get(code)
                     if (batch_state.member_cancelled(member, fz) or
                             (member and batch_state.cancellation_requested(state_root, member.get("batch")))):
@@ -944,6 +987,12 @@ class ScreenJobManager:
                             or fz.get("screen_classification") != auto_snapshot["auto_classification"]
                             or rules_submission["snapshot_sha256"] != auto_snapshot["rules_submission"]["snapshot_sha256"]):
                         raise ApiError(409, "凍結內容或篩選規則已改變，等待下次自動檢查")
+                    if self.owner_fd is not None and auto_snapshot is None and retry_of is None and code not in accepted_codes:
+                        prior = self.get(code, version, include_identity=True)
+                        if (prior and all(prior.get(k) == fz[k] for k in FINGERPRINT)
+                                and prior["state"] != "cancelled"):
+                            replayed.append({**self._view(self._jobs[prior["id"]]), "deduplicated": True})
+                            continue
                     if code in accepted_codes or self._active_for(code):
                         status = "skipped"
                         raise ApiError(409, "這條策略已有篩選任務在排隊或運行")
@@ -1012,7 +1061,7 @@ class ScreenJobManager:
                 for job in accepted:
                     self._clock_start(job, "queue")
                 self._condition.notify_all()
-            return [self._view(job) for job in accepted], rejected
+            return [self._view(job) for job in accepted] + replayed, rejected
 
     def cancel(self, job_id: str) -> dict:
         """Cancel a queued job. Running jobs are refused: stopping a remote run is not a queue edit."""
@@ -1076,6 +1125,15 @@ class ScreenJobManager:
             if prior.get("state") not in ("error", "interrupted"):
                 return None
             result = {"kind": "review", "job_id": prior["id"], "from_version": previous}
+            if self.owner_fd is not None:
+                from .optimize_remote import pending_remote_reservations
+                try:
+                    outstanding = pending_remote_reservations()
+                except (OSError, ValueError):
+                    return {**result, "reason": "暫時無法核對工作站的執行紀錄。"}
+                if any(key == prior["id"] or (key.startswith("remote:") and kind == "screen"
+                       and worker_id == prior.get("worker")) for worker_id, kind, key in outstanding):
+                    return {**result, "reason": "正在核對工作站是否已停止，確認後才可重試。"}
             if reasons:
                 return {**result, "reason": "；".join(reasons)}
             if (frozen.get("legacy_disposition") == "qualified" and prior.get("version") == version
@@ -1299,6 +1357,8 @@ class ScreenJobManager:
                                and job["worker_requested"] == "auto" and not a9_pool_refused else label)
                 self._change(job, state="running", message=f"篩選正在運行（{description}）",
                              started=_now(), progress="檢查凍結版本", worker=wid, worker_label=label)
+                if self.owner_fd is not None:
+                    job["supervised"] = True
                 thread = threading.Thread(target=self._run_job, args=(job,), daemon=True, name=f"screen-{job['id']}")
                 try:
                     self._save()
@@ -1478,8 +1538,8 @@ class ScreenJobManager:
             if digest:
                 job["batch_sha256"] = digest
             validation_log = validation_log_path()
-            _, fz, record, reasons = strategy_snapshot(
-                self.strategies_dir, code, validation_log=validation_log, rules=job["rules_submission"]["rules"])
+            _, fz, record, reasons = self._snapshot(
+                code, validation_log=validation_log, rules=job["rules_submission"]["rules"])
             if job["version"] != fz.get("version") or any(job[k] != fz[k] for k in FINGERPRINT):
                 raise ApiError(409, "排隊後凍結版本或策略文件已改變，請刷新後重新提交")
             if reasons and _record_state(record, fz) != "current":
@@ -1503,6 +1563,8 @@ class ScreenJobManager:
                        "FX_SCREEN_WORKER": job["worker"], "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
                 if job.get("batch_sha256"):
                     env["FX_SCREEN_BATCH_SHA256"] = job["batch_sha256"]
+                if self.owner_fd is not None:
+                    env["FX_RESEARCH_SCREEN_JOB"] = jid
                 snapshot_path, snapshot_file_sha256 = self._write_submission_snapshot(job)
                 argv = [self.python, "-m", "fx", "screen",
                         "--_submission-snapshot-file", str(snapshot_path),
@@ -1510,15 +1572,16 @@ class ScreenJobManager:
                         "--_submission-request-id", str(job["request_id"]), code]
                 rc, output = self.runner(argv, env, str(self.cwd),
                                          on_start=lambda proc: self._start_proc(jid, proc),
-                                         on_progress=lambda value: self._progress(jid, value))
+                                         on_progress=lambda value: self._progress(jid, value),
+                                         **({"owner_fd": self.owner_fd} if self.runner is _run_screen else {}))
                 if rc != 0:
                     with self._condition:
                         refused = (self._runinfo.get(jid) or {}).get("admission")
                     if refused and job["worker"] != "local":
                         raise _Requeue(refused)
                     raise _ScreenFailure(output or f"篩選失敗（返回碼 {rc}）")
-                _, fz, record, _ = strategy_snapshot(
-                    self.strategies_dir, code, validation_log=validation_log, rules=job["rules_submission"]["rules"])
+                _, fz, record, _ = self._snapshot(
+                    code, validation_log=validation_log, rules=job["rules_submission"]["rules"])
                 pre_gate = (self._runinfo.get(jid) or {}).get("pregate_skipped")
                 if pre_gate is not None:
                     if (job["version"] != fz.get("version") or any(job[k] != fz[k] for k in FINGERPRINT)
@@ -1682,7 +1745,12 @@ class ScreenJobManager:
                 changed = False
                 for job in self._jobs.values():
                     if job["state"] == "running":
-                        self._interrupt(job)
+                        if self.owner_fd is None:
+                            self._interrupt(job)
+                        else:
+                            # Check the final receipt / validation log once recovery owns the flock.
+                            self._change(job, state="queued", worker=None, worker_label=None, started=None,
+                                         progress_detail=None, progress="等待續跑", message="服務停止，重新啟動後續跑")
                         changed = True
                 self._condition.notify_all()
                 if self._progress_timer is not None:
