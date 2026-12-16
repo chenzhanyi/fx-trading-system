@@ -365,7 +365,7 @@
           if (d.gen?.state === "queued" && !detailTimer) detailTimer = setTimeout(refreshDetail, 4000);
         } else if (canFreeze && !freezeBusy) {
           if (reasons.length) body.appendChild(h("ul.strategy-gate-reasons", null, reasons.map((r) => h("li", null, r))));
-          const status = h("p.small.muted", { id: "strategy-freeze-help" }, "凍結會保存當前規則單、實現和版本指紋；完成後即可加入影子運行。");
+          const status = h("p.small.muted", { id: "strategy-freeze-help" }, "凍結會保存當前規則單與實作版本。通過首輪、相關性去重及第二輪保留段驗證後，才會自動加入影子。");
           const genPath = "/api/gen/" + encodeURIComponent(d.code);
           let freezeView = null;
           const button = h("button.btn.primary", { type: "button", "aria-describedby": "strategy-freeze-help", onclick: async () => {

@@ -792,6 +792,80 @@
     } };
   }
 
+  function lifecyclePanel() {
+    let data = null, selected = null, request = null;
+    const status = h("p.small.muted", { role: "status" });
+    const refresh = h("button.btn.ghost", { type: "button", onclick: read }, "更新流程圖");
+    const path = h("ol.screen-lifecycle-path", { "aria-label": "策略生命週期關卡" });
+    const warnings = h("div"), failure = h("div");
+    const detail = h("section.screen-lifecycle-detail#screen-lifecycle-list", {
+      hidden: true, "aria-labelledby": "screen-lifecycle-stage-title",
+    });
+    const section = h("section.panel.screen-lifecycle", { "aria-labelledby": "screen-lifecycle-title" },
+      h("div.screen-lifecycle-head", null, h("div", null, h("h3#screen-lifecycle-title", null, "策略生命週期"),
+        h("p.small.muted", null, "數字是目前停在各關的策略數。選取關卡可查看名單。")), refresh),
+      path, status, warnings, failure, detail);
+
+    function showStage(key) {
+      selected = key;
+      for (const button of path.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.stage === key));
+      const stage = data.stages.find((item) => item.key === key);
+      detail.hidden = !stage;
+      if (!stage) { FX.clear(detail); return; }
+      const rule = key === "shadow" ? data.shadow_rule : key === "execution" ? "工作站已回報此版本生效，包含紙上執行。成交紀錄與真倉開關需另外核實。" : "";
+      const close = h("button.btn.ghost", { type: "button", onclick: () => {
+        showStage(null);
+        path.querySelector(`[data-stage="${key}"]`)?.focus();
+      } }, "收起名單");
+      FX.fill(detail, h("div.screen-lifecycle-head", null,
+        h("h4#screen-lifecycle-stage-title", null, stage.label, h("span.small.muted", null, `　${stage.count} 個策略`)), close),
+        rule ? h("p.small.muted", null, rule) : null,
+        stage.rows.length ? FX.sortableTable([
+          { key: "name", label: "策略", sortable: false, fmt: (_, r) => h("a.screen-lifecycle-link", {
+            href: "#/strategies/" + encodeURIComponent(r.code),
+          }, h("strong", null, r.name || r.code), h("span.small.mono.muted", null,
+            [r.name && r.name !== r.code ? r.code : "", r.symbol, r.version == null ? "" : "v" + r.version].filter(Boolean).join(" · "))) },
+          { key: "detail", label: "目前狀態", sortable: false, fmt: (value) => value || "—" },
+        ], stage.rows, { pageSize: 10, tableClass: "screen-lifecycle-table", rowKey: "code", focusScope: "screen-lifecycle" })
+          : h("p.small.muted", null, "目前沒有策略停在這一關。"));
+    }
+
+    async function read() {
+      if (request) return;
+      const controller = new AbortController();
+      request = controller;
+      refresh.disabled = true;
+      if (!data) status.textContent = "正在讀取各關策略數…";
+      try {
+        const next = await FX.get("/api/screen/_lifecycle", { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        if (next?.stages?.length !== 7 || !next.stages.every((s) => Array.isArray(s.rows))) throw new Error();
+        data = next;
+        FX.fill(path, data.stages.map((stage) => h("li", null, h("button.screen-lifecycle-stage", {
+          type: "button", "data-stage": stage.key, "aria-controls": detail.id,
+          "aria-label": `${stage.label}，${stage.count} 個策略`,
+          onclick: () => showStage(selected === stage.key ? null : stage.key),
+        }, h("span.screen-lifecycle-dot", { "aria-hidden": "true" }), h("span", null, stage.label), h("strong", null, FX.num(stage.count, 0))))));
+        showStage(selected);
+        FX.fill(status, `流程內 ${FX.num(data.total, 0)} 個策略　·　未納入 ${FX.num(data.omitted, 0)} 個　·　`,
+          FX.timeNode(new Date().toISOString(), "sec", "讀取於 "));
+        FX.fill(warnings, (data.warnings || []).map((message) => h("p.small.warn", { role: "status" }, message)));
+        FX.clear(failure);
+        refresh.textContent = "更新流程圖";
+      } catch {
+        if (controller.signal.aborted) return;
+        if (!data) FX.clear(status);
+        FX.fill(failure, h("div.warn", { role: "alert" }, data ? "更新失敗，仍顯示上次讀到的策略名單。" : "流程圖讀取失敗，請重試。"));
+        refresh.textContent = "重試讀取流程圖";
+      } finally {
+        request = null;
+        refresh.disabled = false;
+      }
+    }
+    read();
+    return { section, destroy() { request?.abort(); } };
+  }
+
   FX.views.screenList = function (main, query) {
     FX.setTitle("策略篩選");
     const jobsBox = h("div", null, FX.loading("讀取篩選任務…"));
@@ -809,10 +883,12 @@
       h("p.small.muted", null, "頁首任務捷徑只定位到清單，不會提交任務或執行 CLI 的 --tune-only／--rerun，也不會消耗保留段或正式資料。"),
       autoControl, jobsError, queueReadNotice, taskFeedback, jobsBox);
     const historical = historicalDataPanel();
+    const lifecycle = lifecyclePanel();
     const batch = h("section.panel.screen-job-panel.screen-batch", { hidden: true });
     const box = h("div", null, FX.loading());
-    main.append(h("div.page-head", null, h("div", null, h("h2", null, "策略篩選"),
-      h("div.sub.muted", null, "每個策略依提交時固定的規則版本篩選，任一必要條件未通過就停止。可在此選策略、指定工作站並加入篩選隊列。"))), strategyReadNotice, center, historical.section, batch, box);
+    const introduction = h("div.page-head", null, h("div", null, h("h2", null, "策略篩選"),
+      h("div.sub.muted", null, "每個策略依提交時固定的規則版本篩選，任一必要條件未通過就停止。可在此選策略、指定工作站並加入篩選隊列。")));
+    main.append(h("div", null, introduction, lifecycle.section), strategyReadNotice, center, historical.section, batch, box);
     const stopProjection = FX.mountProjection(main, "screen", null, "#/screen");
     if (query?.get("view") === "tasks") requestAnimationFrame(() => {
       if (!center.isConnected) return;
@@ -1302,7 +1378,7 @@
 
     loadStrategies();
     loadQueue();
-    return { destroy() { destroyed = true; strategyReadGeneration++; queuePoll.destroy(); historical.destroy(); stopProjection(); } };
+    return { destroy() { destroyed = true; strategyReadGeneration++; queuePoll.destroy(); historical.destroy(); lifecycle.destroy(); stopProjection(); } };
   };
 
   function metricLine(m) {

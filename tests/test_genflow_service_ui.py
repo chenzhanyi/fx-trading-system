@@ -239,6 +239,7 @@ def test_strategy_freeze_and_repair_send_the_state_shown_at_review(console):
     page.goto(ORIGIN + "/#/strategies/alpha")
     freeze = page.get_by_role("button", name="凍結版本", exact=True)
     expect(freeze).to_be_enabled()
+    expect(page.locator("#strategy-freeze-help")).to_contain_text("第二輪保留段驗證後，才會自動加入影子")
     reads["/api/gen/alpha"] = {**detail, "expected": {**expected, "owner": "service-b"}}
     replies["/api/gen/alpha/freeze"] = (409, {"error": "工作狀態已改變"})
     page.once("dialog", lambda dialog: dialog.accept())

@@ -192,6 +192,8 @@ FX.get = async (path) => {
 };
 const view = FX.views.shadow(main);
 await flush();
+assert.match(text(main), /通過第二輪保留段驗證的策略才會自動加入/);
+assert.match(text(main), /手動研究可在策略詳情選擇行情來源/);
 const detail = main.querySelector('details[data-refresh-key="shadow-auto-skipped"]');
 const summary = detail.querySelector("summary");
 detail.open = true;

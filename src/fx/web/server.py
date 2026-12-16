@@ -1480,6 +1480,9 @@ class Handler(BaseHTTPRequestHandler):
                 return api.bars(app, q)
             if path == "/api/jobs":
                 return 200, {"jobs": jobs.list()}
+            if path == "/api/screen/_lifecycle":
+                from .screen_lifecycle import overview
+                return overview(self.server.console, self.server.live_mounts, self.server.packages.ctx)
             if path == "/api/screen":
                 status, data = api.screen_list(app)
                 self.server.formal_tuning.catalog(data["strategies"])
