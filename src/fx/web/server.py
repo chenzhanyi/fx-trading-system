@@ -1128,6 +1128,12 @@ class Handler(BaseHTTPRequestHandler):
             from .projection import get_projection
             page = path.removeprefix(PROJECTION_PATH + "/")
             return get_projection(self.server.app, page, server=self.server)
+        if path == "/api/screen/_diagnose":
+            if method != "GET":
+                raise ApiError(405, "落選原因僅供查閱")
+            self._check_token()
+            from ..screen.diagnose import diagnose
+            return 200, diagnose(self.server.app.strategies_dir, self.server.app.runs_dir)
         app, jobs = self.server.app, self.server.jobs
         tuning = FORMAL_TUNING_PATH.fullmatch(path)
         if tuning:

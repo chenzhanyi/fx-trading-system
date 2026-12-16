@@ -866,6 +866,76 @@
     return { section, destroy() { request?.abort(); } };
   }
 
+  function rejectionPanel() {
+    let data, request;
+    const note = h("p.small.muted", { role: "status" });
+    const content = h("div");
+    const scope = h("select", { "aria-label": "落選記錄版本", onchange: draw },
+      h("option", { value: "current" }, "目前版本"), h("option", { value: "stale" }, "舊版本"),
+      h("option", { value: "unknown" }, "版本待核"));
+    const refresh = h("button.btn.ghost", { type: "button", onclick: read }, "更新落選原因");
+    const section = h("section.panel", { "aria-labelledby": "screen-rejections-title" },
+      h("div.screen-lifecycle-head", null, h("h3#screen-rejections-title", null, "落選原因"),
+        h("div.toolbar", null, scope, refresh)), note, content);
+    const pips = (v) => typeof v === "number" ? FX.num(v, 4) : "未知";
+
+    function list(rows, near = false) {
+      if (!rows.length) return h("p.small.muted", null, "目前沒有符合條件的策略。");
+      const cols = [
+        { key: "code", label: "策略", fmt: (code, r) => h("a", { href: strategyLink(code) },
+          `${r.name && r.name !== code ? r.name + " · " : ""}${code} v${r.version ?? "？"}`) },
+        { key: "gate", label: "落選關卡", fmt: (v) => v ? `${v} · ${v2GateName(v)}` : "待核" },
+        { key: "net_pips", label: "首輪基準淨值（點／筆）", fmt: pips },
+      ];
+      if (near) cols.push({ key: "lower_pips", label: "統計下界（點）", fmt: pips },
+        { key: "gap_to_zero_pips", label: "距零（點）", fmt: pips });
+      else cols.push({ key: "gross_pips", label: "毛值（點／筆）", fmt: pips },
+        { key: "cost_pips", label: "成本（點／筆）", fmt: pips });
+      return FX.sortableTable(cols, rows, { pageSize: 10, rowKey: "code" });
+    }
+
+    function draw() {
+      if (!data) return;
+      const cohort = data.cohorts[scope.value];
+      const rows = data.records.filter((r) => r.cohort === scope.value);
+      const causes = Object.entries(data.reason_labels).map(([key, label]) => {
+        const count = cohort.reasons[key] || 0;
+        return h("details", null, h("summary", null, `${label}（${count}）`), list(rows.filter((r) => r.reason === key)));
+      });
+      FX.fill(content, h("p.small.muted", null, `共 ${cohort.count} 份首輪記錄。點選原因可看名單。`), causes,
+        h("h4", null, "差一點合格"), h("p.small.muted", null,
+          `已達筆數要求、淨期望為正，且落選關卡的統計下界距零不超過 ${data.near_zero_pips} 點。通過該關仍須大於零。`),
+        list(cohort.near_misses, true));
+    }
+
+    async function read() {
+      if (request) return;
+      request = new AbortController();
+      const { signal } = request;
+      refresh.disabled = true;
+      if (!data) note.textContent = "正在讀取首輪記錄…";
+      try {
+        const next = await FX.get("/api/screen/_diagnose", { signal, token: true });
+        if (signal.aborted) return;
+        if (!Array.isArray(next?.records) || !next?.reason_labels || !next?.cohorts?.[scope.value]) throw new Error();
+        data = next;
+        draw();
+        note.textContent = next.warnings?.length ? "部分資料尚待核對，名單只列出可辨識的記錄。" : "";
+        refresh.textContent = "更新落選原因";
+      } catch {
+        if (!signal.aborted) {
+          note.textContent = data ? "更新失敗，目前顯示上次讀取的記錄。" : "落選原因讀取失敗。";
+          refresh.textContent = "重試讀取落選原因";
+        }
+      } finally {
+        refresh.disabled = false;
+        request = null;
+      }
+    }
+    read();
+    return { section, destroy() { request?.abort(); } };
+  }
+
   FX.views.screenList = function (main, query) {
     FX.setTitle("策略篩選");
     const jobsBox = h("div", null, FX.loading("讀取篩選任務…"));
@@ -884,11 +954,12 @@
       autoControl, jobsError, queueReadNotice, taskFeedback, jobsBox);
     const historical = historicalDataPanel();
     const lifecycle = lifecyclePanel();
+    const rejections = rejectionPanel();
     const batch = h("section.panel.screen-job-panel.screen-batch", { hidden: true });
     const box = h("div", null, FX.loading());
     const introduction = h("div.page-head", null, h("div", null, h("h2", null, "策略篩選"),
       h("div.sub.muted", null, "每個策略依提交時固定的規則版本篩選，任一必要條件未通過就停止。可在此選策略、指定工作站並加入篩選隊列。")));
-    main.append(h("div", null, introduction, lifecycle.section), strategyReadNotice, center, historical.section, batch, box);
+    main.append(h("div", null, introduction, lifecycle.section, rejections.section), strategyReadNotice, center, historical.section, batch, box);
     const stopProjection = FX.mountProjection(main, "screen", null, "#/screen");
     if (query?.get("view") === "tasks") requestAnimationFrame(() => {
       if (!center.isConnected) return;
@@ -1378,7 +1449,7 @@
 
     loadStrategies();
     loadQueue();
-    return { destroy() { destroyed = true; strategyReadGeneration++; queuePoll.destroy(); historical.destroy(); lifecycle.destroy(); stopProjection(); } };
+    return { destroy() { destroyed = true; strategyReadGeneration++; queuePoll.destroy(); historical.destroy(); lifecycle.destroy(); rejections.destroy(); stopProjection(); } };
   };
 
   function metricLine(m) {

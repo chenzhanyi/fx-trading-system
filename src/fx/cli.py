@@ -622,6 +622,10 @@ def main(argv=None):
     sc.add_argument("--_submission-snapshot-file-sha256", dest="submission_snapshot_file_sha256", help=argparse.SUPPRESS)
     sc.add_argument("--_submission-request-id", dest="submission_request_id", help=argparse.SUPPRESS)
     sc.set_defaults(func=cmd_screen)
+    from .screen.diagnose import command as screen_diagnose
+    diagnosis = sub.add_parser("screen-diagnose", help="唯讀首輪落選歸因與凍結後未篩名單")
+    diagnosis.add_argument("--json", action="store_true", help="輸出 JSON")
+    diagnosis.set_defaults(func=screen_diagnose)
     ho = sub.add_parser("screen-holdout", help="按家族資格檢查並執行唯一一次第二輪保留段驗證")
     ho.add_argument("family", help="兩輪制家族代號")
     ho.add_argument("--symbol", required=True, help="家族所屬品種，例如 EURUSD")
