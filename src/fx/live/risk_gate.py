@@ -272,6 +272,15 @@ def size_base(s: dict) -> dict:
         pct = min(float(s["risk_pct"]) * sf, float(s["cap_pct"]))
         raw = equity * pct / 100.0 / per_lot
         out.update(per_lot=per_lot, pct=pct)
+    # Optional signed limit on the complete entry *before* any tranche split.
+    # The risk distance includes the same conversion and slippage buffer used
+    # by portfolio checks, even for an otherwise fixed-lot strategy.
+    if "entry_cap" in s:
+        ceiling = entry_ceiling(s, s["entry_cap"])
+        if ceiling["reason"]:
+            out["reason"] = ceiling["reason"]
+            return out
+        raw = min(raw, ceiling["lots"])
     out["raw"] = raw
     lots = floor_lots(raw, step)
     cap = min(lmax, float(s["max_lots"])) if s.get("max_lots") else lmax
@@ -284,6 +293,14 @@ def size_base(s: dict) -> dict:
 
 
 # ── 決定（純函數）────────────────────────────────────────
+def entry_ceiling(s, cap):
+    """One full-sized entry. No size multiplier can increase the signed ceiling."""
+    basis = {k: v for k, v in s.items() if k != "entry_cap"}
+    return size_base({**basis, "mode": "risk", "size_factor": 1.0,
+                      "risk_pct": cap["max_risk_pct"], "cap_pct": cap["max_risk_pct"],
+                      "max_lots": min(s.get("max_lots") or cap["max_lots"], cap["max_lots"])})
+
+
 def _item_values(it: dict, inp: dict, rc: RiskConfig | dict):
     """(風險, 美元多頭名義, 美元空頭名義, 錯誤)。風險 = 入場到止損的虧損距離 + 緩衝；止損已鎖利 ⟹ 0；
     沒有止損 ⟹ 按單筆上限計（並在決定裡標出）；票據帶 target_sl（券商端止損是 0、目標 leg 有止損）⟹

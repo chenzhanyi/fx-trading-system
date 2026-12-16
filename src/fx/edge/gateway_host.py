@@ -47,6 +47,7 @@ from ..live.journal import iso
 from ..live.risk_gate import RiskConfigError, digest, parse_risk
 from ..live.routing import Account, GatewayConfig, RoutingError, Strategy, Timing, host_parts
 from .outbox import OutboxError, atomic_write_json
+from .package_manager import ManagerError
 
 EVENT_KIND = "gateway_event"
 SUMMARY_KIND = "gateway_summary"
@@ -123,7 +124,11 @@ class EdgeGateway:
         entries = self.packages.routing_entries()
         strategies = {}
         for p, e in sorted(entries.items()):
+            binding, cap = e.get("account_binding"), e.get("entry_cap")
             strategies[p] = Strategy(
+                account_binding=(binding["server"], tuple(binding["logins"])) if binding else None,
+                entry_cap=(float(cap["max_lots"]), float(cap["max_risk_pct"])) if cap else None,
+                entry_hold="條目已退役，不新增風險" if e.get("role") == "retiring" and (binding or cap) else None,
                 strategy_id=e["strategy_id"], pipeline=p, magic=int(e["magic"]), enabled=True,
                 base_lots=float(e["base_lots"]), sizing=e["sizing"], priority=int(e["priority"]),
                 max_lots=None if e["max_lots"] is None else float(e["max_lots"]),
@@ -139,7 +144,7 @@ class EdgeGateway:
         """路由或風控數值變了 ⟹ 各帳號的網關重建（帳本重放）。出錯 ⟹ 保留現有的網關，記錯誤。"""
         try:
             strategies, risk = self._route()
-        except (RoutingError, KeyError, TypeError, ValueError, OSError) as exc:
+        except (RoutingError, ManagerError, KeyError, TypeError, ValueError, OSError) as exc:
             self.error = f"{exc}"
             return
         self.error = None
@@ -153,10 +158,15 @@ class EdgeGateway:
 
     def _cfg(self, login: int) -> GatewayConfig:
         acc = self.accounts[login]
+        # Keep the original magic and route for reduction and position servicing.
+        strategies = {}
+        for pipe, strategy in self._strategies.items():
+            hold = strategy.binding_block(acc["server"], login, real=acc.get("trade_mode") != "demo")
+            strategies[pipe] = dataclasses.replace(strategy, entry_hold=hold) if hold else strategy
         return GatewayConfig(
             send_enabled=self.send_enabled,
             account=Account(id=str(login), server=acc["server"], login=login, require_demo=False),
-            strategies=dict(self._strategies), symbol_map=dict(self.parts["symbol_map"]),
+            strategies=strategies, symbol_map=dict(self.parts["symbol_map"]),
             probe_symbol=self.parts["probe_symbol"], probe_magics=tuple(self.parts["probe_magics"]),
             directory=self.dir / str(login), rules_dir=self.rules_dir, targets_dir=self.targets_dir,
             timing=self.timing, risk=self._risk, symbol_specs=dict(self.parts["symbol_specs"]),
@@ -169,6 +179,9 @@ class EdgeGateway:
             old.close()
         gw = Gateway(self._cfg(login), now=self.now)
         self.gateways[login] = gw
+        for s in gw.cfg.live_strategies().values():
+            if s.entry_hold:
+                gw.alert(s.entry_hold, s.strategy_id)
         self._rules_sig.pop(login, None)
         self._check_rules(login, gw)
         return gw
@@ -179,11 +192,12 @@ class EdgeGateway:
         mode = obj["account"]["trade_mode"]
         now = self.now()
         acc = self.accounts.get(login)
-        if acc is None or acc.get("trade_mode") != mode:
+        mode_changed = acc is not None and acc.get("trade_mode") != mode
+        if acc is None or mode_changed:
             acc = {**(acc or {"login": login, "server": server, "first_seen": iso(now)}), "trade_mode": mode}
             self.accounts[login] = acc
             atomic_write_json(self.dir / str(login) / "account.json", acc)
-        gw = self.gateways.get(login) or self._open(login)
+        gw = self._open(login) if mode_changed else self.gateways.get(login) or self._open(login)
         if login != self.current:
             prev = self.current
             data = {"from": prev, "to": login, "server": server, "trade_mode": mode}
@@ -209,9 +223,13 @@ class EdgeGateway:
         except ProtocolError as e:
             return e.status, {"ok": False, "error": e.reason}
         with self.lock:
+            if kind == "commands":
+                # A package may become effective between the last tick and polling.
+                self._refresh()
             if not self._strategies and self.error:
                 return 503, dict(UNAVAILABLE)
             gw = self._observe(obj)
+            gw.route_unavailable = bool(self.error)
             if kind != "results":
                 return 200, gw.handle_obj(kind, obj)
             groups: dict[int, list] = {}
@@ -229,6 +247,7 @@ class EdgeGateway:
             self._refresh()
             for login, gw in sorted(self.gateways.items()):
                 try:
+                    gw.route_unavailable = bool(self.error)
                     self._check_rules(login, gw)
                     self._check_armed(login, gw)
                     gw.tick()
@@ -347,6 +366,7 @@ class EdgeGateway:
             "positions": positions, "foreign_tickets": foreign,
             "strategies": {s.strategy_id: {"pipeline": p, "mode": "exec" if not s.paper else "paper",
                                            **gw.transition_status(s.strategy_id),
+                                           **({"entry_hold": s.entry_hold} if not s.paper and s.entry_hold else {}),
                                            "magic": s.magic, "frozen": gw.frozen.get(s.strategy_id),
                                            "legs": len((gw.paper.legs if s.paper else gw.legs).get(s.strategy_id)
                                                        or {})}
@@ -411,6 +431,8 @@ class EdgeGateway:
                 code, label = self.send_state(gw)
                 if code == "real_unarmed" and gw.live_cfg.strategies:
                     out.append(f"MT4 目前登入真倉（帳號 {self.current}）：{REAL_NOT_ARMED}，只算不送")
+                out.extend(f"{s.strategy_id}：{s.entry_hold}" for s in gw.cfg.live_strategies().values()
+                           if s.entry_hold)
                 rb = gw.rules_block()
                 if rb:
                     out.append(f"帳號 {self.current}：{rb}，停新增風險")

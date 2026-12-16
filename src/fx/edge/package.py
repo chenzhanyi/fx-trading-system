@@ -66,6 +66,7 @@ APPROVAL_KEYS = frozenset({"kind", "by", "at", "note"})
 ENTRY_KEYS = frozenset({"strategy_id", "strategy", "version", "pipeline", "code_sha256", "sheet_sha256", "symbol",
                         "timeframe", "magic", "sizing", "base_lots", "max_lots", "priority", "max_drawdown_pct",
                         "mode", "eligibility", "special"})
+ENTRY_LIMIT_KEYS = frozenset({"account_binding", "entry_cap"})
 RETIRING_KEYS = frozenset({"strategy_id", "pipeline", "magic", "since_version"})
 CONTROL_KEYS = frozenset({"schema", "v", "workstation", "action", "from", "to", "issued_at"})
 ARM_CONTROL_KEYS = frozenset({"schema", "v", "workstation", "action", "login", "issued_at"})
@@ -206,7 +207,10 @@ def _check_risk(risk, where, problems, depth=0):
 
 # ── manifest 校驗 ─────────────────────────────────────
 def _check_entry(e, where, problems) -> bool:
-    if not _keys(e, ENTRY_KEYS, where, problems):
+    # Keep the v1 mandatory keys exact. Older executors reject either extension
+    # as an extra key before staging, even if the signature is valid.
+    extras = ENTRY_LIMIT_KEYS.intersection(e) if isinstance(e, dict) else set()
+    if not _keys(e, ENTRY_KEYS | extras, where, problems):
         return False
     ok = True
 
@@ -241,6 +245,26 @@ def _check_entry(e, where, problems) -> bool:
         bad("base_lots 必須在 (0, 0.1]")
     if e["max_lots"] is not None and not _in_range(e["max_lots"], 0, 100):
         bad("max_lots 必須在 (0, 100] 或 null")
+    if "account_binding" in e:
+        binding = e["account_binding"]
+        if not _keys(binding, {"server", "logins"}, f"{where}.account_binding", problems):
+            ok = False
+        else:
+            server, logins = binding["server"], binding["logins"]
+            if not _text(server) or server != server.strip() or not server.isprintable():
+                bad("account_binding.server 必須是完整伺服器名稱")
+            if (not isinstance(logins, list) or not logins
+                    or not all(_is_int(n, 1, LOGIN_MAX) for n in logins) or len(set(logins)) != len(logins)):
+                bad("account_binding.logins 須為不重複的有效帳號清單")
+    if "entry_cap" in e:
+        cap = e["entry_cap"]
+        if not _keys(cap, {"max_lots", "max_risk_pct"}, f"{where}.entry_cap", problems):
+            ok = False
+        else:
+            for key in ("max_lots", "max_risk_pct"):
+                value = cap[key]
+                if type(value) not in (int, float) or not 0 < value <= 100:
+                    bad(f"entry_cap.{key} 必須在 (0, 100]")
     if not _is_int(e["priority"], 0, 10000):
         bad("priority 必須是 0–10000 的整數")
     if e["max_drawdown_pct"] is not None and not _in_range(e["max_drawdown_pct"], 0, 100):

@@ -58,6 +58,19 @@ class Strategy:
     max_drawdown_pct: float | None = None   # 可選：該策略允許最大回撤（帳戶淨值%）；None ⟹ live_gateway.risk 的預設 6%
     mode: str = "live"                # live：真倉；paper：紙上對照期（P5）——照常規劃、過風控，但只記進紙上帳，永不交給 EA
 
+    # Signed package additions only. Retain a route for all exits even when entry is blocked.
+    account_binding: tuple[str, tuple[int, ...]] | None = None
+    entry_cap: tuple[float, float] | None = None   # max lots, max equity risk in percentage points
+    entry_hold: str | None = None
+
+    def binding_block(self, server, login, *, real):
+        if self.account_binding is None:
+            return "真倉條目尚未綁定帳戶，不新增風險" if real else None
+        expected, logins = self.account_binding
+        if server != expected or login not in logins:
+            return "與策略綁定的伺服器或帳號不符，不新增風險"
+        return None
+
     @property
     def paper(self) -> bool:
         return self.mode == "paper"

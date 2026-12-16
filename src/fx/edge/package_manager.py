@@ -964,9 +964,11 @@ class PackageManager:
             return False
         return bool((self.state.get("real_arm") or {}).get(str(login), {}).get("armed"))
 
-    def _entry_from_store(self, pipeline: str) -> dict | None:
+    def _entry_from_store(self, pipeline: str, *, exclude=None) -> dict | None:
         """退役中的條目：在本機保存的包裡找最近一版把它列為條目的那一條（拿 sizing 等路由參數）。"""
         for v in sorted(self.state["seen_versions"], reverse=True):
+            if v == exclude:
+                continue
             try:
                 m = self._manifest(v, None)
             except (ManagerError, OSError, ValueError, pk.PackageError):
@@ -989,7 +991,17 @@ class PackageManager:
             books.append(self._manifest(st["active_version"], st["active_package_sha256"]))
         out = {}
         for p, es in sorted(st["entry_state"].items()):
-            e = next((x for m in books for x in m["entries"] if x["pipeline"] == p), None) or self._entry_from_store(p)
+            candidates = [x for m in books for x in m["entries"] if x["pipeline"] == p]
+            transition = ((st["staged"] or {}).get("entries") or {}).get(p)
+            e = candidates[0] if candidates else self._entry_from_store(p)
+            if transition and not transition["effective"]:
+                # A future package must not grant permissions or relax a cap
+                # before this pipeline's bar, including when reviving a route.
+                current = next((x for m in books[1:] for x in m["entries"] if x["pipeline"] == p), None)
+                if current is None and es["role"] == "retiring":
+                    current = self._entry_from_store(p, exclude=st["staged"]["version"])
+                if any(pk.ENTRY_LIMIT_KEYS.intersection(item) for item in (e, current) if item):
+                    e = current
             if e is None:
                 continue
             out[p] = {**e, "role": es["role"],
