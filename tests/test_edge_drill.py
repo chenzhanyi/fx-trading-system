@@ -523,6 +523,33 @@ def test_script_full_run_on_simulated_workstation(world):
     assert [e for e in m2["entries"] if e["pipeline"] == "pa"] == [e for e in m3["entries"] if e["pipeline"] == "pa"]
 
 
+def test_script_tightens_x0_tp_again_in_quiet_market(world):
+    """12-16 實跑：第一次改單後行情又往下飄，止盈差 0.2 點沒碰到而逾時 ⟹ 之後要繼續往現價收。"""
+    world.base_v1()
+    lines, si = [], world.broker.symbols["EURUSD"]
+
+    class Quiet(acc_mod.Acceptance):
+        def wait_with_move(self, desc, *args, **kwargs):
+            if desc != "x0 觸及止盈平倉":
+                return super().wait_with_move(desc, *args, **kwargs)
+            world.drift_every = 0
+            t0, base, run = world.clock(), si["bid"], world.run
+
+            def scripted(seconds):
+                el = world.clock() - t0                          # 650 秒再跌 0.4 點；850 秒回升 1.2 點（到不了第一次的 +1 點）
+                pts = 0 if el < 650 else -4 if el < 850 else 8
+                world.broker.set_price("EURUSD", base + pts * si["point"])
+                run(seconds)
+            world.run = scripted
+            try:
+                return super().wait_with_move(desc, *args, **kwargs)
+            finally:
+                world.run = run
+    acc = Quiet(SimOps(world), world.desk, out=lines.append, expect_login=DEMO, tag="Q1")
+    assert acc.run() == 0, "\n".join(lines)
+    assert sum("x0 止盈改到" in ln for ln in lines) == 2
+
+
 def test_script_preflight_refuses_real_account_and_cleanup_after_abort(world):
     world.base_v1()
     lines = []

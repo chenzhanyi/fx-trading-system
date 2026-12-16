@@ -22,7 +22,8 @@
   2. 掛單成交重錨：a 掛買入停損（ask + 2 點），止損 20／止盈 40 點相對成交價；5 分鐘沒成交 ⟹ 掛單價挪到 ask + 0.5
      點；最多 15 分鐘。驗券商止損止盈 = 成交價 −20／+40 點（0.1 點）、fill 事件、成交價≠掛單價時有 reanchor 指令、
      沒有重複票據；然後 a 收掉。
-  3. 兩段分批止盈：b 市價開 x0（止盈成交價 + 3 點）與 r（不設止盈）各 0.01；10 分鐘沒到 ⟹ x0 止盈改到 bid + 1 點；
+  3. 兩段分批止盈：b 市價開 x0（止盈成交價 + 3 點）與 r（不設止盈）各 0.01；10 分鐘沒到 ⟹ x0 止盈改到 bid + 1 點
+     （之後每 3 分鐘再往現價收，只收近、不放遠）；
      最多 20 分鐘。驗 x0 在自己的止盈平倉並退役、之後兩輪目標都不重開、r 不動、trade_closed 帶同一個 group。
   4. 重啟冪等：hold／release 重啟執行器，重發同一份目標（新控制單、新 seq）⟹ 演練名下沒有新單、沒有改單。
   5. 清倉 ＋ 推移除包 v(N+2)（演練條目進退役 → 退役完畢）＋ 工作站帳本重算全部風控決定 ⟹ 不一致 0 筆。
@@ -65,7 +66,7 @@ PIP = 0.0001
 TOL = 1.0e-5 + 1e-9                     # 0.1 點
 SL_PIPS, TP_PIPS, X0_TP_PIPS = 20, 40, 3
 PEND_MOVE_AFTER, PEND_TIMEOUT = 300, 900
-X0_MOVE_AFTER, X0_TIMEOUT = 600, 1200
+X0_MOVE_AFTER, X0_MOVE_EVERY, X0_TIMEOUT = 600, 180, 1200   # 第一次改單後每 3 分鐘再往現價收（靜市也能觸及）
 VALID_S = 3600
 POLL_S = 3.0
 FRESH_S = 30.0                          # 執行器狀態檔的 now 與本機鐘相差超過它 ⟹ 視為沒在跑
@@ -280,10 +281,11 @@ class Acceptance:
             bits.append(f"送單閘門 {g['gate_reasons']}")
         return ("（" + "；".join(bits)[:600] + "）") if bits else ""
 
-    def wait_with_move(self, desc, done, move_after, timeout, move, every=POLL_S):
+    def wait_with_move(self, desc, done, move_after, timeout, move, every=POLL_S, repeat=None):
+        """到 move_after 秒呼叫 move 一次；給 repeat ⟹ 之後每隔 repeat 秒再呼叫，直到完成或逾時。"""
         window = self.window()
         t0 = window.now()
-        moved, last_log = False, t0
+        next_move, last_log = move_after, t0
         while True:
             self.poll(window=window)
             if done():
@@ -291,8 +293,8 @@ class Acceptance:
             el = window.now() - t0
             if el >= timeout + window.lost:
                 raise Fail(f"逾時：{desc}" + self._hint())
-            if not moved and el >= move_after:
-                moved = True
+            if next_move is not None and el >= next_move:
+                next_move = None if repeat is None else el + repeat
                 move()
             if window.now() - last_log >= 60:
                 last_log = window.now()
@@ -632,15 +634,15 @@ class Acceptance:
             new_tp = round(b + 1 * PIP, 5)
             o = self.order(lx["ticket"])
             if o is None or (o["tp"] and new_tp >= o["tp"]):
-                self.out(f"    {X0_MOVE_AFTER // 60} 分鐘未到止盈，但 bid + 1 點 = {new_tp} 不比現有止盈更近：不改，繼續等")
+                self.out(f"    仍未到止盈，但 bid + 1 點 = {new_tp} 不比現有止盈更近：不改，繼續等")
                 return
-            self.out(f"    {X0_MOVE_AFTER // 60} 分鐘未到止盈：x0 止盈改到 bid {b} + 1 點 = {new_tp}（改單）")
+            self.out(f"    仍未到止盈：x0 止盈改到 bid {b} + 1 點 = {new_tp}（改單）")
             x0_tp.update(v=new_tp, abs=new_tp)
             self.issue(B, self.tranche_legs(ask, X0_TP_PIPS, x0_abs_tp=new_tp))
 
         self.wait_with_move("x0 觸及止盈平倉",
                             lambda: self.order(lx["ticket"]) is None and self.retired(B, self.x0),
-                            X0_MOVE_AFTER, X0_TIMEOUT, move_x0)
+                            X0_MOVE_AFTER, X0_TIMEOUT, move_x0, repeat=X0_MOVE_EVERY)
         gone = [e["data"] for e in self.events("leg_gone", B, self.x0)]
         h = gone[-1] if gone else {}
         cp = h.get("close_price")
@@ -816,7 +818,7 @@ def print_plan(acc: Acceptance, out=print) -> int:
     out(f"  2. a 掛買入停損（ask + 2 點；止損 {SL_PIPS}／止盈 {TP_PIPS} 點相對成交價）；{PEND_MOVE_AFTER // 60} 分鐘沒成交 ⟹"
         f" 挪到 ask + 0.5 點；最多 {PEND_TIMEOUT // 60} 分鐘；驗重錨後收掉")
     out(f"  3. b 分兩段市價開倉 x0（止盈成交價 + {X0_TP_PIPS} 點）、r（無止盈）；{X0_MOVE_AFTER // 60} 分鐘沒到 ⟹ x0 止盈改到 "
-        f"bid + 1 點；最多 {X0_TIMEOUT // 60} 分鐘；驗 x0 退役不重開、r 不動、group")
+        f"bid + 1 點，之後每 {X0_MOVE_EVERY // 60} 分鐘再收近；最多 {X0_TIMEOUT // 60} 分鐘；驗 x0 退役不重開、r 不動、group")
     out("  4. " + ("hold／release 重啟工作站執行器（約 10–30 秒全停；eur-ma／eur-cz1 只靠券商端止損止盈）" if acc.restart
                    else "不重啟（--no-restart）") + "；重發同一份目標 ⟹ 沒有新單、沒有改單")
     out(f"  5. 空目標清倉 → 推移除包 v{nv + 1}（演練條目退役）→ 工作站帳本重算風控決定")
