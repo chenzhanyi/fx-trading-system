@@ -145,6 +145,13 @@ def report_to_markdown(report, global_getter):
     return "\n".join(lines)
 
 
+def second_round_pending(screen):
+    """Only published first-round candidates enter the guarded holdout tracker."""
+    return {key: {"state": "awaiting_holdout"}
+            for key, row in screen.items()
+            if row.get("category") == "first_round_pass" and row.get("first_round_passed") is True}
+
+
 def build_report(manifest, batch, final, active, screen, receipts, source_check, old_after,
                  *, global_getter, shadow_evidence=None):
     items = final.get("items", [])
@@ -194,9 +201,7 @@ def build_report(manifest, batch, final, active, screen, receipts, source_check,
             "screen_category_counts": dict(screen_categories),
             "case_annotations": {key: global_getter("CASE_ANNOTATIONS")[key] for key in batch["keys"]
                                  if key in global_getter("CASE_ANNOTATIONS")},
-            "second_round_pending": {key: {"state": "waiting_for_shadow_qualification",
-                "required": "first-round pass, at least 3 calendar months and 20 closed shadow trades, all reconciliation checks, expectancy floor"}
-                for key, outcome in screen.items() if outcome.get("category") == "first_round_pass"},
+            "second_round_pending": second_round_pending(screen),
             "second_round_native_entry": {
                 "command": "python -m fx screen-holdout <family> --symbol <symbol>",
                 "authoritative_result": "CLI JSON from fx.screen.v2_second_round.run_family",
