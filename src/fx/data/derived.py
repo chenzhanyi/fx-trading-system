@@ -6,36 +6,42 @@ import shutil
 from pathlib import Path
 
 from . import store
+from .cot_live import _exclusive_file_lock
 from .resample import TIMEFRAMES, resample
 
 
 def build(data_dir: Path, symbol: str, timeframes=TIMEFRAMES, log=print, since_year: int | None = None) -> dict:
-    """由全部 M1 重算派生週期。
-
-    since_year=None：整體重建（刪掉舊文件）。給 since_year：只覆寫該年起的年檔，
-    每個檔案寫到暫存檔再原子替換，讀者看到的不是舊檔就是新檔（控制台計劃 P0-3，
-    一鍵拉取時正在運行的頁面與篩選不會撞上「目錄被刪掉」的空窗）。
-    """
-    m1 = store.read_m1(data_dir, symbol)
-    if m1.empty:
-        raise RuntimeError(f"{symbol} 沒有 M1 數據，先導入")
-    out = {}
-    for tf in timeframes:
-        bars = resample(m1, tf)
-        d = Path(data_dir) / "derived" / tf / symbol
-        if since_year is None:
-            if d.exists():
-                shutil.rmtree(d)        # 整體重建，不留舊文件
-            d.mkdir(parents=True)
-        else:
-            d.mkdir(parents=True, exist_ok=True)
-        for year, part in bars.groupby(bars["open_time"].dt.year):
-            if since_year is not None and int(year) < since_year:
-                continue
-            target = d / f"{year}.parquet"
-            tmp = d / f".{year}.parquet.tmp-{os.getpid()}"
-            part.reset_index(drop=True).to_parquet(tmp, index=False)
-            os.replace(tmp, target)
-        out[tf] = len(bars)
-        log(f"{symbol} {tf}: {len(bars)} 根")
+    """由全部 M1 重算派生週期。完整重建在新年檔發布後清理舊檔，增量只覆寫指定年份起的年檔。"""
+    root = Path(data_dir) / "derived"
+    # 完整重建和增量可能分屬兩個進程；清理時不可碰到另一個寫者的暫存檔或剛發布的年份。
+    with _exclusive_file_lock(root / f".{symbol}.build.lock"):
+        m1 = store.read_m1(data_dir, symbol)
+        if m1.empty:
+            raise RuntimeError(f"{symbol} 沒有 M1 數據，先導入")
+        out = {}
+        for tf in timeframes:
+            bars = resample(m1, tf)
+            directory = root / tf / symbol
+            if since_year is None and directory.is_symlink():
+                raise OSError(f"不能清理符號連結目錄 {directory}")
+            directory.mkdir(parents=True, exist_ok=True)
+            obsolete = set(directory.iterdir()) if since_year is None else set()
+            for year, part in bars.groupby(bars["open_time"].dt.year):
+                if since_year is not None and int(year) < since_year:
+                    continue
+                target = directory / f"{year}.parquet"
+                tmp = directory / f".{year}.parquet.tmp-{os.getpid()}"
+                try:
+                    part.reset_index(drop=True).to_parquet(tmp, index=False)
+                    os.replace(tmp, target)
+                finally:
+                    tmp.unlink(missing_ok=True)
+                obsolete.discard(target)
+            for path in obsolete:
+                if path.is_dir() and not path.is_symlink():
+                    shutil.rmtree(path)
+                else:
+                    path.unlink(missing_ok=True)
+            out[tf] = len(bars)
+            log(f"{symbol} {tf}: {len(bars)} 根")
     return out
