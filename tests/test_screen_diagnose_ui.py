@@ -17,6 +17,7 @@ def test_open_rejection_lists_and_switch_versions_without_writes(console, tmp_pa
     reads[path] = (503, {})
     page.goto(ORIGIN + "/#/screen")
     panel = page.get_by_role("region", name="落選原因", exact=True)
+    panel.get_by_role("button", name="查看落選原因").click()
     expect(panel.get_by_text("落選原因讀取失敗。", exact=True)).to_be_visible()
     reads[path] = run(tmp_path)
     panel.get_by_role("button", name="重試讀取落選原因").click()

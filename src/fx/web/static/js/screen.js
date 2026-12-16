@@ -873,7 +873,8 @@
     const scope = h("select", { "aria-label": "落選記錄版本", onchange: draw },
       h("option", { value: "current" }, "目前版本"), h("option", { value: "stale" }, "舊版本"),
       h("option", { value: "unknown" }, "版本待核"));
-    const refresh = h("button.btn.ghost", { type: "button", onclick: read }, "更新落選原因");
+    const refresh = h("button.btn.ghost", { type: "button", onclick: read }, "查看落選原因");
+    scope.disabled = true;
     const section = h("section.panel", { "aria-labelledby": "screen-rejections-title" },
       h("div.screen-lifecycle-head", null, h("h3#screen-rejections-title", null, "落選原因"),
         h("div.toolbar", null, scope, refresh)), note, content);
@@ -919,6 +920,7 @@
         if (signal.aborted) return;
         if (!Array.isArray(next?.records) || !next?.reason_labels || !next?.cohorts?.[scope.value]) throw new Error();
         data = next;
+        scope.disabled = false;
         draw();
         note.textContent = next.warnings?.length ? "部分資料尚待核對，名單只列出可辨識的記錄。" : "";
         refresh.textContent = "更新落選原因";
@@ -932,7 +934,7 @@
         request = null;
       }
     }
-    read();
+    note.textContent = "查看首輪落選的主要原因與接近合格的策略。";
     return { section, destroy() { request?.abort(); } };
   }
 
