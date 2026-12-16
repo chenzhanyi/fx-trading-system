@@ -97,6 +97,11 @@ class Workstations:
                 rows.append(row)
         return rows
 
+    def installing(self) -> list[str]:
+        """Accepted manual installs outlive the HTTP request and must drain before shutdown."""
+        with self._lock:
+            return sorted(name for name, row in self._deployments.items() if row["state"] == "installing")
+
     def cached(self, hosts) -> list[dict]:
         """The last probe result of each host, without starting any probe (for the compute ledger)."""
         rows = []

@@ -1884,6 +1884,8 @@ def _active_managed_work(server):
                         for worker, _, _ in pending_remote_reservations())
         except (OSError, ValueError):
             rows.append({"kind": "remote", "state": "read_error"})
+        rows.extend({"kind": "deployment", "worker": host, "state": "installing"}
+                    for host in server.shadow_workers.installing())
         rows.extend({"kind": "prewarm", "state": "syncing"} for job in server.market_prewarm.active_jobs()
                     if job["state"] == "syncing")
     # 生成與收件由獨立服務持鎖，控制台停機不等待也不收回它的工作。

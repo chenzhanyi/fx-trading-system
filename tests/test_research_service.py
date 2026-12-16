@@ -182,6 +182,24 @@ def test_research_lease_must_drain_at_either_gate(tmp_path):
         assert gate.is_open()
 
 
+def test_research_drain_includes_an_already_accepted_manual_install(runs, monkeypatch):
+    from fx.shadow.workstations import Workstations
+    original = Workstations.__init__
+    instances = []
+
+    def simulated_install(workers):
+        original(workers)
+        workers._deployments["fixture"] = {"state": "installing"}
+        instances.append(workers)
+
+    monkeypatch.setattr(Workstations, "__init__", simulated_install)
+    with owner(runs) as client:
+        assert {"kind": "deployment", "worker": "fixture", "state": "installing"} in client.snapshot()["active"]
+        with instances[-1]._lock:
+            instances[-1]._deployments["fixture"] = {"state": "installed"}
+        wait(lambda: not client.snapshot()["active"])
+
+
 def _crash_in_runner(runs):
     from fx.web import optimize_remote
     server.Server._configured_workers = staticmethod(lambda: {})
