@@ -872,3 +872,19 @@ def test_http_diag_threads_needs_token_and_reports_threads(srv):
     out = json.loads(body)
     assert st == 200 and out["seconds"] >= 1 and out["threads"]
     assert all({"thread", "cpu_s", "active_share", "top_stacks"} <= set(r) for r in out["threads"])
+
+
+def test_history_switch_requires_auth_and_only_changes_subscription(srv):
+    path = "/api/data/tracking"
+    headers = {"Content-Type": "application/json", "X-FX-Token": TOKEN}
+    before = dict(srv.app.symbols)
+    body = b'{"symbol":"EURUSD","enabled":false}'
+    assert _req(srv, "POST", path, body, {"Content-Type": "application/json"})[0] == 403
+    for invalid in [b'{"symbol":"../logs","enabled":true}', b'{"symbol":"EURUSD","enabled":1}', b'{}']:
+        assert _req(srv, "POST", path, invalid, headers)[0] == 400
+    for enabled in (False, False, True):
+        payload = json.dumps({"symbol": "EURUSD", "enabled": enabled}).encode()
+        assert _req(srv, "POST", path, payload, headers)[0] == 200
+        status, obj = _req(srv, "GET", "/api/data")
+        assert status == 200 and json.loads(obj)["tracking"]["symbols"]["EURUSD"]["enabled"] is enabled
+    assert srv.app.symbols == before and srv.console.history_updates.thread is None

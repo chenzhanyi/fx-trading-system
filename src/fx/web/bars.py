@@ -11,6 +11,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from ..data import derived, store
+
 TIMEFRAMES = ["M1", "M5", "M15", "H1", "H4", "D1"]
 TF_SECONDS = {"M1": 60, "M5": 300, "M15": 900, "H1": 3600, "H4": 14400, "D1": 86400}
 SIDES = ("bid", "ask")
@@ -29,10 +31,9 @@ def _year_dir(data_dir: Path, tf: str, symbol: str) -> Path:
 
 
 def available_years(data_dir: Path, tf: str, symbol: str) -> list[int]:
-    d = _year_dir(data_dir, tf, symbol)
-    if not d.is_dir():
-        return []
-    return sorted(int(f.stem) for f in d.glob("[0-9][0-9][0-9][0-9].parquet"))
+    if tf == "M1":
+        return store.years_available(data_dir, symbol)
+    return derived.available_years(data_dir, symbol, tf)
 
 
 class BarStore:
@@ -44,10 +45,14 @@ class BarStore:
 
     def _load_year(self, tf: str, symbol: str, year: int) -> dict | None:
         f = _year_file(self.data_dir, tf, symbol, year)
-        if not f.is_file():
+        changes = derived.affected_files(self.data_dir, symbol, tf, year)
+        if not f.is_file() and not changes:
             return None
         key = (tf, symbol, year)
-        mtime = f.stat().st_mtime_ns
+        paths = ([f] if f.is_file() else []) + changes
+        if changes and tf != "M1":
+            paths += store.m1_files(self.data_dir, symbol, [year, year + 1])
+        mtime = tuple((p.name, p.stat().st_mtime_ns, p.stat().st_size) for p in paths)
         with self._lock:
             hit = self._cache.get(key)
             if hit is not None and hit[0] == mtime:
@@ -55,7 +60,10 @@ class BarStore:
                 return hit[1]
         cols = [f"{s}_{x}" for s in SIDES for x in FIELDS]
         tcol = "time" if tf == "M1" else "open_time"
-        df = pd.read_parquet(f, columns=[tcol, *cols] + ([] if tf == "M1" else ["close_time"]))
+        if tf == "M1":
+            df = store.read_m1(self.data_dir, symbol, [year], columns=[tcol, *cols])
+        else:
+            df = derived.read_year(self.data_dir, symbol, tf, year, columns=[tcol, *cols, "close_time"])
         df = df.sort_values(tcol, kind="stable")
         ot = pd.to_datetime(df[tcol], utc=True).to_numpy("datetime64[ns]").view("int64") // 10**9
         if tf == "M1":

@@ -12,6 +12,11 @@ from .resample import TIMEFRAMES, resample
 
 def build(data_dir: Path, symbol: str, timeframes=TIMEFRAMES, log=print, since_year: int | None = None) -> dict:
     """由全部 M1 重算派生週期。完整重建在新年檔發布後清理舊檔，增量只覆寫指定年份起的年檔。"""
+    if any("-" in p.stem for p in store.m1_files(data_dir, symbol)):
+        # 有增量時由讀取端合成。只驗證各週期概況，
+        # 不得汙染歷史快取或使同一增量在兩處持久化。
+        return {tf: sum(len(read_year(data_dir, symbol, tf, y, ["open_time"]))
+                        for y in available_years(data_dir, symbol, tf)) for tf in timeframes}
     root = Path(data_dir) / "derived"
     # 完整重建和增量可能分屬兩個進程；清理時不可碰到另一個寫者的暫存檔或剛發布的年份。
     with _exclusive_file_lock(root / f".{symbol}.build.lock"):
@@ -45,3 +50,50 @@ def build(data_dir: Path, symbol: str, timeframes=TIMEFRAMES, log=print, since_y
             out[tf] = len(bars)
             log(f"{symbol} {tf}: {len(bars)} 根")
     return out
+
+
+def affected_files(data_dir, symbol, tf, year):
+    """H4、日線在下一個 UTC 年的第一天仍可能屬於上一個交易日。"""
+    years = [year, year + 1] if tf in ("H4", "D1") else [year]
+    return [p for p in store.m1_files(data_dir, symbol, years)
+            if "-" in p.stem and (int(p.stem[:4]) == year or p.stem.endswith("-01"))]
+
+
+def available_years(data_dir, symbol, tf):
+    directory = Path(data_dir) / "derived" / tf / symbol
+    years = {int(p.stem) for p in directory.glob("[0-9][0-9][0-9][0-9].parquet")}
+    years.update(int(p.stem[:4]) for p in store.m1_files(data_dir, symbol) if "-" in p.stem)
+    return sorted(years)
+
+
+def read_year(data_dir, symbol, tf, year, columns=None):
+    """從合併後的 M1 建立受影響的週期，不在原年度快取上寫入。"""
+    import pandas as pd
+    from .resample import bucket_bounds
+
+    base = Path(data_dir) / "derived" / tf / symbol / f"{year}.parquet"
+    if not affected_files(data_dir, symbol, tf, year):
+        return pd.read_parquet(base, columns=columns)
+    metadata = columns is not None and set(columns) <= {"open_time", "source"}
+    cols = ["time", "source"] if metadata else None
+    m1 = store.read_m1(data_dir, symbol, [year], columns=cols)
+    if tf in ("H4", "D1"):
+        # 讀到下一年第一日即可，禁止把後續資料帶入本年。
+        stop = pd.Timestamp(year=year + 1, month=1, day=2, tz="UTC")
+        extra = [pd.read_parquet(p, columns=cols, filters=[("time", "<", stop)])
+                 for p in store.m1_files(data_dir, symbol, [year + 1])
+                 if "-" not in p.stem or p.stem.endswith("-01")]
+        if extra:
+            m1 = pd.concat([m1, *extra], ignore_index=True).sort_values("time")
+    if metadata:
+        opened = bucket_bounds(m1.time, tf)[0]
+        if columns == ["open_time"]:
+            result = pd.DataFrame({"open_time": opened.unique()})
+        else:
+            group = m1.source.groupby(opened)
+            first = group.first()
+            result = first.where(group.nunique() == 1, "mixed").rename_axis("open_time").reset_index()
+    else:
+        result = resample(m1, tf)
+    result = result[result.open_time.dt.year == year].reset_index(drop=True)
+    return result if columns is None else result[columns]

@@ -56,16 +56,20 @@ class M1Fingerprint:
 def fingerprint_m1_parquet(data_dir, symbol, warm, end, *, batch_size=65536):
     """Hash exactly the raw M1 rows in [warm, end-1 minute], in bounded batches."""
     import pyarrow.parquet as pq
-    from ..data.store import m1_dir, M1_COLS
+    from ..data.store import m1_files, merge_parts, M1_COLS
 
     warm, end = pd.Timestamp(warm), pd.Timestamp(end)
     upper = end - pd.Timedelta(minutes=1)
     digest = M1Fingerprint()
-    directory = m1_dir(data_dir, symbol)
-    for path in sorted(directory.glob("[0-9][0-9][0-9][0-9].parquet")):
-        year = int(path.stem)
-        if year < warm.year or year > upper.year:
+    for year in range(warm.year, upper.year + 1):
+        files = m1_files(data_dir, symbol, [year])
+        if not files:
             continue
+        if len(files) > 1:
+            frame = merge_parts(files, M1_COLS)
+            digest.update(frame[(frame["time"] >= warm) & (frame["time"] <= upper)])
+            continue
+        path = files[0]
         with pq.ParquetFile(path) as parquet:
             for batch in parquet.iter_batches(batch_size=batch_size, columns=M1_COLS):
                 frame = batch.to_pandas()
@@ -78,14 +82,11 @@ def fingerprint_m1_parquet(data_dir, symbol, warm, end, *, batch_size=65536):
 
 def m1_file_identity(data_dir, symbol, warm, end):
     """Cheap in-process mutation guard; values are never persisted as run evidence."""
-    from ..data.store import m1_dir
+    from ..data.store import m1_files
 
     warm, upper = pd.Timestamp(warm), pd.Timestamp(end) - pd.Timedelta(minutes=1)
-    directory = m1_dir(data_dir, symbol)
     result = []
-    for path in sorted(directory.glob("[0-9][0-9][0-9][0-9].parquet")):
-        if not warm.year <= int(path.stem) <= upper.year:
-            continue
+    for path in m1_files(data_dir, symbol, range(warm.year, upper.year + 1)):
         stat = path.stat()
         result.append((path.name, stat.st_dev, stat.st_ino, stat.st_size,
                        stat.st_mtime_ns, stat.st_ctime_ns))

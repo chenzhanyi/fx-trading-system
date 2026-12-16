@@ -252,7 +252,7 @@ class Dispatcher:
                     conn.close()
 
 
-def run(runs_dir, stop, *, workstation_checks=False, auto_screen=False, batches=False, **options):
+def run(runs_dir, stop, *, workstation_checks=False, auto_screen=False, batches=False, history=False, **options):
     from .server import make_server
     identity = uuid.uuid4().hex
     directory = _directory(runs_dir)
@@ -284,6 +284,11 @@ def run(runs_dir, stop, *, workstation_checks=False, auto_screen=False, batches=
         if batches:
             from .server import configure_batches
             configure_batches(runtime, owner=True)
+        if history:
+            # 正式研究服務持有獨佔鎖。切換頁面或重啟控制台不影響下載。
+            updates = runtime.console.history_updates
+            updates.start(runtime.admission_gate)
+            cleanup.callback(updates.close)
         dispatcher.listen(listener)
 
 
@@ -294,7 +299,7 @@ def serve():
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     try:
-        run(config.path("runs_dir"), stop, workstation_checks=True, batches=True,
+        run(config.path("runs_dir"), stop, workstation_checks=True, batches=True, history=True,
             auto_screen=(config.settings().get("console") or {}).get("auto_screen") is True)
     finally:
         _close_ssh_masters()

@@ -54,7 +54,7 @@ BATCH_REVIEW_PATH = re.compile(r"/api/batches/(main:[0-9]{3})/(ledger-review|fir
 LEGACY_REVIEW_PATH = re.compile(r"/api/screen/" + GEN_CODE_RE + r"/legacy-review")
 FORMAL_TUNING_PATH = re.compile(r"/api/screen/" + GEN_CODE_RE + r"/tuning")
 RESEARCH_PROMOTION_PATH = re.compile(r"/api/optimize/" + GEN_CODE_RE + r"/([0-9a-f]{12})/promotion")
-CONSOLE_PATHS = {"/api/status", "/api/overview", "/api/data", "/api/data/quality", "/api/system", "/api/strategies",
+CONSOLE_PATHS = {"/api/status", "/api/overview", "/api/data", "/api/data/quality", "/api/data/tracking", "/api/system", "/api/strategies",
                  "/api/regime/status", "/api/selector/stability",
                  "/api/live", "/api/live/bars", "/api/operations", "/api/batches"}
 
@@ -955,6 +955,15 @@ class Handler(BaseHTTPRequestHandler):
                     raise ApiError(409, "；".join(e.args[0])) from None
                 except (OSError, ValueError) as e:
                     raise ApiError(400, str(e)) from None
+            if path == "/api/data/tracking":
+                self._check_token()
+                body = self._read_json(1024)
+                if not isinstance(body, dict) or set(body) != {"symbol", "enabled"}:
+                    raise ApiError(400, "請提供品種和更新開關")
+                try:
+                    return 200, con.history_updates.toggle(body["symbol"], body["enabled"])
+                except ValueError as exc:
+                    raise ApiError(400, "無效品種或更新設定") from exc
             if path != "/api/data/quality":
                 raise ApiError(405, "不支持的請求")
             self._check_token()
@@ -982,9 +991,9 @@ class Handler(BaseHTTPRequestHandler):
             return status, {**result, "offnetwork": self.server.offnetwork_visibility(),
                             "market_feed": market_report(self.server, result["live"])}
         if path == "/api/data":
-            from .feed_provenance import market_report
+            from .feed_provenance import data_report
             status, result = con.data()
-            return status, {**result, "market_feed": market_report(self.server)}
+            return status, {**result, **data_report(self.server)}
         if path == "/api/data/quality":
             return con.quality_status()
         if path == "/api/system":

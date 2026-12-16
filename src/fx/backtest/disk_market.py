@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from ..data.resample import NY, OUT_COLS, resample
-from ..data.store import M1_COLS, m1_dir
+from ..data.store import M1_COLS, read_m1
 from .engine import PX, _Engine, _ts
 from .gate import Gate, M1_STEP, m1_as_bars
 from .segments import check_run
@@ -78,15 +78,16 @@ class DiskMarket(Gate):
         self._m1_window, self._m1_span, self._m1_lookback = None, (0, 0), 0
 
     def frames(self):
-        directory = m1_dir(self.data, self.symbol)
         years = {}  # each year's file is decoded once per pass, not once per window
         for start, end in self.windows:
             last = end - M1_STEP if end == self.end else end
             for year in [y for y in years if y < start.year]:
                 del years[year]
             for year in range(start.year, last.year + 1):
-                if year not in years and (path := directory / f"{year}.parquet").is_file():
-                    years[year] = pd.read_parquet(path, columns=M1_COLS)
+                if year not in years:
+                    frame = read_m1(self.data, self.symbol, [year], columns=M1_COLS)
+                    if not frame.empty:
+                        years[year] = frame
             # Same rows as the former per-window filtered read: ">= start" and "< end"
             # ("<= last" for the final window); concat below drops the index either way.
             frames = [frame[(frame["time"] >= start)

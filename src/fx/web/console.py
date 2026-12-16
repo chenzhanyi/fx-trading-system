@@ -171,12 +171,16 @@ class DataInventory:
         self._cache: dict = {}
         self._lock = threading.Lock()
 
-    def _file_summary(self, f: Path, tf: str) -> dict | None:
+    def _file_summary(self, f: Path, tf: str, changes=()) -> dict | None:
         try:
-            st = f.stat()
+            paths = ([f] if f.is_file() else []) + list(changes)
+            if not paths:
+                return None
+            stamps = [(str(p), p.stat()) for p in paths]
+            st = max((v for _, v in stamps), key=lambda v: v.st_mtime_ns)
         except OSError:
             return None
-        key = (str(f), st.st_mtime_ns, st.st_size)
+        key = (str(f), tuple((n, v.st_mtime_ns, v.st_size) for n, v in stamps))
         with self._lock:
             hit = self._cache.get(key)
         if hit is not None:
@@ -184,8 +188,15 @@ class DataInventory:
         tcol = "time" if tf == "M1" else "open_time"
         try:
             import pyarrow.parquet as pq
-            names = pq.read_schema(f).names
-            df = pd.read_parquet(f, columns=[tcol] + (["source"] if "source" in names else []))
+            if changes:
+                from ..data import store, derived
+                if tf == "M1":
+                    df = store.merge_parts(paths, [tcol, "source"])
+                else:
+                    df = derived.read_year(self.data_dir, f.parent.name, tf, int(f.stem), [tcol, "source"])
+            else:
+                names = pq.read_schema(f).names
+                df = pd.read_parquet(f, columns=[tcol] + (["source"] if "source" in names else []))
             t = pd.to_datetime(df[tcol], utc=True).sort_values()
             if t.isna().any():
                 raise ValueError("缺少時間戳")
@@ -203,40 +214,51 @@ class DataInventory:
             out = {"rows": int(len(df)), "first": t.iloc[0].isoformat() if len(t) else None,
                    "last": t.iloc[-1].isoformat() if len(t) else None,
                    "sources": {str(k): int(n) for k, n in df["source"].value_counts().items()} if "source" in df else {},
+                   "last_source": str(df.at[t.index[-1], "source"]) if len(t) and "source" in df else None,
                    "seg_rows": seg, "mtime": st.st_mtime}
         with self._lock:
-            if len(self._cache) > 512:
+            if len(self._cache) > 2048:
                 self._cache.clear()
             self._cache[key] = out
         return out
 
-    def summary(self) -> dict:
+    def summary(self, symbols=None) -> dict:
         out = {}
-        for sym in self.symbols:
+        from ..data import store
+        for sym in (self.symbols if symbols is None else symbols):
+            changes = [p for p in store.m1_files(self.data_dir, sym) if "-" in p.stem]
             tfs = {}
             for tf in TIMEFRAMES:
                 d = _tf_dir(self.data_dir, tf, sym)
                 files = sorted(d.glob("[0-9][0-9][0-9][0-9].parquet")) if d.is_dir() else []
+                if changes and (tf == "M1" or files):
+                    files = sorted(set(files) | {d / (p.stem[:4] + ".parquet") for p in changes})
                 years, rows, srcs, segs, firsts, lasts, mt, bad = [], 0, {}, {}, [], [], [], 0
                 for f in files:
-                    s = self._file_summary(f, tf)
+                    extra = [p for p in changes if p.stem.startswith(f.stem + "-") or
+                             (tf in ("H4", "D1") and p.stem == f"{int(f.stem) + 1}-01")]
+                    s = self._file_summary(f, tf, extra)
                     if s is None:
+                        continue
+                    if not f.is_file() and tf in ("H4", "D1") and s.get("rows") == 0:
+                        # 新年頭幾個小時可能全屬上一個紐約交易日。
                         continue
                     years.append(int(f.stem))
                     mt.append(s["mtime"])
-                    if s.get("error"):
+                    if s.get("error") or not s.get("rows"):
                         bad += 1
                         continue
                     rows += s["rows"]
                     if s["first"]:
                         firsts.append(s["first"])
-                        lasts.append(s["last"])
+                        lasts.append((s["last"], s.get("last_source") or ""))
                     for k, n in s["sources"].items():
                         srcs[k] = srcs.get(k, 0) + n
                     for k, n in s["seg_rows"].items():
                         segs[k] = segs.get(k, 0) + n
-                tfs[tf] = {"years": years, "files": len(files), "rows": rows if files else 0,
-                           "first": min(firsts) if firsts else None, "last": max(lasts) if lasts else None,
+                tfs[tf] = {"years": years, "files": len(years), "rows": rows if files else 0,
+                           "first": min(firsts) if firsts else None, "last": max(lasts)[0] if lasts else None,
+                           "last_source": max(lasts)[1] if lasts else None,
                            "sources": srcs, "segments": segs, "bad_files": bad,
                            "updated": _iso(max(mt)) if mt else None}
             out[sym] = tfs
@@ -263,13 +285,13 @@ class QualityJob:
         self.progress = ""
         self._thread = None
 
-    def fingerprint(self) -> list:
-        from ..data import store
-        # 舊版只存總數，缺少異常區間，不能作為完整性結論。
-        out = [["intervals-v1", self.gap_minutes]]
+    def fingerprint(self, calendar=None) -> list:
+        from ..data import history_calendar, store
+        calendar = calendar or history_calendar.load()
+        out = [["sessions-v3", self.gap_minutes, calendar.digest, json.dumps(self.segments, sort_keys=True, default=str)]]
         for sym, spec in self.symbols.items():
             out.append([sym, spec.get("session"), spec.get("pip_size")])
-            for f in sorted(store.m1_dir(self.data_dir, sym).glob("[0-9][0-9][0-9][0-9].parquet")):
+            for f in store.m1_files(self.data_dir, sym):
                 st = f.stat()
                 out.append([f"{sym}/{f.name}", st.st_size, st.st_mtime_ns])
         return out
@@ -278,14 +300,25 @@ class QualityJob:
         obj = _read_json(self.cache_file)
         return obj if isinstance(obj, dict) and "symbols" in obj else None
 
+    def _unchanged(self, previous, fp):
+        old = (previous or {}).get("fingerprint") or []
+        if not isinstance(old, list) or old[:1] != fp[:1]:
+            return []
+        def inputs(rows, symbol):
+            return [row for row in rows if row[0] == symbol or row[0].startswith(symbol + "/")]
+        return [s for s in self.symbols if s in previous.get("symbols", {}) and inputs(old, s) == inputs(fp, s)]
+
     def status(self, with_result: bool = True) -> dict:
         with self._lock:
             st = {"state": self.state, "started": self.started, "finished": self.finished, "error": self.error,
                   "progress": self.progress}
         res = self.cached()
         st["computed_at"] = (res or {}).get("computed_at")
-        st["stale"] = bool(res) and res.get("fingerprint") != self.fingerprint()
+        fp = self.fingerprint() if res else []
+        st["stale"] = bool(res) and res.get("fingerprint") != fp
         if with_result:
+            if st["stale"]:
+                st["unchanged"] = self._unchanged(res, fp)
             st["result"] = res
         return st
 
@@ -305,11 +338,13 @@ class QualityJob:
 
     def _run(self):
         try:
-            res = self.compute()
-            self.cache_file.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.cache_file.with_name(self.cache_file.name + ".tmp")
-            tmp.write_text(json.dumps(clean(res), ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, self.cache_file)
+            from ..data.cot_live import _exclusive_file_lock
+            # 控制台手動重檢與研究服務自動重檢共用同一份快取。
+            with _exclusive_file_lock(self.cache_file.with_suffix(".lock")):
+                res = self.compute()
+                tmp = self.cache_file.with_name(self.cache_file.name + ".tmp")
+                tmp.write_text(json.dumps(clean(res), ensure_ascii=False), encoding="utf-8")
+                os.replace(tmp, self.cache_file)
             with self._lock:
                 self.state, self.progress = "idle", ""
         except Exception as e:                         # noqa: BLE001 - 報給頁面
@@ -320,27 +355,27 @@ class QualityJob:
                 self.finished = _now().isoformat(timespec="seconds")
 
     def compute(self) -> dict:
-        from ..data import quality, store
-        fp = self.fingerprint()
+        from ..data import history_calendar, quality
+        calendar = history_calendar.load()
+        fp = self.fingerprint(calendar)
         bounds = [(n, *segment_range(self.segments, n)) for n in SEG_NAMES if n in self.segments]
-        out = {"computed_at": None, "gap_minutes": self.gap_minutes, "fingerprint": fp, "symbols": {}}
+        out = {"computed_at": None, "gap_minutes": self.gap_minutes, "fingerprint": fp,
+               "calendar_sha256": calendar.digest, "symbols": {}}
+
+        def progress(sym, year):
+            with self._lock:
+                self.progress = f"{sym} {year}"
+
+        previous = self.cached() or {}
+        unchanged = self._unchanged(previous, fp)
         for sym, spec in self.symbols.items():
-            years, seg_acc, issues = {}, {}, []
-            previous = None
+            if sym in unchanged:
+                out["symbols"][sym] = previous["symbols"][sym]
+                continue
+            years, seg_acc, issues, audit = {}, {}, [], []
             pip = spec["pip_size"]
-            for y in store.years_available(self.data_dir, sym):
-                with self._lock:
-                    self.progress = f"{sym} {y}"
-                df = store.read_m1(self.data_dir, sym, years=[y])
-                if not len(df):
-                    continue
-                ys = quality.year_stats(df, spec, self.gap_minutes, issues=issues)
-                # 兩個文件間也可能缺報價，包含整年缺檔和橫跨元旦的連續缺口。
-                first = df["time"].min()
-                if previous is not None and first > previous:
-                    quality.count_gaps(pd.Series([previous, first]), spec["session"],
-                                       self.gap_minutes, issues=issues)
-                previous = df["time"].max()
+            for y, df, ys, bridge in quality.checked_years(
+                    self.data_dir, sym, spec, self.gap_minutes, calendar, issues, audit, progress):
                 ys["anomalies"] = ys["anomaly_rows"]
                 years[str(y)] = ys
                 t = pd.to_datetime(df["time"], utc=True)
@@ -350,7 +385,13 @@ class QualityJob:
                     if not n:
                         continue
                     part = df[m.to_numpy()]
-                    ps = ys if n == len(df) else quality.year_stats(part.reset_index(drop=True), spec, self.gap_minutes)
+                    ps = ys
+                    if n != len(df):
+                        ps = quality.year_stats(part.reset_index(drop=True), spec, self.gap_minutes,
+                                                calendar=calendar, symbol=sym)
+                        if part["time"].min() == t.min():
+                            ps["gaps"] += bridge[0]
+                            ps["longest_gap_min"] = max(ps["longest_gap_min"], bridge[1])
                     acc = seg_acc.setdefault(name, {"rows": 0, "gaps": 0, "anomalies": 0, "longest_gap_min": 0,
                                                     "spreads": [], "sources": {}})
                     acc["rows"] += n
@@ -367,7 +408,8 @@ class QualityJob:
                 acc["spread_p95_pips"] = round(float(np.quantile(s, 0.95)), 2)
                 segs[name] = acc
             issues.sort(key=lambda item: item["start"], reverse=True)
-            out["symbols"][sym] = {"pip_size": pip, "years": years, "segments": segs, "issues": issues}
+            out["symbols"][sym] = {"pip_size": pip, "years": years, "segments": segs, "issues": issues,
+                                     "summary": quality.summarize(audit), "audit": audit}
         out["computed_at"] = _now().isoformat(timespec="seconds")
         return out
 
@@ -424,8 +466,13 @@ class Console:
             self.settings = config.settings()
         q = (self.settings or {}).get("quality") or {}
         self.inventory = DataInventory(self.app.data_dir, self.app.symbols, self.app.segments)
-        self.quality = QualityJob(self.app.data_dir, self.app.symbols, self.app.segments,
+        from ..data.history_catalog import catalog
+        from ..operations.history_updates import HistoryUpdates
+
+        self.history_symbols = catalog(self.app.data_dir, self.app.symbols)
+        self.quality = QualityJob(self.app.data_dir, self.history_symbols, self.app.segments,
                                   int(q.get("gap_minutes") or 30), self.cache_dir / "data_quality.json")
+        self.history_updates = HistoryUpdates(self)
 
     # ── 共用 ─────────────────────────────────────────────
     def _cached(self, key: str, ttl: float, fn):
@@ -824,21 +871,33 @@ class Console:
                 for n, a, b in ((n, *segment_range(self.app.segments, n)) for n in SEG_NAMES if n in self.app.segments)}
 
     def data(self) -> tuple[int, dict]:
+        from ..data import history_calendar
         from ..operations.cot_pull import read_pull_status
-        from .data_health import freshness
+        from .data_health import archive_coverage, freshness
 
-        inventory = self.inventory.summary()
+        inventory = self.inventory.summary(self.history_symbols)
         now = _now()
-        coverage = {sym: freshness(tfs, self.app.symbols[sym].get("session"), now)
-                    for sym, tfs in inventory.items()}
+        calendar = history_calendar.load()
+        tracking = self.history_updates.snapshot()
+        coverage = {}
+        for sym, tfs in inventory.items():
+            spec = self.history_symbols[sym]
+            if not tracking["symbols"][sym]["enabled"]:
+                coverage[sym] = archive_coverage(tfs)
+            else:
+                if spec.get("history_only"):
+                    tfs = {"M1": tfs["M1"]}
+                coverage[sym] = freshness(tfs, spec.get("session"), now, symbol=sym, calendar=calendar)
         pull = read_pull_status(self.git_root)
         steps = [{"id": step.get("id"), "state": step.get("state")}
                  for step in pull.get("steps") or () if isinstance(step, dict)]
-        return 200, {"symbols": {s: {"pip_size": v.get("pip_size"), "digits": v.get("digits")} for s, v in self.app.symbols.items()},
+        return 200, {"symbols": {s: {"pip_size": v.get("pip_size"), "digits": v.get("digits"),
+                                      "history_only": bool(v.get("history_only"))}
+                                  for s, v in self.history_symbols.items()},
                      "segments": self._segment_dates(), "timeframes": TIMEFRAMES, "inventory": inventory,
-                     "coverage": coverage, "pull": {"state": pull.get("state"), "steps": steps},
+                     "coverage": coverage, "tracking": tracking, "pull": {"state": pull.get("state"), "steps": steps},
                      "commands": [
-                         {"cmd": "python -m fx import-archive", "what": "從歷史包 zip 導入 2015–2023 的 M1"},
+                         {"cmd": "python -m fx import-archive", "what": "只從離線包新增整份缺失的年度檔，已有檔案不動"},
                          {"cmd": "python -m fx fetch-oanda", "what": "用 OANDA 補 2024-01-01 至今（續傳、可重跑）"},
                          {"cmd": "python -m fx build-derived", "what": "由 M1 合成 M5／M15／H1／H4／D1"},
                          {"cmd": "python -m fx quality-report", "what": "生成 reports/ 下的質量報告文件"},

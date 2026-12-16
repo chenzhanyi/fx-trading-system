@@ -72,15 +72,26 @@ class Client:
 
 def last_oanda_time(data_dir: Path, symbol: str) -> pd.Timestamp | None:
     for y in reversed(store.years_available(data_dir, symbol)):
-        df = store.read_m1(data_dir, symbol, years=[y])
-        df = df[df["source"] == "oanda"]
-        if len(df):
-            return df["time"].max()
+        files = store.m1_files(data_dir, symbol, [y])
+        if not files:
+            continue
+        stamps = []
+        for path in reversed(files):
+            frame = pd.read_parquet(path, columns=["time", "source"], filters=[("source", "==", "oanda")])
+            if len(frame):
+                stamps.append(frame.time.max())
+                # 月份增量按時間遞增，另需核對原年度檔的末端。
+                if path != files[0] and len(files[0].stem) == 4:
+                    base = pd.read_parquet(files[0], columns=["time"], filters=[("source", "==", "oanda")])
+                    if len(base):
+                        stamps.append(base.time.max())
+                return max(stamps)
     return None
 
 
 def fetch_symbol(client, symbol: str, spec: dict, data_dir: Path, start: str,
-                 page_size: int = 5000, flush_pages: int = 20, log=print) -> dict:
+                 page_size: int = 5000, flush_pages: int = 20, log=print, *,
+                 max_pages=None, publish=None) -> dict:
     """從已存 OANDA 數據的下一分鐘（或 start）續傳到最新一根 complete 的 K 線。"""
     last = last_oanda_time(data_dir, symbol)
     cur = pd.Timestamp(start) if last is None else last + ONE_MIN
@@ -92,22 +103,27 @@ def fetch_symbol(client, symbol: str, spec: dict, data_dir: Path, start: str,
         nonlocal buf, total
         if buf:
             df = pd.concat(buf, ignore_index=True)
-            store.merge_write(data_dir, symbol, df)
-            total += len(df)
+            total += publish(df) if publish else store.append_missing(data_dir, symbol, df)
             log(f"{symbol} OANDA 已寫入至 {df['time'].max()}（本次累計 {total} 行）")
             buf = []
 
     while True:
         payload = client.candles(spec["oanda_instrument"], cur, page_size)
+        if payload.get("instrument", spec["oanda_instrument"]) != spec["oanda_instrument"]:
+            raise OandaError("OANDA 品種不一致")
         df = parse_candles(payload)
         pages += 1
         if len(df):
+            if (not df.time.is_monotonic_increasing or df.time.min() < cur
+                    or df.time.max() >= pd.Timestamp.now(tz="UTC").floor("min")):
+                raise OandaError("OANDA 回傳時間不符合續傳區間")
             buf.append(df)
             cur = df["time"].max() + ONE_MIN
         if pages % flush_pages == 0:
             flush()
         # 到盡頭：碰到未收盤的 K 線，或這頁不滿
-        if len(df) == 0 or has_incomplete(payload) or len(payload.get("candles", [])) < page_size:
+        more = bool(len(df) and not has_incomplete(payload) and len(payload.get("candles", [])) >= page_size)
+        if not more or (max_pages is not None and pages >= max_pages):
             break
     flush()
-    return {"pages": pages, "rows_written": total, "last": str(last_oanda_time(data_dir, symbol))}
+    return {"pages": pages, "rows_written": total, "last": str(last_oanda_time(data_dir, symbol)), "more": more}

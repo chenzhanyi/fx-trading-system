@@ -13,11 +13,15 @@ from pathlib import Path
 
 import yaml
 
-from .data import archive, config, derived, quality
+from .data import config, derived, quality
 
 
 def _symbols(args) -> dict:
     allsym = config.symbols()
+    command = getattr(args, "cmd", None)
+    if command == "quality-report" or (command == "build-derived" and args.symbols):
+        from .data.history_catalog import catalog
+        allsym = catalog(config.data_dir(), allsym)
     if not args.symbols:
         return allsym
     missing = [s for s in args.symbols if s not in allsym]
@@ -27,10 +31,13 @@ def _symbols(args) -> dict:
 
 
 def cmd_import_archive(args):
-    root = config.path("archive_root")
-    years = set(args.years) if args.years else None
-    for sym, spec in _symbols(args).items():
-        archive.import_symbol(sym, spec, root, config.data_dir(), years=years)
+    from .data.history_catalog import import_missing
+
+    try:
+        count = import_missing(config.path("archive_root"), config.data_dir(), symbols=args.symbols, years=args.years)
+    except (FileNotFoundError, ValueError) as exc:
+        sys.exit(str(exc))
+    print(f"共新增 {count} 份年度檔，已存在的檔案不變")
 
 
 def cmd_fetch_oanda(args):
@@ -568,7 +575,8 @@ def main(argv=None):
     for name, fn in [("import-archive", cmd_import_archive), ("fetch-oanda", cmd_fetch_oanda),
                      ("build-derived", cmd_build_derived), ("quality-report", cmd_quality_report)]:
         sp = sub.add_parser(name)
-        sp.add_argument("--symbols", nargs="*", help="預設為 symbols.yaml 全部品種")
+        scope = {"import-archive": "離線包全部品種，僅補缺失年度", "quality-report": "所有已管理的歷史品種"}
+        sp.add_argument("--symbols", nargs="*", help="預設為" + scope.get(name, " symbols.yaml 全部品種"))
         sp.set_defaults(func=fn)
         if name == "import-archive":
             sp.add_argument("--years", nargs="*", type=int)

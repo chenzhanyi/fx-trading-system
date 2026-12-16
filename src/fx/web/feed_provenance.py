@@ -247,6 +247,68 @@ def _report(server, bridge, now):
     return {"routes": result, "partial": partial}
 
 
+def _drill_paused(edge, host, now):
+    from ..diag.edge_evidence import host_directory
+    from ..diag.pause_health import pause_health
+    from ..edge.pull_drill import read_object
+
+    try:
+        directory = host_directory(edge, host)
+        if directory.is_symlink() or (directory / "alarm.json").exists():
+            return False
+        report = read_object(directory / "pull_status.json")
+        return (report.get("host") == host and report.get("state") == "drill_paused" and
+                pause_health(directory, report, now.timestamp())[0] == "drill_paused")
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def data_report(server, *, now=None):
+    """只投影已收盤的回傳時間。接收、採用、研究歷史各有自己的進度。"""
+    now = now or datetime.now(timezone.utc)
+    try:
+        bridge = server.console.bridge_view()
+    except (AttributeError, KeyError, OSError, TypeError, ValueError):
+        bridge = {}
+    feed = market_report(server, bridge, now=now)
+    if not bridge:
+        feed["partial"] = True
+    receipts, connections = {}, {"devices": []}
+    try:
+        settings = getattr(server.console, "settings", None) or {}
+        mapping = (settings.get("bridge") or {}).get("source_workstations") or {}
+        edge = _directory(server, "edge", "FX_EDGE_PULL_DIR",
+                          ((settings.get("edge") or {}).get("pull") or {}).get("data_dir"))
+        from .device_links import device_view
+        connections = device_view(server, settings, edge, bridge, now, _drill_paused)
+        policy = load_policy()
+        for route in feed["routes"]:
+            symbol, primary = route["symbol"], route["primary"]
+            allowed = policy["priority"] if symbol in policy["symbols"] else [primary]
+            latest = {}
+            for source in bridge.get("sources", []):
+                name = source.get("id")
+                if name not in allowed:
+                    continue
+                for item in source.get("symbols", []):
+                    at = _stamp(item.get("last_bar"))
+                    if (item.get("symbol") == symbol and at and not at.second and not at.microsecond
+                            and at + MINUTE <= now):
+                        latest[name] = at + MINUTE
+            received = max(latest.values(), default=None)
+            adopted = _stamp(route.get("last_bar_at"))
+            host = workstation_of(primary, mapping)
+            paused = (route["state"] in {"unknown", "stale"} and host and
+                      not _fresh(received, now, SHADOW_STALE_SECONDS) and _drill_paused(edge, host, now))
+            receipts[symbol] = {"received_close": received.isoformat() if received else None,
+                                "adopted_close": (adopted + MINUTE).isoformat() if adopted else None,
+                                "drill_paused": bool(paused),
+                                "by_source": {s: t.isoformat() for s, t in latest.items()}}
+    except (AttributeError, OSError, KeyError, TypeError, ValueError, OverflowError, yaml.YAMLError):
+        feed["partial"] = True
+    return {"market_feed": feed, "receipts": receipts, "connections": connections}
+
+
 def evidence_for(root, name, *, strategy=None, version=None, until=None, enrolled=None):
     try:
         report = source_history(root, name, until=until)

@@ -219,3 +219,94 @@ def test_incomplete_coverage_and_failed_read_preserve_retry_and_no_false_green(c
     expect(view.locator(".history-row").last).to_contain_text("文件無法讀取")
     assert "未發現缺漏" not in view.locator(".history-row").last.inner_text()
     assert "已補齊至最新" not in view.inner_text() and writes == []
+
+
+@pytest.mark.parametrize("width", [320, 1280])
+def test_offline_archive_and_live_drill_have_distinct_health(console, width):
+    from playwright.sync_api import expect
+
+    page, reads, _, writes = setup_page(console, width)
+    data = reads[DATA]
+    data["market_feed"]["routes"][0].update(state="stale", reason="heartbeat_timeout", current_source=None)
+    data["connections"] = {"devices": [
+        {"id": "windows-office", "station": "normal", "feed": "paused", "interfaces": []},
+        {"id": "windows-mt4", "station": "normal", "feed": "partial", "interfaces": [
+            {"source": "fxcm-usddemo02", "reason": "broker_down"},
+            {"source": "fxcm-usdreal03", "reason": "online"}]}]}
+    data["tracking"] = {"oanda": "normal", "symbols": {
+        s: {"enabled": s != "USDJPY", "can_update": True, "state": "watching" if s != "USDJPY" else "offline"}
+        for s in ("EURUSD", "XAUUSD", "USDJPY")}}
+    data["inventory"]["EURUSD"]["M1"]["last_source"] = "oanda"
+    data["symbols"]["USDJPY"] = {"history_only": True, "pip_size": .01}
+    data["inventory"]["USDJPY"] = data["inventory"]["XAUUSD"]
+    data["coverage"]["USDJPY"] = {"state": "archived", "first_year": 2015, "last_year": 2023}
+    stats = reads[QUALITY]["result"]["symbols"]
+    stats["XAUUSD"].update(summary={"closed": 2, "review": 1, "gaps": 0},
+                           audit=[{"source": "FXCM", "status": "review", "start": "2015-06-30T22:00Z",
+                                   "end": "2015-07-01T00:44Z", "events": ["閏秒特別時段"]}])
+    stats["USDJPY"] = {**stats["EURUSD"], "issues": [{"kind": "gap", "start": "2015-05-06T12:32Z",
+                                                      "end": "2015-05-06T13:34Z"}]}
+    view = visit(page)
+    expect(view.locator(".history-links")).to_contain_text("演練暫停")
+    expect(view.locator(".history-links")).to_contain_text("家用")
+    expect(view.locator(".history-device")).to_have_count(3)
+    expect(view.locator(".history-device").nth(1)).to_contain_text("部分異常")
+    assert "demo02" not in view.inner_text().lower() and "real03" not in view.inner_text().lower()
+    expect(view.locator(".history-links")).to_contain_text("OANDA")
+    eur, gold = view.locator("article").all()
+    assert "即時接收" not in view.inner_text() and "上次收到" not in view.inner_text()
+    expect(eur).to_contain_text("OANDA · 2026-12-16 22:15")
+    expect(gold).to_contain_text("休市待核實")
+    assert "未發現缺漏" not in gold.inner_text()
+    saved = view.locator(".history-archive")
+    expect(saved).to_contain_text("年度檔齊備")
+    expect(saved).to_contain_text("1 段缺報價")
+    assert "待確認" not in saved.inner_text() and "落後" not in saved.inner_text()
+    saved.locator("summary").click()
+    expect(saved.get_by_text("2015-05-06 12:32", exact=True)).to_be_visible()
+    assert "閏秒" not in view.inner_text() and "76%" not in view.inner_text()
+    assert view.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    view.locator(".history-details > summary").click()
+    expect(view.locator(".history-terminal").last).to_contain_text("fxcm-usddemo02")
+    view.locator(".history-review summary").click()
+    expect(view.get_by_text("閏秒特別時段", exact=False)).to_be_visible()
+    assert writes == []
+
+
+@pytest.mark.parametrize("width", [320, 1280])
+def test_two_way_mode_toggle_rollback_and_no_active_symbols(console, width):
+    from playwright.sync_api import expect
+
+    page, reads, replies, writes = setup_page(console, width)
+    data = reads[DATA]
+    endpoint = DATA + "/tracking"
+    modes = {"EURUSD": {"enabled": False, "can_update": True, "state": "offline"},
+             "XAUUSD": {"enabled": False, "can_update": True, "state": "offline"}}
+    data["tracking"] = {"oanda": "unknown", "symbols": modes}
+    for s in modes:
+        data["coverage"][s] = {"state": "archived", "first_year": 2015, "last_year": 2023}
+    page.goto(ORIGIN + "/#/data")
+    view = page.locator(".history-page")
+    up = view.get_by_role("button", name="EURUSD 加入自動更新")
+    expect(up).to_be_visible()
+    expect(view.locator("article")).to_have_count(0)
+    replies[endpoint] = (500, {"error": "hidden-error"})
+    up.click()
+    expect(view).to_contain_text("切換失敗")
+    expect(up).to_be_enabled()
+    assert "hidden-error" not in view.inner_text()
+    replies[endpoint] = {"symbol": "EURUSD", "enabled": True}
+    modes["EURUSD"].update(enabled=True, state="backfill")
+    data["coverage"]["EURUSD"] = {"state": "lagging", "lag_minutes": 999}
+    up.evaluate("el => {el.click(); el.click()}")
+    down = view.get_by_role("button", name="EURUSD 移至離線")
+    expect(down).to_be_enabled()
+    expect(view.locator("article")).to_contain_text("正在補齊")
+    assert view.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    modes["EURUSD"].update(enabled=False, state="offline")
+    data["coverage"]["EURUSD"] = {"state": "archived"}
+    replies[endpoint] = {"symbol": "EURUSD", "enabled": False}
+    down.click()
+    expect(up).to_be_enabled()
+    expect(view.locator("article")).to_have_count(0)
+    assert writes == [(endpoint, {"symbol": "EURUSD", "enabled": enabled}) for enabled in [True, True, False]]

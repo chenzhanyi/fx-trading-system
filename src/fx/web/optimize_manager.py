@@ -21,7 +21,7 @@ from .. import remote_timeout
 from ..backtest.segments import segment_range
 from ..backtest.costs import backtest_overrides_mismatch
 from ..data.config import settings
-from ..data.store import m1_dir
+from ..data.store import m1_files
 from ..shadow.hosts import load_hosts, probe
 from ..stratgen.freeze import freeze_status
 from ..stratgen.sheet import param_range, parse
@@ -242,14 +242,10 @@ class Optimizer:
     def _market_files(self, request):
         start = pd.Timestamp(request["start"]) - pd.Timedelta(days=request["warmup_days"])
         last = pd.Timestamp(request["end"]) - pd.Timedelta(minutes=1)
-        directory = m1_dir(self.app.data_dir, request["symbol"])
         files = {}
-        for year in range(start.year, last.year + 1):
-            try:
-                stat = (directory / f"{year}.parquet").stat()
-            except FileNotFoundError:
-                continue
-            files[str(year)] = [stat.st_size, stat.st_mtime_ns]
+        for path in m1_files(self.app.data_dir, request["symbol"], range(start.year, last.year + 1)):
+            stat = path.stat()
+            files[path.stem] = [stat.st_size, stat.st_mtime_ns]
         return files
 
     def _batch_hashes(self, batch):

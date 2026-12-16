@@ -1,0 +1,141 @@
+"""行情連線只按工作站及終端實例判讀，不讓登入的券商帳號決定主機。"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from ..bridge.livestore import source_id
+from ..diag.edge_evidence import cursor_at, host_directory
+from ..edge.outbox import SEG_RE, ChainBroken, check_record, decode_body, parse_iso
+from .offnetwork import PROBE_FRESH_S
+
+
+def _edge_terminals(directory: Path):
+    """從已提交游標倒查近期心跳。只看有界的鏡像尾段，不啟動拉取或改游標。"""
+    cursor = cursor_at(directory / "cursor.json")
+    seq, digest = cursor["seq"], cursor["h"]
+    folder = directory / "outbox"
+    if folder.is_symlink() or (directory / "alarm.json").exists():
+        return {}
+    files = sorted(p for p in folder.glob("outbox-*.jsonl") if SEG_RE.fullmatch(p.name))
+    result = {}
+    for path in reversed(files[-2:]):
+        if path.is_symlink():
+            return {}
+        with path.open("rb") as f:
+            start = max(0, f.seek(0, 2) - 1024 * 1024)
+            f.seek(start)
+            if start:
+                f.readline()
+            data = f.read(1024 * 1024)
+        for line in reversed(data.splitlines(keepends=True)):
+            if not line.endswith(b"\n"):
+                continue
+            rec = json.loads(line)
+            if rec["seq"] > cursor["seq"]:
+                continue
+            if (rec["seq"], rec["h"]) != (seq, digest):
+                return {}
+            check_record(rec)
+            seq, digest = seq - 1, rec["prev"]
+            if rec["kind"] != "heartbeat" or rec["path"] != "/bridge/v1/heartbeat":
+                continue
+            obj = json.loads(decode_body(rec))
+            source = obj["source"]
+            terminal = source.get("instance") or ""
+            result.setdefault(terminal, {"source": source_id(source["server"], terminal),
+                                         "at": rec["at"], "connected": obj["connected"]})
+        if start:
+            break
+    return result
+
+
+def _relay_terminals(root, host):
+    if not root:
+        return {}
+    path = host_directory(Path(root) / ".cache" / "bridge" / "devices", host) / "heartbeat.json"
+    if path.is_symlink() or path.parent.is_symlink() or not path.is_file():
+        return {}
+    obj = json.loads(path.read_text())
+    return obj["terminals"] if obj.get("host") == host else {}
+
+
+def _aggregate(states):
+    states = set(states)
+    if len(states) == 1:
+        return states.pop()
+    if "error" in states:
+        return "partial"
+    if "unknown" in states or not states:
+        return "unknown"
+    return "normal" if "normal" in states else "closed"
+
+
+def _station(worker, now):
+    try:
+        if 0 <= now - parse_iso(worker.get("last_checked")) <= PROBE_FRESH_S:
+            return {"ready": "normal", "paused": "normal", "ssh_online": "normal",
+                    "incompatible": "normal", "offline": "error"}.get(worker.get("state"), "unknown")
+    except (ValueError, TypeError, OverflowError):
+        pass
+    return "unknown"
+
+
+def device_view(server, settings, edge, bridge, now, paused):
+    cfg = settings.get("bridge") or {}
+    mapping = cfg.get("source_workstations") or {}
+    terminals = cfg.get("terminal_workstations") or {}
+    pull_hosts = (((settings.get("edge") or {}).get("pull") or {}).get("hosts") or {})
+    roster = (settings.get("shadow") or {}).get("workers") or {}
+    research = getattr(server, "research", None)
+    view = research.snapshot() if research else {}
+    workers = {w["id"]: w for w in view.get("workers", []) if w.get("enabled") is not False} if view.get("available") else {}
+    hosts = dict.fromkeys([*(h for h, r in roster.items() if r.get("enabled", True)),
+                           *pull_hosts, *mapping.values(), *terminals.values(), *workers])
+    raw = {s.get("id"): s for s in bridge.get("sources", [])}
+    timeout = 3 * float(cfg.get("heartbeat_s") or 10)
+    stamp = now.timestamp()
+    devices = []
+    for host in hosts:
+        station = _station(workers.get(host, {}), stamp)
+        row = {"id": host, "station": station, "feed": "unknown", "interfaces": []}
+        devices.append(row)
+        try:
+            directory = host_directory(edge, host)
+            if directory.is_symlink():
+                continue
+            if paused(edge, host, now):
+                row["feed"] = "paused"
+                continue
+            if host in pull_hosts:
+                current = _edge_terminals(directory)
+            else:
+                current = _relay_terminals(getattr(server.console, "git_root", None), host)
+            # 可選的固定終端登記可跨伺服器沿用，舊版僅登記帳戶的設定只用於列出設備。
+            for sid, src in raw.items():
+                instance = src.get("instance")
+                if not instance or not src.get("server") or sid != source_id(src["server"], instance):
+                    continue
+                if terminals.get(instance, mapping.get(sid)) != host or not src.get("last_heartbeat"):
+                    continue
+                prev = current.get(instance)
+                if not prev or parse_iso(prev["at"]) < parse_iso(src["last_heartbeat"]):
+                    current[instance] = {"at": src["last_heartbeat"], "source": sid, "connected": src.get("connected")}
+            for terminal, hb in current.items():
+                age = stamp - parse_iso(hb["at"])
+                state, reason = "unknown", "unverified"
+                session = raw.get(hb["source"], {}).get("session_status")
+                if age > timeout and session == "closed":
+                    state, reason = "closed", "closed"
+                elif age > timeout:
+                    state, reason = "error", "expired"
+                elif age >= 0 and type(hb["connected"]) is bool:
+                    if station == "unknown":
+                        row["station"] = "normal"
+                    state, reason = ("normal", "online") if hb["connected"] else ("error", "broker_down")
+                row["interfaces"].append({"source": hb["source"], "terminal": terminal,
+                                          "state": state, "reason": reason})
+            row["feed"] = _aggregate(i["state"] for i in row["interfaces"])
+        except (KeyError, TypeError, AttributeError, OSError, ValueError, OverflowError, ChainBroken):
+            row.update(feed="unknown", interfaces=[])
+    return {"devices": devices}

@@ -58,13 +58,11 @@ class RunSpec:
         return list(range(warm.year, last.year + 1))
 
     def data_fingerprint(self) -> list:
-        d = Path(self.data_dir) / "m1" / self.symbol
+        from ..data.store import m1_files
         out = []
-        for y in self.data_years():
-            f = d / f"{y}.parquet"
-            if f.is_file():
-                st = f.stat()
-                out.append([y, st.st_size, st.st_mtime_ns])
+        for f in m1_files(self.data_dir, self.symbol, self.data_years()):
+            st = f.stat()
+            out.append([int(f.stem) if f.stem.isdigit() else f.stem, st.st_size, st.st_mtime_ns])
         return out
 
     def key(self) -> str:

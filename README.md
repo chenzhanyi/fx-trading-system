@@ -4,7 +4,7 @@
 
 - **系統組成**包括歷史行情、MT4 只讀橋接、回測引擎、分析平台、收件庫、策略生成、批量篩選、影子運行與 Windows 研究工作站。
 - **資料流**由歷史 M1 開始，依序經過派生週期與資料品質檢查 → 策略規則單與實作 → `lint`、`verify`、抽查與凍結 → 兩輪制 v2 首輪篩選 → 相關性去重 → 同一凍結版本的第二輪保留段驗證 → 影子運行。影子管道用 MT4 收到的已收盤 M1 模擬交易，並保存獨立賬本。
-- **主要指令**統一用 `.venv/bin/python -m fx` 執行。`import-archive`、`fetch-oanda` 與 `build-derived` 準備歷史資料。`serve` 啟動分析平台，`bridge` 接收即時行情。`strategy verify <代號>`、`strategy freeze <代號>` 與 `screen <代號>` 驗證、凍結及篩選策略。`shadow run` 處理影子行情。
+- **主要指令**統一用 `.venv/bin/python -m fx` 執行。歷史資料可在「歷史數據」切換自動更新與離線保存，研究派工服務負責背景更新。`serve` 啟動分析平台，`bridge` 接收即時行情。`strategy verify <代號>`、`strategy freeze <代號>` 與 `screen <代號>` 驗證、凍結及篩選策略。`shadow run` 處理影子行情。
 - **批次整合**涵蓋第 3 批佣金與穿價成交、第 4 批點差報告與下限、第 5 批共用指標庫、第 6 批觸發頻率預檢、第 7 批帳戶風控（已合併進 `main`，官方預設 `risk_account.enabled: false`）、第 8 批影子增量 K 線（預設關閉）及第 9 批共用篩選入口與模組拆分。影子行情主備切換亦已合併進 `main`。第 2 批 `settings.local.yaml` 已放棄，對應分支已刪除。
 - **行情主備**設定 EURUSD、XAUUSD 由 `fxcm-usdreal03` 主供、`fxcm-usddemo02` 備援。路由定義見 [影子行情設定](config/shadow_feed_merge.yaml)。
 - **影子自動加入與研究派工**已啟用：通過 cohort 去重及第二輪驗證的同版凍結策略可按設定自動建立影子管道；算力池以影子管道優先，剩餘容量供篩選／調優工作站派工，容量不足時保留隊列。
@@ -28,9 +28,9 @@ python3 -m venv .venv
 Mac 日常啟停可使用菜單欄的 **外匯系統管理.app**，統一管理控制台、行情接收、影子和 SSH 轉接，支援整套或單項啟停。範圍、狀態含義及重建方法見[系統管理工具](docs/系統管理工具.md)。
 
 ```sh
-.venv/bin/python -m fx import-archive    # 從歷史包 zip 導入 2015–2023 M1
+.venv/bin/python -m fx import-archive    # 只從原包補缺失的 2015–2023 整年 M1，完整時不需要 ZIP
 .venv/bin/python -m fx fetch-oanda       # 用 OANDA 補 2024-01-01 至今（續傳、可重跑）
-.venv/bin/python -m fx build-derived     # 合成 M5/M15/H1/H4/D1 緩存
+.venv/bin/python -m fx build-derived     # 合成或核對 M5/M15/H1/H4/D1，有增量的年份讀取時合成
 .venv/bin/python -m fx quality-report    # 生成 reports/data_quality.md 與 .json
 .venv/bin/python -m fx data spread-report --symbol EURUSD  # 比較歷史／實時 M1 點差
 .venv/bin/python -m fx backtest --segment tune          # 示例策略、EURUSD、M15、調參段
@@ -40,12 +40,12 @@ Mac 日常啟停可使用菜單欄的 **外匯系統管理.app**，統一管理�
 .venv/bin/python -m pytest -m slow       # 另跑讀真實數據的慢測試（EURUSD 2019 截斷測試）
 ```
 
-`import-archive`、`fetch-oanda`、`build-derived`、`quality-report` 可加 `--symbols EURUSD XAUUSD` 只處理部分品種。品種規格在 `config/symbols.yaml`，路徑與參數在 `config/settings.yaml`。
+`import-archive`、`fetch-oanda`、`build-derived`、`quality-report` 均可用 `--symbols EURUSD XAUUSD` 限定品種。命令列 `fetch-oanda` 直接處理交易品種，獨立於頁面訂閱。品質報告預設涵蓋所有已管理品種。品種規格在 `config/symbols.yaml`，路徑與參數在 `config/settings.yaml`。
 
 ## 數據說明
 
-- M1：`data/m1/<SYMBOL>/<年>.parquet`，時間為 K 線開盤時刻（UTC）。欄位 `time`、`bid_*`、`ask_*`（open/high/low/close）、`volume`、`source`。
-- `source`：`archive` = 舊倉庫歷史包（第三方，2015–2023，已剔除休市填平行）；`oanda` = OANDA v20（2024 起，只收已收盤 K 線）。
+- M1 年度底檔存於 `data/m1/<SYMBOL>/<年>.parquet`，時間為 UTC 開盤時刻。新收盤及回補的分鐘另存於 `data/history_updates/m1/<SYMBOL>/<年-月>.parquet`，按時間合併讀取，底檔優先。欄位為 `time`、`bid_*`、`ask_*`、`volume`、`source`。
+- `archive` 是 2015–2023 的 FXCM 歷史包，`oanda` 是 2024 起 OANDA 已收盤行情。較早缺口補入的實際報價按來源分別標記 `oanda-gap` 和 `fxcm-public`。後者沒有成交量，M1 保留空值。
 - **volume 含義不同**：歷史包是成交量（帶小數），OANDA 是報價次數（整數），不可跨來源比較。
 - 派生週期：`data/derived/<TF>/<SYMBOL>/<年>.parquet`，可由 M1 完全重建。M5/M15/H1 按 UTC 對齊；H4/D1 以紐約 17:00 為日界（含夏令時）。`close_time` 為名義收盤時刻；跨來源的 K 線 `source` 為 `mixed`。
 - 合成函數：`fx.data.resample.resample(m1_df, timeframe)`。
@@ -292,7 +292,7 @@ B 類策略完成深度研究後，可在結果列點「核對送審」，核對
 平台是一個「後台控制台」：左側導航（點頂欄左上角的按鈕收起；窗口窄於約 1000px 時自動收成圖標列），頂欄是當前頁標題、狀態燈（MT4 接收端：未啟動／等 EA／已連上／斷線；生成任務在跑／排隊／等裁定、隊列暫停、質量統計計算中）、時間顯示切換（本地時間／UTC）和深色／淺色主題切換（記住選擇）。網址：`#/` 總覽、`#/data` 數據、`#/live` 實時數據、`#/strategies[/<代號>]` 策略庫、`#/gen[/<代號>]` 策略生成、`#/screen[/<代號>]` 策略篩選、`#/runs` 回測列表（舊的 `#/list` 會跳過去）、`#/run/<編號>`、`#/compare/<編號,…>`、`#/system` 系統。
 
 - **總覽**（首頁）：置頂的「需要你處理或知道」信號牌（等你裁定的策略、可凍結的策略、生成隊列暫停、與凍結版本不一致或加載失敗的策略、凍結後系統代碼改過、篩選記錄過期、數據停更、質量統計沒算或過期）；開發階段軌道（讀 `config/roadmap.yaml`）；每個品種 M1 的起止、最後一根距今多久、三段的根數；策略按生命週期的分佈；生成隊列的運行中／排隊／等裁定／失敗；最近的回測、篩選、生成活動；保留段與驗證段使用次數和最近一次。每 30 秒自動刷新。
-- **數據**：每個品種 × 週期的文件年份、起止、根數、三段根數、來源（歷史包／OANDA）佔比；數據質量（按段、按年的缺口、點差中位數與 P95、異常根數）和「每年點差中位數」小圖。質量統計用 `fx.data.quality` 的計算，在後台跑，結果緩存在 `.cache/platform/`（不入庫），頁面顯示上次計算時間，數據文件變了會標「結果是舊的」；「重新計算」只讀數據、不改數據。保留段只給根數、缺口、點差這類統計，不給 K 線。導入、補數據、合成不在平台上做，頁面列出對應命令。
+- **歷史數據**預設只看設備連線、行情接口、補齊進度與缺口。「加入自動更新」和「移至離線」只改歷史訂閱。EURUSD、XAUUSD 預設開啟，其他九個品種預設離線。研究派工服務分批追到最新並回補缺口。頁首可手動「更新行情與 COT」，底部展開後可查看檔案、根數、技術診斷和重檢。詳見[歷史行情與設備連線核對](docs/歷史行情休市核對-2026-12-17.md)。
 - **實時數據**：讀接收端的狀態文件和 `data/live/`：每個來源和品種的連接燈、最後一根時間與距今、今日根數（實時／補發）與缺口、當前點差、今日收盤點差的中位與最大（換算成系統的「點」）、小數位是否與設置一致、時間不確定的根數；券商時差與時差歷史、EA 時鐘偏差、排隊與溢出、最近的拒收原因；到最後一根為止 2 小時的 M1 小圖（買價，灰色是補發根，下方是收盤點差）。接收端沒在跑時明確顯示「接收端未啟動」和啟動命令（這不算異常，總覽不提醒；只有接收端在跑而 EA 斷線、時間可能錯、有時間不確定的根、有未映射品種時才提醒）。小圖走 `/api/live/bars`，與回測的 K 線接口 `/api/bars` 分開。
 - **策略庫**：全部策略一張表（代號與名稱、品種與週期、生命週期、凍結版本、格式檢查、最近校驗、篩選結論、生成流程狀態、最近回測），可排序、按生命週期過濾。點進去看規則單預覽（不可信內容，只當文本渲染）、參數表、格式檢查的問題、凍結歷史、校驗記錄、篩選記錄摘要、抽查報告（點開才讀）、這個策略的全部回測，以及 lint／verify／sample／freeze／screen／backtest 的命令；符合資格時可直接凍結手寫策略或將凍結版本加入影子管道。格式檢查是靜態的（不執行策略代碼），按文件改動時間緩存。
 - **系統**：當前 git 提交、未提交改動、與本地記錄的遠端分支相比領先／落後（不聯網、不 fetch，用 `--no-optional-locks` 不搶 git 鎖）；`config/settings.yaml` 一覽（名字像密鑰、令牌、密碼的值隱去，`.env` 不讀）；保留段、驗證段使用記錄全文；平台啟動時間、監聽地址、Python 版本、Claude Code 版本、沙盒是否可用；規則單模板裡的「引擎統一行為」。

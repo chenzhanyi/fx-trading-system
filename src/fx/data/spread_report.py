@@ -99,11 +99,8 @@ def _read_archive_spreads(data_dir: Path, symbol: str, years=None) -> pd.DataFra
     """Read only the columns used by this report from the historical parquet files."""
     available = store.years_available(data_dir, symbol)
     selected = sorted(set(available if years is None else years).intersection(available))
-    pieces = [pd.read_parquet(store.m1_dir(data_dir, symbol) / f"{year}.parquet",
-                              columns=["time", "bid_close", "ask_close", "source"])
-              for year in selected]
-    return pd.concat(pieces, ignore_index=True) if pieces else pd.DataFrame(
-        columns=["time", "bid_close", "ask_close", "source"])
+    return store.read_m1(data_dir, symbol, years=selected,
+                         columns=["time", "bid_close", "ask_close", "source"])
 
 
 def live_spread_stats(live_df: pd.DataFrame, pip_size: float, *, point: float | None = None,

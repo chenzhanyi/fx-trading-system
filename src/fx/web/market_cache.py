@@ -120,19 +120,27 @@ def permitted_window(segments, phase, warmup_days, *, warm=None):
 def source_files(data_dir, symbol, warm, end):
     if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,31}", symbol):
         raise ValueError("歷史資料品種代號不合法")
-    directory = store.m1_dir(Path(data_dir), symbol)
     last = end - pd.Timedelta(minutes=1)
-    return [(year, path) for year in range(warm.year, last.year + 1)
-            if (path := directory / f"{year}.parquet").is_file()]
+    result = []
+    for year in range(warm.year, last.year + 1):
+        parts = tuple(store.m1_files(data_dir, symbol, [year]))
+        if parts:
+            result.append((year, parts[0] if len(parts) == 1 else parts))
+    return result
 
 
-def _identity(path: Path) -> tuple:
+def _identity(path) -> tuple:
+    if isinstance(path, tuple):
+        identities = tuple(_identity(p) for p in path)
+        return ("merged", identities, sum(i[2] for i in identities))
     stat = path.stat()
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
 @lru_cache(maxsize=256)
-def _digest(path: Path, identity: tuple) -> str:
+def _digest(path, identity: tuple) -> str:
+    if isinstance(path, tuple):
+        return hashlib.sha256("".join(_digest(p, i) for p, i in zip(path, identity[1])).encode()).hexdigest()
     checksum = hashlib.sha256()
     with path.open("rb") as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
@@ -146,6 +154,12 @@ def _clip(source, target, start, end, stop):
     import pyarrow.dataset as ds
     from pyarrow.parquet import ParquetWriter
 
+    if isinstance(source, tuple):
+        _stop_if_requested(stop)
+        frame = store.merge_parts(source)
+        selected = (frame.time >= start) & (frame.time <= end - pd.Timedelta(minutes=1))
+        frame.loc[selected].to_parquet(target, index=False, compression="zstd")
+        return
     data = ds.dataset(source, format="parquet")
     step = pd.Timedelta(minutes=1)
     bounds = (ds.field("time") >= start.to_pydatetime()) & (ds.field("time") <= (end - step).to_pydatetime())
@@ -213,7 +227,7 @@ def market_objects(data_dir, symbol, warm, end, permitted, stop) -> list[MarketO
         next_year = year_start + pd.offsets.YearBegin()
         lower, upper = max(first, year_start), min(limit, next_year)
         path, size, digest = source, identity[2], source_sha
-        if lower > year_start or upper < next_year:
+        if isinstance(source, tuple) or lower > year_start or upper < next_year:
             path, size, digest = _cached_slice(source, identity, source_sha, lower, upper, stop)
         if _identity(source) != identity:
             raise RuntimeError("建立工作站行情清單時，本機行情檔案已變更")

@@ -25,18 +25,87 @@ def m1_dir(data_dir: Path, symbol: str) -> Path:
     return Path(data_dir) / "m1" / symbol
 
 
-def read_m1(data_dir: Path, symbol: str, years=None) -> pd.DataFrame:
-    d = m1_dir(data_dir, symbol)
-    files = sorted(d.glob("[0-9][0-9][0-9][0-9].parquet"))
-    if years is not None:
-        files = [f for f in files if int(f.stem) in set(years)]
-    if not files:
-        return pd.DataFrame(columns=M1_COLS)
-    return pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
+def delta_dir(data_dir: Path, symbol: str) -> Path:
+    return Path(data_dir) / "history_updates" / "m1" / symbol
+
+
+def m1_files(data_dir: Path, symbol: str, years=None) -> list[Path]:
+    """年度底檔與每月增量。只讀取明確選中的 UTC 年份。"""
+    wanted = None if years is None else set(years)
+    files = list(m1_dir(data_dir, symbol).glob("[0-9][0-9][0-9][0-9].parquet"))
+    files.extend(delta_dir(data_dir, symbol).glob("[0-9][0-9][0-9][0-9]-[01][0-9].parquet"))
+    return sorted((p for p in files if wanted is None or int(p.stem[:4]) in wanted),
+                  key=lambda p: p.stem)
+
+
+def merge_parts(files, columns=None) -> pd.DataFrame:
+    """底檔優先，保留底檔內原有的異常供品質檢查。"""
+    cols = None if columns is None else list(dict.fromkeys(["time", *columns]))
+    parts = [pd.read_parquet(p, columns=cols) for p in files]
+    if not parts:
+        return pd.DataFrame(columns=columns or M1_COLS)
+    if len(parts) == 1:
+        result = parts[0]
+    else:
+        base, extra = parts[0], pd.concat(parts[1:], ignore_index=True)
+        extra = extra[~extra.time.isin(base.time)].drop_duplicates("time")
+        result = pd.concat([base, extra], ignore_index=True)
+        if not result.time.is_monotonic_increasing:
+            result = result.sort_values("time", kind="stable").reset_index(drop=True)
+    return result if columns is None else result[columns]
+
+
+def read_m1(data_dir: Path, symbol: str, years=None, *, columns=None) -> pd.DataFrame:
+    grouped = {}
+    for p in m1_files(data_dir, symbol, years):
+        grouped.setdefault(p.stem[:4], []).append(p)
+    if not grouped:
+        return pd.DataFrame(columns=columns or M1_COLS)
+    return pd.concat([merge_parts(files, columns) for files in grouped.values()], ignore_index=True)
 
 
 def years_available(data_dir: Path, symbol: str) -> list[int]:
-    return sorted(int(f.stem) for f in m1_dir(data_dir, symbol).glob("[0-9][0-9][0-9][0-9].parquet"))
+    return sorted({int(f.stem[:4]) for f in m1_files(data_dir, symbol)})
+
+
+def append_missing(data_dir: Path, symbol: str, frame: pd.DataFrame) -> int:
+    """只插入先前不存在的整根 M1。每月小檔原子發佈，重放和跨來源重試都不改舊值。"""
+    from .cot_live import _exclusive_file_lock
+
+    if frame.empty:
+        return 0
+    frame = normalize(frame)
+    if frame.time.isna().any() or not frame.time.eq(frame.time.dt.floor("min")).all():
+        raise ValueError("增量時間未對齊分鐘")
+    directory = delta_dir(data_dir, symbol)
+    if any(p.is_symlink() for p in (directory, directory.parent, directory.parent.parent)):
+        raise ValueError("增量目錄不可使用符號連結")
+    inserted = 0
+    with _exclusive_file_lock(directory / ".writer.lock"):
+        for month, part in frame.groupby(frame.time.dt.strftime("%Y-%m")):
+            target = directory / f"{month}.parquet"
+            base = m1_dir(data_dir, symbol) / f"{month[:4]}.parquet"
+            if base.is_file():
+                part = part[~part.time.isin(pd.read_parquet(base, columns=["time"]).time)]
+            if target.is_symlink():
+                raise ValueError("增量檔不可使用符號連結")
+            old = pd.read_parquet(target) if target.exists() else None
+            if old is not None:
+                part = part[~part.time.isin(old.time)]
+            part = part.drop_duplicates("time")
+            if part.empty:
+                continue
+            inserted += len(part)
+            combined = pd.concat([old, part], ignore_index=True) if old is not None else part
+            tmp = target.with_suffix(f".tmp-{os.getpid()}")
+            try:
+                combined.sort_values("time").to_parquet(tmp, index=False, compression="zstd")
+                with tmp.open("rb") as stream:
+                    os.fsync(stream.fileno())
+                tmp.replace(target)
+            finally:
+                tmp.unlink(missing_ok=True)
+    return inserted
 
 
 def merge_write(data_dir: Path, symbol: str, df: pd.DataFrame) -> dict[int, int]:

@@ -260,3 +260,103 @@ for (const [page, name] of [["overview"], ["data"], ["live"], ["shadow"], ["shad
 }
 assert.equal(posted, 0);
 """.replace("MARKET", json.dumps(report)).replace("DETAIL", json.dumps(body)))
+
+
+def test_data_receipt_filters_unconfigured_future_and_separates_adoption(desk, monkeypatch):
+    lane(desk.shadow, rows=[(8, PRIMARY)], cursor=9)
+    desk.bridge["sources"].append({"id": "unknown", "symbols": [{"symbol": SYMBOL, "last_bar": at(11)}]})
+    desk.bridge["sources"][1]["symbols"] = [{"symbol": SYMBOL, "last_bar": at(10)},
+                                           {"symbol": SYMBOL, "last_bar": at(12)}]
+    monkeypatch.setattr(provenance, "_drill_paused", lambda *args: True)
+    current = provenance.data_report(desk.server)
+    assert current["market_feed"] == provenance.market_report(desk.server)
+    r = current["receipts"][SYMBOL]
+    assert r == {"received_close": at(11), "adopted_close": at(9), "drill_paused": False,
+                 "by_source": {PRIMARY: at(1), BACKUP: at(11)}}
+    late = provenance.data_report(desk.server, now=START + timedelta(hours=1))
+    assert late["receipts"][SYMBOL]["drill_paused"] is True
+
+
+def test_data_receipt_does_not_trust_a_stale_pause_marker(desk):
+    directory = desk.edge / "office"
+    directory.mkdir(parents=True)
+    (directory / "pull_status.json").write_text(json.dumps(
+        {"host": "office", "outage_drill_version": 1, "state": "drill_paused", "cursor_seq": 1}))
+    assert not provenance.data_report(desk.server)["receipts"][SYMBOL]["drill_paused"]
+
+
+def test_data_links_use_separate_fresh_station_and_broker_evidence(desk, monkeypatch):
+    workers = [{"id": "office", "state": "ready", "last_checked": at(12)},
+               {"id": "home", "state": "ready", "last_checked": at(12)}]
+    desk.server.research = SimpleNamespace(snapshot=lambda: {"available": True, "workers": workers})
+    monkeypatch.setattr(provenance, "_drill_paused", lambda edge, host, now: host == "office")
+    desk.bridge["sources"][1].update(state="offline", session_status="open")
+    links = provenance.data_report(desk.server)["connections"]
+    assert [(i["id"], i["station"], i["feed"]) for i in links["devices"]] == [
+        ("office", "normal", "paused"), ("home", "normal", "unknown")]
+    workers[0]["last_checked"] = at(0)
+    workers[1]["state"] = "offline"
+    desk.bridge["sources"][1]["session_status"] = "closed"
+    links = provenance.data_report(desk.server)["connections"]
+    assert [i["station"] for i in links["devices"]] == ["unknown", "error"]
+
+
+def test_device_link_replaces_previous_login_and_keeps_devices_separate(desk, tmp_path, monkeypatch):
+    import base64
+    from fx.bridge import sshrelay
+    from fx.data import config
+    from fx.edge import outbox
+
+    desk.server.console.git_root = tmp_path
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    monkeypatch.setattr(sshrelay, "time", SimpleNamespace(time=lambda: desk.now.timestamp()))
+    edge = desk.edge / "office"
+    (edge / "outbox").mkdir(parents=True)
+    desk.server.console.settings["edge"] = {"pull": {"hosts": {"office": {}}}}
+    def body(server, up, terminal=""):
+        return base64.b64encode(json.dumps({"source": {"server": server, "instance": terminal},
+                                            "connected": up}).encode()).decode()
+    def record(seq, prev, server, up):
+        row = {"seq": seq, "prev": prev, "kind": "heartbeat", "path": "/bridge/v1/heartbeat",
+               "at": at(12), "body": body(server, up)}
+        row["h"] = outbox.record_hash(prev, row)
+        return row
+    previous = record(1, outbox.GENESIS, "Old-Demo", False)
+    latest = record(2, previous["h"], "Broker-Real", True)
+    path = edge / "outbox" / "outbox-20230403.jsonl"
+    path.write_bytes(outbox.encode_line(previous) + outbox.encode_line(latest))
+    outbox.atomic_write_json(edge / "cursor.json", {"h": latest["h"], "seq": 2})
+    def read(now=None):
+        devices = provenance.data_report(desk.server, now=now)["connections"]["devices"]
+        assert [d["id"] for d in devices] == ["office", "home"]
+        return devices
+
+    sshrelay._record_market_heartbeat("home", {"body": body("Previous-Demo", True), "token": "not-for-display"})
+    sshrelay._record_market_heartbeat("home", {"body": body("Broker-Real", False)})
+    office, home = read()
+    assert [d["feed"] for d in (office, home)] == ["normal", "error"]
+    for d in (office, home):
+        assert [i["source"] for i in d["interfaces"]] == ["broker-real"]
+        assert "not-for-display" not in json.dumps(d)
+    sshrelay._record_market_heartbeat("home", {"body": body("Other-Real", True, "second")})
+    assert read()[1]["feed"] == "partial"
+    sshrelay._record_market_heartbeat("home", {"body": body("Broker-Real", True)})
+    assert read()[1]["feed"] == "normal"
+    assert read(desk.now + timedelta(minutes=2))[1]["feed"] == "error"
+    path.write_bytes(path.read_bytes().replace(latest["h"].encode(), b"0" * 64))
+    assert read()[0]["feed"] == "unknown"
+
+
+def test_reused_server_name_never_assigns_an_unbound_device(desk):
+    from fx.bridge.livestore import source_id
+
+    desk.server.console.settings["bridge"]["terminal_workstations"] = {"terminal-a": "office"}
+    entry = {"instance": "terminal-a", "connected": False, "server": "FXCM-USDDemo02",
+             "id": source_id("FXCM-USDDemo02", "terminal-a"), "last_heartbeat": at(11)}
+    desk.bridge["sources"].append(entry)
+    assert [r["feed"] for r in provenance.data_report(desk.server)["connections"]["devices"]] == ["error", "unknown"]
+    desk.bridge["sources"].append(dict(entry, server="FXCM-USDReal03", id=source_id("FXCM-USDReal03", "terminal-a"),
+                                      last_heartbeat=at(12), connected=True))
+    devices = provenance.data_report(desk.server)["connections"]["devices"]
+    assert [r["feed"] for r in devices] == ["normal", "unknown"]
+    assert len(devices[0]["interfaces"]) == 1

@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import store
+from . import history_calendar, store
 
 NY = "America/New_York"
 _DAYS = {"Mon": 0, "Tue": 1, "Wed": 2, "Thu": 3, "Fri": 4, "Sat": 5, "Sun": 6}
@@ -41,27 +41,46 @@ def open_mask(times: pd.DatetimeIndex, session: dict) -> np.ndarray:
     return ~np.asarray(closed)
 
 
-def count_gaps(times: pd.Series, session: dict, gap_minutes: int,
-               start=None, end=None, *, issues: list | None = None) -> tuple[int, int]:
-    """交易時段內連續缺失超過 gap_minutes 分鐘的段數，以及最長一段的分鐘數。"""
+def _runs(mask):
+    edges = np.diff(np.r_[np.int8(0), mask.astype(np.int8), np.int8(0)])
+    return np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)
+
+
+def count_gaps(times: pd.Series, session: dict, gap_minutes: int, start=None, end=None, *,
+               issues=None, symbol=None, sources=None, calendar=None, audit=None) -> tuple[int, int]:
+    """先剔除已核實的休市，再對剩餘的連續缺失逐段套門檻。未核實另列，不作正常結論。"""
     if len(times) == 0:
         return 0, 0
     t = pd.DatetimeIndex(times).floor("min")
-    start = start if start is not None else t.min()
-    end = end if end is not None else t.max()
-    grid = pd.date_range(start, end, freq="1min")
+    grid = pd.date_range(start if start is not None else t.min(), end if end is not None else t.max(), freq="min")
     missing = open_mask(grid, session) & ~grid.isin(t)
     if not missing.any():
         return 0, 0
-    m = missing.astype(np.int8)
-    edges = np.diff(np.concatenate([[0], m, [0]]))
-    starts, ends = np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)
+    if calendar is not None:
+        flags, source = calendar.flags(symbol, grid, t, sources, missing)
+        if audit is not None:
+            a, b = _runs(missing)
+            for left, right in zip(a, b):
+                if right - left <= gap_minutes:
+                    continue
+                state = flags[left:right]
+                x, y = _runs(state == 0)
+                gaps = int(((y - x) > gap_minutes).sum())
+                x, y = _runs(state != 1)
+                pending = not gaps and bool(((y - x) > gap_minutes).any())
+                first, last = grid[left], grid[right - 1]
+                audit.append({"start": first.isoformat(), "end": last.isoformat(), "source": source,
+                              "status": "gap" if gaps else "review" if pending else "closed",
+                              "gaps": gaps, "closed_minutes": int((state == 1).sum()),
+                              **calendar.references(symbol, source, first, last)})
+        missing &= flags == 0
+    starts, ends = _runs(missing)
     lengths = ends - starts
     significant = lengths > gap_minutes
     if issues is not None:
         for a, b in zip(starts[significant], ends[significant]):
             issues.append({"kind": "gap", "start": grid[a].isoformat(), "end": grid[b - 1].isoformat()})
-    return int(significant.sum()), int(lengths.max())
+    return int(significant.sum()), int(lengths.max(initial=0))
 
 
 def _record_ranges(issues: list, kind: str, times: pd.Series) -> None:
@@ -75,12 +94,13 @@ def _record_ranges(issues: list, kind: str, times: pd.Series) -> None:
 
 
 def year_stats(df: pd.DataFrame, spec: dict, gap_minutes: int, start=None, end=None,
-               *, issues: list | None = None) -> dict:
+               *, issues=None, calendar=None, symbol=None, audit=None) -> dict:
     """start/end：缺口網格的範圍（含端點）。不給就退回當年首根到末根（舊口徑）。"""
     t = df["time"]
     pip = spec["pip_size"]
     spread = (df["ask_close"] - df["bid_close"]) / pip
-    gaps, longest = count_gaps(t, spec["session"], gap_minutes, start=start, end=end, issues=issues)
+    gaps, longest = count_gaps(t, spec["session"], gap_minutes, start=start, end=end, issues=issues,
+                               calendar=calendar, symbol=symbol, sources=df["source"], audit=audit)
     hl_bad = ((df["bid_high"] < df["bid_low"]) | (df["ask_high"] < df["ask_low"]))
     ask_lt_bid = np.zeros(len(df), bool)
     invalid = np.zeros(len(df), bool)
@@ -115,7 +135,7 @@ def year_grid(times: pd.Series, year: int, all_years: list[int]):
     """年度缺口網格：中間年份覆蓋整年；首年從數據起點、末年到數據終點。
 
     只在當年首根到末根之間找缺口，會漏掉年初/年末缺失和跨年缺口（2026-11-22 審計 A8）。
-    跨年缺口按所在年份分別計入。
+    此輔助函式供單年網格使用。整份報告由 checked_years 連接相鄰年檔，跨年只計一次。
     """
     if len(times) == 0:
         return None, None
@@ -127,16 +147,43 @@ def year_grid(times: pd.Series, year: int, all_years: list[int]):
     return start, end
 
 
+def checked_years(data_dir, sym, spec, gap_minutes, calendar, issues, audit, progress=None):
+    """共用年內和跨檔檢查。跨年整段只判一次，歸到恢復報價的年度。"""
+    previous = None
+    for year in store.years_available(data_dir, sym):
+        if progress:
+            progress(sym, year)
+        df = store.read_m1(data_dir, sym, years=[year])
+        if df.empty:
+            continue
+        ys = year_stats(df, spec, gap_minutes, symbol=sym, calendar=calendar, issues=issues, audit=audit)
+        first = df.loc[df["time"].idxmin()]
+        bridge = (0, 0)
+        if previous is not None and first["time"] > previous[0]:
+            bridge = count_gaps(pd.Series([previous[0], first["time"]]), spec["session"], gap_minutes,
+                                issues=issues, symbol=sym, calendar=calendar, audit=audit,
+                                sources=pd.Series([previous[1], first["source"]]))
+            ys["gaps"] += bridge[0]
+            ys["longest_gap_min"] = max(ys["longest_gap_min"], bridge[1])
+        last = df.loc[df["time"].idxmax()]
+        previous = last["time"], last["source"]
+        yield year, df, ys, bridge
+
+
+def summarize(audit):
+    return {"before": len(audit), "closed": sum(r["status"] == "closed" for r in audit),
+            "review": sum(r["status"] == "review" for r in audit), "gaps": sum(r["gaps"] for r in audit)}
+
+
 def build(data_dir: Path, symbols: dict, gap_minutes: int) -> dict:
-    out = {"gap_minutes": gap_minutes, "symbols": {}}
+    calendar = history_calendar.load()
+    out = {"gap_minutes": gap_minutes, "calendar_sha256": calendar.digest, "symbols": {}}
     for sym, spec in symbols.items():
         stats = store.load_stats(data_dir, sym)
         years = {}
         by_src = {}
-        all_years = sorted(store.years_available(data_dir, sym))
-        for y in all_years:
-            df = store.read_m1(data_dir, sym, years=[y])
-            ys = year_stats(df, spec, gap_minutes, *year_grid(df["time"], y, all_years))
+        issues, audit = [], []
+        for y, df, ys, _ in checked_years(data_dir, sym, spec, gap_minutes, calendar, issues, audit):
             imp = stats.get(str(y), {}).get("archive", {})
             ys["filler_dropped"] = imp.get("filler_dropped", 0)
             ys["raw_duplicates"] = imp.get("raw_duplicates", 0)
@@ -150,30 +197,42 @@ def build(data_dir: Path, symbols: dict, gap_minutes: int) -> dict:
             src_summary[src] = {"rows": int(len(s)),
                                 "spread_median_pips": round(float(s.median()), 2),
                                 "spread_p95_pips": round(float(s.quantile(0.95)), 2)}
-        out["symbols"][sym] = {"years": years, "by_source": src_summary}
+        out["symbols"][sym] = {"years": years, "by_source": src_summary, "issues": issues,
+                               "audit": audit, "summary": summarize(audit)}
     return out
 
 
 def derived_summary(data_dir: Path, symbols) -> dict:
     from .resample import TIMEFRAMES
+    from . import derived
     out = {}
     for sym in symbols:
         for tf in TIMEFRAMES:
-            files = sorted((Path(data_dir) / "derived" / tf / sym).glob("*.parquet"))
-            n = sum(len(pd.read_parquet(f, columns=["open_time"])) for f in files)
+            n = sum(len(derived.read_year(data_dir, sym, tf, y, columns=["open_time"]))
+                    for y in derived.available_years(data_dir, sym, tf))
             out.setdefault(sym, {})[tf] = n
     return out
 
 
 def to_markdown(rep: dict) -> str:
     L = ["# 數據質量報告", "",
-         f"- 缺口口徑：交易時段內連續缺失 > {rep['gap_minutes']} 分鐘算一個缺口；"
-         "週末與日內休市按 config/symbols.yaml 的 session（紐約時間）排除；節假日未排除。",
+         f"- 交易時段內連續缺失超過 {rep['gap_minutes']} 分鐘算一個缺口。"
+         "依品種、來源與紐約交易日曆排除週末、日內和已確認的假日休市。待核實時段另列。",
          "- 點差：(ask_close − bid_close) ÷ pip_size，單位為點。",
          "- 重複/非遞增：「源」為歷史包原始數據，「庫」為入庫後文件。",
          "- volume：歷史包為成交量（小數），OANDA 為報價次數（整數），不可跨來源比較。", ""]
     for sym, s in rep["symbols"].items():
-        L += [f"## {sym}", "",
+        L += [f"## {sym}", ""]
+        if "summary" in s:
+            a = s["summary"]
+            L += [f"原有 {a['before']} 段，套用日曆後排除 {a['closed']} 段，待核實 {a['review']} 段，"
+                  f"仍缺 {a['gaps']} 段。跨年缺口歸入恢復報價的年度。", ""]
+        gaps = [i for i in s.get("issues", []) if i["kind"] == "gap"]
+        if gaps:
+            L += ["| 缺報價起點（UTC） | 缺報價末分鐘（UTC） |", "|---|---|"]
+            L += [f"| {i['start'][:16]} | {i['end'][:16]} |" for i in sorted(gaps, key=lambda i: i["start"])]
+            L.append("")
+        L += [
               "| 年 | 行數 | 首 | 末 | 來源 | 剔除填平 | 重複 源/庫 | 非遞增 源/庫 | high<low | ask<bid | 缺口數 | 最長缺口(分) | 點差中位 | 點差P95 |",
               "|---|---:|---|---|---|---:|---|---|---:|---:|---:|---:|---:|---:|"]
         for y, r in s["years"].items():

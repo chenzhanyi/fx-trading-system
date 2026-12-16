@@ -156,25 +156,33 @@ def _sync_step(root: Path) -> dict:
 
 
 def _oanda_history_step(root: Path) -> dict:
-    """歷史庫補到最近：OANDA 續傳 M1，再只重算受影響年份的合成週期（控制台計劃 P0-3）。
+    """歷史庫按已開啟的品種各續傳一頁 M1，剩餘頁和缺口由背景繼續。
 
     實時庫（data/live）仍不進回測歷史；這裡只是把以前要在終端機跑的
     fetch-oanda + build-derived 併入一鍵拉取。
     """
-    from ..data import config, derived, oanda
+    from ..data import config, derived, oanda, store
+    from ..data.history_catalog import catalog
+    from .history_updates import selection, publish
     st = config.settings()["oanda"]
     client = oanda.Client(st["base_url"], config.oanda_key(),
                           timeout=st.get("timeout_s", 30), retries=st.get("retries", 4))
     data_dir = config.data_dir()
     symbols, failures = {}, []
-    for sym, spec in config.symbols().items():
+    specs = catalog(data_dir, config.symbols())
+    rows = selection(data_dir, specs)
+    for sym, spec in specs.items():
+        if not rows[sym]["enabled"]:
+            continue
         try:
             before = oanda.last_oanda_time(data_dir, sym)
             got = oanda.fetch_symbol(client, sym, spec, data_dir, st["start"],
-                                     page_size=st.get("page_size", 5000), log=lambda *_: None)
+                                     page_size=st.get("page_size", 5000), log=lambda *_: None,
+                                     max_pages=1, publish=lambda frame: publish(
+                                         data_dir, sym, spec, rows[sym]["version"], frame))
             row = {"before": None if before is None else str(before), "last": got["last"],
                    "rows_written": got["rows_written"]}
-            if got["rows_written"]:
+            if got["rows_written"] and not any("-" in f.stem for f in store.m1_files(data_dir, sym)):
                 since = int(before.year) if before is not None else None
                 derived.build(data_dir, sym, log=lambda *_: None, since_year=since)
                 row["derived_since_year"] = since

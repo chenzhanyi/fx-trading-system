@@ -133,6 +133,27 @@ def _send(pipe, lock, message):
         pipe.flush()
 
 
+def _record_market_heartbeat(host_id, message):
+    """只記錄本機已受理的 v1 心跳。以轉接端的工作站及實例為鍵，換帳戶覆蓋舊狀態。"""
+    from ..edge.outbox import atomic_write_json, iso
+    from .livestore import source_id
+
+    obj = protocol.parse_json(base64.b64decode(message["body"], validate=True))
+    src = obj["source"]
+    terminal = src.get("instance") or ""
+    path = config.ROOT / ".cache" / "bridge" / "devices" / host_id / "heartbeat.json"
+    if path.parent.is_symlink() or path.is_symlink():
+        return
+    data = {"host": host_id, "terminals": {}}
+    if path.is_file():
+        previous = json.loads(path.read_text())
+        if previous.get("host") == host_id and isinstance(previous.get("terminals"), dict):
+            data["terminals"] = previous["terminals"]
+    data["terminals"][terminal] = {"source": source_id(src["server"], terminal),
+                                   "at": iso(time.time()), "connected": obj["connected"]}
+    atomic_write_json(path, data)
+
+
 def run_once(host_id: str = "windows-mt4") -> int:
     if host_id != "windows-mt4":
         raise ValueError("only the configured home market worker is supported")
@@ -198,6 +219,11 @@ def run_once(host_id: str = "windows-mt4") -> int:
                     raise ValueError("unsupported market message")
                 reply = dispatch_request(message, max_bars=max_bars)
                 _send(child.stdin, write_lock, reply)
+                if kind == "heartbeat" and reply["status"] == 200:
+                    try:
+                        _record_market_heartbeat(host_id, message)
+                    except Exception:  # 顯示用心跳不可干擾轉送，也不記錄封包內容。
+                        pass
             except (ValueError, TypeError, json.JSONDecodeError) as exc:
                 sys.stderr.write(f"market relay rejected worker frame: {type(exc).__name__}\n")
                 return 1
