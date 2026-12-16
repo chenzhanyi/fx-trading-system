@@ -1168,6 +1168,7 @@
 
       if (ui.modalTab === "research") {
         const inbox = details.get(inboxPath) || {}, counts = inbox.data?.counts || {};
+        const serviceProblem = inbox.data?.generation_service ? FX.generationProblem(inbox.data) : "";
         const countByStage = {
           inbox: counts.ideas == null ? "等待收件統計" : counts.ideas + " 個想法",
           gen: `運行 ${gen.running || 0}・排隊 ${gen.queued || 0}`,
@@ -1189,13 +1190,14 @@
           h("div.core-mod-title", null, `${curStage.title}（${curStage.en}）階段檢視`),
           h("p.core-mod-desc", null, curStage.desc),
         ];
+        if (serviceProblem && ["inbox", "gen"].includes(curStage.key)) detailKids.push(h("p.core-mod-desc", { role: "status" }, serviceProblem));
 
         if (curStage.key === "gen") {
           detailKids.push(h("div.core-mod-grid", null,
             h("div.core-card", null, h("span.core-card-k", null, "並行任務"), h("b.core-card-v", null, `${gen.running || 0} / ${gen.max_parallel || 0}`)),
             h("div.core-card", null, h("span.core-card-k", null, "排隊中"), h("b.core-card-v", null, `${gen.queued || 0}`)),
             h("div.core-card", null, h("span.core-card-k", null, "待裁定／處理"), h("b.core-card-v", null, `${(gen.awaiting || 0) + (gen.needs_you || 0)}`)),
-            h("div.core-card", null, h("span.core-card-k", null, "佇列狀態"), h("b.core-card-v.sm", null, gen.paused ? "已暫停" : "正常運行"))));
+            h("div.core-card", null, h("span.core-card-k", null, "佇列狀態"), h("b.core-card-v.sm", null, serviceProblem || inbox.error ? "等待更新" : gen.paused ? "已暫停" : "正常運行"))));
         } else if (curStage.key === "screen") {
           const active = sc.active || [];
           detailKids.push(active.length
@@ -1525,7 +1527,7 @@
       if (proposal.kind !== "confirm") return;
       msg.badge = "待確認";
       // 只顯示白話的操作與參數；原始請求內容收在「詳情」。
-      const bodyLines = Object.entries(proposal.body || {}).filter(([, v]) => v !== null && v !== undefined && v !== "")
+      const bodyLines = Object.entries(proposal.body || {}).filter(([k, v]) => k !== "expected" && v !== null && v !== undefined && v !== "")
         .map(([k, v]) => "・" + (PARAM_LABELS[k] || k) + "：" + (typeof v === "object" ? JSON.stringify(v) : String(v)));
       msg.params = [proposal.label, ...bodyLines].join("\n");
       msg.paramsRaw = JSON.stringify(proposal.body ?? {}, null, 2);

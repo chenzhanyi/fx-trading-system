@@ -150,11 +150,12 @@ def test_dependency_probe_retries_once_before_reporting_office_down(monkeypatch)
 
 def test_start_order_and_stop_order_contract():
     assert sm.START_ORDER == ("bridge", "relay-demo", "relay-office", "edge-pull-office", "cot-poll", "cot-sync",
-                              "shadow", "portfolio-risk", "fxnext-live", "console")
+                              "shadow", "genflow", "portfolio-risk", "fxnext-live", "console")
     assert sm.START_ORDER.index("edge-pull-office") > sm.START_ORDER.index("bridge")      # 轉送本機接收端 ⟹ 排在 bridge 之後
     assert sm.STOP_ORDER.index("edge-pull-office") < sm.STOP_ORDER.index("bridge")        # 先停回傳再停接收端
     assert not set(sm.MAC_ORDER_SERVICES).intersection(sm.STOP_ORDER + sm.IDS)
     assert sm.STOP_ORDER[0] == "shadow" and sm.STOP_ORDER[-1] == "console"
+    assert sm.STOP_ORDER.index("genflow") < sm.STOP_ORDER.index("console")
 
 
 def test_restart_does_not_start_after_stop_failure(monkeypatch, tmp_path):
@@ -1704,6 +1705,117 @@ def test_portfolio_service_is_opt_in_and_scoped_to_checkout(monkeypatch, tmp_pat
     assert key not in sm.start_order() and key not in sm.service_specs(tmp_path)
     with pytest.raises(ValueError, match="未知服務"):
         sm.manage("start", key, tmp_path)
+
+
+def test_genflow_service_command_and_unmanaged_detection(monkeypatch, tmp_path):
+    python = str(tmp_path / ".venv" / "bin" / "python")
+    name, command, port = sm.service_specs(tmp_path)["genflow"]
+    assert name == "策略生成與收件" and port is None
+    assert command == [python, "-u", "-m", "fx", "genflow", "serve"]
+    wrapped = sm._managed_command("genflow", command, tmp_path)
+    assert wrapped[9:] == ["--wait-host", "127.0.0.1", "--wait-port", "0", "--", *command]
+    monkeypatch.setattr(sm, "_process_cwd", lambda pid: tmp_path)
+    assert sm._is_unmanaged_service_entry("genflow", python, " ".join(command), str(tmp_path), 101)
+    assert not sm._is_unmanaged_service_entry("genflow", python, " ".join(command), str(tmp_path / "other"), 101)
+    assert not sm._is_unmanaged_service_entry("genflow", python, "python -u -m fx serve", str(tmp_path), 101)
+
+
+@pytest.mark.parametrize("service,expected_grace", [("genflow", 30), ("console", 8)])
+def test_managed_runner_allows_genflow_to_reap_provider_on_stop(tmp_path, monkeypatch, service, expected_grace):
+    spec = importlib.util.spec_from_file_location("service_runner", Path(sm.__file__).with_name("service_runner.py"))
+    runner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runner)
+    waits, signals, handlers = [], [], {}
+
+    class Child:
+        pid = 101
+
+        def poll(self):
+            return 0 if waits else None
+
+        def wait(self, timeout):
+            waits.append(timeout)
+            return 0
+
+    def launch(*_args, **_kwargs):
+        handlers[signal.SIGTERM](signal.SIGTERM, None)
+        return Child()
+
+    monkeypatch.setattr(runner.signal, "signal", lambda signum, callback: handlers.update({signum: callback}))
+    monkeypatch.setattr(runner.subprocess, "Popen", launch)
+    monkeypatch.setattr(runner.os, "killpg", lambda pid, sig: signals.append((pid, sig)))
+    assert runner.managed_main(["--managed", "--service", service, "--lock-file", str(tmp_path / "lock"),
+                                "--state-file", str(tmp_path / "state.json"), "--", "fixture"]) == 0
+    assert signals == [(Child.pid, signal.SIGTERM)] and waits == [expected_grace]
+
+
+@pytest.mark.parametrize("pid,state,expected", [
+    (None, "missing", "stopped"), (None, "stopped", "stopped"), (15, "missing", "starting"),
+    (15, "running", "ready"), (15, "stale", "stale"), (15, "unavailable", "unavailable"),
+    (None, "running", "unmanaged"),
+])
+def test_genflow_health_requires_managed_owner_and_current_snapshot(tmp_path, monkeypatch, pid, state, expected):
+    from fx.genflow import service
+
+    def status(root):
+        assert root == tmp_path / "strategies"
+        return {"available": state == "running", "state": state, "detail": state, "running": 2, "queued": 3}
+
+    monkeypatch.setattr(sm, "_pid", lambda *args: pid)
+    monkeypatch.setattr(sm, "_unmanaged_process", lambda *args, **kwargs: None)
+    monkeypatch.setattr(service, "service_status", status)
+    specs = {"genflow": ("策略生成與收件", [], None)}
+    row = sm._describe("genflow", specs, tmp_path)
+    assert row["state"] == expected
+    if expected == "ready":
+        assert row["detail"] == "執行中 2 項，排隊中 3 項"
+    elif expected in ("stale", "unavailable"):
+        monkeypatch.setattr(sm, "_write_plist", lambda *args: pytest.fail("start would replace a live genflow job"))
+        assert sm._start_one("genflow", specs, tmp_path) == (False, state)
+
+
+@pytest.mark.parametrize("pid,current,unmanaged,taken_over", [
+    (None, False, None, False), (None, True, None, False), (15, False, None, False),
+    (15, True, "未受管理", False), (15, True, None, True),
+])
+def test_offline_drain_preserves_legacy_generation_guard_until_handover(
+        tmp_path, monkeypatch, pid, current, unmanaged, taken_over):
+    from fx.genflow import service
+
+    monkeypatch.setattr(sm, "_pid", lambda *args: pid)
+    monkeypatch.setattr(sm, "_unmanaged_process", lambda *args, **kwargs: unmanaged)
+    monkeypatch.setattr(service, "service_status", lambda *_: {
+        "available": current, "state": "running" if current else "stale", "detail": "測試", "running": 1, "queued": 0})
+    plan = tmp_path / ".cache/inbox/轉換計劃.json"
+    plan.parent.mkdir(parents=True)
+    plan.write_text(json.dumps({"active": {"state": "running"}}))
+    strategy = tmp_path / "strategies/sample/流程狀態.json"
+    strategy.parent.mkdir(parents=True)
+    strategy.write_text(json.dumps({"state": "running"}))
+    reason = sm._offline_quiescence_blocker(tmp_path)
+    assert (reason is None) if taken_over else "收件計劃" in reason
+    plan.unlink()
+    reason = sm._offline_quiescence_blocker(tmp_path)
+    assert (reason is None) if taken_over else "生成流程" in reason
+    screen = tmp_path / "runs/_screen/jobs.json"
+    screen.parent.mkdir(parents=True)
+    screen.write_text(json.dumps({"schema": 1, "jobs": [{"state": "running"}]}))
+    assert "篩選佇列" in sm._offline_quiescence_blocker(tmp_path)
+
+
+@pytest.mark.parametrize("action", ["stop", "restart"])
+def test_single_genflow_control_works_with_console_offline(monkeypatch, tmp_path, action):
+    calls = []
+    monkeypatch.setattr(sm, "service_specs", lambda root: {"genflow": ("策略生成與收件", [], None)})
+    monkeypatch.setattr(sm, "_pid", lambda *args: None)
+    monkeypatch.setattr(sm, "_loaded", lambda *args: False)
+    monkeypatch.setattr(sm, "_action_services", lambda *args: [])
+    monkeypatch.setattr(sm, "_deps", lambda: [])
+    monkeypatch.setattr(sm, "_http_api", lambda *a, **kw: pytest.fail("genflow control attempted to reach the console"))
+    monkeypatch.setattr(sm, "_stop_one", lambda service, *args: (calls.append(("stop", service)) or True, "stopped"))
+    monkeypatch.setattr(sm, "_start_one", lambda service, *args: (calls.append(("start", service)) or True, "started"))
+    assert sm.manage(action, "genflow", tmp_path)["ok"]
+    assert calls == ([("stop", "genflow"), ("start", "genflow")] if action == "restart" else [("stop", "genflow")])
 
 
 def test_portfolio_receipt_does_not_report_live_pid_as_success(tmp_path, monkeypatch):

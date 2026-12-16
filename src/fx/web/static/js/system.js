@@ -373,7 +373,7 @@
           when(step.finished_at_utc || step.finished_at || step.updated_at, "完成於 "));
       })));
 
-    const servicePanel = section("七項受控服務", services.length ? h("div.operation-grid", null, services.map((row) =>
+    const servicePanel = section("受控服務", services.length ? h("div.operation-grid", null, services.map((row) =>
       operationCard(row.name || row.label || row.id, row.unmanaged_process ? "unmanaged_process" : (row.state || row.health),
         FX.joinText([row.error_summary || row.detail || row.last_error,
           row.unmanaged_process ? `未受管程序 PID ${row.unmanaged_process.pid || "未知"}` : null], "；"),

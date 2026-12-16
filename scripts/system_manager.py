@@ -29,17 +29,17 @@ sys.path.insert(0, str(ROOT / "src"))
 from fx.data import config  # noqa: E402
 
 ALL_IDS = ("console", "bridge", "shadow", "relay-demo", "relay-office", "edge-pull-office", "cot-poll", "cot-sync",
-           "portfolio-risk", "fxnext-live", "order-gateway", "mt4-order-demo")
+           "genflow", "portfolio-risk", "fxnext-live", "order-gateway", "mt4-order-demo")
 # fxnext-live：實盤並軌 P2 的 fx-next lane（只記不送），與其他常駐服務一樣由選單列 App 統一管理。
 # order-gateway：實盤並軌 P3 的下單網關（總開關預設關、只許 Demo 帳戶）。
 # mt4-order-demo：只在 live_gateway.order_mt4.mode = headless 時納管（經 SSH 保持 Windows 上無介面下單 MT4）。
 # 倉庫預設 attached：下單 EA 掛在 Administer 桌面原有的 MT4 上，不由本機管理 ⟹ 不出現在服務清單、啟停順序、健康檢查。
 # edge-pull-office 轉送本機接收端 ⟹ 排在 bridge 之後；與 relay-office 互斥（工作站 80 埠只能有一個主人）。
 _ALL_START_ORDER = ("bridge", "relay-demo", "relay-office", "edge-pull-office", "cot-poll", "cot-sync", "shadow",
-                    "portfolio-risk", "fxnext-live", "order-gateway", "mt4-order-demo", "console")
+                    "genflow", "portfolio-risk", "fxnext-live", "order-gateway", "mt4-order-demo", "console")
 # Quiescence closes new submissions first; stop workers and reverse tunnels while
 # the console is still available to report/rollback, and stop the console last.
-_ALL_STOP_ORDER = ("shadow", "mt4-order-demo", "order-gateway", "fxnext-live", "portfolio-risk", "cot-sync", "cot-poll",
+_ALL_STOP_ORDER = ("shadow", "mt4-order-demo", "order-gateway", "fxnext-live", "portfolio-risk", "genflow", "cot-sync", "cot-poll",
                    "edge-pull-office", "relay-office", "relay-demo", "bridge", "console")
 MAC_ORDER_SERVICES = ("order-gateway", "mt4-order-demo")
 OPTIONAL_IDS = (*MAC_ORDER_SERVICES, "portfolio-risk")
@@ -168,6 +168,7 @@ def service_specs(root=ROOT):
     settings = config.settings()
     specs = {
         "console": ("分析控制台", [str(python), "-u", "-m", "fx", "serve"], int((settings.get("console") or {}).get("port", 8801))),
+        "genflow": ("策略生成與收件", [str(python), "-u", "-m", "fx", "genflow", "serve"], None),
         "bridge": ("MT4 橋接接收端", [str(python), "-u", "-m", "fx", "bridge"], int(settings.get("bridge", {}).get("port", 8790))),
         "shadow": ("影子賬本", [str(python), "-u", "-m", "fx", "shadow", "run"], None),
         "cot-poll": ("CFTC 持倉報告同步", [str(python), "-u", "-m", "fx.operations.cot_service",
@@ -275,10 +276,31 @@ def _edge_pull_health(root=ROOT, now=None):
     return "waiting", "工作站暫時連不上，交易不受影響"
 
 
+def _genflow_health(root, pid, unowned):
+    from fx.genflow.service import service_status
+
+    if unowned:
+        return "unmanaged", unowned
+    status = service_status(Path(root) / "strategies")
+    if status["available"]:
+        if not pid:
+            return "unmanaged", "策略生成與收件已有未受管理的程序"
+        return "ready", f"執行中 {status['running']} 項，排隊中 {status['queued']} 項"
+    if status["state"] in ("missing", "stopped"):
+        if pid:
+            return "starting", "等候策略生成與收件服務就緒"
+        return "stopped", status["detail"]
+    return status["state"], status["detail"]
+
+
 def _describe(service, specs, root=ROOT, assume_ready=()):
     name, _, port = specs.get(service, (service, [], None))
     pid = _pid(service, root)
     unowned = _unmanaged_process(service, root, managed_pid=pid)
+    if service == "genflow":
+        state, detail = _genflow_health(root, pid, unowned)
+        return {"id": service, "name": name, "state": state, "detail": detail, "pid": pid,
+                "unmanaged_process": unowned}
     if pid and service in assume_ready:
         # 呼叫方就是這個服務本身、正在回應請求：不必回頭打自己的健康端點
         return {"id": service, "name": name, "state": "ready", "detail": "HTTP 就緒", "pid": pid,
@@ -361,7 +383,7 @@ def _unmanaged_process(service, root=ROOT, *, managed_pid=None):
     return None
 
 
-_PYTHON_SERVICE_IDS = frozenset(("console", "bridge", "shadow", "cot-poll", "cot-sync", "relay-demo", "fxnext-live",
+_PYTHON_SERVICE_IDS = frozenset(("console", "bridge", "shadow", "genflow", "cot-poll", "cot-sync", "relay-demo", "fxnext-live",
                                   "portfolio-risk", "order-gateway", "mt4-order-demo", "edge-pull-office"))
 
 
@@ -403,6 +425,7 @@ def _is_unmanaged_service_entry(service, executable, command, root_text, pid):
                 "console": ("fx", ("serve",)),
                 "bridge": ("fx", ("bridge",)),
                 "shadow": ("fx", ("shadow", "run")),
+                "genflow": ("fx", ("genflow", "serve")),
                 "portfolio-risk": ("fx", ("risk", "monitor")),
                 "fxnext-live": ("fx", ("live", "fxnext", "run")),
                 "order-gateway": ("fx", ("live", "gateway", "run")),
@@ -659,6 +682,9 @@ def _start_one(service, specs, root=ROOT, *, office_prepared=None):
         return False, f"與 {other} 互斥（工作站 80 埠只能有一個主人）：{EXCLUSIVE_HINT[service]}"
     if state["pid"] and state["state"] == "ready": return True, "已在運行並就緒"
     if state["pid"] and state["state"] == "running": return True, "轉接監控運行中；遠端尚未確認"
+    if service == "genflow" and state["pid"] and state["state"] in ("stale", "unavailable"):
+        # A stale snapshot cannot authorize a start request to boot out the live job.
+        return False, state["detail"]
     if state["pid"] and state["state"] == "starting":
         deadline = time.monotonic() + TIMEOUT
         while time.monotonic() < deadline:
@@ -864,7 +890,13 @@ def _offline_quiescence_blocker(root):
         if any(isinstance(row, dict) and row.get("state") == "running" for row in steps):
             return "行情補齊步驟仍運行中"
 
-    plan = _read_operator_json(Path(root) / ".cache/inbox/轉換計劃.json")
+    # 新服務取得流程鎖後可在自己的停止流程中收回生成工作。舊控制台未交接前仍核實原狀態檔。
+    genflow_ready = False
+    pid = _pid("genflow", root)
+    if pid:
+        unmanaged = _unmanaged_process("genflow", root, managed_pid=pid)
+        genflow_ready = _genflow_health(root, pid, unmanaged)[0] == "ready"
+    plan = None if genflow_ready else _read_operator_json(Path(root) / ".cache/inbox/轉換計劃.json")
     active_plan = (plan or {}).get("active")
     if active_plan is not None:
         if not isinstance(active_plan, dict):
@@ -886,7 +918,7 @@ def _offline_quiescence_blocker(root):
             return "篩選佇列有正在執行的任務"
 
     strategies = Path(root) / "strategies"
-    if strategies.exists():
+    if not genflow_ready and strategies.exists():
         if strategies.is_symlink() or not strategies.is_dir():
             return "策略流程狀態目錄不可核實"
         try:

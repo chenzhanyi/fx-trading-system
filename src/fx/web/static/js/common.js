@@ -598,7 +598,7 @@
       owner?.addEventListener("fx-core-dispose", dismiss, { once: true });
       dlg.addEventListener("cancel", (event) => { event.preventDefault(); dismiss(); });
       const cancel = FX.h("button.btn", { type: "button", onclick: () => finish(false) }, "取消");
-      const lines = Object.entries(obj || {}).filter(([, v]) => v !== null && v !== undefined && v !== "")
+      const lines = Object.entries(obj || {}).filter(([k, v]) => k !== "expected" && v !== null && v !== undefined && v !== "")
         .map(([k, v]) => FX.h("li", null, k + "：" + (typeof v === "object" ? JSON.stringify(v) : String(v))));
       FX.fill(dlg, FX.h("h2", null, label), FX.h("p", null, "請核對這次操作的目標與參數。"),
         lines.length ? FX.h("ul", null, ...lines) : FX.h("p", null, "（沒有額外參數）"),
@@ -715,6 +715,29 @@
     }
     return host;
   };
+  // 生成／收件頁沿用畫面讀到的狀態。舊版控制台兩個欄位皆無時，仍使用其原有提交方式。
+  FX.generationProblem = function (view) {
+    if (view && !Object.hasOwn(view, "generation_service") && !Object.hasOwn(view, "expected")) return "";
+    const service = view?.generation_service;
+    if (service?.state === "running" && service.available === true) {
+      return view.expected ? "" : "尚未取得可操作的生成狀態，請重新整理。";
+    }
+    const reason = { missing: "生成服務尚未啟動。", stopped: "生成服務已停止。",
+      stale: "生成服務的狀態已過期。", starting: "生成服務正在啟動。" }[service?.state];
+    return service?.detail || reason || "暫時無法確認生成服務狀態，請稍後再試。";
+  };
+  FX.postGeneration = async function (view, path, body, codes = []) {
+    const problem = FX.generationProblem(view);
+    if (problem) throw new Error(problem);
+    if (!view.expected) return FX.post(path, body);
+    const expected = { ...view.expected };
+    if (expected.tasks) {
+      if (codes.some((code) => !Object.hasOwn(expected.tasks, code))) throw new Error("所選任務已更新，請重新核對。");
+      expected.tasks = Object.fromEntries(codes.map((code) => [code, expected.tasks[code]]));
+    }
+    return FX.post(path, { ...body, expected });
+  };
+
   // ── 策略生成工具（策略生成頁與收件庫共用）──────────────
   FX.genTool = {
     PROVIDER: { claude: "Claude Code CLI", codex: "Codex CLI" },
@@ -1340,13 +1363,17 @@
       const g = s.gen || {};
       const kids = [];
       if (g.enabled) {
-        if (g.paused) kids.push(lamp("fault", "生成暫停", null, "#/gen", "生成隊列已暫停：" + (g.pause_reason || "額度用盡")));
-        if (g.running) kids.push(lamp("run", "生成中", g.running, "#/gen", `${g.running} 條生成任務在運行` + (g.queued ? `，${g.queued} 條排隊` : "")));
-        else if (g.queued) kids.push(lamp("idle", "生成排隊", g.queued, "#/gen", `${g.queued} 條生成任務排隊`));
-        if (g.awaiting) kids.push(lamp("warn", "等裁定", g.awaiting, "#/gen", `${g.awaiting} 個策略等你裁定（${g.awaiting_questions} 題）`));
-        if (!g.paused && !g.running && !g.queued && !g.awaiting) kids.push(lamp("ok", "生成空閒", null, "#/gen", "沒有生成任務在跑"));
+        if (g.generation_service?.available === false) {
+          kids.push(lamp("warn", "生成待連線", null, "#/gen", FX.generationProblem(g)));
+        } else {
+          if (g.paused) kids.push(lamp("fault", "生成暫停", null, "#/gen", "生成隊列已暫停：" + (g.pause_reason || "額度用盡")));
+          if (g.running) kids.push(lamp("run", "生成中", g.running, "#/gen", `${g.running} 條生成任務在運行` + (g.queued ? `，${g.queued} 條排隊` : "")));
+          else if (g.queued) kids.push(lamp("idle", "生成排隊", g.queued, "#/gen", `${g.queued} 條生成任務排隊`));
+          if (g.awaiting) kids.push(lamp("warn", "等裁定", g.awaiting, "#/gen", `${g.awaiting} 個策略等你裁定（${g.awaiting_questions} 題）`));
+          if (!g.paused && !g.running && !g.queued && !g.awaiting) kids.push(lamp("ok", "生成空閒", null, "#/gen", "沒有生成任務在跑"));
+        }
         FX.navCount("gen", (g.awaiting || 0) + (g.needs_you || 0), g.paused ? "fault" : "warn",
-          "需要你處理的策略數（等裁定、抽查不符、實現受阻、引擎做不到、可凍結）；失敗或中斷的不算在內");
+          "需要你處理的策略數，包含等裁定、需核對中斷產物、抽查不符、實現受阻、引擎做不到及可凍結的項目");
       }
       const sc = s.screen;
       const screenActive = (sc?.running || 0) + (sc?.queued || 0);

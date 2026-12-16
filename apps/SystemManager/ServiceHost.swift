@@ -70,7 +70,7 @@ enum ServiceHost {
         guard args.count >= 3 else { fail("服務參數不足") }
         let service = args[1]
         let command = Array(args.dropFirst(2))
-        guard !projectRoot.isEmpty, let trustedCommand = validatedCommand(service: service, command: command) else {
+        guard !projectRoot.isEmpty, let trustedCommand = validatedCommand(service: service, command: command, root: projectRoot) else {
             if service == "relay-office" {
                 fail("Office relay 設定或命令無法核實；請用系統管理工具重新安裝 Office relay")
             }
@@ -102,7 +102,7 @@ enum ServiceHost {
         lock.unlock()
         if terminateImmediately { process.terminate() }
         process.waitUntilExit()
-        terminateServiceProcessGroup(command: trustedCommand, supervisorPID: process.processIdentifier, instanceID: instanceID)
+        terminateServiceProcessGroup(service: service, command: trustedCommand, supervisorPID: process.processIdentifier, instanceID: instanceID)
         lock.lock(); child = nil; lock.unlock()
         exit(process.terminationReason == .exit ? process.terminationStatus : 128 + Int32(SIGTERM))
     }
@@ -145,7 +145,7 @@ enum ServiceHost {
     /// service_runner owns one isolated session for its actual worker tree.
     /// If runner itself exits unexpectedly, reap any surviving SSH/worker
     /// descendants from that recorded process group before returning to launchd.
-    private static func terminateServiceProcessGroup(command: [String], supervisorPID: pid_t, instanceID: String) {
+    private static func terminateServiceProcessGroup(service: String, command: [String], supervisorPID: pid_t, instanceID: String) {
         guard command.count > 8 else { return }
         let stateURL = URL(fileURLWithPath: command[8])
         guard let data = try? Data(contentsOf: stateURL),
@@ -157,14 +157,15 @@ enum ServiceHost {
         let pgid = pid_t(raw.intValue)
         guard pgid > 1, getpgid(pgid) == pgid else { return }
         _ = kill(-pgid, SIGTERM)
-        for _ in 0..<30 {
+        let graceSeconds = service == "genflow" ? 30 : 3
+        for _ in 0..<(graceSeconds * 10) {
             if kill(-pgid, 0) != 0 { return }
             usleep(100_000)
         }
         _ = kill(-pgid, SIGKILL)
     }
 
-    private static func validatedCommand(service: String, command: [String]) -> [String]? {
+    static func validatedCommand(service: String, command: [String], root projectRoot: String) -> [String]? {
         let python = projectRoot + "/.venv/bin/python"
         guard command.count >= 14, command.first == python,
               command[1] == projectRoot + "/scripts/service_runner.py",
@@ -182,6 +183,9 @@ enum ServiceHost {
         case "console": return inner == [python, "-u", "-m", "fx", "serve"] ? command : nil
         case "bridge": return inner == [python, "-u", "-m", "fx", "bridge"] ? command : nil
         case "shadow": return inner == [python, "-u", "-m", "fx", "shadow", "run"] ? command : nil
+        case "genflow":
+            guard command[10] == "127.0.0.1", command[12] == "0" else { return nil }
+            return inner == [python, "-u", "-m", "fx", "genflow", "serve"] ? command : nil
         case "portfolio-risk": return inner == [python, "-u", "-m", "fx", "risk", "monitor"] ? command : nil
         case "fxnext-live": return inner == [python, "-u", "-m", "fx", "live", "fxnext", "run"] ? command : nil
         case "order-gateway": return inner == [python, "-u", "-m", "fx", "live", "gateway", "run"] ? command : nil

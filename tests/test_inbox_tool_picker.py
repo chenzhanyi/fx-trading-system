@@ -156,6 +156,7 @@ CONV_SETUP = r"""
 const ideas = [
   IDEA("a-new"), IDEA("b-fail", "c_fail", "failed", "抽查沒有結論"), IDEA("c-run", "c_run", "running", "寫實現中"),
   IDEA("d-done", "c_done", "done", "已凍結"), IDEA("e-gone", "c_gone", "missing", "生成任務已不存在", "todo"),
+  IDEA("f-wait", "c_wait", "waiting", "中斷待核實"),
 ];
 const store = {};
 globalThis.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; } };
@@ -189,18 +190,20 @@ const rows = () => { const r = []; walk(main, (x) => { if (x.tagName === "tr" &&
 const result = { value: sel.value, options: sel.options.map((o) => textOf(o)), def: rows() };
 const pick = async (v) => { sel.value = v; await sel.fire("change"); return rows(); };
 result.done = await pick("done"); result.running = await pick("running"); result.failed = await pick("failed");
+result.waiting = await pick("waiting");
 result.none = await pick("none"); result.all = await pick("all");
-result.count = /符合 5 個/.test(text()); result.saved = store["fx.inbox.conversion"];
+result.count = /符合 6 個/.test(text()); result.saved = store["fx.inbox.conversion"];
 console.log(JSON.stringify(result));
 """, tmp_path)
     assert out["value"] == "incomplete"
-    assert out["options"] == ["未完成轉換（未轉換＋失敗）（3）", "未轉換（2）", "轉換失敗（1）", "轉換中（1）", "已轉換成功（1）", "全部（5）"]
-    assert len(out["def"]) == 3 and not any("d-done" in r or "c-run" in r for r in out["def"])
+    assert out["options"] == ["未完成轉換（4）", "未轉換（2）", "轉換失敗（1）", "待人工核實（1）", "轉換中（1）", "已轉換成功（1）", "全部（6）"]
+    assert len(out["def"]) == 4 and not any("d-done" in r or "c-run" in r for r in out["def"])
+    assert len(out["waiting"]) == 1 and "中斷待核實" in out["waiting"][0]
     assert any("轉換失敗：抽查沒有結論" in r for r in out["failed"])
     assert any("轉換中：寫實現中" in r for r in out["running"])
     assert any("已凍結（在策略庫）" in r for r in out["done"])
     assert [("生成任務已不存在" in r) for r in out["none"]].count(True) == 1 and len(out["none"]) == 2
-    assert len(out["all"]) == 5 and out["count"] is True and out["saved"] == "all"
+    assert len(out["all"]) == 6 and out["count"] is True and out["saved"] == "all"
 
 
 @pytest.mark.skipif(NODE is None, reason="沒有 node")
@@ -226,7 +229,7 @@ console.log(JSON.stringify({ selected: /已選 3 個/.test(text), disabled: rowB
 """, tmp_path)
     assert out["selected"] is True
     assert out["disabled"] == [[False, ""], [False, "轉換失敗：可批量標記，但不能批量轉換（請到策略生成頁重跑）"], [True, "正在轉換中"],
-                               [True, "已凍結在策略庫，不需要再轉換"], [False, ""]]
+                               [True, "已凍結在策略庫，不需要再轉換"], [False, ""], [True, "請到生成流程核對已有產物後再繼續"]]
 
 
 def test_inbox_conversion_mapping(tmp_path):

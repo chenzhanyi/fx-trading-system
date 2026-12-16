@@ -60,7 +60,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
     // 服務列表一律照 system_manager 回報的 services 顯示（App 不自帶清單）；這裡只是佈局測試要求「生產快照必須有」的服務。
     // 舊 Mac 網關和下單 MT4 僅於手動回退時出現，不列為必有。
     private let ids = ["console", "bridge", "shadow", "relay-demo", "relay-office", "edge-pull-office", "cot-poll", "cot-sync",
-                       "portfolio-risk", "fxnext-live"]
+                       "genflow", "portfolio-risk", "fxnext-live"]
     private var statusItem: NSStatusItem!
     private var snapshot: Snapshot?
     private var operation: String?
@@ -364,7 +364,11 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
             else { impacts = "先關閉新工作入場，再等待進行中的工作安全排空，然後依服務順序重啟設定中已啟用的常駐服務。" }
         case .service("console"):
             if action == .start { impacts = "啟動分析控制台並恢復其工作入口。" }
-            else { impacts = "先關閉新工作入場，再等待進行中的工作安全排空，然後\(action == .stop ? "停止" : "重啟")分析控制台。" }
+            else { impacts = "先關閉新工作入場，再等待進行中的工作安全排空，然後\(action == .stop ? "停止" : "重啟")分析控制台。執行中的生成步驟由策略生成與收件服務接續。" }
+        case .service("genflow"):
+            if action == .start { impacts = "啟動策略生成與收件，讀取已保存的進度。" }
+            else if action == .stop { impacts = "停止策略生成與收件。執行中的生成步驟會中斷，收件計畫進度會保留。" }
+            else { impacts = "重啟策略生成與收件。執行中的生成步驟會中斷，服務重新啟動後會讀取已保存的進度。" }
         case .service("bridge"):
             impacts = action == .start ? "啟動 MT4 接收端，開始接收行情；不會排空控制台工作。" : action == .stop ? "停止 MT4 接收端，暫停行情接收；不會排空控制台工作。" : "重啟 MT4 接收端，行情接收會短暫中斷；不會排空控制台工作。"
         case .service("shadow"):
@@ -689,7 +693,8 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
     private func shortServiceName(_ service: Service) -> String {
         ["console":"控制台", "bridge":"MT4 接收端", "shadow":"影子賬本",
          "relay-demo":"Demo02 行情轉接", "relay-office":"Real03 行情轉接", "edge-pull-office":"Real03 工作站回傳",
-         "cot-poll":"COT 持倉報告", "cot-sync":"COT 家裡同步", "portfolio-risk":"組合模擬風控", "fxnext-live":"fx-next 目標單",
+         "cot-poll":"COT 持倉報告", "cot-sync":"COT 家裡同步", "genflow":"策略生成與收件",
+         "portfolio-risk":"組合模擬風控", "fxnext-live":"fx-next 目標單",
          "order-gateway":"Mac 下單網關", "mt4-order-demo":"Demo 下單 MT4"][service.id] ?? menuText(service.name, limit: 16)
     }
     private func batchDisplayState(_ batch: Batch, _ digestBatch: DigestBatch?) -> String {
@@ -1377,6 +1382,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
             Service(id: "console", name: "分析控制台", state: "running"),
             Service(id: "bridge", name: "MT4 橋接", state: "stopped")], busy: nil, dependencies: [])
         let serviceCopy = confirmationCopy(action: .stop, target: .service("console"), state: "運行中")
+        let genflowCopy = confirmationCopy(action: .stop, target: .service("genflow"), state: "運行中")
         let startAllCopy = confirmationCopy(action: .start, target: .allServices, state: "已停止")
         let restartAllCopy = confirmationCopy(action: .restart, target: .allServices, state: "正常")
         let stopAllCopy = confirmationCopy(action: .stop, target: .allServices, state: "正常")
@@ -1389,6 +1395,8 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
         let pullUnknownCopy = confirmationCopy(action: .pull, target: .pull)
         guard serviceCopy.title.contains("控制台"), serviceCopy.detail.contains("運行中"),
               serviceCopy.detail.contains("先關閉新工作入場") && serviceCopy.detail.contains("安全排空") && serviceCopy.detail.contains("畫面狀態時間"),
+              serviceCopy.detail.contains("生成步驟由策略生成與收件服務接續"),
+              genflowCopy.detail.contains("執行中的生成步驟會中斷") && genflowCopy.detail.contains("收件計畫進度會保留"),
               startAllCopy.detail.contains("啟動設定中已啟用的常駐服務"), restartAllCopy.detail.contains("重啟設定中已啟用的常駐服務"),
               stopAllCopy.detail.contains("持久停用") && stopAllCopy.detail.contains("已安裝或載入的受管理服務"),
               bridgeCopy.title.contains("MT4 接收端") && bridgeCopy.detail.contains("重啟 MT4 接收端") && bridgeCopy.detail.contains("短暫中斷"),
@@ -1514,12 +1522,14 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
             ,Service(id: "order-gateway", name: "下單網關（只許 Demo；總開關預設關）", state: "ready", detail: "HTTP 就緒", pid: 109)
             ,Service(id: "mt4-order-demo", name: "Demo 無介面下單 MT4", state: "stopped", detail: "未運行", pid: nil)
             ,Service(id: "portfolio-risk", name: "組合模擬風控", state: "ready", detail: "已完成巡檢", pid: 110)
+            ,Service(id: "genflow", name: "策略生成與收件", state: "ready", detail: "執行中 1 項，排隊中 2 項", pid: 111)
         ]
         let digestServiceFixtures = firstServices.enumerated().map { index, service in
             let metadata: [(String, String, String)] = [("healthy", "正常", "green"), ("working", "運行中", "blue"),
                 ("neutral", "已停止", "gray"), ("healthy", "正常", "green"), ("warning", "待確認", "orange"),
                 ("warning", "等待中", "orange"), ("error", "異常", "red"), ("warning", "需注意", "orange"), ("working", "運行中", "blue"),
-                ("healthy", "正常", "green"), ("neutral", "已停止", "gray"), ("healthy", "正常", "green")]
+                ("healthy", "正常", "green"), ("neutral", "已停止", "gray"), ("healthy", "正常", "green"),
+                ("healthy", "正常", "green")]
             return DigestService(id: service.id, name: service.name, state: service.state,
                 status_level: metadata[index].0, status_label: metadata[index].1, status_color: metadata[index].2,
                 status_detail: service.detail, detail: service.detail, recent_at_local: nil)

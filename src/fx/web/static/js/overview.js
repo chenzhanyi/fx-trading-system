@@ -141,6 +141,7 @@
         h("div.ov-hero-caption", null, "策略生成沒有啟用；這裡顯示策略庫的總數")));
     }
     const total = Number(g.total) || 0, frozen = Number(g.frozen) || 0;
+    const serviceProblem = g.generation_service?.available === false ? FX.generationProblem(g) : "";
     const share = total ? frozen / total : 0;
     const states = Object.entries(g.by_state || {}).filter(([, n]) => n > 0).sort((x, y) => y[1] - x[1]);
     const peak = states.length ? states[0][1] : 0;
@@ -149,6 +150,7 @@
         h("div.ov-hero-eyebrow", null, "策略生成 · 已凍結"),
         h("a.ov-hero-value", { href: "#/gen", title: "打開策略生成" }, figure(frozen, "條")),
         h("div.ov-hero-caption", null, `佔全部 ${fmtInt(total)} 條生成任務的 ${pctText(frozen, total)}`),
+        serviceProblem ? h("a.ov-hero-alert", { href: "#/gen" }, FX.dot("warn"), serviceProblem) :
         g.paused ? h("a.ov-hero-alert", { href: "#/gen" }, FX.dot("fault"),
           h("span", null, h("b", null, "隊列已暫停"), " ", g.pause_reason || "額度用盡；到策略生成頁點「恢復隊列」")) : null,
         h("div.ov-hero-minis", null,
@@ -160,7 +162,7 @@
         states.length ? h("ul.ov-hero-states", null, states.map(([key, n]) => h("li", null,
           h("span.k", null, FX.stateLabel(key)),
           h("span.bar", { "aria-hidden": "true" }, h("i", { style: { width: Math.max(2, n / peak * 100) + "%" } })),
-          h("span.n", null, fmtInt(n))))) : h("p.ov-hero-empty", null, "還沒有生成任務"),
+          h("span.n", null, fmtInt(n))))) : h("p.ov-hero-empty", null, serviceProblem ? "等候生成任務資料" : "還沒有生成任務"),
         h("div.ov-hero-progress", { role: "img", "aria-label": `已凍結 ${fmtInt(frozen)} / ${fmtInt(total)}，${pctText(frozen, total)}` },
           h("div.ov-hero-progress-head", null, h("span", null, "凍結進度"), h("span", null, `${fmtInt(frozen)} / ${fmtInt(total)} · ${pctText(frozen, total)}`)),
           h("div.ov-hero-track", null, h("i", { style: { width: (share * 100) + "%" } })))));

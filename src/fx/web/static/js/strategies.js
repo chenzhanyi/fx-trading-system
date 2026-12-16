@@ -366,14 +366,22 @@
         } else if (canFreeze && !freezeBusy) {
           if (reasons.length) body.appendChild(h("ul.strategy-gate-reasons", null, reasons.map((r) => h("li", null, r))));
           const status = h("p.small.muted", { id: "strategy-freeze-help" }, "凍結會保存當前規則單、實現和版本指紋；完成後即可加入影子運行。");
+          const genPath = "/api/gen/" + encodeURIComponent(d.code);
+          let freezeView = null;
           const button = h("button.btn.primary", { type: "button", "aria-describedby": "strategy-freeze-help", onclick: async () => {
-            if (freezeBusy) return;
+            if (freezeBusy || button.disabled || !button.isConnected) return;
             if (!window.confirm("確認凍結這個版本？凍結會產生固定的版本號，供篩選與影子運行使用；之後再修改規則單或策略，必須重新凍結成新版本。")) return;
             freezeBusy = true; button.disabled = true; button.textContent = "正在排入凍結…";
-            const path = d.gen ? `/api/gen/${encodeURIComponent(d.code)}/freeze` : `/api/strategies/${encodeURIComponent(d.code)}/freeze`;
             let result;
-            try { result = await FX.post(path, {}); }
-            catch (e) { status.textContent = "凍結未能開始：" + e.message; button.disabled = false; button.textContent = "凍結版本"; freezeBusy = false; return; }
+            try { result = d.gen ? await FX.postGeneration(freezeView, genPath + "/freeze", {}, [d.code])
+              : await FX.post(`/api/strategies/${encodeURIComponent(d.code)}/freeze`, {}); }
+            catch (e) {
+              status.textContent = "凍結未能開始：" + e.message;
+              button.disabled = !!d.gen && (e.status === 409 || e.status === 503);
+              button.textContent = "凍結版本"; freezeBusy = false;
+              if (button.disabled) status.append(" ", h("a", { href: "#/gen/" + encodeURIComponent(d.code) }, "核對生成任務"));
+              return;
+            }
             if (!d.gen && result.freeze) {
               status.textContent = `已凍結 v${result.freeze.version}。正在更新策略狀態…`;
               freezeBusy = false;
@@ -382,6 +390,20 @@
             } else { freezeFlash = "已排入凍結任務，等待後端完成凍結。"; status.textContent = freezeFlash; refreshDetail(); }
           } }, "凍結版本");
           body.append(button, status);
+          if (d.gen) {
+            button.disabled = true;
+            FX.get(genPath).then((view) => {
+              if (!button.isConnected) return;
+              const reason = FX.generationProblem(view) || (view.code !== d.code || view.state !== d.gen.state ||
+                view.updated !== d.gen.updated || !view.actions?.freeze ? "生成任務已變更，請核對後再凍結。" : "");
+              if (reason) {
+                FX.fill(status, reason, " ", h("a", { href: "#/gen/" + encodeURIComponent(d.code) }, "核對生成任務"));
+                return;
+              }
+              freezeView = view;
+              button.disabled = false;
+            }).catch((e) => { if (button.isConnected) FX.fill(status, "無法確認生成任務。", FX.errorBox(e.message, refreshDetail)); });
+          }
         } else {
           body.appendChild(h("p", null, mismatched ? "目前版本與凍結記錄不一致。" : "尚未符合凍結條件。"));
           if (reasons.length) body.appendChild(h("ul.strategy-gate-reasons", null, reasons.map((r) => h("li", null, r))));
@@ -504,7 +526,8 @@
       panel = h("div.panel", { style: { marginTop: "10px" } }, FX.loading("讀取可修正文件…"));
       wrap.appendChild(panel);
       try {
-        const state = await FX.get(path);
+        let state = await FX.get(path);
+        let problem = FX.generationProblem(state);
         let frozen = state.frozen_version !== null && state.frozen_version !== undefined;
         let draftStarted = false;
         const editableImpl = () => state.files.impl !== null && state.files.impl !== undefined;
@@ -521,6 +544,7 @@
         const area = h("textarea", { rows: 16, spellcheck: false, style: { width: "100%", boxSizing: "border-box", fontFamily: "var(--font-mono, monospace)" }, "aria-label": "文件內容" });
         area.value = text;
         const status = h("div.small", { role: "status", style: { marginTop: "8px" } });
+        const serviceNotice = h("div");
         const preview = h("pre.small", { style: { whiteSpace: "pre-wrap", overflow: "auto", maxHeight: "240px" } });
         const save = h("button.btn", { type: "button" }, "確認並保存");
         const draftOptIn = frozen ? h("label", { class: "small" }, h("input", { type: "checkbox" }), ` 建立 v${state.frozen_version + 1} 草稿（原凍結版本會保留在歷史中）`) : null;
@@ -542,7 +566,8 @@
           if (frozen && draftCheck.checked) lines.push(`草稿版本：v${state.frozen_version} → v${state.frozen_version + 1}；原凍結版本保留在歷史。`);
           FX.fill(preview, lines.join("\n"));
           const tooLarge = new TextEncoder().encode(next).length > 1000000;
-          save.disabled = saving || tooLarge || (frozen ? !draftCheck.checked : next === text);
+          save.disabled = saving || !!problem || tooLarge || (frozen ? !draftCheck.checked : next === text);
+          if (serviceNotice.textContent !== problem) FX.fill(serviceNotice, problem ? h("div.warn", { role: "status" }, problem) : null);
           if (tooLarge) status.textContent = "文件超過 1,000,000 bytes 上限。";
           else if (status.textContent === "文件超過 1,000,000 bytes 上限。") status.textContent = "";
         };
@@ -569,12 +594,15 @@
         }
         area.addEventListener("input", setPreview);
         save.addEventListener("click", async () => {
+          if (save.disabled || !save.isConnected) return;
           saving = true; picker.disabled = true; area.disabled = true; save.disabled = true;
+          let saved = false;
           status.className = "small"; status.textContent = "正在保存並重新檢查…";
           try {
             const submittedDraft = frozen && draftCheck.checked;
-            const result = await FX.post(path, { revision: state.revision, file: currentFile, text: area.value, ...(submittedDraft ? { draft: true } : {}) });
-            state.revision = result.revision || state.revision;
+            const result = await FX.postGeneration(state, path, { revision: state.revision, file: currentFile,
+              text: area.value, ...(submittedDraft ? { draft: true } : {}) }, [d.code]);
+            saved = true;
             const lintOk = !!(result.lint && result.lint.ok);
             if (lintOk) {
               status.className = "small pos";
@@ -584,12 +612,13 @@
               setTimeout(() => { if (location.hash === detail) FX.go(detail); }, 250);
             } else {
               text = area.value;
-              state.files[currentFile] = text;
+              const fresh = await FX.get(path);
+              if (fresh.revision !== result.revision || fresh.expected?.owner !== state.expected?.owner) throw new Error("生成任務已更新");
+              state = fresh;
+              problem = FX.generationProblem(fresh);
               status.className = "small neg";
               status.textContent = `已保存；格式檢查仍有 ${result.lint && result.lint.n_errors !== undefined ? result.lint.n_errors : "一些"} 個問題。可直接在此繼續修改，差異會以剛保存的內容為基準。`;
               if (submittedDraft) {
-                const fresh = await FX.get(path);
-                state.files = fresh.files; state.revision = fresh.revision; state.frozen_version = fresh.frozen_version;
                 frozen = false; draftStarted = true; currentFile = "sheet";
                 picker.disabled = false; fillPicker(); picker.value = currentFile;
                 area.value = state.files.sheet || ""; text = area.value;
@@ -600,12 +629,13 @@
               setPreview(); focusIssue();
             }
           } catch (err) {
-            status.className = "small neg"; status.textContent = "保存失敗：" + err.message + "。你的修改仍保留在編輯框中。";
+            if (saved || err.status === 409 || err.status === 503) problem = "請保留目前的修改，重新開啟策略詳情後核對。";
+            status.className = "small neg"; status.textContent = (saved ? "已保存，無法確認最新狀態：" : "保存失敗：") + err.message + "。你的修改仍保留在編輯框中。";
             saving = false; picker.disabled = false; area.disabled = false; setPreview();
           }
         });
         FX.fill(panel, h("div.toolbar", null, h("label", null, "文件　", picker), h("span.grow"), save),
-          protectedNote, draftOptIn, h("p.small.muted", null, "修正內容會在保存前顯示差異；遇到版本衝突時可保留編輯後重試。"), area,
+          serviceNotice, protectedNote, draftOptIn, h("p.small.muted", null, "修正內容會在保存前顯示差異；遇到版本衝突時可保留編輯後重試。"), area,
           h("div.small.muted", null, "保存前差異預覽"), preview, status);
         setPreview(); focusIssue();
         if (draftCheck) draftCheck.addEventListener("change", setPreview);
