@@ -1641,16 +1641,125 @@ def test_edge_pull_health_states(tmp_path):
     assert sm._edge_pull_health(tmp_path, now)[0] == "ready"            # 游標剛前進也算有聯繫
     (d / "pull_status.json").write_text(json.dumps({"state": "drill_paused", "host": sm.EDGE_PULL_HOST}))
     state, detail = sm._edge_pull_health(tmp_path, now)
-    assert state == "waiting" and "斷網演練" in detail
+    assert state == "uncertain" and "演練" in detail
     (d / "alarm.json").write_text(json.dumps({"reason": "鏈接不上：游標在 seq 5，收到 seq 9"}))
     state, detail = sm._edge_pull_health(tmp_path, now)
     assert state == "error" and "鏈接不上：游標在 seq 5" in detail
 
 
+@pytest.mark.parametrize("condition,expected", [
+    ("active", "drill_paused"), ("overdue", "degraded"), ("resume", "uncertain"),
+    ("wrong_cursor", "uncertain"), ("wrong_run", "uncertain"), ("interrupted", "uncertain"),
+    ("control_error", "uncertain"), ("stale_status", "uncertain"), ("missing_host", "uncertain"), ("alarm", "error")])
+def test_manager_outage_pause_needs_matching_live_drill(tmp_path, condition, expected):
+    from fx.edge.outbox import iso
+    from fx.edge.pull_drill import DIR
+
+    now = 1_800_000_000.0
+    paused = now - (24 * 3600 if condition == "overdue" else 3600)
+    host_dir = _edge_dir(tmp_path)
+    drill = host_dir / DIR
+    run = drill / ("a" * 32)
+    run.mkdir(parents=True)
+    control = {"phase": "pause", "id": run.name, "requested_at": iso(paused - 5),
+               "host": sm.EDGE_PULL_HOST, "shadow_dir": str(tmp_path), "registry": {}}
+    (run / "start.json").write_text(json.dumps(control))
+    if condition == "wrong_run":
+        control["id"] = "b" * 32
+    if condition == "resume":
+        control.update(phase="resume", released_at=iso(now - 1))
+    (drill / "control.json").write_text(json.dumps(control))
+    cursor = {"seq": 42, "h": "b" * 64}
+    (run / "paused.json").write_text(json.dumps({"at": iso(paused), **cursor}))
+    if condition == "interrupted":
+        (run / "interrupted.json").write_text("{}")
+    if condition == "control_error":
+        (drill / "control_error.json").write_text(json.dumps({"id": run.name, "at": iso(paused)}))
+    if condition == "wrong_cursor":
+        cursor["h"] = "c" * 64
+    (host_dir / "cursor.json").write_text(json.dumps(cursor))
+    (host_dir / "pull_status.json").write_text(json.dumps({
+        "host": None if condition == "missing_host" else sm.EDGE_PULL_HOST, "state": "drill_paused", "outage_drill_version": 1,
+        "updated_at": iso(paused - 9 if condition == "stale_status" else paused + 0.002), "cursor_seq": 42}))
+    if condition == "alarm":
+        (host_dir / "alarm.json").write_text(json.dumps({"reason": "鏈告警"}))
+    state, detail = sm._edge_pull_health(tmp_path, now)
+    assert state == expected
+    if condition == "overdue":
+        assert "24 小時" in detail and "恢復" in detail
+
+
+@pytest.mark.parametrize("active,mode,expected", [
+    ("edge-pull-office", "ready", "ready"), ("edge-pull-office", "drill_paused", "running"),
+    ("relay-office", "running", "running"), ("edge-pull-office", "waiting", "degraded"),
+    ("edge-pull-office", "error", "degraded"), ("edge-pull-office", "stopped", "degraded")])
+def test_office_standby_and_drill_aggregation(tmp_path, monkeypatch, active, mode, expected):
+    from fx.operations import manager_snapshot
+
+    ids = ("bridge", "relay-office", "edge-pull-office")
+    specs = {name: (name, [], None) for name in ids}
+    def describe(name, *_):
+        state = "ready" if name == "bridge" else mode if name == active else "stopped"
+        return {"id": name, "name": name, "state": state, "detail": "", "pid": None if state == "stopped" else 123}
+
+    monkeypatch.setattr(sm, "_describe", describe)
+    monkeypatch.setattr(sm, "_loaded", lambda *_: False)
+    result = sm._status_result(ids, specs, tmp_path)
+    assert result["overall"] == expected
+    manager_snapshot._attach_success_receipts(tmp_path, result["services"], {})
+    standby = next(row for row in result["services"] if row["id"] == sm.EXCLUSIVE[active])
+    if mode != "stopped":
+        assert standby["state"] == "stopped" and standby["standby_for"] == active
+        assert "備用" in standby["detail"]
+    else:
+        assert not standby.get("standby_for")
+    if active == "edge-pull-office":
+        manager_snapshot._recalculate_overall(result)
+        assert result["overall"] == expected
+        result["dependencies"] = [{"id": "remote-cancel", "state": "uncertain"}]
+        manager_snapshot._recalculate_overall(result)
+        assert result["overall"] == "degraded"
+    cot = {"poll": {"state": "success"}, "sync": {"state": "success"},
+           "latest_verified_release": {"report_date": "2026-12-08"},
+           "schedule": {"state": "current", "events": [{"scheduled_instant_utc": "2099-01-02T18:00:00Z",
+                                                         "scheduled_release_date": "2099-01-02"}]}}
+    digest = manager_snapshot.present_snapshot({"services": result["services"], "cot_report": cot},
+                                               root=tmp_path)["manager_digest"]
+    if mode != "stopped":
+        assert next(row for row in digest["services"] if row["id"] == standby["id"])["status_label"] == "備用"
+    if mode == "ready":
+        assert digest["level"] == "normal"
+    elif mode == "drill_paused":
+        assert digest["level"] == "waiting"
+
+
+def test_office_conflict_and_unloaded_pull_alarm_are_visible(tmp_path, monkeypatch):
+    from fx.operations import manager_snapshot
+
+    specs = {name: (name, [], None) for name in sm.EXCLUSIVE}
+    monkeypatch.setattr(sm, "_pid", lambda *_: 123)
+    monkeypatch.setattr(sm, "_unmanaged_process", lambda *args, **kwargs: None)
+    monkeypatch.setattr(sm, "_loaded", lambda *_: False)
+    host = _edge_dir(tmp_path)
+    (host / "alarm.json").write_text(json.dumps({"reason": "鏈告警"}))
+    for stopped_pull in (False, True):
+        if stopped_pull:
+            monkeypatch.setattr(sm, "_pid", lambda service, *_: None if service == "edge-pull-office" else 123)
+        result = sm._status_result(specs, specs, tmp_path)
+        rows = {row["id"]: row for row in result["services"]}
+        manager_snapshot._attach_success_receipts(tmp_path, result["services"], {})
+        manager_snapshot._recalculate_overall(result)
+        assert result["overall"] == "degraded"
+        assert rows["edge-pull-office"]["state"] == "error" and "鏈告警" in rows["edge-pull-office"]["detail"]
+        assert not rows["edge-pull-office"].get("standby_for")
+        if not stopped_pull:
+            assert rows["relay-office"]["state"] == "degraded" and "互斥" in rows["relay-office"]["detail"]
+
+
 def test_describe_edge_pull_uses_health_when_process_alive(monkeypatch, tmp_path):
     monkeypatch.setattr(sm, "_pid", lambda *a, **k: 77)
     monkeypatch.setattr(sm, "_unmanaged_process", lambda *a, **k: None)
-    monkeypatch.setattr(sm, "_edge_pull_health", lambda root=None, now=None: ("waiting", "工作站暫時連不上，交易不受影響"))
+    monkeypatch.setattr(sm, "_edge_pull_health", lambda root=None, **kwargs: ("waiting", "工作站暫時連不上，交易不受影響"))
     row = sm._describe("edge-pull-office", {"edge-pull-office": ("Real03 工作站回傳", [], None)}, tmp_path)
     assert row["state"] == "waiting" and row["pid"] == 77 and "交易不受影響" in row["detail"]
 

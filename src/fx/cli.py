@@ -539,7 +539,14 @@ def cmd_bridge(args):
 
 def cmd_selector(args):
     from .selector.stability import render, report
-    rep = report(config.ROOT, include_failed=args.all, k=args.k)
+    if args.k < 1:
+        raise SystemExit("k 必須是正整數")
+    try:
+        rep = report(config.ROOT, include_failed=args.all, k=args.k, symbol=args.symbol)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    if args.symbol and args.symbol not in rep["symbols"]:
+        raise SystemExit("找不到該品種的篩選記錄")
     print(json.dumps(rep, ensure_ascii=False, indent=2) if args.json else render(rep))
 
 
@@ -694,8 +701,11 @@ def main(argv=None):
     x = ssel.add_parser("stability", help="多年穩定度 + 低相關排序，附 walk-forward 檢驗")
     x.add_argument("--all", action="store_true", help="研究模式：含未通過第一輪的策略（僅供檢驗方法）")
     x.add_argument("--k", type=int, default=3, help="選幾個（默認 3）")
+    x.add_argument("--symbol", type=str.upper, help="只比較指定品種，例如 EURUSD")
     x.add_argument("--json", action="store_true", help="輸出 JSON")
     x.set_defaults(func=cmd_selector)
+    from .selector.rotation import add_args as add_rotation
+    add_rotation(ssel.add_parser("rotation", help="按指定參數唯讀試算同品種影子輪換"))
     args = p.parse_args(argv)
     args.func(args)
 

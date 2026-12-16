@@ -374,7 +374,8 @@
       })));
 
     const servicePanel = section("受控服務", services.length ? h("div.operation-grid", null, services.map((row) =>
-      operationCard(row.name || row.label || row.id, row.unmanaged_process ? "unmanaged_process" : (row.state || row.health),
+      operationCard(row.name || row.label || row.id, row.unmanaged_process ? "unmanaged_process" :
+        (row.state === "stopped" && row.standby_for ? "standby_path" : row.state || row.health),
         FX.joinText([row.error_summary || row.detail || row.last_error,
           row.unmanaged_process ? `未受管程序 PID ${row.unmanaged_process.pid || "未知"}` : null], "；"),
           row.last_success_utc ? when(row.last_success_utc, "最近成功 ") : (row.pid ? `PID ${row.pid}` : when(row.updated_at))))) :

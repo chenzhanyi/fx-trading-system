@@ -76,3 +76,16 @@ def test_page_is_wired():
     js = (STATIC_DIR / "js" / "selector.js").read_text(encoding="utf-8")
     assert "目前沒有通過第一輪的策略，可切換到研究用檢視方法" in js
     assert "§" not in js
+
+
+def test_filter_isolated_by_symbol_in_cache(srv):
+    _write(srv.app.strategies_dir.parent, "gold", _series(_rng_months(3, 1, 4)), symbol="XAUUSD")
+    for symbol, expected in (("", ["gold", "stable"]), ("EURUSD", ["stable"]),
+                             ("XAUUSD", ["gold"]), ("eurusd", ["stable"])):
+        status, raw = _get(srv, "/api/selector/stability?symbol=" + symbol)
+        data = json.loads(raw)
+        assert status == 200 and sorted(r["code"] for r in data["ranking"]) == expected
+        assert data["symbol_counts"] == {"EURUSD": 1, "XAUUSD": 1}
+        assert data["symbol"] == (symbol.upper() or None)
+    assert _get(srv, "/api/selector/stability?symbol=USDJPY")[0] == 400
+    assert _get(srv, "/api/selector/stability?symbol=../")[0] == 400

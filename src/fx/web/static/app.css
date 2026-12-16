@@ -1322,3 +1322,18 @@ a.projection-id, .projection-pipeline-head a, .shadow-pipeline-link, .worker-pip
 .projection-work-row{display:grid;gap:4px;padding:7px 0;border-top:1px solid var(--line);font-size:var(--fs-xs);overflow-wrap:anywhere}
 .projection-work-row time{color:var(--muted)}
 @media(max-width:600px){.projection-cards{grid-template-columns:1fr 1fr}.projection-card{padding:9px}.projection-asof{text-align:left}}
+
+/* 策略排序與影子試算 */
+.selector-modes .btn[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); background: var(--panel-2); }
+.selector-body, .selector-body .panel { min-width: 0; overflow-wrap: anywhere; }
+.selector-body .panel + .panel, .selector-body form + div:not(:empty) { margin-top: var(--sp-4); }
+.selector-body .toolbar select { max-width: 100%; }
+.selector-body details > summary { cursor: pointer; color: var(--accent); padding-block: 10px; }
+.selector-body .table-wrap { max-height: 62vh; }
+.selector-body table.grid tbody th { position: static; font-weight: 500; color: var(--text); }
+.selector-body table.grid td { white-space: nowrap; }
+.selector-choices, .selector-fields { display: grid; gap: 12px; margin-block: var(--sp-4); }
+.selector-choices { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+.selector-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
+.selector-fields label { display: grid; gap: 6px; font-size: var(--fs-sm); }
+.selector-fields input { min-width: 0; width: 100%; }

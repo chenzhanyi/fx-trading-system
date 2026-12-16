@@ -692,14 +692,22 @@ class Handler(BaseHTTPRequestHandler):
         if not 1 <= k <= 10:
             raise ApiError(400, "k 必須是 1 到 10 的整數")
         include_failed = str(q.get("all", "")).lower() in ("1", "true", "yes")
-        key = (include_failed, k)
+        symbol = q.get("symbol", "").upper() or None
+        if symbol and not re.fullmatch(r"[A-Z0-9._-]{1,32}", symbol):
+            raise ApiError(400, "品種代號格式錯誤")
+        key = (include_failed, k, symbol)
         cache = self.server.__dict__.setdefault("_stability_cache", {})
         hit = cache.get(key)
         now = time.monotonic()
         if hit and now - hit[0] < 60:
             return hit[1]
         from ..selector.stability import report
-        data = report(self.server.app.strategies_dir, include_failed=include_failed, k=k)
+        try:
+            data = report(self.server.app.strategies_dir, include_failed=include_failed, k=k, symbol=symbol)
+        except ValueError as exc:
+            raise ApiError(422, str(exc)) from exc
+        if symbol and symbol not in data["symbols"]:
+            raise ApiError(400, "找不到該品種的篩選記錄")
         cache[key] = (now, data)
         return data
 
@@ -1095,6 +1103,16 @@ class Handler(BaseHTTPRequestHandler):
             self._check_token()
             from ..shadow.placement_store import view as placement_view
             return 200, placement_view(self.server.app.runs_dir)
+        if method == "GET" and path == "/api/diag/selector-rotation":
+            self._check_token()
+            from ..selector.rotation import query
+            from ..shadow.readonly import LedgerReadError
+            try:
+                return 200, query(Path(self.server.app.data_dir) / "shadow", q)
+            except LedgerReadError as exc:
+                raise ApiError(503, str(exc)) from exc
+            except ValueError as exc:
+                raise ApiError(400, str(exc)) from exc
         if method == "GET" and path == "/api/diag/shadow-overlap":
             self._check_token()
             from .shadow_overlap import overview

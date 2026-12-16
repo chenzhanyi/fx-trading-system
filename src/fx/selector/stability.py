@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+TUNE_START_LIMIT = pd.Timestamp("2015-01-01")
 TUNE_END_LIMIT = pd.Timestamp("2021-01-01")
 MIN_ACTIVE_MONTHS = 12
 MIN_OVERLAP = 12
@@ -21,8 +22,9 @@ SCORE_KEYS = ("positive_month_share", "positive_year_share", "monthly_sharpe",
               "worst_12m_z", "max_drawdown_z")
 DROP_BEST_WEIGHT = 0.5
 SAMPLE_SHRINK = 12          # 樣本折扣：有成交月份 n 的分數乘 n/(n+12)
-WARN_TUNE_ONLY = "只用調參段 2015–2020；不含驗證段與保留段"
-WARN_RESEARCH = "研究模式：含未通過第一輪的策略，僅供檢驗方法，不可據此上線"
+WARN_TUNE_ONLY = ("僅使用 2015–2020 調參段。候選池由事後留存的篩選記錄組成，"
+                  "可能有選樣偏差，前向比較僅供研究。")
+WARN_RESEARCH = "研究模式包含未通過第一輪的策略，僅供比較這批候選的排序表現。"
 
 
 @dataclass
@@ -34,34 +36,49 @@ class Candidate:
     first_round_passed: bool
     stopped_at: str | None
     monthly: pd.Series = field(repr=False)
+    version: int | str | None = None
 
 
 # ---------------------------------------------------------------- 載入
 def _naive(s) -> pd.Timestamp:
     t = pd.Timestamp(s)
+    if pd.isna(t):
+        raise ValueError("日期缺失或無效")
     if t.tzinfo is not None:
         t = t.tz_convert("UTC").tz_localize(None)
     return t
 
 
-def _monthly_from_series(cs: dict) -> pd.Series:
-    """逐日損益 → 月末索引的月度損益和（整個窗口，無損益的月份補 0）。"""
+def _monthly_from_series(cs: dict, tune_range=None) -> pd.Series:
+    """只匯總宣告區間完整覆蓋、有日記錄的月曆月。實際記錄的零損益也保留。"""
     start, end = _naive(cs["start"]), _naive(cs["end_exclusive"])
-    if end > TUNE_END_LIMIT:
-        raise ValueError(f"series end_exclusive {end.date()} 超過 2021-01-01：驗證/保留段不得進入")
+    if not TUNE_START_LIMIT <= start < end <= TUNE_END_LIMIT:
+        raise ValueError("序列起迄須在調參段 [2015-01-01, 2021-01-01) 內")
+    if tune_range is not None:
+        if (not isinstance(tune_range, (list, tuple)) or len(tune_range) != 2
+                or not _naive(tune_range[0]) <= start < end <= _naive(tune_range[1])):
+            raise ValueError("序列起迄超出記錄聲明的調參段 ranges.tune")
     daily = cs.get("daily")
     if not isinstance(daily, dict) or not daily:
         raise KeyError("daily 缺失或為空")
-    days = pd.to_datetime(pd.Series(list(daily.keys())), utc=True).dt.tz_localize(None).dt.normalize()
-    if (days >= TUNE_END_LIMIT).any():
-        raise ValueError("series 含 2021-01-01 及之後的日期：驗證/保留段不得進入")
-    vals = pd.Series([float(v) for v in daily.values()], index=pd.DatetimeIndex(days))
+    days = pd.to_datetime(list(daily), format="ISO8601", utc=True).tz_localize(None)
+    if days.hasnans or days.min() < start or days.max() >= end:
+        raise ValueError("日資料日期缺失或超出序列聲明的 [start, end_exclusive)")
+    days = days.normalize()
+    if days.has_duplicates:
+        raise ValueError("日資料含重複的 UTC 日期")
+    vals = pd.Series(list(daily.values()), index=days, dtype=float)
     if not np.isfinite(vals.to_numpy()).all():
-        raise ValueError("series 含非有限數值")
-    periods = pd.period_range(start.to_period("M"), (end - pd.Timedelta(days=1)).to_period("M"), freq="M")
-    s = vals.groupby(vals.index.to_period("M")).sum().reindex(periods, fill_value=0.0)
-    s.index = pd.DatetimeIndex([p.end_time.normalize() for p in periods])
-    return s.astype(float)
+        raise ValueError("日資料含非有限數值")
+    with np.errstate(over="ignore", invalid="ignore"):
+        sums = vals.groupby(days.to_period("M")).sum()
+    if not np.isfinite(sums.to_numpy()).all():
+        raise ValueError("月度損益合計含非有限數值")
+    periods = pd.period_range(start.to_period("M"), end.to_period("M") - 1, freq="M")
+    # 缺整月的欄位保留為 NaN，讓排名和前向檢驗均能區分資料缺失與真的零損益。
+    monthly = sums.reindex(periods[periods.start_time >= start])
+    monthly.index = monthly.index.to_timestamp(how="end").normalize()
+    return monthly
 
 
 def _scan_dir(root: Path) -> Path:
@@ -69,12 +86,11 @@ def _scan_dir(root: Path) -> Path:
     return root / "strategies" if (root / "strategies").is_dir() else root
 
 
-def load_candidates(root: Path, include_failed: bool = False):
-    """回傳 (candidates, skipped)。root 可為倉庫根或 strategies 目錄。
-    遇到含 2021+ 資料的序列直接 raise ValueError。skipped = [{code, reason}]。"""
+def _load_pool(root: Path, include_failed: bool, symbol: str | None):
     base = _scan_dir(root)
     cands: list[Candidate] = []
     skipped: list[dict] = []
+    counts: dict[str, int] = {}
     for f in sorted(base.glob("*/篩選記錄.json")):
         code = f.parent.name
         try:
@@ -85,30 +101,63 @@ def load_candidates(root: Path, include_failed: bool = False):
         if not isinstance(d, dict):
             skipped.append({"code": code, "reason": "記錄格式不是物件"})
             continue
-        passed = bool(d.get("first_round_passed"))
+        raw_symbol = d.get("symbol")
+        record_symbol = raw_symbol.strip().upper() if isinstance(raw_symbol, str) else ""
+        if record_symbol:
+            counts.setdefault(record_symbol, 0)
+        selected = symbol is None or symbol == record_symbol
+        passed = d.get("first_round_passed")
+        reason = None
+        if not isinstance(passed, bool):
+            reason = "first_round_passed 必須是布林值"
+        elif d.get("code") != code:
+            reason = "記錄的策略代號與資料夾名稱不符"
+        elif not record_symbol:
+            reason = "缺少品種"
+        if reason:
+            if selected:
+                skipped.append({"code": code, "reason": reason})
+            continue
         if not passed and not include_failed:
             continue
         cs = d.get("correlation_series")
-        if not isinstance(cs, dict):
-            skipped.append({"code": code, "reason": "沒有 correlation_series"})
-            continue
         try:
-            monthly = _monthly_from_series(cs)
+            if not isinstance(cs, dict):
+                raise KeyError("沒有 correlation_series")
+            ranges = d.get("ranges")
+            if "ranges" in d and (not isinstance(ranges, dict) or ranges.get("tune") is None):
+                raise ValueError("記錄缺少已聲明的調參段 ranges.tune")
+            monthly = _monthly_from_series(cs, ranges["tune"] if ranges else None)
         except ValueError as e:
-            raise ValueError(f"{code}: {e}") from e
-        except Exception as e:  # noqa: BLE001
-            skipped.append({"code": code, "reason": f"序列無效：{e}"})
+            if selected:
+                raise ValueError(f"{code}: {e}") from e
             continue
-        fam = d.get("family_id") or (d.get("lineage") or {}).get("family_id")
-        cands.append(Candidate(code=d.get("code") or code, name=d.get("name") or "",
-                               symbol=d.get("symbol") or "", family_id=fam,
+        except (KeyError, TypeError, OverflowError) as e:
+            if selected:
+                skipped.append({"code": code, "reason": f"序列無效：{e}"})
+            continue
+        counts[record_symbol] += 1
+        if not selected:
+            continue
+        lineage = d.get("lineage")
+        fam = d.get("family_id") or (lineage.get("family_id") if isinstance(lineage, dict) else None)
+        cands.append(Candidate(code=code, name=d.get("name") or "",
+                               symbol=record_symbol, family_id=fam, version=d.get("version"),
                                first_round_passed=passed, stopped_at=d.get("stopped_at"),
                                monthly=monthly))
+    return cands, skipped, dict(sorted(counts.items()))
+
+
+def load_candidates(root: Path, include_failed: bool = False):
+    """回傳 (candidates, skipped)。root 可為倉庫根或 strategies 目錄。"""
+    cands, skipped, _ = _load_pool(root, include_failed, symbol=None)
     return cands, skipped
 
 
 # ---------------------------------------------------------------- 指標
 def _cut(monthly: pd.Series, before) -> pd.Series:
+    if monthly.index.tz is not None:
+        monthly = monthly.tz_convert(None)
     if before is None:
         return monthly
     return monthly[monthly.index < _naive(before)]
@@ -119,13 +168,24 @@ def _max_drawdown(m: pd.Series) -> float:
     return float((cum - np.maximum.accumulate(cum)).min())
 
 
+def _missing_months(m: pd.Series) -> int:
+    if m.empty:
+        return 0
+    first, last = m.index[0].to_period("M"), m.index[-1].to_period("M")
+    return last.ordinal - first.ordinal + 1 - int(m.count())
+
+
 def metrics(monthly: pd.Series, *, before=None, min_active: int = MIN_ACTIVE_MONTHS) -> dict:
     """無量綱月度指標，只用索引 < before 的月份。"""
     m = _cut(monthly, before)
-    nz = m != 0
+    nz = m.notna() & m.ne(0)
     active = int(nz.sum())
-    out: dict = {"months": int(len(m)), "active_months": active,
-                 "insufficient": active < min_active}
+    missing = _missing_months(m)
+    out: dict = {"months": int(len(m)), "active_months": active, "missing_months": missing,
+                 "insufficient": bool(missing) or active < min_active}
+    if missing:
+        out.update(dict.fromkeys(SCORE_KEYS), drop_best_year_positive=None)
+        return out
     out["positive_month_share"] = float((m > 0).sum() / active) if active else None
     yearly = m.groupby(m.index.year).sum()
     year_active = (m != 0).groupby(m.index.year).any()
@@ -175,22 +235,11 @@ def stability_score(mlist: list[dict]) -> list:
 
 # ---------------------------------------------------------------- 相關
 def correlation_matrix(cands: list[Candidate], before=None) -> pd.DataFrame:
-    cols = {c.code: _cut(c.monthly, before) for c in cands}
-    df = pd.DataFrame(cols)
-    n = len(cands)
-    mat = np.full((n, n), np.nan)
-    codes = [c.code for c in cands]
-    for i in range(n):
-        for j in range(n):
-            a, b = df.iloc[:, i].dropna(), df.iloc[:, j].dropna()
-            idx = a.index.intersection(b.index)
-            a, b = a[idx], b[idx]
-            if int(((a != 0) & (b != 0)).sum()) < MIN_OVERLAP or len(idx) < 2:
-                continue
-            if a.std(ddof=1) == 0 or b.std(ddof=1) == 0:
-                continue
-            mat[i, j] = float(np.corrcoef(a.to_numpy(), b.to_numpy())[0, 1])
-    return pd.DataFrame(mat, index=codes, columns=codes)
+    df = pd.DataFrame({c.code: _cut(c.monthly, before) for c in cands})
+    # Pearson 用兩者皆有記錄的所有月份。僅重疊門檻另外計算兩者同時非零的月數。
+    active = (df.notna() & df.ne(0)).to_numpy(dtype=np.int64)
+    overlap = active.T @ active
+    return df.corr(method="pearson").clip(-1, 1).where(overlap >= MIN_OVERLAP)
 
 
 # ---------------------------------------------------------------- 排序
@@ -200,12 +249,11 @@ def rank(cands: list[Candidate], before=None, k: int | None = None) -> list[dict
     elig = [i for i in range(len(cands)) if sc[i] is not None]
     by_stab = sorted(elig, key=lambda i: (-sc[i], cands[i].code))
     stab_pos = {i: n + 1 for n, i in enumerate(by_stab)}
-    corr = correlation_matrix([cands[i] for i in elig], before=before) if elig else None
-    code_of = {i: cands[i].code for i in elig}
-
-    def cval(i, j):
-        v = corr.loc[code_of[i], code_of[j]]
-        return 0.0 if pd.isna(v) else float(v)
+    corr = correlation_matrix([cands[i] for i in elig], before=before).fillna(0.0).to_numpy()
+    pos = {i: j for j, i in enumerate(elig)}
+    # 每取一個成員，更新其餘候選與已取成員的最大相關；同值保留先取的成員。
+    max_corr: dict[int, float] = {}
+    corr_with: dict[int, int] = {}
 
     picked: list[int] = []
     rows: list[dict] = []
@@ -214,13 +262,10 @@ def rank(cands: list[Candidate], before=None, k: int | None = None) -> list[dict
     while remaining and len(picked) < limit:
         best, best_adj, best_mc, best_with = None, -np.inf, None, None
         for i in remaining:
-            if picked:
-                mc, w = max(((cval(i, p), p) for p in picked), key=lambda t: t[0])
-            else:
-                mc, w = None, None
+            mc = max_corr.get(i)
             adj = sc[i] * (1 - max(0.0, mc)) if mc is not None else sc[i]
             if adj > best_adj + 1e-12:
-                best, best_adj, best_mc, best_with = i, adj, mc, w
+                best, best_adj, best_mc, best_with = i, adj, mc, corr_with.get(i)
         i = best
         remaining.remove(i)
         if best_mc is not None and best_mc > 0.3 and best_adj < sc[i] - 1e-9:
@@ -229,18 +274,26 @@ def rank(cands: list[Candidate], before=None, k: int | None = None) -> list[dict
             reason = f"穩定度第 {stab_pos[i]}"
         picked.append(i)
         rows.append({"rank": len(picked), "code": cands[i].code, "name": cands[i].name,
-                     "symbol": cands[i].symbol, "score": sc[i], "adjusted_score": best_adj,
+                     "symbol": cands[i].symbol, "version": cands[i].version,
+                     "score": sc[i], "adjusted_score": best_adj,
                      "max_corr_with_picked": best_mc,
                      "most_correlated_with": cands[best_with].code if best_with is not None else None,
                      "metrics": ml[i], "reason": reason})
+        for j in remaining:
+            value = float(corr[pos[j], pos[i]])
+            if j not in max_corr or value > max_corr[j]:
+                max_corr[j], corr_with[j] = value, i
     if k is None:
         for i in range(len(cands)):
             if sc[i] is None:
+                missing = ml[i]["missing_months"]
+                reason = (f"缺少 {missing} 個月的日記錄，無法評分" if missing else
+                          f"有效月份 {ml[i]['active_months']} < {MIN_ACTIVE_MONTHS}，樣本不足")
                 rows.append({"rank": None, "code": cands[i].code, "name": cands[i].name,
-                             "symbol": cands[i].symbol, "score": None, "adjusted_score": None,
+                             "symbol": cands[i].symbol, "version": cands[i].version,
+                             "score": None, "adjusted_score": None,
                              "max_corr_with_picked": None, "most_correlated_with": None,
-                             "metrics": ml[i],
-                             "reason": f"有效月份 {ml[i]['active_months']} < {MIN_ACTIVE_MONTHS}，樣本不足"})
+                             "metrics": ml[i], "reason": reason})
     return rows
 
 
@@ -254,49 +307,76 @@ def _port_stats(mat: np.ndarray) -> tuple[float, float]:
 def walk_forward(cands: list[Candidate], *, years=(2017, 2018, 2019, 2020), k: int = 3,
                  random_draws: int = 1000, seed: int = 0) -> dict:
     years = list(years)
-    by_code = {c.code: c for c in cands}
-    per_year: dict = {}
-    elig_by_year: dict = {}
-    norm: dict = {}
-    for y in years:
-        before = pd.Timestamp(year=y, month=1, day=1)
-        ml = [metrics(c.monthly, before=before) for c in cands]
-        elig, sds = [], {}
-        for c, m in zip(cands, ml):
-            ins = _cut(c.monthly, before)
-            sd = float(ins.std(ddof=1)) if len(ins) > 1 else 0.0
-            if not m["insufficient"] and np.isfinite(sd) and sd > 0:
-                elig.append(c)
-                sds[c.code] = sd
-        if len(elig) < k + 1:
-            return {"ok": False, "reason": f"{y} 年初可用候選 {len(elig)} 個，少於 k+1={k + 1}"}
-        test = {c.code: c.monthly[(c.monthly.index >= pd.Timestamp(year=y, month=1, day=1)) &
-                                  (c.monthly.index < pd.Timestamp(year=y + 1, month=1, day=1))]
-                for c in elig}
-        if any(len(v) == 0 for v in test.values()):
-            return {"ok": False, "reason": f"{y} 年沒有測試數據"}
-        norm[y] = pd.DataFrame({code: v / sds[code] for code, v in test.items()})
-        elig_by_year[y] = elig
+    if (not years or any(not isinstance(y, (int, np.integer))
+                         or not TUNE_START_LIMIT.year <= y < TUNE_END_LIMIT.year for y in years)
+            or years != sorted(set(years))):
+        return {"ok": False, "reason": "測試年度須在 2015–2020 之間，且依時間遞增"}
+    for value, label in ((k, "k"), (random_draws, "隨機抽樣次數")):
+        if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < 1:
+            return {"ok": False, "reason": f"{label} 必須是正整數"}
 
-    fixed_codes = [r["code"] for r in rank(elig_by_year[years[0]],
-                                           before=pd.Timestamp(year=years[0], month=1, day=1), k=k)]
+    monthlies = {}
+    for c in cands:
+        if c.code in monthlies:
+            return {"ok": False, "reason": f"策略代號 {c.code} 重複"}
+        if not isinstance(c.monthly.index, pd.DatetimeIndex):
+            return {"ok": False, "reason": f"{c.code} 的月資料缺少日期索引"}
+        monthly = _cut(c.monthly, None)
+        dates = monthly.index
+        if (dates.hasnans or dates.has_duplicates or not dates.is_monotonic_increasing
+                or not dates.is_month_end.all() or not dates.equals(dates.normalize())):
+            return {"ok": False, "reason": f"{c.code} 的月資料須按 UTC 月末排序，每月一筆"}
+        if (dates < TUNE_START_LIMIT).any() or (dates >= TUNE_END_LIMIT).any():
+            return {"ok": False, "reason": f"{c.code} 的月資料超出 2015–2020 調參段"}
+        monthlies[c.code] = monthly
+
+    fixed_codes = []
     rng = np.random.default_rng(seed)
     methods = {m: {} for m in ("top_k", "fixed", "equal_all", "random_k")}
     for y in years:
-        df = norm[y]
         before = pd.Timestamp(year=y, month=1, day=1)
-        top = [r["code"] for r in rank(elig_by_year[y], before=before, k=k)]
+        elig, sds = [], {}
+        for c in cands:
+            ins = _cut(monthlies[c.code], before)
+            if _missing_months(ins) or not np.isfinite(ins.to_numpy()).all():
+                return {"ok": False, "reason": f"{y} 年初 {c.code} 的歷史月資料有缺月或非有限數值"}
+            sd = float(ins.std(ddof=1)) if len(ins) > 1 else 0.0
+            if not np.isfinite(sd):
+                return {"ok": False, "reason": f"{y} 年初 {c.code} 的歷史月標準差非有限值"}
+            if (ins != 0).sum() >= MIN_ACTIVE_MONTHS and sd > 0:
+                elig.append(c)
+                sds[c.code] = sd
+        missing = [code for code in fixed_codes if code not in sds]
+        if missing:
+            return {"ok": False, "reason": f"{y} 年固定前 {k} 名缺少可比較成員 {', '.join(missing)}"}
+        if len(elig) < k + 1:
+            return {"ok": False, "reason": f"{y} 年初可用候選 {len(elig)} 個，少於 k+1={k + 1}"}
+        top = [r["code"] for r in rank(elig, before=before, k=k)]
+        if len(top) != k:
+            return {"ok": False, "reason": f"{y} 年初無法選足 {k} 個成員"}
+        if not fixed_codes:
+            fixed_codes = list(top)
+
+        # 先在年初定下成員與風險尺度。任一當年可用者缺月，就無法共同驗收四種方法。
+        calendar = pd.date_range(before, periods=12, freq="ME")
+        test = {}
+        for code, sd in sds.items():
+            monthly = monthlies[code]
+            values = monthly[monthly.index.year == y]
+            if not values.index.equals(calendar) or not np.isfinite(values.to_numpy()).all():
+                return {"ok": False, "reason": f"{y} 年 {code} 需要完整 12 個月曆月，且各月損益須為有限數值"}
+            test[code] = values / sd
+        df = pd.DataFrame(test, index=calendar)
+        arr = df.to_numpy()
+        if not np.isfinite(arr).all():
+            return {"ok": False, "reason": f"{y} 年風險標準化月損益含非有限數值"}
+
         mr, ps = _port_stats(df[top].to_numpy())
         methods["top_k"][y] = {"codes": top, "mean_return": mr, "positive_month_share": ps}
-        fx = [c for c in fixed_codes if c in df.columns]
-        if fx:
-            mr, ps = _port_stats(df[fx].to_numpy())
-            methods["fixed"][y] = {"codes": fx, "mean_return": mr, "positive_month_share": ps}
-        else:
-            methods["fixed"][y] = {"codes": [], "mean_return": None, "positive_month_share": None}
-        mr, ps = _port_stats(df.to_numpy())
+        mr, ps = _port_stats(df[fixed_codes].to_numpy())
+        methods["fixed"][y] = {"codes": list(fixed_codes), "mean_return": mr, "positive_month_share": ps}
+        mr, ps = _port_stats(arr)
         methods["equal_all"][y] = {"n": df.shape[1], "mean_return": mr, "positive_month_share": ps}
-        arr = df.to_numpy()
         mrs, pss = [], []
         for _ in range(random_draws):
             pick = rng.choice(arr.shape[1], size=k, replace=False)
@@ -308,24 +388,30 @@ def walk_forward(cands: list[Candidate], *, years=(2017, 2018, 2019, 2020), k: i
             "mean_return": float(mrs.mean()), "median_return": float(np.median(mrs)),
             "p5_return": float(np.percentile(mrs, 5)), "p95_return": float(np.percentile(mrs, 95)),
             "positive_month_share": float(np.mean(pss))}
+        if any(not math.isfinite(v) for rows in methods.values()
+               for key, v in rows[y].items() if key != "codes"):
+            return {"ok": False, "reason": f"{y} 年組合統計含非有限數值"}
 
     def avg(m, key):
-        v = [methods[m][y][key] for y in years if methods[m][y].get(key) is not None]
-        return float(np.mean(v)) if v else None
+        return float(np.mean([methods[m][y][key] for y in years]))
 
     summary = {m: {"mean_return": avg(m, "mean_return"),
                    "positive_month_share": avg(m, "positive_month_share")} for m in methods}
-    beat_eq = sum(methods["top_k"][y]["mean_return"] > methods["equal_all"][y]["mean_return"] for y in years)
-    beat_rd = sum(methods["top_k"][y]["mean_return"] > methods["random_k"][y]["median_return"] for y in years)
+    summary["random_k"]["median_return"] = avg("random_k", "median_return")
+    if any(not math.isfinite(v) for row in summary.values() for v in row.values()):
+        return {"ok": False, "reason": "跨年平均含非有限數值"}
+
+    def wins(method, key="mean_return"):
+        return sum(methods["top_k"][y]["mean_return"] > methods[method][y][key] for y in years)
+
+    beat_fixed, beat_eq, beat_rd = wins("fixed"), wins("equal_all"), wins("random_k", "median_return")
     n = len(years)
+    summary["top_k_beats_fixed_years"] = int(beat_fixed)
     summary["top_k_beats_equal_all_years"] = int(beat_eq)
     summary["top_k_beats_random_median_years"] = int(beat_rd)
-    if beat_eq * 2 > n and beat_rd * 2 > n:
-        verdict = f"穩定度排序在 {n} 個測試年中 {beat_eq} 年勝過全體等權、{beat_rd} 年勝過隨機中位數：有一定前向價值"
-    elif beat_eq * 2 <= n and beat_rd * 2 <= n:
-        verdict = f"穩定度排序僅 {beat_eq}/{n} 年勝過全體等權、{beat_rd}/{n} 年勝過隨機中位數：看不出前向價值"
-    else:
-        verdict = f"結果不一致：勝全體等權 {beat_eq}/{n} 年、勝隨機中位數 {beat_rd}/{n} 年，證據不足"
+    verdict = (f"按風險標準化月均損益，逐年重選勝固定前 {k} 名 {beat_fixed}/{n} 年、"
+               f"勝全體等權 {beat_eq}/{n} 年、勝隨機中位數 {beat_rd}/{n} 年。"
+               "固定組與重選組首年持有相同成員，平手計零勝。")
     return {"ok": True, "years": years, "k": k, "random_draws": random_draws, "seed": seed,
             "fixed_codes": fixed_codes, "methods": {m: {str(y): v for y, v in d.items()}
                                                      for m, d in methods.items()},
@@ -347,18 +433,19 @@ def _clean(o):
     return o
 
 
-def report(root, include_failed: bool = False, k: int = 3) -> dict:
-    cands, skipped = load_candidates(root, include_failed=include_failed)
+def report(root, include_failed: bool = False, k: int = 3, *, symbol: str | None = None) -> dict:
+    """symbol 缺省時跨品種比較。symbol_counts 是套用候選池條件後、選品種前的筆數。"""
+    symbol = symbol.strip().upper() if symbol is not None else None
+    cands, skipped, counts = _load_pool(root, include_failed, symbol)
     warnings = [WARN_TUNE_ONLY]
     if include_failed:
         warnings.append(WARN_RESEARCH)
     rows = rank(cands) if cands else []
     cm = correlation_matrix(cands) if cands else pd.DataFrame()
     wf = walk_forward(cands, k=k) if cands else {"ok": False, "reason": "沒有候選"}
-    if include_failed and wf.get("verdict"):
-        wf["verdict"] += "（這批候選含未通過篩選的策略，比較基準本身偏弱，只說明排序方法可用，不代表可上線）"
     out = {"generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
            "pool": "all_screened_research" if include_failed else "first_round_passed",
+           "symbol": symbol, "symbols": list(counts), "symbol_counts": counts,
            "warnings": warnings, "candidates": len(cands), "skipped": skipped,
            "ranking": rows,
            "correlation": {"codes": list(cm.index),
@@ -372,14 +459,19 @@ def render(rep: dict) -> str:
     L = []
     for w in rep["warnings"]:
         L.append(f"警告：{w}")
-    L.append(f"候選 {rep['candidates']} 個；略過 {len(rep['skipped'])} 個")
+    L.append(f"品種 {rep.get('symbol') or '全部品種合併'}，候選 {rep['candidates']} 個，略過 {len(rep['skipped'])} 個")
+    if rep.get("symbol_counts"):
+        counts = "、".join(f"{s} {n} 個" for s, n in rep["symbol_counts"].items())
+        L.append(f"目前候選池各品種筆數為 {counts}")
     L.append("")
-    L.append(f"{'名次':>4}  {'策略':<30} {'品種':<7} {'穩定度':>7} {'調整後':>7} {'最大相關':>8} {'有效月':>6}  說明")
+    L.append(f"{'名次':>4}  {'策略':<30} {'記錄版本':>5} {'品種':<7} {'穩定度':>7} "
+             f"{'調整後':>7} {'最大相關':>8} {'有效月':>6}  說明")
 
     def f(v, d=3):
         return "-" if v is None else f"{v:.{d}f}"
     for r in rep["ranking"]:
-        L.append(f"{(r['rank'] or '-')!s:>4}  {r['code']:<30} {r['symbol']:<7} {f(r['score']):>7} "
+        version = r.get("version") if r.get("version") is not None else "-"
+        L.append(f"{(r['rank'] or '-')!s:>4}  {r['code']:<30} {version!s:>5} {r['symbol']:<7} {f(r['score']):>7} "
                  f"{f(r['adjusted_score']):>7} {f(r['max_corr_with_picked'], 2):>8} "
                  f"{r['metrics']['active_months']:>6}  {r['reason']}")
     wf = rep["walk_forward"]
@@ -387,10 +479,20 @@ def render(rep: dict) -> str:
     if not wf.get("ok"):
         L.append(f"前向檢驗：未執行（{wf.get('reason')}）")
     else:
-        L.append(f"前向檢驗（k={wf['k']}，測試年 {wf['years']}；風險標準化月均報酬 / 組合正月份占比）")
-        names = {"top_k": "逐年重選前k", "fixed": "固定前k", "equal_all": "全體等權", "random_k": "隨機k均值"}
+        L.append(f"前向檢驗（k={wf['k']}，損益以各策略年初的歷史月標準差為單位）")
+        L.append("年度    逐年重選    固定前 k    全體等權    隨機平均    隨機中位數")
+        for year in wf["years"]:
+            y = str(year)
+            values = [wf["methods"][m][y]["mean_return"] for m in ("top_k", "fixed", "equal_all", "random_k")]
+            values.append(wf["methods"]["random_k"][y]["median_return"])
+            L.append(f"{year}  " + "  ".join(f"{f(v):>10}" for v in values))
+        L.append("跨年平均")
+        names = {"top_k": "逐年重選前 k", "fixed": "固定前 k", "equal_all": "全體等權", "random_k": "隨機 k 平均"}
         for m, label in names.items():
             s = wf["summary"][m]
             L.append(f"  {label:<10} 月均 {f(s['mean_return'])}  正月份 {f(s['positive_month_share'], 2)}")
+        median = wf["summary"]["random_k"].get("median_return")
+        if median is not None:
+            L.append(f"  隨機 k 的年度中位數平均 {f(median)}")
         L.append(f"結論：{wf['verdict']}")
     return "\n".join(L)

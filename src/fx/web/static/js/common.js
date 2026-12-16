@@ -23,7 +23,7 @@
     ok: "正常", healthy: "健康", normal: "正常", active: "執行中", running: "執行中",
     ready: "就緒", monitoring: "正常監控", degraded: "部分功能異常", allow: "允許", open: "開放", fresh: "資料新鮮",
     current: "目前有效", pass: "通過", passed: "通過", checked: "已檢查", recovered: "已恢復",
-    stopped: "已停止", clean: "已正常停機", not_started: "未啟動", disabled: "未啟用", missing: "尚無資料",
+    stopped: "已停止", standby_path: "備用", drill_paused: "斷網演練中", clean: "已正常停機", not_started: "未啟動", disabled: "未啟用", missing: "尚無資料",
     closed: "已關閉", idle: "閒置", standby: "待命", not_applicable: "不適用",
     empty: "沒有資料", source_empty: "來源無資料", cancelled: "已取消", released: "已釋放",
     completed: "已完成", complete: "已完成", done: "已完成", success: "成功", succeeded: "成功",
@@ -55,7 +55,7 @@
   };
   const toneStates = {
     ok: "ok healthy normal active running ready monitoring allow open fresh current pass passed recovered primary reachable online",
-    idle: "stopped clean not_started disabled missing closed idle standby not_applicable not_reached empty source_empty cancelled released completed complete done success succeeded checked consumed armed not_overdue not_due frozen unfrozen builtin unconfigured",
+    idle: "stopped standby_path drill_paused clean not_started disabled missing closed idle standby not_applicable not_reached empty source_empty cancelled released completed complete done success succeeded checked consumed armed not_overdue not_due frozen unfrozen builtin unconfigured",
     warn: "starting busy paused pending queued partial waiting action_required cancelling stopping halted daily_locked reduce_only waiting_for_admission owned_elsewhere awaiting_human awaiting_ruling in_progress interrupted tracking second_round_tracking gap backup deferred pending_cohort degraded",
     fault: "stale expired overdue fault fail failed error unmanaged unmanaged_process unavailable blocked block mismatch offline",
   };

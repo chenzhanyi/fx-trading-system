@@ -238,7 +238,7 @@ def test_a4_relay_not_ready_while_bars_keep_being_rejected():
     from fx.operations.manager_snapshot import _enrich_relay
     now = time.time()
     seen = datetime.fromtimestamp(now - 2, timezone.utc).isoformat()
-    base = {"last_seen": seen, "connected": True, "server": "FXCM-USDReal03"}
+    base = {"last_heartbeat": seen, "connected": True, "server": "FXCM-USDReal03"}
     row = {"pid": 1, "state": "running"}
     _enrich_relay(row, {**base, "bars_reject_streak": 3, "last_bars_reject": {"reason": "未來根"}},
                   "windows-office", "FXCM-USDReal03", now, 30)
@@ -440,7 +440,7 @@ def test_menu_relay_stale_during_closed_market_is_waiting(monkeypatch):
     from datetime import datetime, timezone
     from fx.operations import manager_snapshot as ms
     now = time.time()
-    src = {"last_seen": datetime.fromtimestamp(now - 3600, timezone.utc).isoformat(), "connected": True}
+    src = {"last_heartbeat": datetime.fromtimestamp(now - 3600, timezone.utc).isoformat(), "connected": True}
     monkeypatch.setattr(ms, "_all_markets_closed", lambda _n: True)
     row = {"pid": 1, "state": "running"}
     ms._enrich_relay(row, src, "windows-mt4", "FXCM-USDDemo02", now, 30)

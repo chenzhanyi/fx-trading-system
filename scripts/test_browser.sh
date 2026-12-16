@@ -30,7 +30,7 @@ trap 'rm -f -- "$report"' EXIT
     tests/test_m5_ui_geometry.py::test_optional_playwright_matrix_and_keyboard \
     tests/test_genflow_service_ui.py tests/test_screen_lifecycle_ui.py tests/test_screen_diagnose_ui.py \
     tests/test_shadow_placement.py::test_real_shadow_page_shows_load_and_rank_in_two_sizes_without_writes \
-    tests/test_shadow_browser.py tests/test_auto_real_preview_ui.py
+    tests/test_shadow_browser.py tests/test_auto_real_preview_ui.py tests/test_selector_ui.py
 "$py" - "$report" <<'PY'
 import sys
 import xml.etree.ElementTree as ET

@@ -1,5 +1,6 @@
 import json
 
+from fx.bridge.livestore import source_id
 from fx.operations import manager_snapshot
 
 
@@ -17,9 +18,11 @@ def _bridge_state(root, *, source=None):
 def test_authenticated_fresh_connected_heartbeat_marks_relay_ready(tmp_path, monkeypatch):
     now = manager_snapshot.datetime.now(manager_snapshot.timezone.utc).timestamp()
     seen = manager_snapshot.datetime.fromtimestamp(now - 10, manager_snapshot.timezone.utc).isoformat()
-    state = _bridge_state(tmp_path, source={"fxcm-usddemo02": {
-        "last_seen": seen, "connected": True, "server": "FXCM-USDDemo02"}})
-    monkeypatch.setattr(manager_snapshot, "system_settings", lambda: {"bridge": {"state_file": str(state)}})
+    sid = source_id("FXCM-USDDemo02", "home-terminal")
+    state = _bridge_state(tmp_path, source={sid: {
+        "last_heartbeat": seen, "connected": True, "server": "FXCM-USDDemo02", "instance": "home-terminal"}})
+    monkeypatch.setattr(manager_snapshot, "system_settings", lambda: {
+        "bridge": {"state_file": str(state), "source_workstations": {sid: "windows-mt4"}}})
     rows = [{"id": "relay-demo", "state": "running", "pid": 123,
              "detail": "轉接監控運行中；遠端尚未確認"}]
 
@@ -29,18 +32,23 @@ def test_authenticated_fresh_connected_heartbeat_marks_relay_ready(tmp_path, mon
     assert "FXCM-USDDemo02 已連線" in rows[0]["detail"]
     assert rows[0]["heartbeat_state"] == "fresh_connected"
     assert rows[0]["last_success_utc"] == seen
-    assert "fxcm-usddemo02" in receipts["sources"]
+    assert sid in receipts["sources"]
 
 
 def test_stale_offline_and_stopped_relays_are_not_reported_ready(tmp_path, monkeypatch):
     now = manager_snapshot.datetime.now(manager_snapshot.timezone.utc).timestamp()
     stale = manager_snapshot.datetime.fromtimestamp(now - 300, manager_snapshot.timezone.utc).isoformat()
     fresh = manager_snapshot.datetime.fromtimestamp(now - 5, manager_snapshot.timezone.utc).isoformat()
+    demo = source_id("FXCM-USDDemo02", "home-terminal")
+    office = source_id("FXCM-USDReal03", "office-terminal")
     state = _bridge_state(tmp_path, source={
-        "fxcm-usddemo02": {"last_seen": stale, "connected": True},
-        "fxcm-usdreal03": {"last_seen": fresh, "connected": False},
+        demo: {"last_heartbeat": stale, "last_seen": fresh, "connected": True,
+               "instance": "home-terminal", "server": "FXCM-USDDemo02"},
+        office: {"last_heartbeat": fresh, "connected": False,
+                 "instance": "office-terminal", "server": "FXCM-USDReal03"},
     })
-    monkeypatch.setattr(manager_snapshot, "system_settings", lambda: {"bridge": {"state_file": str(state)}})
+    monkeypatch.setattr(manager_snapshot, "system_settings", lambda: {
+        "bridge": {"state_file": str(state), "source_workstations": {demo: "windows-mt4", office: "windows-office"}}})
     monkeypatch.setattr(manager_snapshot, "_all_markets_closed", lambda _now: False)   # 開市中：逾時才算 stale
     rows = [
         {"id": "relay-demo", "state": "running", "pid": 123},
@@ -59,7 +67,31 @@ def test_stale_offline_and_stopped_relays_are_not_reported_ready(tmp_path, monke
     assert rows[0]["state"] == "stale"
     assert rows[1]["state"] == "degraded" and "connected=false" in rows[1]["error_summary"]
     assert rows[2]["state"] == "stopped"
-    assert rows[3]["state"] == "offline"
+    assert rows[3]["state"] == "unknown"
+
+
+def test_shared_broker_heartbeat_never_confirms_home_relay(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    fresh = now.isoformat()
+    office = source_id("FXCM-USDDemo02", "office-terminal")
+    status = _bridge_state(tmp_path, source={
+        "fxcm-usddemo02": {"server": "FXCM-USDDemo02", "last_heartbeat": fresh, "last_seen": fresh, "connected": True},
+        office: {"server": "FXCM-USDDemo02", "instance": "office-terminal", "last_heartbeat": fresh, "connected": True},
+    })
+    monkeypatch.setattr(manager_snapshot, "system_settings", lambda: {"bridge": {
+        "state_file": str(status), "source_workstations": {"fxcm-usddemo02": "windows-mt4", office: "windows-office"}}})
+    for probe, checked, expected in [("offline", fresh, "offline"), ("ready", fresh, "unknown"),
+                                      ("offline", (now - timedelta(minutes=10)).isoformat(), "unknown")]:
+        rows = [{"id": "relay-demo", "state": "running", "pid": 123},
+                {"id": "research", "state": "ready", "workstation_probes": {
+                    "windows-mt4": {"state": probe, "last_checked": checked}}}]
+        receipts = manager_snapshot._attach_success_receipts(tmp_path, rows, {})
+        assert receipts["sources"]["fxcm-usddemo02"]["last_heartbeat"] == fresh
+        assert receipts["sources"]["fxcm-usddemo02"]["connected"] is True
+        assert rows[0]["state"] == expected and rows[0]["last_success_utc"] is None
+        assert "windows-mt4" in rows[0]["detail"]
 
 
 def test_overall_is_recomputed_from_enriched_relay_states():

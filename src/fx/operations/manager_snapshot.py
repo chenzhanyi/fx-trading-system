@@ -10,6 +10,7 @@ import re
 from datetime import datetime, timezone
 
 from .batches import FIRST_ROUND_HOLD
+from .service_health import service_overall
 
 
 def operations_snapshot(root=None, *, serving_console=False):
@@ -72,6 +73,7 @@ def _attach_success_receipts(root, rows, cot):
         raw_shadow = json.loads(shadow_path.read_text(encoding="utf-8"))
         shadow = validated_receipt(raw_shadow, configured_ledger_root(root, system_settings()))
     except (OSError, ValueError, TypeError): shadow = {}
+    settings = {}
     try:
         settings = system_settings()
         state_path = Path(settings.get("bridge", {}).get("state_file", ".cache/bridge/status.json"))
@@ -79,6 +81,9 @@ def _attach_success_receipts(root, rows, cot):
         bridge_state = json.loads(state_path.read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError): bridge_state = {}
     sources = bridge_state.get("sources") or {}
+    bindings = (settings.get("bridge") or {}).get("source_workstations") or {}
+    probes = next((row.get("workstation_probes") or {} for row in rows
+                   if row.get("id") == "research" and row.get("state") == "ready"), {})
     seen_by_source = {sid: data.get("last_seen") for sid, data in sources.items() if isinstance(data, dict)}
     any_seen = max((value for value in seen_by_source.values() if value), default=None)
     now_epoch = datetime.now(timezone.utc).timestamp()
@@ -105,7 +110,7 @@ def _attach_success_receipts(root, rows, cot):
             row["error_summary"] = row.get("detail")
         elif service == "bridge":
             row["last_success_utc"] = any_seen
-            row["success_meaning"] = "最後收到來源 heartbeat"
+            row["success_meaning"] = "最近收到的行情來源訊息"
         elif service == "shadow":
             row["last_success_utc"] = shadow.get("last_inspection_utc") or shadow.get("last_complete_pass_utc")
             row["success_meaning"] = "最近完成安全巡檢；完整逐管道輪次另列"
@@ -126,12 +131,11 @@ def _attach_success_receipts(root, rows, cot):
             _note_edge_shadow_alarm(row, root)
             _note_package_alerts(row, root)
             _note_outage_misses(row, root)
-        elif service == "relay-demo":
-            _enrich_relay(row, sources.get("fxcm-usddemo02"), "windows-mt4",
-                          "FXCM-USDDemo02", now_epoch, stale_after)
-        elif service == "relay-office":
-            _enrich_relay(row, sources.get("fxcm-usdreal03"), "windows-office",
-                          "FXCM-USDReal03", now_epoch, stale_after)
+        elif service in ("relay-demo", "relay-office"):
+            host, server = (("windows-mt4", "FXCM-USDDemo02") if service == "relay-demo" else
+                            ("windows-office", "FXCM-USDReal03"))
+            source = _relay_source(sources, bindings, host, server)
+            _enrich_relay(row, source, host, server, now_epoch, stale_after, probe=probes.get(host))
         elif service == "cot-poll":
             row["last_success_utc"] = poll.get("last_success_utc")
             row["error_summary"] = poll.get("error_summary")
@@ -154,7 +158,8 @@ def _attach_success_receipts(root, rows, cot):
         elif service in ("order-gateway", "mt4-order-demo"):
             _enrich_order(row)
     return {"bridge_updated_at": bridge_state.get("updated_at"),
-            "sources": {sid: {"last_seen": data.get("last_seen"),
+            "sources": {sid: {"last_seen": data.get("last_seen"), "last_heartbeat": data.get("last_heartbeat"),
+                              "connected": data.get("connected"),
                               "last_bars": {symbol: (item or {}).get("last_bar")
                                             for symbol, item in (data.get("symbols") or {}).items()}}
                         for sid, data in sources.items() if isinstance(data, dict)}}
@@ -395,30 +400,57 @@ def _all_markets_closed(now_epoch: float) -> bool:
 BARS_REJECT_ATTENTION = 3  # 連續拒收這麼多包就不算就緒（審計 A4）
 
 
-def _enrich_relay(row, source, host_name, server_name, now_epoch, stale_after):
-    """Use only a fresh, authenticated source heartbeat to declare relay ready."""
+def _relay_source(sources, bindings, host, server):
+    """Only an explicitly bound terminal instance identifies the workstation on a shared broker feed."""
+    from ..bridge.livestore import source_id
+
+    if not isinstance(bindings, dict):
+        return None
+    candidates = [source for sid, source in sources.items()
+                  if isinstance(source, dict) and bindings.get(sid) == host
+                  and source.get("server") == server and isinstance(source.get("instance"), str)
+                  and source["instance"] and sid == source_id(server, source["instance"])]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def _enrich_relay(row, source, host_name, server_name, now_epoch, stale_after, *, probe=None):
+    """Describe market liveness from a host-bound terminal, alongside an independent research probe."""
+    from ..edge.outbox import parse_iso
+    from ..web.offnetwork import PROBE_FRESH_S
+
     source = source if isinstance(source, dict) else {}
-    value = source.get("last_seen")
+    value = source.get("last_heartbeat")
     row["last_success_utc"] = value
-    row["success_meaning"] = f"{server_name} 最近通過驗證的來源 heartbeat"
-    row["source_server"] = source.get("server") or server_name
-    pid_present = bool(row.get("pid"))
-    if not pid_present or row.get("state") == "stopped":
-        row["state"] = "stopped"
-        row["detail"] = f"{host_name} 轉接服務已停止"
-        row["error_summary"] = None
-        row["heartbeat_state"] = "service_stopped"
+    row["success_meaning"] = f"{host_name} 已登記終端的 {server_name} 心跳"
+    row["source_server"] = server_name
+    if row.get("conflicting_service"):
         return
-    if not value:
-        row["state"] = "offline"
-        row["detail"] = f"{host_name} 轉接監控運行中，尚無已驗證的 {server_name} heartbeat"
-        row["error_summary"] = f"尚無 {server_name} 的已確認 heartbeat"
-        row["heartbeat_state"] = "unknown"
+    if row.get("unmanaged_process") or row.get("state") == "unmanaged":
+        row.update(state="unmanaged", detail=row.get("unmanaged_process") or row.get("detail") or "轉接有未受管理的程序")
+        return
+    if not row.get("pid") or row.get("state") == "stopped":
+        if not row.get("standby_for"):
+            row["detail"] = f"{host_name} 轉接服務已停止"
+        row.update(state="stopped", error_summary=None, heartbeat_state="service_stopped")
         return
     try:
-        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
-    except (ValueError, TypeError, OverflowError):
-        row["state"] = "offline"
+        recent_probe = isinstance(probe, dict) and -5 <= now_epoch - parse_iso(probe.get("last_checked")) <= PROBE_FRESH_S
+    except (ValueError, OverflowError, OSError):
+        recent_probe = False
+    probe_offline = recent_probe and probe.get("state") == "offline"
+    if recent_probe:
+        row["workstation_probe"] = {"state": probe.get("state"), "last_checked": probe.get("last_checked")}
+    if not value:
+        detail = f"{host_name} 轉接的 {server_name} 心跳來源尚未核實"
+        if probe_offline:
+            detail = f"{host_name} 研究派工探測離線，{server_name} 心跳來源尚未核實"
+        row.update(state="offline" if probe_offline else "unknown", detail=detail, error_summary=detail if probe_offline else None,
+                   heartbeat_state="unknown")
+        return
+    try:
+        stamp = parse_iso(value)
+    except (ValueError, TypeError, OverflowError, OSError):
+        row["state"] = "unknown"
         row["detail"] = f"{host_name} heartbeat 時刻無法解析"
         row["error_summary"] = "heartbeat 時刻無法解析"
         row["heartbeat_state"] = "unknown"
@@ -441,7 +473,11 @@ def _enrich_relay(row, source, host_name, server_name, now_epoch, stale_after):
                                 else "heartbeat 時刻晚於本機時鐘")
         row["heartbeat_state"] = row["state"]
         return
-    if source.get("connected") is not True:
+    if type(source.get("connected")) is not bool:
+        row.update(state="unknown", detail=f"{host_name} 心跳未回報券商連線狀態", error_summary=None,
+                   heartbeat_state="unknown")
+        return
+    if not source["connected"]:
         row["state"] = "degraded"
         row["detail"] = f"{host_name} heartbeat 有效，但 {server_name} 未連接券商"
         row["error_summary"] = f"{server_name} 回報 connected=false"
@@ -455,25 +491,18 @@ def _enrich_relay(row, source, host_name, server_name, now_epoch, stale_after):
         row["error_summary"] = f"行情包被拒收：{str(last.get('reason') or '')[:120]}"
         row["heartbeat_state"] = "fresh_bars_rejected"
         return
-    row["state"] = "ready"
-    row["detail"] = f"{host_name} 轉接就緒；{server_name} 已連線（heartbeat 已驗證）"
-    row["error_summary"] = None
     row["heartbeat_state"] = "fresh_connected"
+    if probe_offline:
+        detail = f"{host_name} 的 {server_name} 行情心跳已核實，研究派工探測離線"
+        row.update(state="degraded", detail=detail, error_summary=detail)
+        return
+    row.update(state="ready", detail=f"{host_name} 轉接就緒，{server_name} 已連線（heartbeat 已驗證）",
+               error_summary=None)
 
 
 def _recalculate_overall(snapshot):
-    rows = snapshot.get("services") or []
-    states = {row.get("state") for row in rows}
-    if any(
-            item.get("state") == "uncertain" for item in snapshot.get("dependencies", [])):
-        snapshot["overall"] = "degraded"
-    elif states <= {"ready", "running"} and "running" in states:
-        snapshot["overall"] = "running"
-    elif states <= {"ready"}:
-        snapshot["overall"] = "ready"
-    elif states <= {"stopped"}:
-        snapshot["overall"] = "stopped"
-    else:
+    snapshot["overall"] = service_overall(snapshot.get("services") or [])
+    if any(item.get("state") == "uncertain" for item in snapshot.get("dependencies", [])):
         snapshot["overall"] = "degraded"
 
 
@@ -491,7 +520,7 @@ def _level(state, *, pending=False):
         level = "attention"
     elif state in {"ready", "running", "success", "completed", "not_due", "not_overdue", "idle", "available"}:
         level = "normal"
-    elif state in {"queued", "waiting", "awaiting_ea_bars", "awaiting_receiver", "awaiting_heartbeat",
+    elif state in {"queued", "waiting", "drill_paused", "awaiting_ea_bars", "awaiting_receiver", "awaiting_heartbeat",
                    "second_round_tracking", "paused", "unknown", "busy", "stopped"}:
         level = "waiting"
     else:
@@ -1056,7 +1085,10 @@ def localize_snapshot(snapshot, root=None):
         row.update(status_label=_PRESENTATION[status_level][0], status_color=_PRESENTATION[status_level][1],
                    status_detail=detail, status_level=status_level)
         row["recent_at_local"] = _local_clock(row.get("last_success_utc"))
-        levels.append(status_level)
+        if state == "stopped" and row.get("standby_for"):
+            row["status_label"] = "備用"
+        else:
+            levels.append(status_level)
 
     if cot_problem:
         levels.append(cot_level)
@@ -1152,7 +1184,7 @@ def localize_snapshot(snapshot, root=None):
     elif overall == "waiting":
         details.extend(dependency_details)
         details.extend(row.get("status_detail") for row in services
-                       if row.get("status_detail") and row.get("status_level") == "waiting")
+                       if row.get("status_detail") and row.get("status_level") == "waiting" and not row.get("standby_for"))
         waiting_batches = [row for row in batch_rows
                           if row.get("status_detail") and row.get("status_level") == "waiting"]
         if len(waiting_batches) == 1:

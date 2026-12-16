@@ -249,13 +249,45 @@ def _health(port, service):
         return False, "健康端點未就緒"
 
 
-def _edge_pull_health(root=ROOT, now=None):
+def _outage_pause_health(base, report, now):
+    from fx.diag.edge_evidence import cursor_at
+    from fx.diag.outage_drill import DAY
+    from fx.edge.outbox import parse_iso
+    from fx.edge.pull_drill import DIR, read_control, read_object
+
+    directory = base / DIR
+    try:
+        control = read_control(directory)
+        if control.get("phase") != "pause" or report.get("outage_drill_version") != 1:
+            return "uncertain", "拉取仍回報演練暫停，目前的控制檔無法確認這次暫停"
+        run = directory / control["id"]
+        requested = parse_iso(control["requested_at"])
+        fault = read_object(directory / "control_error.json", optional=True)
+        if (run / "interrupted.json").exists() or (
+                fault and fault.get("id") in {None, control["id"]} and parse_iso(fault["at"]) >= requested):
+            return "uncertain", "斷網演練曾中斷，請核對拉取狀態"
+        paused = cursor_at(run / "paused.json")
+        cursor = cursor_at(base / "cursor.json")
+        since = parse_iso(paused["at"])
+        if (not requested <= since <= parse_iso(report["updated_at"]) <= now
+                or type(report.get("cursor_seq")) is not int or report["cursor_seq"] != paused["seq"]
+                or (cursor["seq"], cursor["h"]) != (paused["seq"], paused["h"])
+                or not re.fullmatch(r"[a-f0-9]{64}", cursor["h"])):
+            return "uncertain", "斷網演練的暫停回執與目前拉取時刻或游標不符"
+    except (OSError, KeyError, ValueError, TypeError, OverflowError):
+        return "uncertain", "斷網演練的暫停回執無法核實"
+    if now - since >= DAY:
+        return "degraded", "斷網演練已滿 24 小時，總台仍暫停拉取，請核對恢復進度"
+    return "drill_paused", "斷網演練中，總台已暫停拉取，工作站仍可獨立執行"
+
+
+def _edge_pull_health(root=ROOT, now=None, *, diagnostics=True):
     """讀 data/edge/windows-office/ 的 alarm.json、pull_status.json、cursor.json ⟹ (state, 中文說明)。"""
     try:
         data_dir = str((((config.settings().get("edge") or {}).get("pull") or {}).get("data_dir")) or "data/edge")
     except Exception:
         data_dir = "data/edge"
-    base = Path(data_dir)
+    base = Path((os.environ.get("FX_EDGE_PULL_DIR") if diagnostics else None) or data_dir)
     base = (base if base.is_absolute() else Path(root) / base) / EDGE_PULL_HOST
     alarm = base / "alarm.json"
     if alarm.exists():
@@ -265,25 +297,31 @@ def _edge_pull_health(root=ROOT, now=None):
         except (OSError, ValueError, AttributeError):
             pass
         return "error", "拉取已停止：" + (reason or "告警檔存在；請人工核對後刪除 alarm.json 再啟動")
+    current = time.time() if now is None else now
     latest = None
     for name, key in (("pull_status.json", "last_contact"), ("cursor.json", "updated_at")):
         try:
             report = json.loads((base / name).read_text(encoding="utf-8"))
-            if (name == "pull_status.json" and report.get("host") == EDGE_PULL_HOST
-                    and report.get("state") == "drill_paused"):
-                return "waiting", "斷網演練中，總台已暫停拉取，工作站仍可獨立執行"
+            if name == "pull_status.json":
+                paused = report.get("state") == "drill_paused"
+                if diagnostics and (report.get("host") not in (None, EDGE_PULL_HOST)
+                                    or paused and report.get("host") != EDGE_PULL_HOST):
+                    return "uncertain", "拉取回執的工作站與辦公室設定不符"
+                if paused and report.get("host") == EDGE_PULL_HOST:
+                    if diagnostics:
+                        return _outage_pause_health(base, report, current)
+                    return "waiting", "斷網演練中，總台已暫停拉取，工作站仍可獨立執行"
             value = report.get(key)
             stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
             latest = stamp if latest is None else max(latest, stamp)
         except (OSError, ValueError, TypeError, AttributeError, OverflowError):
             continue
-    current = time.time() if now is None else now
     if latest is not None and 0 <= current - latest <= EDGE_PULL_FRESH_S:
         return "ready", "與工作站連線正常"
     return "waiting", "工作站暫時連不上，交易不受影響"
 
 
-def _research_health(root, pid, unowned):
+def _research_health(root, pid, unowned, *, probes=None):
     from fx.web.research_service import snapshot
 
     if unowned:
@@ -292,6 +330,10 @@ def _research_health(root, pid, unowned):
     if view["available"]:
         if not pid or pid != view.get("manager_pid"):
             return "unmanaged", "研究派工程序身分不符"
+        if probes is not None:
+            for worker in view.get("workers", []):
+                if isinstance(worker, dict) and isinstance(worker.get("id"), str):
+                    probes[worker["id"]] = {key: worker.get(key) for key in ("state", "last_checked")}
         return "ready", f"執行中 {len(view['active'])} 項，篩選排隊 {view['listing']['summary']['queued']} 項"
     if pid and view["state"] in ("missing", "stopped"):
         return "starting", "等待研究派工就緒"
@@ -315,15 +357,18 @@ def _genflow_health(root, pid, unowned):
     return status["state"], status["detail"]
 
 
-def _describe(service, specs, root=ROOT, assume_ready=()):
+def _describe(service, specs, root=ROOT, assume_ready=(), diagnostics=False):
     name, _, port = specs.get(service, (service, [], None))
     pid = _pid(service, root)
     unowned = _unmanaged_process(service, root, managed_pid=pid)
     if service in ("genflow", "research"):
-        check = _research_health if service == "research" else _genflow_health
-        state, detail = check(root, pid, unowned)
-        return {"id": service, "name": name, "state": state, "detail": detail, "pid": pid,
-                "unmanaged_process": unowned}
+        row = {"id": service, "name": name, "pid": pid, "unmanaged_process": unowned}
+        if service == "research":
+            row["workstation_probes"] = {}
+            row["state"], row["detail"] = _research_health(root, pid, unowned, probes=row["workstation_probes"])
+        else:
+            row["state"], row["detail"] = _genflow_health(root, pid, unowned)
+        return row
     if pid and service in assume_ready:
         # 呼叫方就是這個服務本身、正在回應請求：不必回頭打自己的健康端點
         return {"id": service, "name": name, "state": "ready", "detail": "HTTP 就緒", "pid": pid,
@@ -336,7 +381,7 @@ def _describe(service, specs, root=ROOT, assume_ready=()):
             return {"id": service, "name": name, "state": "running", "detail": "轉接監控運行中；遠端尚未確認", "pid": pid,
                     "unmanaged_process": unowned}
         if service == "edge-pull-office":
-            state_name, detail = _edge_pull_health(root)
+            state_name, detail = _edge_pull_health(root, diagnostics=diagnostics)
             return {"id": service, "name": name, "state": state_name, "detail": detail, "pid": pid,
                     "unmanaged_process": unowned}
         ready, detail = _health(port, service)
@@ -352,8 +397,10 @@ def _describe(service, specs, root=ROOT, assume_ready=()):
                 return {"id": service, "name": name, "state": "unmanaged", "detail": "端口被非本管理器程序佔用", "pid": None}
         except OSError:
             pass
-    if service == "edge-pull-office" and _loaded(service, root):
-        state_name, detail = _edge_pull_health(root)
+    if service == "edge-pull-office" and (diagnostics or _loaded(service, root)):
+        state_name, detail = _edge_pull_health(root, diagnostics=diagnostics)
+        if diagnostics and state_name in ("drill_paused", "degraded", "uncertain"):
+            return {"id": service, "name": name, "state": "uncertain", "detail": f"拉取程序已停止，{detail}", "pid": None}
         if state_name == "error":
             return {"id": service, "name": name, "state": "error", "detail": detail, "pid": None}
     if service == "shadow":
@@ -1384,11 +1431,27 @@ def manage(action, target="all", root=ROOT):
         lock.close()
 
 
+def _service_rows(selected, specs, root, assume_ready=()):
+    rows = [_describe(service, specs, root, assume_ready, True) for service in selected]
+    by_id = {row.get("id"): row for row in rows}
+    for service, other in EXCLUSIVE.items():
+        row, peer = by_id.get(service), by_id.get(other)
+        if not (row and peer and peer.get("pid")):
+            continue
+        if row.get("pid"):
+            row["conflicting_service"] = other
+            if row["state"] not in {"error", "unmanaged"}:
+                row["state"] = "degraded"
+            row["detail"] = f"兩條互斥的辦公室路徑同時運行。{row.get('detail') or ''}"
+        elif (row["state"] == "stopped" and not row.get("unmanaged_process") and not peer.get("unmanaged_process")
+              and _loaded(service, root) is False):
+            row.update(standby_for=other, detail=f"備用路徑已停止，目前使用「{peer['name']}」")
+    return rows
+
+
 def _status_result(selected, specs, root, assume_ready=()):
-    services = [_describe(s, specs, root, assume_ready) for s in selected]
-    states = {s["state"] for s in services}
-    overall = ("running" if states <= {"ready", "running"} and "running" in states else
-               "ready" if states <= {"ready"} else ("stopped" if states <= {"stopped"} else "degraded"))
+    services = _service_rows(selected, specs, root, assume_ready)
+    overall = _overall(services)
     dependencies = _deps()
     pending = _remote_pending(root)
     if pending:
@@ -1507,13 +1570,12 @@ def _manager_busy(root=ROOT):
 
 def _action_services(specs, root):
     """Mutating action responses describe the whole system, not just its target."""
-    return [_describe(service, specs, root) for service in specs]
+    return _service_rows(specs, specs, root)
 
 
 def _overall(services):
-    states = {service["state"] for service in services}
-    return ("running" if states <= {"ready", "running"} and "running" in states else
-            "ready" if states <= {"ready"} else ("stopped" if states <= {"stopped"} else "degraded"))
+    from fx.operations.service_health import service_overall
+    return service_overall(services)
 
 
 def _status_with_failure(specs, root, message):
