@@ -36,8 +36,9 @@ ALL_IDS = ("console", "bridge", "shadow", "relay-demo", "relay-office", "edge-pu
 # mt4-order-demo：只在 live_gateway.order_mt4.mode = headless 時納管（經 SSH 保持 Windows 上無介面下單 MT4）。
 # 倉庫預設 attached：下單 EA 掛在 Administer 桌面原有的 MT4 上，不由本機管理 ⟹ 不出現在服務清單、啟停順序、健康檢查。
 # edge-pull-office 轉送本機接收端 ⟹ 排在 bridge 之後；與 relay-office 互斥（工作站 80 埠只能有一個主人）。
-_ALL_START_ORDER = ("bridge", "relay-demo", "relay-office", "edge-pull-office", "cot-poll", "cot-sync", "shadow",
-                    "genflow", "research", "portfolio-risk", "fxnext-live", "order-gateway", "mt4-order-demo", "console")
+# 批次排程先交給研究服務，影子主程序接著接管自動納入，控制台最後開放。
+_ALL_START_ORDER = ("bridge", "relay-demo", "relay-office", "edge-pull-office", "cot-poll", "cot-sync",
+                    "genflow", "research", "shadow", "portfolio-risk", "fxnext-live", "order-gateway", "mt4-order-demo", "console")
 # Quiescence closes new submissions first; stop workers and reverse tunnels while
 # the console is still available to report/rollback, and stop the console last.
 _ALL_STOP_ORDER = ("shadow", "mt4-order-demo", "order-gateway", "fxnext-live", "portfolio-risk", "research", "genflow", "cot-sync", "cot-poll",

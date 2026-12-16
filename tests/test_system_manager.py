@@ -150,7 +150,7 @@ def test_dependency_probe_retries_once_before_reporting_office_down(monkeypatch)
 
 def test_start_order_and_stop_order_contract():
     assert sm.START_ORDER == ("bridge", "relay-demo", "relay-office", "edge-pull-office", "cot-poll", "cot-sync",
-                              "shadow", "genflow", "research", "portfolio-risk", "fxnext-live", "console")
+                              "genflow", "research", "shadow", "portfolio-risk", "fxnext-live", "console")
     assert sm.START_ORDER.index("edge-pull-office") > sm.START_ORDER.index("bridge")      # 轉送本機接收端 ⟹ 排在 bridge 之後
     assert sm.STOP_ORDER.index("edge-pull-office") < sm.STOP_ORDER.index("bridge")        # 先停回傳再停接收端
     assert not set(sm.MAC_ORDER_SERVICES).intersection(sm.STOP_ORDER + sm.IDS)
@@ -1847,7 +1847,8 @@ def test_research_service_identity_and_start_order(tmp_path, monkeypatch):
     from fx.web import research_service
     specs = sm.service_specs(tmp_path)
     assert specs["research"][1][-3:] == ["fx", "research", "serve"]
-    assert sm._ALL_START_ORDER.index("genflow") < sm._ALL_START_ORDER.index("research") < sm._ALL_START_ORDER.index("console")
+    order = sm._ALL_START_ORDER
+    assert order.index("genflow") < order.index("research") < order.index("shadow") < order.index("console")
     monkeypatch.setattr(research_service, "snapshot", lambda *_: {
         "available": True, "manager_pid": 1234, "active": [], "listing": {"summary": {"queued": 2}}})
     assert sm._research_health(tmp_path, 1234, None)[0] == "ready"
