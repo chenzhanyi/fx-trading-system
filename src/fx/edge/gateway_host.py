@@ -323,7 +323,7 @@ class EdgeGateway:
         owner = {s.magic: s.strategy_id for s in gw.live_cfg.strategies.values()}
         positions, foreign = [], 0
         for o in (book or {}).get("orders") or []:
-            if o["magic"] in owner:
+            if o["magic"] in owner and gw.owns_order(owner[o["magic"]], o["ticket"]):
                 positions.append({"ticket": o["ticket"], "sym": o["sym"], "type": o["type"], "lots": o["lots"],
                                   "open_price": o["open_price"], "sl": o["sl"], "tp": o["tp"],
                                   "strategy": owner[o["magic"]]})
@@ -346,6 +346,7 @@ class EdgeGateway:
             "currency": None if book is None else book["account"]["currency"],
             "positions": positions, "foreign_tickets": foreign,
             "strategies": {s.strategy_id: {"pipeline": p, "mode": "exec" if not s.paper else "paper",
+                                           **gw.transition_status(s.strategy_id),
                                            "magic": s.magic, "frozen": gw.frozen.get(s.strategy_id),
                                            "legs": len((gw.paper.legs if s.paper else gw.legs).get(s.strategy_id)
                                                        or {})}
@@ -368,7 +369,7 @@ class EdgeGateway:
         s = self.account_summary(login)
         key = digest({k: s[k] for k in ("current", "trade_mode", "armed", "send_enabled", "send_state",
                                          "gate_reasons", "new_risk_block", "rules", "foreign_tickets", "risk",
-                                         "ready", "exec_strategies")}
+                                         "ready", "exec_strategies", "strategies")}
                      | {"positions": [(p["ticket"], p["lots"], p["sl"], p["tp"]) for p in s["positions"]],
                         "results": [c["cid"] for c in s["commands"]["recent"]],
                         "alert": (s["alerts"][0]["msg"] if s["alerts"] else None)})
@@ -408,8 +409,7 @@ class EdgeGateway:
             gw = self.gateways.get(self.current) if self.current is not None else None
             if gw is not None:
                 code, label = self.send_state(gw)
-                exec_n = sum(1 for s in gw.cfg.strategies.values() if not s.paper)
-                if code == "real_unarmed" and exec_n:
+                if code == "real_unarmed" and gw.live_cfg.strategies:
                     out.append(f"MT4 目前登入真倉（帳號 {self.current}）：{REAL_NOT_ARMED}，只算不送")
                 rb = gw.rules_block()
                 if rb:

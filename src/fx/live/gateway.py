@@ -29,7 +29,8 @@ P4 組合風控（risk_gate.py）：
 P5 紙上對照期（paper.py）：登記表 ``mode: paper`` 的策略照樣讀目標、補差、過風控（手數按真實淨值），但動作只成交在
 紙上帳（當下 EA 報價），記帳本 ``paper_fill``／``paper_decision``／``paper_risk``，**從不**產生交給 EA 的指令（與總開關
 無關）。紙上策略有自己的一本風控狀態：不佔、也不受真帳戶的額度、全停與日虧鎖；真帳戶的風控、對賬、票據歸屬只看
-真倉策略（帶紙上策略 magic 的真票據按孤兒處理：只報告、不動、不計額度）。
+真倉策略（帶紙上策略 magic 的真票據按孤兒處理：只報告、不動、不計額度）。從真倉切到紙上時，原有實單例外：
+撤舊掛單，已成交的照真倉規則維護到出場；反向切換不把既有紙倉搬到真倉。
 
 全停與全部平倉（設計草案第十節；命令列 ``fx live gateway halt|close-all``、選單列寫同一種控制檔）：
 - 人工全停（``manual_halt``）：所有策略（真倉與紙上）一切新增風險不送／不成交，減倉照常；帳本重放仍在，
@@ -193,7 +194,12 @@ class Gateway:
         self.last_seq: dict[str, int] = {}
         self.commands: dict[str, dict] = {}
         self.frozen: dict[str, str] = {}
-        self.plan_hash: dict[str, str] = {}
+        self.plan_hash: dict[tuple, str] = {}
+        self._valid_ids: dict[str, set[str]] = {}     # 無效目標不能視為已離場
+        self._live_tickets: dict[int, str] = {}       # 實帳曾認領的票（含部分平倉前的舊票）
+        self._modes: dict[str, bool] = {}             # 上次路由是否為 paper（隨各帳號的 gateway_start 重放）
+        self._draining: set[str] = set()             # 已改紙上，但還要管原來的實單
+        self._carry: dict[str, set[str]] = {}        # 切換前已進場的 leg，不在另一本帳重開
         self.group_ok: dict[tuple, int | None] = {}   # (策略, seq, 分批組, 紙上?) → 已放行整筆的風控決定
         self.manual_halt: dict | None = None          # 人工全停新風險（halt／全部平倉設；resume 解除）
         self.close_all_reqs: dict[str, dict] = {}     # 確認碼 → 全部平倉請求
@@ -244,11 +250,52 @@ class Gateway:
     # 真帳戶只看真倉策略（每次現取：登記可在運行中調整）
     @property
     def live_cfg(self):
-        return dataclasses.replace(self.cfg, strategies=self.cfg.live_strategies())
+        strategies = self.cfg.live_strategies()
+        strategies.update({p: dataclasses.replace(s, mode="live") for p, s in self.cfg.strategies.items()
+                           if s.strategy_id in self._draining})
+        return dataclasses.replace(self.cfg, strategies=strategies)
 
     @property
     def paper_cfg(self):
-        return dataclasses.replace(self.cfg, strategies=self.cfg.paper_strategies())
+        strategies = self.cfg.paper_strategies()
+        strategies.update({p: dataclasses.replace(s, mode="paper") for p, s in self.cfg.live_strategies().items()
+                           if self.paper.legs.get(s.strategy_id)})
+        return dataclasses.replace(self.cfg, strategies=strategies)
+
+    @staticmethod
+    def _target_ids(book):
+        return {leg["leg_id"] for k in ("positions", "pending") for leg in book.get(k) or ()}
+
+    def _route_start(self, data):
+        # 切換點取自舊帳本，不能用重啟時讀到的最新目標，否則會吞掉下一次進場。
+        for sid in data.get("strategies", {}).values():
+            paper = sid in data.get("paper", ())
+            if self._modes.get(sid, paper) != paper:
+                ids = self._valid_ids.get(sid, set())
+                if paper:
+                    self._draining.add(sid)
+                    for cmd in self.commands.values():
+                        if cmd["strategy"] == sid and cmd["state"] in ACTIVE and cmd["action"] in ("open", "pending"):
+                            # 舊 CID 即使快速切回 exec 也不重送。已交付的仍等回執。
+                            cmd["withdrawn"] = True
+                            if cmd["state"] == "queued":
+                                cmd.update(state="cancelled", lost_reason="策略已切換至紙上")
+                    held = {lid for lid, leg in self.legs.get(sid, {}).items() if leg["kind"] == "position"}
+                    self._carry[sid] = held | (ids & self.retired.get(sid, set()))
+                else:
+                    self._draining.discard(sid)
+                    self._carry[sid] = ids | set(self.paper.legs.get(sid, {}))
+            self._modes[sid] = paper
+
+    def transition_status(self, sid):
+        if sid not in self._draining:
+            return {}
+        n = len(self.legs.get(sid, {}))
+        return {"live_tickets": n, "transition": f"切換中：還有 {n} 張實單" if n else "切換中：等待實單確認"}
+
+    def owns_order(self, sid, ticket):
+        # 純 exec 延用 magic 歸屬。退場時只處理帳本已認領的實單。
+        return sid not in self._draining or any(leg["ticket"] == ticket for leg in self.legs.get(sid, {}).values())
 
     # ── 帳本 ───────────────────────────────────────────
     def _emit(self, kind, strategy, cid, data):
@@ -263,8 +310,16 @@ class Gateway:
 
     def _apply(self, ev):
         k, s, c, d = ev["kind"], ev["strategy"], ev["cid"], ev["data"]
-        if k == "target":
+        if k == "gateway_start" and not d.get("probe"):
+            self._route_start(d)
+        elif k == "drain_done":
+            self._draining.discard(s)
+        elif k == "target":
             self.targets[s] = d["book"]
+            if d["book"]["status"] == "ok":
+                self._valid_ids[s] = self._target_ids(d["book"])
+                if self._carry.get(s):
+                    self._carry[s].intersection_update(self._valid_ids[s])
             self.last_seq[s] = d["book"]["seq"]
         elif k == "command":
             self.commands[c] = {**d, "cid": c, "strategy": s, "state": "queued", "issued_at": ev["at"],
@@ -298,7 +353,7 @@ class Gateway:
         elif k == "unfreeze":
             self.frozen.pop(s, None)
         elif k == "plan":
-            self.plan_hash[s] = d["hash"]
+            self.plan_hash[s, bool(d.get("paper"))] = d["hash"]
         elif k == "manual_halt":
             self.manual_halt = {"at": ev["at"], **d}
         elif k == "manual_resume":
@@ -314,7 +369,8 @@ class Gateway:
             for sid, seq in (d.get("superseded") or {}).items():
                 self.superseded[sid] = max(seq, self.superseded.get(sid, seq))
             for sid in d.get("flatten") or []:
-                self.flatten[sid] = {"id": ev.get("id"), "seq": f"closeall-{ev.get('id')}", "paper": sid in d["paper"]}
+                self.flatten[sid] = {"id": ev.get("id"), "seq": f"closeall-{ev.get('id')}",
+                                     "paper": sid in d["paper"], "dry": d["dry"]}
             self.close_all_last = {"id": ev.get("id"), "at": ev["at"], "reason": d["reason"], "dry": d["dry"],
                                    "strategies": d["flatten"], "done": [], "would_close": d.get("would_close")}
         elif k == "close_all_done":
@@ -329,6 +385,14 @@ class Gateway:
             self.paper.risk.apply(d["kind"], s, d["data"], ev["at"])
         elif k == "paper_decision":
             self.paper.risk.apply("risk_decision", s, d, ev["at"])
+        if k in ("leg_map", "leg_update", "result") and self.legs.get(s):
+            for lid, leg in self.legs[s].items():
+                self._live_tickets[leg["ticket"]] = s
+                if self._modes.get(s):
+                    # 撤單前成交、或判 lost 後才收到的成交回執，仍須接手。
+                    self._draining.add(s)
+                    if leg["kind"] == "position":
+                        self._carry.setdefault(s, set()).add(lid)
         if k in ("risk_decision", "paper_decision") and d["decision"]["accepted"] and (d.get("live") or d.get("paper")):
             grp = (d["inputs"].get("intent") or {}).get("group")
             if grp and d["inputs"]["action"].get("action") in ("open", "pending"):                              # 分批整筆已放行：同一版目標裡同組其餘各段沿用
@@ -481,6 +545,11 @@ class Gateway:
             self.reconcile("stop_missing")          # 系統票據在券商端沒有止損：立刻對賬，補差馬上補送目標止損
         elif self._leg_ticket_gone(obj):
             self.reconcile("ticket_gone")           # 帳本票據已不在券商端（止損止盈觸發、部分平倉換票）：立刻認領，不等週期
+        # 最後一筆平倉回執會先移除 leg，等下一份快照將已實現盈虧歸帳後才結束。
+        for sid in sorted(self._draining):
+            if not self.legs.get(sid) and self.last_effect.get(sid, 0) < now and not any(
+                    c["strategy"] == sid and c["state"] in ACTIVE for c in self.commands.values()):
+                self._emit("drain_done", sid, None, {})
         self._watch_stopless(obj, now)
         self._observe_ready(obj, now)
         self._step()
@@ -585,7 +654,7 @@ class Gateway:
         owner = self._owner_by_magic()
         cur = {}
         for o in book["orders"]:
-            if o["magic"] in owner and not o["sl"]:
+            if o["magic"] in owner and self.owns_order(owner[o["magic"]], o["ticket"]) and not o["sl"]:
                 cur[o["ticket"]] = self.stopless.get(o["ticket"], now)
         self.stopless = cur
         self._stopless_alerted &= set(cur)
@@ -676,6 +745,11 @@ class Gateway:
     def _delivery_block(self, cmd) -> str | None:
         """交給 EA 前重查（只對新增風險的指令；減倉、收緊、重錨永遠放行）：人工全停、回撤全停、當日虧損鎖、
         策略熔斷、凍結、重啟／重連後未就緒、全部平倉進行中、合約大小核對未過。"""
+        if cmd.get("withdrawn") or self._modes.get(cmd["strategy"]):
+            leg = self.legs.get(cmd["strategy"], {}).get(cmd["leg_id"])
+            if cmd["action"] in ("open", "pending") or (
+                    cmd["action"] == "modify" and leg and leg["kind"] == "pending"):
+                return "策略已切換至紙上，禁止新增實單或移動實掛單"
         if cmd.get("risk") not in NEW_RISK or cmd["strategy"] == PROBE:
             return None
         sid = cmd["strategy"]
@@ -706,7 +780,7 @@ class Gateway:
         si = next((x for x in (self.book or {}).get("symbols") or [] if x["sym"] == leg["sym"]), None)
         long = leg["side"] == "long"
         beyond = si is not None and (si["bid"] <= cmd["sl"] if long else si["ask"] >= cmd["sl"])
-        strat = self.cfg.by_strategy().get(sid)
+        strat = self.live_cfg.by_strategy().get(sid)
         data = {"leg_id": cmd["leg_id"], "ticket": cmd["ticket"], "target_sl": cmd["sl"], "broker_sl": leg.get("sl"),
                 "err": r["err"], "cid": cmd["cid"], "bid": si and si["bid"], "ask": si and si["ask"],
                 "beyond": bool(beyond)}
@@ -896,7 +970,7 @@ class Gateway:
         owner = self._owner_by_magic()
         live = {}
         for o in (self.book or {}).get("orders") or []:
-            if o["magic"] in owner:
+            if o["magic"] in owner and self.owns_order(owner[o["magic"]], o["ticket"]):
                 live.setdefault(owner[o["magic"]], []).append(o["ticket"])
         paper = {sid: sorted(leg["ticket"] for leg in legs.values()) for sid, legs in self.paper.legs.items() if legs}
         return {"live": {k: sorted(v) for k, v in sorted(live.items())}, "paper": dict(sorted(paper.items()))}
@@ -921,7 +995,7 @@ class Gateway:
             dry = not self.cfg.send_enabled
             preview = self.close_all_preview()
             strategies = [s.strategy_id for s in self.cfg.strategies.values()]
-            paper = sorted(s.strategy_id for s in self.cfg.paper_strategies().values())
+            paper = sorted(s.strategy_id for s in self.paper_cfg.strategies.values())
             flatten = sorted(sid for sid in strategies if sid in paper or not dry)
             superseded = {sid: self.targets[sid]["seq"] for sid in sorted(strategies) if sid in self.targets}
             self._emit("close_all_confirm", None, None, {
@@ -984,21 +1058,29 @@ class Gateway:
         gates = self.send_gates()
         for pipe, strat in self.ordered_strategies():
             sid = strat.strategy_id
-            if sid in self.flatten:                   # 全部平倉未完成：不看目標，只平（停用的策略也平）
-                if strat.paper:
-                    self._paper_flatten(strat)
-                else:
-                    self._flatten_step(strat, gates)
+            live = dataclasses.replace(strat, mode="live") if sid in self._draining else (None if strat.paper else strat)
+            paper = strat.paper or bool(self.paper.legs.get(sid))
+            if sid in self.flatten:                   # 兩本帳都清完才算完成
+                if self.flatten[sid]["dry"]:
+                    live = None
+                if paper or live is None:
+                    self._paper_flatten(strat, finish=live is None)
+                if live is not None:
+                    self._flatten_step(live, gates)
                 continue
             if not strat.enabled:
                 continue
-            if strat.paper:
-                self._paper_step(strat)               # 紙上：與發送閘門無關，從不產生指令
+            if paper:
+                self._paper_step(strat if strat.paper else dataclasses.replace(strat, mode="paper"))
+            if live is None:
                 continue
+            strat = live
             if any(c["strategy"] == sid and c["state"] in ACTIVE for c in self.commands.values()):
                 continue
             if self.last_effect.get(sid, 0) >= self.book_at:
                 continue                                 # 等反映上一個動作的新快照
+            if sid in self._draining and not gates and self._cancel_pending(strat):
+                continue
             hold = self.target_hold(sid)
             if hold:
                 self.notes[sid] = [hold]
@@ -1016,11 +1098,25 @@ class Gateway:
             if actions:
                 self._issue(strat, actions[0])
 
+    def _cancel_pending(self, strat):
+        """切到紙上即撤原實掛單，連目標過期也要撤。被拒時沿用全部平倉的退避，不擋其他票。"""
+        sid = strat.strategy_id
+        for a in self._flatten_actions(strat):
+            if a["action"] != "delete":
+                continue
+            seq, retry_at, gave_up = self._flatten_round(sid, {"seq": f"paper-{a['ticket']}"}, a)
+            if gave_up:
+                self.alert(f"切換至紙上：撤單 #{a['ticket']} {gave_up}，請人工處理", sid)
+            elif retry_at is None and self._issue(strat, a, seq=seq):
+                return True
+        return False
+
     def _flatten_actions(self, strat):
         """全部平倉此刻要做的動作：帶本策略 magic、在券商端的每一張票據（帳本認領的與未認領的都算），
         掛單先撤、持倉後平。人手單、孤兒單（magic 不是本策略）永遠不在內。"""
         mapped = {leg["ticket"]: lid for lid, leg in self.legs.get(strat.strategy_id, {}).items()}
-        mine = sorted((o for o in self.book["orders"] if o["magic"] == strat.magic),
+        mine = sorted((o for o in self.book["orders"] if o["magic"] == strat.magic
+                       and self.owns_order(strat.strategy_id, o["ticket"])),
                       key=lambda o: (o["type"] in (0, 1), o["ticket"]))
         out = []
         for o in mine:
@@ -1079,7 +1175,7 @@ class Gateway:
             return                                       # 等反映上一個動作的新快照
         actions = self._flatten_actions(strat)
         if not actions:
-            if not self.legs.get(sid):
+            if not self.legs.get(sid) and not self.paper.legs.get(sid):
                 self._emit("close_all_done", sid, None, {"id": fl["id"]})
                 self.notes[sid] = [f"全部平倉（#{fl['id']}）已完成：本策略在券商端已沒有票據"]
             return
@@ -1113,7 +1209,7 @@ class Gateway:
         if pick is not None:
             self._issue(strat, pick[0], seq=pick[1])
 
-    def _paper_flatten(self, strat):
+    def _paper_flatten(self, strat, *, finish=True):
         """紙上策略的全部平倉：按當下 EA 報價在紙上帳平掉每條 leg、撤掉每張紙上掛單（從不產生指令）。"""
         sid, fl = strat.strategy_id, self.flatten[strat.strategy_id]
         quotes = {s["sym"]: s for s in self.book["symbols"]}
@@ -1135,6 +1231,8 @@ class Gateway:
         if left:
             self.notes[sid] = [f"全部平倉（#{fl['id']}）：紙上還有 {left} 條 leg 沒有報價，等下一份快照"]
             return
+        if not finish:
+            return
         self._emit("close_all_done", sid, None, {"id": fl["id"], "paper": True})
         self.notes[sid] = [f"全部平倉（#{fl['id']}）已在紙上完成"]
 
@@ -1150,7 +1248,28 @@ class Gateway:
         syminfo = {s["sym"]: s for s in self.book["symbols"]}
         legs, retired = ((self.paper.legs.get(sid, {}), self.paper.retired.get(sid, set())) if strat.paper
                          else (self.legs.get(sid, {}), self.retired.get(sid, set())))
-        return plan_diff(self.targets[sid], legs, retired, syminfo,
+        target = self.targets[sid]
+        prior = self._modes.get(sid, strat.paper) != strat.paper
+        if prior and not strat.paper:  # 實掛單由 _cancel_pending 單獨撤回，不再按目標移價或重掛
+            legs = {lid: leg for lid, leg in legs.items() if leg["kind"] == "position"}
+        if prior or sid in self._draining or self._carry.get(sid):
+            # 舊帳只維護既有 leg。新帳不得複製舊倉或其加倉；舊目標消失後可重用編號。
+            blocked = set(self._carry.get(sid, ()))
+            if strat.paper and sid in self._draining:
+                blocked.update(self.legs.get(sid, {}))
+                blocked.update(c["leg_id"] for c in self.commands.values() if c["strategy"] == sid
+                               and c["state"] in ("sent", "unknown") and c["action"] in ("open", "pending"))
+
+            def keep(leg):
+                lid = leg["leg_id"]
+                if prior:
+                    return lid in legs
+                parent = leg["risk_basis"].get("parent")
+                return lid in legs or (lid not in blocked and not (parent and any(
+                    x == parent or x.startswith(parent + ":") for x in blocked)))
+
+            target = {**target, **{k: [x for x in target.get(k) or () if keep(x)] for k in ("positions", "pending")}}
+        return plan_diff(target, legs, retired, syminfo,
                          self.cfg.symbol_map, strat.base_lots if strat.sizing == "fixed" else None,
                          sid in self.frozen, sizer=self._sizer(strat), now=self.now())
 
@@ -1158,7 +1277,7 @@ class Gateway:
         seq = (self.targets.get(sid) or {}).get("seq") if close_all is None else self.flatten[sid]["seq"]
         slim = [{k: v for k, v in a.items() if k != "sizing"} for a in actions]     # 手數輸入另記在風控決定裡
         h = hashlib.sha256(json.dumps([seq, slim, notes, dry] + ([True] if paper else []), sort_keys=True).encode()).hexdigest()[:16]
-        if self.plan_hash.get(sid) != h:
+        if self.plan_hash.get((sid, paper)) != h:
             data = {"seq": seq, "dry": dry, "actions": slim, "notes": notes, "hash": h}
             if paper:
                 data["paper"] = True
@@ -1188,10 +1307,11 @@ class Gateway:
                         "quote": {"bid": q["bid"], "ask": q["ask"]}, "server_time": book["times"]["server"],
                         "gmt": book["times"]["gmt"], "magic": magic.get(sid, 0), "rest_ticket": 0}
                 self._emit("paper_fill", sid, None, data)
-        if not self.paper_cfg.strategies:
+        cfg = self._accounting_cfg(paper=True)
+        if not cfg.strategies:
             return
         synth = self.paper.synthetic_book(book, magic)
-        for kind, sid, data in self.paper.risk.observe(synth, now, self.paper_cfg, self._quotes(book)):
+        for kind, sid, data in self.paper.risk.observe(synth, now, cfg, self._quotes(book)):
             self._emit("paper_risk", sid, None, {"kind": kind, "data": data})
             if kind == "breaker_trip":
                 self.alert(f"紙上策略熔斷（{data.get('rule')}）：紙上帳只停新增風險", sid)
@@ -1268,8 +1388,22 @@ class Gateway:
         inv = self._inv_map()
         return {inv.get(s["sym"], s["sym"]): {"bid": s["bid"], "ask": s["ask"]} for s in book["symbols"]}
 
+    def _accounting_cfg(self, paper=False):
+        # 結束切換後也要保留兩本帳各自已實現的損益，不讓切模式本身製造回撤或抹掉虧損。
+        return dataclasses.replace(self.cfg, strategies={
+            p: s for p, s in self.cfg.strategies.items() if s.paper == paper or s.strategy_id in self._carry})
+
+    def _risk_book(self, book):
+        transitioned = {s.magic: s.strategy_id for s in self.cfg.paper_strategies().values()
+                        if s.strategy_id in self._carry}
+        if not transitioned:
+            return book
+        return {**book, **{k: [o for o in book[k] if o["magic"] not in transitioned
+                               or self._live_tickets.get(o["ticket"]) == transitioned[o["magic"]]]
+                           for k in ("orders", "closed")}}
+
     def _observe_risk(self, book, now):
-        for kind, sid, data in self.risk.observe(book, now, self.live_cfg, self._quotes(book),
+        for kind, sid, data in self.risk.observe(self._risk_book(book), now, self._accounting_cfg(), self._quotes(book),
                                                  groups=self._ticket_groups()):
             self._emit(kind, sid, None, data)
             if kind == "risk_halt":
@@ -1337,13 +1471,15 @@ class Gateway:
         groups = self._ticket_groups()
         items = []
         for o in sorted(book["orders"], key=lambda o: o["ticket"]):
-            if (o["magic"] in owner) == unmanaged:
+            sid = owner.get(o["magic"])
+            if sid is not None and not self.owns_order(sid, o["ticket"]):
+                sid = None
+            if (sid is not None) == unmanaged:
                 continue
             sym = inv.get(o["sym"], o["sym"])
             pos = o["type"] in (0, 1)
             q = quotes.get(sym)
             mark = (q["bid"] + q["ask"]) / 2 if (pos and q) else o["open_price"]
-            sid = owner.get(o["magic"])
             it = {"ref": f"#{o['ticket']}", "sym": sym, "side": "long" if o["type"] in (0, 2, 4) else "short",
                   "kind": "position" if pos else "pending", "lots": o["lots"], "entry": o["open_price"],
                   "sl": o["sl"], "mark": mark, "owner": sid, "fx_next": sid in fxn}
@@ -1472,12 +1608,12 @@ class Gateway:
         return out
 
     def _sids(self, paper=False):
-        c = self.paper_cfg if paper else self.live_cfg
+        c = self._accounting_cfg(paper)
         return [s.strategy_id for s in c.strategies.values()]
 
     def _system_now(self):
         """(系統單盈虧, 各策略浮動)：帳本已實現 + 當前快照浮動。"""
-        flo, _ = floating_pnl(registered_positions(self.book, self.live_cfg), self._quotes(), self.cfg.symbol_specs,
+        flo, _ = floating_pnl(registered_positions(self._risk_book(self.book), self.live_cfg), self._quotes(), self.cfg.symbol_specs,
                               self.book["account"]["currency"])
         realized = self.risk.realized(self._sids())
         return round(sum(realized.values()) + sum(flo.values()), 6), flo
@@ -1719,6 +1855,8 @@ class Gateway:
             self.alert(f"紙上策略不得產生交給 EA 的指令（{a['action']} {a['leg_id']}）；已拒絕", strat.strategy_id)
             return None
         sid = sid or strat.strategy_id
+        if self._modes.get(sid) and a["action"] in ("open", "pending"):
+            return None
         seq = self.targets[sid]["seq"] if seq is None else seq
         tries = self._tries(sid, seq, a)
         if any(c["state"] in ("done", "rejected") for c in tries):
@@ -1754,7 +1892,8 @@ class Gateway:
         book = self.book
         done = {d["cid"]: d for d in book["done"]}
         for cmd in list(self.commands.values()):
-            if cmd["state"] != "unknown" or self.book_at <= cmd["deadline"] + self.cfg.timing.unknown_grace_s:
+            late = cmd["state"] == "lost" and cmd.get("withdrawn") and cmd["deliveries"]
+            if (cmd["state"] != "unknown" and not late) or self.book_at <= cmd["deadline"] + self.cfg.timing.unknown_grace_s:
                 continue
             c = cmd["cid"]
             hit = done.get(c)
@@ -1762,11 +1901,12 @@ class Gateway:
             status = hit["status"] if hit else None
             if hit is None and cmd["action"] in ("open", "pending"):
                 for o in book["orders"] + book["closed"]:
-                    if c in o["comment"]:
+                    if c in o["comment"] and (not late or o["magic"] == cmd["magic"]):
                         ticket, status = o["ticket"], "done"
                         break
             if status is None:
-                self._emit("lost", cmd["strategy"], c, {"reason": "EA 快照（期限後）沒有執行紀錄"})
+                if not late:
+                    self._emit("lost", cmd["strategy"], c, {"reason": "EA 快照（期限後）沒有執行紀錄"})
                 continue
             o = next((o for o in book["orders"] if o["ticket"] == ticket), None)
             rest = 0
@@ -1827,6 +1967,9 @@ class Gateway:
                                                           "close_price": h["close_price"]})
                         continue
                     issues.append(f"{sid} {lid}：票據 #{t} 消失且無歷史")
+                    if sid in self._draining:
+                        self.freeze(sid, f"票據 #{t} 消失且無歷史，未確認出場")
+                        continue
                     self._emit("leg_gone", sid, None, {"leg_id": lid, "ticket": t, "retire": True,
                                                       "why": "票據消失且快照歷史裡沒有"})
                     self.freeze(sid, f"票據 #{t} 消失且無歷史")
@@ -1880,10 +2023,13 @@ class Gateway:
                             leg[key] = cmd[key]
                     self._emit("leg_map", sid, None, {"leg_id": cmd["leg_id"], "leg": leg, "why": "按訂單註釋認領"})
                     continue
+                if sid in self._draining:
+                    orphans.append({"ticket": t, "sym": o["sym"], "magic": o["magic"], "lots": o["lots"]})
+                    continue
                 issues.append(f"{sid}：#{t} 帶本策略 magic 但不在帳本")
                 self.freeze(sid, f"出現不在帳本的票據 #{t}")
         if orphans and [o["ticket"] for o in orphans] != [o["ticket"] for o in self.orphans]:
-            self.alert(f"孤兒票據（magic 不在登記表，只報告不動）：{[o['ticket'] for o in orphans]}")
+            self.alert(f"孤兒票據（無法確認歸屬，只報告不動）：{[o['ticket'] for o in orphans]}")
         self.orphans = orphans
         result = {"why": why, "ok": not issues, "issues": issues, "orphans": len(orphans), "boot": book["boot"]}
         if stop_missing:
@@ -1896,6 +2042,17 @@ class Gateway:
         return result
 
     # ── 狀態檔 ─────────────────────────────────────────
+    def _converged(self, strat):
+        sid = strat.strategy_id
+        if self.book is None or self.target_hold(sid) is not None:
+            return None
+        if sid in self._draining:
+            if not self.legs.get(sid) or any(leg["kind"] == "pending" for leg in self.legs[sid].values()):
+                return False
+            if self.plan_for(dataclasses.replace(strat, mode="live"))[0]:
+                return False
+        return not self.plan_for(strat)[0]
+
     def status(self) -> dict:
         now = self.now()
         self.send_gates()
@@ -1905,6 +2062,7 @@ class Gateway:
             t = self.targets.get(sid)
             rb = self.paper.risk if s.paper else self.risk
             strategies[sid] = {
+                **self.transition_status(sid),
                 "pipeline": pipe, "magic": s.magic, "enabled": s.enabled, "base_lots": s.base_lots,
                 "mode": s.mode, "sizing": s.sizing, "priority": s.priority, "engine": t and t.get("engine"),
                 "breaker": rb.breakers.get(sid) or None, "last_refusal": rb.last_refusal.get(sid),
@@ -1917,8 +2075,7 @@ class Gateway:
                 "active_commands": [c["cid"] for c in self.commands.values()
                                     if c["strategy"] == sid and c["state"] in ACTIVE],
                 "notes": self.notes.get(sid, []),
-                "converged": (not self.plan_for(s)[0]) if (self.book is not None and t is not None
-                                                                          and self.target_hold(sid) is None) else None,
+                "converged": self._converged(s),
             }
         book = self.book
         return {

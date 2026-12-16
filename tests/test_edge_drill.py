@@ -550,3 +550,99 @@ def test_workstation_drill_modules_import_without_fcntl():
             "import fx.edge.drill_status, fx.live.drill, fx.edge.package_manager, fx.live.risk_gate; print('ok')")
     r = subprocess.run([sys.executable, "-c", code], cwd=ROOT / "src", capture_output=True, text=True, timeout=120)
     assert r.returncode == 0 and r.stdout.strip() == "ok", r.stderr
+
+
+class InterruptedSimOps(SimOps):
+    """SSH 中斷時，模擬工作站、券商時鐘與網關仍照常運作。"""
+
+    def __init__(self, world):
+        super().__init__(world)
+        self.outage = None
+        self.read_attempts = {}
+        self.restart_calls = []
+
+    def disconnect(self, name, seconds, error):
+        assert self.outage is None and name not in self.read_attempts
+        self.outage = (name, seconds, error)
+        self.read_attempts[name] = []
+
+    def status(self, after_id=0, replay=False):
+        if replay and "帳本重算" not in self.read_attempts:
+            self.disconnect("帳本重算", 15, TimeoutError)
+        if self.outage is not None:
+            name, seconds, error = self.outage
+            attempts = self.read_attempts[name]
+            attempts.append(self.now())
+            if attempts[-1] - attempts[0] < seconds:
+                raise error(f"{name}時 SSH 中斷")
+            self.outage = None
+        result = super().status(after_id, replay)
+        result["held"] = not self.w.running
+        return result
+
+    def hold(self):
+        self.restart_calls.append("hold")
+        assert self.restart_calls == ["hold"]
+        super().hold()
+        raise TimeoutError("hold 已執行，SSH 回覆遺失")
+
+    def release(self):
+        self.restart_calls.append("release")
+        assert self.restart_calls == ["hold", "release"]
+        super().release()
+        raise OSError("release 已執行，SSH 回覆遺失")
+
+
+def test_script_recovers_from_ssh_outages_and_lost_restart_replies(world):
+    world.base_v1()
+    ops = InterruptedSimOps(world)
+    lines = []
+    trade_waits = {"買入停損成交": OSError, "x0 觸及止盈平倉": TimeoutError}
+
+    class InterruptedAcceptance(acc_mod.Acceptance):
+        def wait_with_move(self, desc, *args, **kwargs):
+            if desc in trade_waits:
+                ops.disconnect(desc, 180, trade_waits[desc])
+            return super().wait_with_move(desc, *args, **kwargs)
+
+        def cleanup(self):
+            ops.disconnect("清倉", 20, OSError)
+            return super().cleanup()
+
+    acc = InterruptedAcceptance(ops, world.desk, out=lines.append, expect_login=DEMO, tag="NET", outage_timeout=600)
+    assert acc.run() == 0, "\n".join(lines)
+    for name, seconds in {"買入停損成交": 180, "x0 觸及止盈平倉": 180, "清倉": 20, "帳本重算": 15}.items():
+        attempts = ops.read_attempts[name]
+        elapsed = int(attempts[-1] - attempts[0])
+        assert len(attempts) >= 3 and elapsed >= seconds, name
+        start = _iso_s(attempts[0]).replace("+00:00", "Z")
+        end = _iso_s(attempts[-1]).replace("+00:00", "Z")
+        assert any(start in line and "斷線" in line for line in lines), name
+        assert any(end in line and "恢復" in line and f"{elapsed} 秒" in line for line in lines), name
+
+    assert ops.restart_calls == ["hold", "release"] and world.running and world.pid == 4001
+    a, b = (acc_mod.MAGICS[p] for p in acc_mod.PIPES)
+    assert [o["magic"] for o in world.broker.sends if o["magic"] in (a, b)] == [a, b, b]
+    assert not any(o["magic"] in (a, b) for o in world.broker.orders.values())
+    assert world.desk.signed_versions() == [1, 2, 3] and world.pm.state["active_version"] == 3
+    assert all(world.pm.state["retiring"][p]["done"] for p in acc_mod.PIPES)
+    assert any("不一致 0 筆" in line for line in lines)
+
+
+def test_script_cleanup_deadline_prints_recovery_command(world):
+    world.base_v1()
+    world.desk.drill_package([acc_mod.drill_entry(p) for p in acc_mod.PIPES], note="中斷後待收尾")
+    ops = InterruptedSimOps(world)
+    lines = []
+    ops.disconnect("清倉", math.inf, OSError)
+    acc = acc_mod.Acceptance(ops, world.desk, out=lines.append, outage_timeout=23)
+    assert not acc.cleanup()
+    attempts = ops.read_attempts["清倉"]
+    assert len(attempts) >= 2 and ops.now() - attempts[0] == 23
+    assert any("scripts/p5_edge_acceptance.py" in line and "--cleanup" in line for line in lines)
+    assert world.desk.signed_versions() == [1, 2]
+
+    # 恢復連線後，從另一個驗收進程執行提示的收尾，同一個包與帳本仍可退役、重算。
+    cleanup = acc_mod.Acceptance(SimOps(world), world.desk, out=lines.append)
+    assert cleanup.cleanup(), "\n".join(lines)
+    assert world.pm.state["active_version"] == 3 and all(world.pm.state["retiring"][p]["done"] for p in acc_mod.PIPES)

@@ -52,11 +52,29 @@ def collect(root: Path, pipelines, *, after_id: int = 0, replay: bool = False) -
     out = {"v": 1, "executor": {k: ex.get(k) for k in ("pid", "started_at", "now", "code_sha")},
            "gateway_enabled": "gateway" in ex,
            "gateway_summary": {k: (ex.get("gateway") or {}).get(k) for k in ("send_enabled", "current", "error")}}
+    # 先看收件匣再讀原子狀態。包管理器先記錄結果、再移走 .ready。
+    try:
+        (root / "run" / "hold").stat()
+        out["held"] = True
+    except FileNotFoundError:
+        out["held"] = False
+    except OSError:
+        out["held"] = None
+    try:
+        ready = sorted(f.stem for f in (root / "packages" / "inbox").iterdir()
+                       if f.suffix == ".ready" and (re.fullmatch(r"pkg-\d+", f.stem)
+                       or (f.stem.startswith("ctl-") and any(f.stem.endswith("-" + p) for p in pipes))))
+    except FileNotFoundError:
+        ready = []
+    except OSError:
+        ready = None
     st = _read_json(root / "packages" / "state.json")
     staged = st.get("staged") or None
     out["packages"] = {
+        "inbox_ready": ready, "active_package_sha256": st.get("active_package_sha256"),
         "active_version": st.get("active_version"), "seen_max": max(st.get("seen_versions") or [0]),
         "staged": None if not staged else {"version": staged.get("version"),
+                                           "package_sha256": staged.get("package_sha256"),
                                            "entries": {p: {"change": e.get("change"), "effective": e.get("effective"),
                                                            "effective_at": e.get("effective_at")}
                                                        for p, e in (staged.get("entries") or {}).items()}},

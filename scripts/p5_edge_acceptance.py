@@ -37,6 +37,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import sys
 import time
 from datetime import datetime, timezone
@@ -49,6 +50,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from fx.edge import package as pk  # noqa: E402
 from fx.edge.drill_status import PIPE_RE  # noqa: E402
 from fx.live import drill  # noqa: E402
+from p5_transport import Disconnected, Fail, TimedRemote, Window  # noqa: E402
 
 HOST = "windows-office"
 A, B = "drill-p5-a", "drill-p5-b"
@@ -69,8 +71,7 @@ POLL_S = 3.0
 FRESH_S = 30.0                          # 執行器狀態檔的 now 與本機鐘相差超過它 ⟹ 視為沒在跑
 
 
-class Fail(RuntimeError):
-    pass
+CLEANUP = ".venv/bin/python scripts/p5_edge_acceptance.py --cleanup"
 
 
 def _h(s: str) -> str:
@@ -102,9 +103,27 @@ class RemoteOps:
 
     def __init__(self, host):
         self.host = host
+        self.deadline = math.inf
+        self.remote = None
+
+    monotonic = staticmethod(time.monotonic)
+
+    def remaining(self, limit):
+        remaining = self.deadline - self.monotonic()
+        if remaining <= 0:
+            raise Disconnected("SSH 步驟已達時限")
+        return min(limit, remaining)
+
+    def _run(self, script, timeout):
+        import deploy_edge as de
+        r = de.remote_ps(self.host, script, timeout=self.remaining(timeout), retry=False)
+        if r.returncode == 255:
+            raise ConnectionError("SSH 連線中斷")
+        if r.returncode:
+            raise Fail(f"工作站指令失敗（返回碼 {r.returncode}）")
+        return r
 
     def status(self, after_id: int = 0, replay: bool = False) -> dict:
-        import deploy_edge as de
         for p in PIPES:
             assert PIPE_RE.fullmatch(p)
         args = " ".join(f"--pipeline {p}" for p in PIPES) + f" --after-id {int(after_id)}" + \
@@ -112,9 +131,7 @@ class RemoteOps:
         script = (f"$ErrorActionPreference='Stop'; $root={self.host.powershell_worker_root}; "
                   "Set-Location -LiteralPath $root; "
                   f"& (Join-Path $root 'runtime\\python.exe') -B -m fx.edge drill-status {args}; exit $LASTEXITCODE")
-        r = de.remote_ps(self.host, script, timeout=120)        # 唯讀 ⟹ 可重試
-        if r.returncode != 0:
-            raise Fail(f"工作站 drill-status 失敗（返回碼 {r.returncode}）：{(r.stderr or r.stdout or '').strip()[:300]}")
+        r = self._run(script, 120)
         lines = [ln for ln in (r.stdout or "").splitlines() if ln.startswith("{")]
         if not lines:
             raise Fail("工作站 drill-status 沒有輸出 JSON")
@@ -122,9 +139,10 @@ class RemoteOps:
 
     def _control(self, action):
         import deploy_edge as de
-        r = de.run_edge_control(self.host, action)
-        if r.returncode != 0:
-            raise Fail(f"工作站 fx edge {action} 失敗（返回碼 {r.returncode}）：{(r.stderr or '').strip()[:300]}")
+        sub = de.CONTROL[action]
+        self._run(f"$ErrorActionPreference='Stop'; $root={self.host.powershell_worker_root}; "
+                  "Set-Location -LiteralPath $root; "
+                  f"& (Join-Path $root 'runtime\\python.exe') -B -m fx.edge {sub}; exit $LASTEXITCODE", 60)
 
     def hold(self):
         self._control("hold")
@@ -144,7 +162,8 @@ class RemoteOps:
 # ── 驗收 ─────────────────────────────────────────────────
 class Acceptance:
     def __init__(self, ops, desk, *, out=print, expect_login: int | None = None, restart: bool = True,
-                 tag: str | None = None):
+                 tag: str | None = None, outage_timeout=600.0):
+        self.outage_timeout = outage_timeout
         self.ops, self.desk, self.out = ops, desk, out
         self.expect_login = expect_login
         self.restart = restart
@@ -162,9 +181,27 @@ class Acceptance:
         self._last_issue: dict[str, float] = {}
 
     # 觀測
-    def poll(self, replay=False) -> dict:
-        self.st = self.ops.status(after_id=self.base_id, replay=replay)
-        return self.st
+    def window(self):
+        return Window(self.ops, self.out, self.outage_timeout)
+
+    def _observe(self, replay=False):
+        st = self.ops.status(after_id=self.base_id, replay=replay)
+        if not isinstance(st, dict) or not isinstance(st.get("packages"), dict):
+            raise Fail("工作站狀態不完整")
+        if self.started and not self.held:
+            self._verify_account(st)
+        self.st = st
+        return st
+
+    def _verify_account(self, st):
+        account = (st.get("gateway") or {}).get("account") or {}
+        if account.get("trade_mode") != "demo" or (self.expect_login is not None
+                                                   and account.get("login") != self.expect_login):
+            raise Fail("演練帳戶已切換或無法核實，拒絕繼續操作")
+        self.expect_login = account.get("login")
+
+    def poll(self, replay=False, *, window=None) -> dict:
+        return (window or self.window()).read(lambda: self._observe(replay))
 
     def gw(self) -> dict:
         return self.st.get("gateway") or {}
@@ -222,13 +259,14 @@ class Acceptance:
             raise Fail(name)
 
     def wait(self, desc, cond, timeout=90.0, every=POLL_S):
-        end = self.ops.now() + timeout
+        window = self.window()
+        end = window.now() + timeout
         while True:
-            self.poll()
+            self.poll(window=window)
             v = cond()
             if v:
                 return v
-            if self.ops.now() >= end:
+            if window.now() >= end + window.lost:
                 raise Fail(f"逾時：{desc}" + self._hint())
             self.ops.sleep(every)
 
@@ -243,43 +281,148 @@ class Acceptance:
         return ("（" + "；".join(bits)[:600] + "）") if bits else ""
 
     def wait_with_move(self, desc, done, move_after, timeout, move, every=POLL_S):
-        t0 = self.ops.now()
+        window = self.window()
+        t0 = window.now()
         moved, last_log = False, t0
         while True:
-            self.poll()
+            self.poll(window=window)
             if done():
                 return True
-            el = self.ops.now() - t0
-            if el >= timeout:
+            el = window.now() - t0
+            if el >= timeout + window.lost:
                 raise Fail(f"逾時：{desc}" + self._hint())
             if not moved and el >= move_after:
                 moved = True
                 move()
-            if self.ops.now() - last_log >= 60:
-                last_log = self.ops.now()
+            if window.now() - last_log >= 60:
+                last_log = window.now()
                 bid, ask = self.quote()
                 self.out(f"    …等待{desc}（已 {int(el)} 秒；bid {bid} ask {ask}）")
             self.ops.sleep(every)
 
+    def _set_hold(self, held):
+        # heartbeat 停止是第 4 步的預期行為。只有 run/hold 能確認控制指令。
+        def resolve(st):
+            actual = st.get("held")
+            if type(actual) is not bool:
+                raise Fail("無法核實執行器暫停標記，拒絕重送")
+            return actual == held
+
+        self.window().write(self.ops.hold if held else self.ops.release, self._observe, resolve)
+
+    def _not_delivered(self, window, packages, stem):
+        """回傳 False 只表示有證據可重送。None 表示可能在途，繼續觀察。"""
+        ready = packages.get("inbox_ready")
+        if not isinstance(ready, list) or stem in ready:
+            return None
+        remote = getattr(self.ops, "remote", None)
+        if remote is not None and not window.read(remote.withdrawn):
+            return None
+        return False
+
+    def _receipt(self, version, sha, prev):
+        # Desk.push 只有在 .ready 成功回覆後才寫出這筆紀錄。補齊才能用正確底版退役。
+        from fx.live.package_cmd import _append_jsonl
+        if not any(r.get("version") == version and r.get("package_sha256") == sha
+                   for r in self.desk.pushes() if r.get("kind") == "package"):
+            _append_jsonl(self.desk.dir / "pushes.jsonl", {
+                "at": self.desk.ctx.clock(), "kind": "package", "workstation": self.desk.ws,
+                "version": version, "prev_version": prev, "package_sha256": sha})
+
+    def _reconcile_cleanup(self):
+        # --cleanup 可能是新進程。只認本機特批的演練包／移除包，並核對工作站生效內容。
+        packages = self.st["packages"]
+        version, sha = packages["active_version"], packages.get("active_package_sha256")
+        if self.desk.expected_active() == version:
+            return
+        if not sha or not any(r.get("version") == version and r.get("package_sha256") == sha
+                              and r.get("note") in (NOTE, NOTE_END) and r.get("workstation") == self.desk.ws
+                              for r in self.desk.approvals()):
+            raise Fail("工作站生效版本與總台紀錄不符，無法確認演練包的底版")
+        data, _ = self.desk.package_bytes(version)
+        if pk.package_sha256(data) != sha:
+            raise Fail("工作站生效包與本機內容不符，拒絕推移除包")
+        self._receipt(version, sha, self.desk.manifest(version)["prev_version"])
+        if self.desk.expected_active() != version:
+            raise Fail("總台仍無法核實演練包底版，拒絕推移除包")
+
+    def _package(self, entries, note):
+        result = self.desk.drill_package(entries, note=note, push=False)
+        version, sha = result["version"], result["package_sha256"]
+        window = self.window()
+
+        def resolve(st):
+            packages = st["packages"]
+            staged = packages.get("staged") or {}
+            if packages.get("active_version") == version or staged.get("version") == version:
+                remote_sha = (packages.get("active_package_sha256") if packages.get("active_version") == version
+                              else staged.get("package_sha256"))
+                if remote_sha != sha:
+                    raise Fail(f"工作站 v{version} 的內容無法核對，拒絕重推")
+                self._receipt(version, sha, result["prev_version"])
+                return True
+            if any(e.get("event") == "rejected" and e.get("version") == version
+                   for e in packages.get("recent_events") or []):
+                raise Fail(f"工作站已拒收 v{version}，不自動重推")
+            if (packages.get("active_version") != result["prev_version"] or staged
+                    or (packages.get("seen_max") or 0) >= version):
+                raise Fail(f"工作站版本已改變，無法安全重送 v{version}")
+            return self._not_delivered(window, packages, f"pkg-{version}")
+
+        window.write(lambda: self.desk.push(version), self._observe, resolve)
+        return result
+
     def issue(self, p, positions, pending=()):
-        """簽發演練目標控制單並推送；等工作站受理（packages.drill[p].issued_at 等於這一份）或拒收。
-        同一管道兩份至少隔 1.2 秒（工作站要求 issued_at 嚴格遞增）。"""
-        gap = self.ops.now() - self._last_issue.get(p, -1e9)
-        if gap < 1.2:
-            self.ops.sleep(1.2 - gap)
-        res = self.desk.drill_book(p, list(positions), list(pending), valid_s=VALID_S)
-        self._last_issue[p] = self.ops.now()
-        issued = res["issued_at"]
+        """簽名與上傳分開，以確切的檔名、簽發時間及雜湊辨別已受理的控制單。"""
+        from fx.live.package_cmd import INBOX_REMOTE, _append_jsonl
+        window = self.window()
+        res = {}
+        sha = None
+
+        def send():
+            nonlocal res, sha
+            gap = self.ops.now() - self._last_issue.get(p, -1e9)
+            if gap < 1.2:
+                self.ops.sleep(1.2 - gap)
+            res, sha = {}, None
+            res = self.desk.drill_book(p, list(positions), list(pending), valid_s=VALID_S, push=False)
+            self._last_issue[p] = self.ops.now()
+            stem = res["name"]
+            files = [(self.desk.dir / f"{stem}.{ext}", f"{INBOX_REMOTE}/{stem}.{ext}") for ext in ("json", "sig")]
+            sha = hashlib.sha256(files[0][0].read_bytes()).hexdigest()
+            self.desk._upload(self.desk._remote(), files, f"{INBOX_REMOTE}/{stem}.ready")
+            return True
 
         def seen():
-            d = (self.st["packages"].get("drill") or {}).get(p) or {}
-            if d.get("issued_at") == issued:
-                return "ok"
-            if (d.get("rejected") or {}).get("issued_at") == issued:
-                return "rejected"
-            return None
-        if self.wait(f"工作站受理 {p} 的演練目標", seen, timeout=60, every=2.0) == "rejected":
-            raise Fail(f"工作站拒收 {p} 的演練目標：{self.st['packages']['drill'][p]['rejected'].get('reasons')}")
+            packages = self.st["packages"]
+            state = (packages.get("drill") or {}).get(p) or {}
+            issued = res["issued_at"]
+            if state.get("issued_at") == issued:
+                if state.get("file") != res["name"] or state.get("control_sha256") != sha:
+                    raise Fail(f"{p} 同時刻控制單與本次簽發內容不符")
+                return True
+            rejection = state.get("rejected") or {}
+            if rejection.get("file") == res["name"] or rejection.get("issued_at") == issued:
+                raise Fail(f"工作站拒收 {p} 的演練目標：{rejection.get('reasons')}")
+            if state.get("issued_at") and pk.parse_utc(state["issued_at"]) > pk.parse_utc(issued):
+                raise Fail(f"{p} 已有更新的控制單，拒絕覆蓋")
+            return False
+
+        def resolve(st):
+            if not res or sha is None:
+                raise Fail("本機簽發控制單未完成，拒絕自動重送")
+            if seen():
+                return True
+            packages = st["packages"]
+            if ((packages.get("entry_state") or {}).get(p) or {}).get("role") != "active":
+                raise Fail(f"{p} 已不在生效中，拒絕重送")
+            return self._not_delivered(window, packages, res["name"])
+
+        window.write(send, self._observe, resolve)
+        _append_jsonl(self.desk.dir / "pushes.jsonl", {"at": self.desk.ctx.clock(), "kind": "drill_book",
+                      "name": res["name"], "pipeline": p, "workstation": self.desk.ws})
+        res["pushed"] = True
+        self.wait(f"工作站受理 {p} 的演練目標", seen, timeout=60, every=2.0)
         return res
 
     # 目標內容
@@ -319,6 +462,10 @@ class Acceptance:
         risk = parse_risk(self.desk.manifest(info["expected_version"])["risk"]) if info["expected_version"] else None
         info["max_positions"] = None if risk is None else risk.max_positions
         problems = []
+        if not isinstance(pkgs.get("inbox_ready"), list) or type(st.get("held")) is not bool:
+            problems.append("需要可核對收件與暫停標記的新版 drill-status")
+        if st.get("held") or pkgs.get("inbox_ready"):
+            problems.append("工作站有暫停標記或尚未處理的演練收件")
         if not self.executor_fresh():
             problems.append("工作站執行器沒在跑（狀態檔不新鮮）")
         if not st.get("gateway_enabled") or not (st.get("gateway_summary") or {}).get("send_enabled"):
@@ -351,6 +498,8 @@ class Acceptance:
             self.out("0. 預檢")
             try:                                                  # 剛重建／剛換登的網關要幾份快照才就緒
                 self.wait("網關可送", self.sendable, timeout=120, every=5.0)
+            except Disconnected:
+                raise
             except Fail:
                 pass
             info = self.preflight()
@@ -361,6 +510,7 @@ class Acceptance:
                 return 2
             self.out(f"  ✓ 帳號 {info['account'].get('login')}（{info['account'].get('server')}，模擬帳戶）；生效 "
                      f"v{info['active_version']}；系統票據 {info['orders']['system']}、他人票據 {info['orders']['other']}")
+            self.expect_login = info["account"]["login"]
             self.steps()
             rc = 0
         except Fail as e:
@@ -380,7 +530,7 @@ class Acceptance:
         # ── 1. 推演練包 ──
         self.out("1. 推演練包（以目前生效版為底，只加兩條演練條目）")
         self.started = True
-        res = self.desk.drill_package([drill_entry(A), drill_entry(B)], note=NOTE)
+        res = self._package([drill_entry(A), drill_entry(B)], NOTE)
         self.drill_version = res["version"]
         self.out(f"    已推 v{res['version']}（prev v{res['prev_version']}，sha256 {res['package_sha256'][:12]}…）")
 
@@ -469,6 +619,8 @@ class Acceptance:
         try:
             self.wait("r 止損已按成交價重錨", lambda: (o := self.order(lr["ticket"])) is not None
                       and abs(o["sl"] - round(fr - SL_PIPS * PIP, 5)) < 5e-6 and self.idle(), timeout=60)
+        except Disconnected:
+            raise
         except Fail:
             pass
         orr = self.order(lr["ticket"])
@@ -520,8 +672,8 @@ class Acceptance:
         n_cmd = self.n_commands_all()
         if self.restart:
             pid = (self.st.get("executor") or {}).get("pid")
-            self.ops.hold()
-            self.held = True
+            self.held = True  # hold 可能已執行，但回覆遺失，收尾仍須解開
+            self._set_hold(True)
             seen = {}
 
             def stopped():                                         # 狀態檔的 now 停住 ≥ 8 秒（不受兩邊時鐘差影響）
@@ -530,11 +682,12 @@ class Acceptance:
                     seen.update(v=now_txt, since=self.ops.now())
                 return self.ops.now() - seen["since"] >= 8 or not self.executor_fresh()
             self.wait("執行器停下", stopped, timeout=90, every=3.0)
-            self.ops.release()
-            self.held = False
+            self._set_hold(False)
             self.wait("執行器重新拉起並就緒",
                       lambda: (self.st.get("executor") or {}).get("pid") not in (None, pid) and self.sendable()
                       and all(self.strat(p).get("mode") == "live" for p in PIPES), timeout=300, every=5.0)
+            self.held = False
+            self._verify_account(self.st)
             self.out(f"    執行器 pid {pid} → {(self.st.get('executor') or {}).get('pid')}")
         else:
             self.out("    （--no-restart：略過重啟，只驗重發同一份目標）")
@@ -547,52 +700,85 @@ class Acceptance:
                    f"票據 {tickets_before}、演練指令數 {n_cmd}→{self.n_commands_all()}")
 
     # ── 5. 清倉＋退役＋帳本重算 ──
+    def _flat(self):
+        book = self.st.get("book") or {}
+        # 未變動的持倉不會重複寫帳本，時效以最新 EA 快照判定。
+        stamp = _iso_to_ts((self.gw().get("ea") or {}).get("last_book_at"))
+        return (stamp is not None and abs(self.ops.now() - stamp) <= FRESH_S
+                and self.executor_fresh() and isinstance(book.get("drill_orders"), list)
+                and not self.orders(A) and not self.orders(B))
+
     def cleanup(self) -> bool:
+        try:
+            ok = self._cleanup()
+        except KeyboardInterrupt:
+            ok = False
+        if not ok:
+            self.out(f"  ✗ 收尾尚未核實，恢復連線後請執行 {CLEANUP}")
+        return ok
+
+    def _cleanup(self) -> bool:
         ok = True
         self.out("5. 清倉並退役演練條目")
         if self.held:
             try:
-                self.ops.release()
+                if self.poll().get("held") is not False:
+                    self._set_hold(False)
                 self.held = False
                 self.wait("執行器重新拉起", lambda: self.executor_fresh(), timeout=300, every=5.0)
-            except (Fail, OSError, RuntimeError) as e:
+            except (OSError, RuntimeError, ValueError) as e:
                 self.out(f"  ✗ 執行器沒有重新拉起（{e}）：請在辦公室面板啟動執行器，或執行 "
                          f"scripts/deploy_edge.py --host {HOST} release；再跑本腳本 --cleanup")
                 return False
         try:
             self.poll()
+            self._verify_account(self.st)
+            self.started = True
+            if self.st.get("held") is not False or not isinstance(self.st["packages"].get("inbox_ready"), list):
+                raise Fail("工作站仍暫停或收件狀態無法核實，請確認新版觀測指令及原暫停原因")
+            if not self.st["packages"].get("active_version"):
+                raise Fail("未取得有效的工作站包狀態")
             es = self.st["packages"].get("entry_state") or {}
             for p in PIPES:
                 if (es.get(p) or {}).get("role") == "active":
                     try:
                         self.issue(p, [])
+                    except Disconnected:
+                        raise
                     except Fail as e:
                         self.out(f"    {p} 空目標沒送成（{e}）：靠退役時工作站自動補空目標")
             try:
-                self.wait("演練 magic 全部平掉", lambda: not self.orders(A) and not self.orders(B) and self.idle(),
+                self.wait("演練 magic 全部平掉", lambda: self._flat() and self.idle(),
                           timeout=180)
                 self.out("  ✓ 演練 magic 名下已無票據")
+            except Disconnected:
+                raise
             except Fail as e:
                 ok = False
                 self.out(f"  ✗ {e}；繼續推移除包（退役時工作站會再補空目標）")
             self.wait("沒有待生效的包（演練包的保留條目要等各自周期收盤）",
-                      lambda: not self.st["packages"].get("staged"), timeout=1200, every=10.0)
+                      lambda: self.st["packages"].get("active_version") and not self.st["packages"].get("staged")
+                      and not self.st["packages"].get("inbox_ready"), timeout=1200, every=10.0)
+            self._reconcile_cleanup()
             es = self.st["packages"].get("entry_state") or {}
             if any((es.get(p) or {}).get("role") == "active" for p in PIPES):
-                res = self.desk.drill_package([], note=NOTE_END)
+                res = self._package([], NOTE_END)
                 self.final_version = res["version"]
+                final_sha = res["package_sha256"]
                 self.out(f"    已推移除包 v{res['version']}（演練條目進退役：{res['retiring']}）")
             else:
                 self.out("    演練條目已不在生效中：不必推移除包")
 
             def retired_done():
                 pk_ = self.st["packages"]
+                if not pk_.get("active_version") or not self.executor_fresh():
+                    return False
                 es_ = pk_.get("entry_state") or {}
                 ret = pk_.get("retiring") or {}
                 return all(es_.get(p) is None or (ret.get(p) or {}).get("done") for p in PIPES)
             self.wait("演練條目退役完畢", retired_done, timeout=600, every=10.0)
             self.out("  ✓ 演練條目退役完畢")
-            self.wait("演練 magic 名下無票據（退役後）", lambda: not self.orders(A) and not self.orders(B), timeout=180)
+            self.wait("演練 magic 名下無票據（退役後）", self._flat, timeout=180)
             st = self.poll(replay=True)
             rp = st.get("replay") or {}
             self.out(f"帳本重算：風控決定 {rp.get('decisions')} 筆、擋下 {rp.get('refused')} 筆、"
@@ -602,17 +788,16 @@ class Acceptance:
             if self.final_version is not None:
                 try:
                     self.wait(f"移除包 v{self.final_version} 生效（保留條目等各自周期收盤）",
-                              lambda: self.st["packages"].get("active_version") == self.final_version,
+                              lambda: self.st["packages"].get("active_version") == self.final_version
+                              and self.st["packages"].get("active_package_sha256") == final_sha,
                               timeout=1200, every=15.0)
                     self.out(f"  ✓ 工作站生效版本 v{self.final_version}")
                 except Fail as e:
-                    self.out(f"  ！{e}（演練條目已退役；包會自行生效，可稍後用 fx package status 確認）")
-        except (Fail, OSError, RuntimeError, KeyError) as e:
+                    ok = False
+                    self.out(f"  ！{e}（移除包尚未核實生效）")
+        except (OSError, RuntimeError, ValueError, KeyError) as e:
             ok = False
-            self.out(f"  ✗ 清倉／退役未完成（{e}）：稍後執行 .venv/bin/python scripts/p5_edge_acceptance.py --cleanup")
-        except KeyboardInterrupt:
-            ok = False
-            self.out("  ✗ 清倉被中斷：執行 .venv/bin/python scripts/p5_edge_acceptance.py --cleanup")
+            self.out(f"  ✗ 清倉／退役未完成（{e}）")
         return ok
 
 
@@ -650,7 +835,10 @@ def main(argv=None) -> int:
     ap.add_argument("--cleanup", action="store_true", help="只做第 5 步：清倉並退役演練條目")
     ap.add_argument("--login", type=int, help="要求 MT4 當下登入的就是這個模擬帳號（例如 52158008）")
     ap.add_argument("--no-restart", action="store_true", help="第 4 步不重啟執行器（只驗重發冪等）")
+    ap.add_argument("--outage-timeout", type=float, default=600.0, help="每步可等待 SSH 恢復的總秒數（預設 600）")
     args = ap.parse_args(argv)
+    if not math.isfinite(args.outage_timeout) or args.outage_timeout <= 0:
+        ap.error("--outage-timeout 必須是正數")
     from fx.data import config
     from fx.live.package_cmd import Desk, context_from_settings
     from fx.shadow.hosts import load_hosts
@@ -658,9 +846,13 @@ def main(argv=None) -> int:
     host = load_hosts(st).get(HOST)
     if host is None or not host.enabled:
         sys.exit(f"工作站 {HOST} 未啟用或未登記")
-    desk = Desk(context_from_settings(st), HOST)
-    acc = Acceptance(RemoteOps(host), desk, out=lambda s: print(s, flush=True), expect_login=args.login,
-                     restart=not args.no_restart)
+    ops = RemoteOps(host)
+    pull = ((st.get("edge") or {}).get("pull") or {})
+    remote_root = ((pull.get("hosts") or {}).get(HOST) or {}).get("remote_root") or host.remote_root
+    ops.remote = TimedRemote(ops, remote_root)
+    desk = Desk(context_from_settings(st, remote_factory=lambda _: ops.remote), HOST)
+    acc = Acceptance(ops, desk, out=lambda s: print(s, flush=True), expect_login=args.login,
+                     restart=not args.no_restart, outage_timeout=args.outage_timeout)
     if args.plan:
         return print_plan(acc)
     if args.cleanup:
