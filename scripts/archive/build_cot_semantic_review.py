@@ -8,7 +8,7 @@ import json
 import pathlib
 from collections import Counter
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 REQ = ROOT / ".cache/ma-v2-20261119/cot-187-requirements.json"
 ELIG = ROOT / "data/cot/eligibility.json"
 VERIFIED = ROOT / "docs/cot-source-semantic-checks-2026-11-20.json"

@@ -14,7 +14,7 @@ import hashlib
 import json
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SOURCE_DIR = Path("/Users/mac/Projects/外匯交易系統/docs")
 ELIGIBILITY_PATH = ROOT / "config/cot/eligibility-history/2165af0a8a97248d8cf501acf75ad7ff2271941df5de1bd84d8ecea222bfd501.json"
 SEED = "20261120-cot-main-v1"

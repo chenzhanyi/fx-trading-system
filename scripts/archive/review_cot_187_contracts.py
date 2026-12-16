@@ -12,7 +12,7 @@ import json
 import re
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 REVIEW = ROOT / "docs/cot-187-semantic-review-2026-11-20.json"
 BASELINE = ROOT / "data/cot/eligibility.json"
 PINNED_REGISTRY = ROOT / "config/cot/eligibility-registry.json"

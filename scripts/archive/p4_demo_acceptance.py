@@ -20,8 +20,8 @@
   7. 清倉：a、b 目標皆空 ⟹ 全部平掉；用帳本重算全部風控決定 ⟹ 一致。
 
 用法（先在選單列停掉 order-gateway 服務；下單 EA 保持掛著）：
-  .venv/bin/python scripts/p4_demo_acceptance.py --plan     # 只印計劃與覆蓋值，不起網關
-  .venv/bin/python scripts/p4_demo_acceptance.py            # 真的跑（Demo02；約 2–4 分鐘）
+  .venv/bin/python scripts/archive/p4_demo_acceptance.py --plan     # 只印計劃與覆蓋值，不起網關
+  .venv/bin/python scripts/archive/p4_demo_acceptance.py            # 真的跑（Demo02；約 2–4 分鐘）
 跑完再在選單列啟動 order-gateway。中途 Ctrl-C ⟹ 一樣先清倉再退出。
 """
 from __future__ import annotations
@@ -33,7 +33,7 @@ import threading
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 import pandas as pd  # noqa: E402

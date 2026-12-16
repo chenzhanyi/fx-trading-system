@@ -15,7 +15,7 @@ from pathlib import Path
 
 from fx.inbox import extract, packet, scan
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_INDEX = Path("/Users/mac/Projects/外匯交易系統/收件/_索引.json")
 DEFAULT_SEMANTIC = ROOT / "docs/cot-187-semantic-review-2026-11-20.json"
 DEFAULT_GROUPING = ROOT / "docs/cot-187-contract-grouping-2026-11-20.json"

@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 PARENT_SHA = "444f626f5d37d87fe246add08be54872d0bcdd56fd32c908b0605e1180f84918"
 DISPOSITIONS = ROOT / "docs/cot-broad-eurusd-and-imported-variant-final-dispositions-2026-11-20.json"
 OUTPUT = ROOT / ".cache/cot-broad-source-probes/final-444-plus17.json"
@@ -32,7 +32,7 @@ def canonical(value: object) -> bytes:
 
 
 def load_promotion_helper():
-    path = ROOT / "scripts/promote_cot_unimported_exact.py"
+    path = ROOT / "scripts/archive/promote_cot_unimported_exact.py"
     spec = importlib.util.spec_from_file_location("cot_promotion_helper_final", path)
     if spec is None or spec.loader is None:
         raise RuntimeError("cannot load isolated source-bound worker helper")
