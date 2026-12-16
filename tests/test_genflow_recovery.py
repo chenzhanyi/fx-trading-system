@@ -224,6 +224,28 @@ def test_plan_gate_holds_import_until_released(tmp_path):
     flow.shutdown()
 
 
+def test_queue_resume_survives_before_plan_observes_it(tmp_path):
+    first = _flow(tmp_path)
+    first.set_admission_check(lambda: False)
+    manager = _plan(first, tmp_path)
+    manager.create([KEY], {"auto_resume": False})
+    first.pause("quota")
+    manager.tick()
+    assert manager.status()["plan"]["quota"]["active"]
+    first.resume_queue()
+    manager.shutdown()
+    first.shutdown()
+
+    recovered = _flow(tmp_path)
+    recovered.set_admission_check(lambda: False)
+    manager = _plan(recovered, tmp_path)
+    assert not recovered.paused
+    manager.tick()
+    assert not manager.status()["plan"]["quota"]["active"] and recovered.pause_count == 1
+    manager.shutdown()
+    recovered.shutdown()
+
+
 def test_shutdown_returns_only_after_writer_and_scanner_exit(tmp_path):
     flow = _flow(tmp_path, ai_scan_interval_s=3600)
     entered, release = threading.Event(), threading.Event()
@@ -313,4 +335,31 @@ def test_unreadable_plan_never_becomes_an_empty_plan(tmp_path):
     with pytest.raises(PlanError, match="無法讀取"):
         _plan(flow, tmp_path)
     assert path.read_bytes() == b"{bad"
+    flow.shutdown()
+
+
+def test_inbox_shutdown_waits_for_active_plan_and_drop_threads(tmp_path, monkeypatch):
+    flow = _flow(tmp_path)
+    plan_busy, drop_busy, release = threading.Event(), threading.Event(), threading.Event()
+
+    def block_plan(self):
+        plan_busy.set()
+        release.wait(5)
+
+    def block_drop():
+        drop_busy.set()
+        release.wait(5)
+        return False
+
+    monkeypatch.setattr(PlanManager, "tick", block_plan)
+    plan = PlanManager(flow, None, tmp_path / "plan.json", None, tick_s=0.01)
+    from types import SimpleNamespace
+    drop = DropIntake(SimpleNamespace(directory=tmp_path / "收件"), tmp_path / "投遞",
+                      log_path=tmp_path / "drop.jsonl", interval_s=0.01, should_run=block_drop)
+    try:
+        assert plan_busy.wait(2) and drop_busy.wait(2)
+        assert not plan.shutdown(timeout=0.01) and not drop.shutdown(timeout=0.01)
+    finally:
+        release.set()
+    assert plan.shutdown(timeout=2) and drop.shutdown(timeout=2)
     flow.shutdown()
