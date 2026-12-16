@@ -560,6 +560,7 @@ def test_production_provider_runs_real_engine_on_synthetic_disk_data(tmp_path, m
                   "segments": {"holdout": ["2024-01-01T00:00:00Z", None]}}, ledger_path=ledger_path)
     assert result["n_trades"] >= 1
     assert result["expectancy_pips"] is not None
+    assert "lower_bound" in result["bootstrap"]          # 第二輪下界證據：同一次讀取順帶算出（或記下算不出的原因）
     assert db.holdout_reservation(reservation.reservation_id)["status"] == "consumed"
 
 
@@ -704,3 +705,51 @@ def test_shadow_qualification_wrapper_needs_a_current_two_round_record(monkeypat
     for bad in ({"ruleset_id": "legacy_five_gate_v1"}, {"first_round_passed": False}, {"version": 2}):
         monkeypatch.setattr(sr, "_safe_json", lambda p, b=bad: {**full, **b})
         assert not sr.shadow_qualification("alpha_i01", settings={}, now=now)["passed"]
+
+
+def _boot_trades(values):
+    base = datetime(2024, 1, 2, tzinfo=timezone.utc)
+    from datetime import timedelta
+    return [{"entry_time": (base + timedelta(hours=6 * i)).isoformat(),
+             "exit_time": (base + timedelta(hours=6 * i + 3)).isoformat(), "trade_id": i} for i in range(len(values))]
+
+
+def test_holdout_bootstrap_records_lower_bound_with_fixed_method():
+    from fx.screen.v2_second_round import holdout_bootstrap
+    values = [1.0, 2.0, -0.5, 1.5, 0.8, 2.2, -0.2, 1.1, 0.9, 1.4] * 3
+    a = holdout_bootstrap(_boot_trades(values), values)
+    b = holdout_bootstrap(_boot_trades(values), values)
+    assert a["confidence"] == 0.95 and a["replicates"] == 10_000 and a["seed"] == 20261118
+    assert a["lower_bound"] == min(a["iid_lower_bound"], a["moving_block_lower_bound"])
+    assert a["lower_bound"] < sum(values) / len(values)
+    assert a == b and len(a["sample_sha256"]) == 64                 # 固定種子：可重算、可核對樣本
+
+
+def test_holdout_bootstrap_failure_is_recorded_not_raised():
+    from fx.screen.v2_second_round import holdout_bootstrap
+    out = holdout_bootstrap([{"entry_time": "bad", "exit_time": "bad"}], [1.0])
+    assert out["lower_bound"] is None and out["error"]
+
+
+def test_execute_family_keeps_bootstrap_evidence_without_changing_verdict(tmp_path):
+    ledger_path, audit_path = tmp_path / "family.sqlite3", tmp_path / "audit.jsonl"
+    db = _registered(ledger_path)
+    rules = _rules(True)
+    qualification = {"symbol": "EURUSD", "family_id": "alpha", "version_id": "alpha_i01:v1",
+                     "strategy_code": "alpha_i01", "strategy_version": 1,
+                     "first_round_floor_pips": 0.1, "shadow": None}
+
+    def provider(q, reservation, **kwargs):
+        db.consume_holdout(reservation.reservation_id, symbol="EURUSD", family_id="alpha",
+                           version_id="alpha_i01:v1", strategy_code="alpha_i01")
+        # 下界為負也不改第二輪結論（通過標準仍是筆數與均值為正）
+        return {"n_trades": 30, "expectancy_pips": 0.2, "bootstrap": {"lower_bound": -0.3, "seed": 20261118}}
+
+    report = _execute_family("alpha", "EURUSD", settings={}, rules=rules, ledger=db,
+                             ledger_path=ledger_path, audit_path=audit_path,
+                             qualification_provider=lambda *a, **k: qualification, holdout_provider=provider,
+                             now=datetime(2026, 11, 19, tzinfo=timezone.utc))
+    assert report["event"] == "complete" and report["holdout"]["passed"] is True
+    assert report["holdout"]["bootstrap"]["lower_bound"] == -0.3
+    last = json.loads(audit_path.read_text().splitlines()[-1])
+    assert last["holdout"]["bootstrap"]["lower_bound"] == -0.3

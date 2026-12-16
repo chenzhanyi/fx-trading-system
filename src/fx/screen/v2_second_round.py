@@ -418,7 +418,24 @@ def _production_holdout_provider(qualification: dict, reservation: HoldoutReserv
             "net_pips": float(values.sum()), "cost_pips": float(costs.sum()),
             "gross_pips": float(values.sum() + costs.sum()),
             "cost_usd": summary.get("cost_usd", {}), "net_pnl_usd": summary.get("net_pnl_usd"),
-            "cot_evidence": cot_evidence}
+            "cot_evidence": cot_evidence, "bootstrap": holdout_bootstrap(trades, values)}
+
+
+HOLDOUT_BOOTSTRAP_CONFIDENCE = 0.95      # 用戶 12-16：第二輪下界證據（單側 95%，兩法各 10,000 次、種子 20261118）
+
+
+def holdout_bootstrap(trades: list, values) -> dict:
+    """第二輪下界證據（只加嚴將來的自動准入；不改第二輪通過標準）。用同一次、唯一獲准讀取的保留段成交，
+    與首輪同一套 bootstrap（IID 與移動區塊取較低）。算不出來只記原因，絕不讓第二輪因此失敗或重讀保留段。"""
+    from .v2_bootstrap import bootstrap_summary
+    try:
+        boot = bootstrap_summary(list(trades), values, confidence=HOLDOUT_BOOTSTRAP_CONFIDENCE,
+                                 replicates=10_000, seed=20261118)
+    except Exception as exc:                          # noqa: BLE001 — 證據缺失不影響第二輪結論
+        return {"lower_bound": None, "error": f"{type(exc).__name__}: {str(exc)[:200]}"}
+    values_list = [round(float(v), 10) for v in values]
+    boot["sample_sha256"] = hashlib.sha256(json.dumps(values_list).encode("utf-8")).hexdigest()
+    return boot
 
 
 def _pinned_holdout_cost(qualification: dict) -> dict:
@@ -664,6 +681,9 @@ def _execute_family(family_id: str, symbol: str, *, settings: dict, rules: Rules
         for key in ("gross_pips", "cost_pips", "net_pips"):
             if key in result:
                 holdout_result[key] = result[key]
+        if isinstance(result.get("bootstrap"), dict):
+            # 第二輪下界證據（用戶 12-16）：只記錄，不參與上面的通過判定
+            holdout_result["bootstrap"] = result["bootstrap"]
         if cot_store is not None:
             holdout_result.update(cot_evidence_sha256=cot_evidence["evidence_sha256"],
                 cot_base_manifest_sha256=cot_store.base_manifest_sha256,
