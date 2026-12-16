@@ -36,13 +36,15 @@ from __future__ import annotations
 import dataclasses
 import json
 import re
+import sqlite3
+from contextlib import closing
 import threading
 import time
 from pathlib import Path
 
 from ..bridge import protocol_v2 as P2
 from ..bridge.protocol import ProtocolError
-from ..live.gateway import ACTIVE, Gateway, REAL_NOT_ARMED, load_broker_rules
+from ..live.gateway import ACTIVE, JOURNAL_FILE, Gateway, REAL_NOT_ARMED, load_broker_rules
 from ..live.journal import iso
 from ..live.risk_gate import RiskConfigError, digest, parse_risk
 from ..live.routing import Account, GatewayConfig, RoutingError, Strategy, Timing, host_parts
@@ -77,6 +79,34 @@ def _read_json(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _ledger_account(directory: Path) -> dict:
+    """The append-only journal owns the numeric account directory, even if account.json is lost."""
+    login = int(directory.name)
+    meta = _read_json(directory / "account.json")
+    valid = (type(meta.get("login")) is int and meta["login"] == login
+             and isinstance(meta.get("server"), str) and bool(meta["server"].strip()))
+    path = directory / JOURNAL_FILE
+    if path.is_file():
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            rows = db.execute("SELECT data FROM events WHERE kind='gateway_start' ORDER BY id")
+            server = None
+            for raw, in rows:
+                account = json.loads(raw)["account"]
+                value = account["server"]
+                if (type(account["login"]) is not int or account["login"] != login
+                        or not isinstance(value, str) or not value.strip() or server not in (None, value)):
+                    raise ValueError("帳本身分不一致")
+                server = value
+        if server is None:
+            raise ValueError("帳本沒有可核對的身分")
+        if not valid or meta["server"] != server:
+            # Never infer a trading mode. Only the original server may supply a new observation.
+            return {"login": login, "server": server}
+    if not valid:
+        raise ValueError("無法核對原帳戶")
+    return meta
+
+
 class EdgeGateway:
     def __init__(self, root: Path, outbox, packages, *, routing_file: Path, rules_dir: Path, send_enabled: bool,
                  workstation: str | None = None, symbols: dict | None = None, timing: Timing | None = None,
@@ -93,7 +123,9 @@ class EdgeGateway:
         self.timing = timing or Timing()
         self.summary_every_s = float(summary_every_s)
         self.parts = host_parts(routing_file, symbols)
-        self.lock = threading.RLock()
+        # Package publication and the final delivery check must be serialized.
+        self.lock = getattr(packages, "route_lock", None) or threading.RLock()
+        self.identity_errors: set[int] = set()
         self.gateways: dict[int, Gateway] = {}
         self.accounts: dict[int, dict] = {}
         self.current: int | None = None
@@ -111,9 +143,10 @@ class EdgeGateway:
         self.current = cur if isinstance(cur, int) and not isinstance(cur, bool) else None
         for p in sorted(self.dir.iterdir()):
             if p.is_dir() and LOGIN_DIR_RE.fullmatch(p.name):
-                acc = _read_json(p / "account.json")
-                if acc.get("login") == int(p.name) and isinstance(acc.get("server"), str):
-                    self.accounts[int(p.name)] = acc
+                try:
+                    self.accounts[int(p.name)] = _ledger_account(p)
+                except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
+                    self.identity_errors.add(int(p.name))
         with self.lock:
             self._refresh(force=True)
             for login in sorted(self.accounts):
@@ -155,9 +188,11 @@ class EdgeGateway:
                      + [digest(risk.normalized())])
         if sig == self._route_sig and not force:
             return
-        self._route_sig, self._strategies, self._risk = sig, strategies, risk
+        self._route_sig = None
+        self._strategies, self._risk = strategies, risk
         for login in list(self.gateways):
             self._open(login)
+        self._route_sig = sig
 
     def _cfg(self, login: int) -> GatewayConfig:
         acc = self.accounts[login]
@@ -235,10 +270,14 @@ class EdgeGateway:
                     return 503, dict(UNAVAILABLE)
             login = obj["account"]["login"]
             known = self.accounts.get(login)
-            if known and known["server"] != obj["source"]["server"]:
+            if login in self.identity_errors or (known and known["server"] != obj["source"]["server"]):
+                if self.current in self.gateways:
+                    self.gateways[self.current].mark_book_stale()
+                if login in self.identity_errors:
+                    return 503, dict(UNAVAILABLE)
                 # The existing journal, CID receipts and wire identity are
                 # keyed by numeric login. Do not merge a different server.
-                gw = self.gateways[login]
+                gw = self.gateways.get(login) or self._open(login)
                 gw.mark_book_stale()
                 if kind == "book":
                     return 200, gw.handle_obj(kind, obj)  # Logs identity mismatch.
@@ -438,6 +477,8 @@ class EdgeGateway:
         out = []
         if self.error:
             out.append(f"本機下單網關設定有誤：{self.error}")
+        for login in sorted(self.identity_errors):
+            out.append(f"帳號 {login} 的原帳本身分無法核對，已停止該帳號送單，請人工核實")
         if self.publish_error:
             out.append(f"下單網關回傳寫入失敗（下一輪重試）：{self.publish_error}")
         with self.lock:

@@ -443,3 +443,74 @@ def test_lower_cap_withdraws_existing_pending_order_before_fill(rig):
     change(rig, entry_cap={**CAP, "max_lots": .005})
     rig.run(12)
     assert not rig.mine(rig.demo, MAGIC_A) and len(rig.demo.sends) == 1
+
+
+@pytest.mark.parametrize("damage", ["missing", "truncated", "different"])
+def test_cold_account_identity_cannot_be_reassigned_by_another_server(rig, damage):
+    change(rig, account_binding=BOUND)
+    rig.emit(0)
+    assert rig.settle(DEMO)
+    original, = rig.mine(rig.demo, MAGIC_A)
+    meta = rig.root / "gateway" / str(DEMO) / "account.json"
+    if damage == "missing":
+        meta.unlink()
+    elif damage == "truncated":
+        meta.write_bytes(b"{")
+    else:
+        meta.write_text(json.dumps({"login": DEMO, "server": REAL_SRV, "trade_mode": "real"}))
+    rig.real.login = DEMO
+    rig.packages.armed.add(DEMO)
+    rig.switch(rig.real)
+    rig.restart()
+    rig.run(10)
+    assert not rig.real.sends
+    assert rig.host.accounts[DEMO]["server"] == DEMO_SRV
+    assert all(e["data"]["account"] == {"login": DEMO, "server": DEMO_SRV}
+               for e in rig.gw(DEMO).journal.events(kind="gateway_start"))
+    assert not list(e for e in rig.gw(DEMO).journal.events(kind="book") if e["data"]["server"] != DEMO_SRV)
+    rig.switch(rig.demo)
+    rig.emit(8)
+    rig.run(20)
+    assert original["ticket"] not in rig.demo.orders
+
+
+def test_retirement_after_rollback_uses_last_active_binding(tmp_path):
+    s = Station(tmp_path)
+    s.tick("10:05")
+    item = s.entry("pa", 20270001, account_binding=BOUND, mode="exec")
+    s.push(s.manifest(1, 0, [item]))
+    s.run("10:05:30")
+    s.run("10:06:02")
+    s.push(s.manifest(2, 1, [{**item, "account_binding": OTHER, "mode": "paper"}]))
+    s.run("10:06:20")
+    s.run("10:07:02")
+    s.push_ctl(pk.build_control(workstation="windows-office", from_version=2, to_version=1,
+                                issued_at="2024-07-10T10:07:10+00:00"), "ctl-back")
+    s.run("10:07:20")
+    s.run("10:08:02")
+    assert s.pm.routing_entries()["pa"]["account_binding"] == BOUND
+    s.push(s.manifest(3, 1, [], retiring=[s.retiring("pa", 20270001, 3)]))
+    s.run("10:08:20")
+    s.run("10:09:02")
+    routes = s.manager().routing_entries()
+    assert routes["pa"]["role"] == "retiring"
+    assert routes["pa"]["account_binding"] == BOUND
+    assert routes["pa"]["mode"] == "exec"
+
+
+def test_ambiguous_journal_is_quarantined_without_affecting_other_accounts(rig):
+    assert rig.wait_ready(DEMO)
+    gw = rig.gw(DEMO)
+    gw.journal.append(rig.clock(), "gateway_start", None, None,
+                      {"account": {"login": DEMO, "server": REAL_SRV}})
+    rig.restart()
+    assert DEMO not in rig.host.gateways
+    assert any(str(DEMO) in m for m in rig.host.warnings())
+    body = json.dumps({**rig.ea.envelope(), "max": 1}).encode()
+    from fx.bridge import protocol_v2
+    path = next(k for k, v in protocol_v2.PATHS.items() if v == "commands")
+    assert rig.host.handle(path, body)[0] == 503
+    rig.switch(rig.real)
+    rig.run(8)
+    assert rig.host.accounts[REAL]["server"] == REAL_SRV
+    assert not rig.demo.sends and not rig.real.sends

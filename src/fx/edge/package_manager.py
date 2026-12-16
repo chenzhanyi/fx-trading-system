@@ -323,6 +323,7 @@ class PackageManager:
         self._last_key: dict[str, tuple] = {}
         self._last_book: dict[str, dict | None] = {}
         self._active_written = None
+        self.route_lock = threading.RLock()
         self.state = new_state(workstation)
         try:
             self._load()
@@ -348,8 +349,11 @@ class PackageManager:
 
     def _save(self, st: dict):
         st["updated_at"] = iso(self.now())
-        atomic_write_json(self.state_path, st)
-        self.state = st
+        # EdgeGateway holds this same lock from route selection through CID delivery.
+        # Keep inbox I/O, signing checks and shadow reads outside this critical section.
+        with self.route_lock:
+            atomic_write_json(self.state_path, st)
+            self.state = st
         self._write_active()
 
     def _write_active(self):
@@ -896,7 +900,9 @@ class PackageManager:
                 return
             since = eff if cur is None else cur["active_since"]
             es[p] = pk.entry_state("retiring", since, eff)
-            st["retiring"][p] = {"done": False, "done_at": None, "since_version": version}
+            st["retiring"][p] = {"done": False, "done_at": None, "since_version": version,
+                                 "source_version": st["active_version"],
+                                 "source_sha256": st["active_package_sha256"]}
 
     # ── 目標單 ────────────────────────────────────────────
     def _targets_path(self, p: str) -> Path:
@@ -980,6 +986,15 @@ class PackageManager:
 
     def _entry_from_store(self, pipeline: str, *, exclude=None) -> dict | None:
         """退役中的條目：在本機保存的包裡找最近一版把它列為條目的那一條（拿 sizing 等路由參數）。"""
+        # A higher version can have been rolled back. Pin the last active entry,
+        # not a later discarded version or a revival that has not taken effect.
+        retired = self.state["retiring"].get(pipeline) or {}
+        if "source_version" in retired:
+            m = self._manifest(retired["source_version"], retired["source_sha256"])
+            item = next((e for e in m["entries"] if e["pipeline"] == pipeline), None)
+            if item is None:
+                raise ManagerError(f"無法核對管道 {pipeline} 退役前的條目")
+            return item
         for v in sorted(self.state["seen_versions"], reverse=True):
             if v == exclude:
                 continue
