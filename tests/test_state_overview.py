@@ -96,7 +96,7 @@ def test_pull_and_apply_lags_pending_alarms_and_staggered_writes(root):
     assert (host["shadow"]["status"], host["shadow"]["lag"], host["shadow"]["pending_group_count"]) == ("lagging", 7, 1)
     assert host["shadow"]["pending_groups"] == ["part"] and host["shadow"]["cursor_seq"] == 29
     put(base / "cursor.json", {"seq": 38})
-    assert station(root)["pull"]["status"] == "lagging" and station(root)["pull"]["lag"] is None
+    assert station(root)["pull"]["status"] == "normal" and station(root)["pull"]["lag"] == 0
     put(base / "alarm.json", {"reason": "資料不符"})
     assert station(root)["pull"]["status"] == "error" and station(root)["pull"]["alarm"]
     put(base / "shadow_alarm.json", {PIPE: {"since": "2026-01-01T00:00:00Z"}})
@@ -147,6 +147,70 @@ def test_partial_jsonl_keeps_last_complete_event_and_scrubs_free_text(root):
     assert host["pull"]["last_error"] == diag.HIDDEN
     events.write_bytes(b"broken record\n")
     assert station(root)["gateway"]["status"] == "error"
+
+
+def test_live_cursor_ahead_of_last_heartbeat_by_one_is_caught_up(root):
+    base = root / "edge" / HOST
+    put(base / "cursor.json", {"seq": 39145, "updated_at": AT})
+    put(base / "pull_status.json", {"host": HOST, "state": "connected", "cursor_seq": 39144,
+                                    "remote_last_seq": 39144, "last_contact": AT, "last_error": None})
+    pull = station(root)["pull"]
+    assert (pull["status"], pull["lag"], pull["cursor_seq"], pull["remote_last_seq"]) == ("normal", 0, 39145, 39144)
+
+
+@pytest.mark.parametrize("case, expected", [
+    ("staging", "normal"), ("active", "normal"), ("pending", "lagging"), ("superseded", "normal"),
+    ("wrong-push", "error"), ("wrong-accepted", "error"), ("wrong-reject", "error"), ("no-event", "error"),
+    ("signature", "error"), ("wrong-host", "error"), ("other-alert", "error"), ("wrong-time", "error"),
+])
+def test_package_retransmission_requires_matching_push_and_workstation_evidence(root, case, expected):
+    base = root / "edge" / HOST / "packages"
+    sha, other = "a" * 64, "b" * 64
+    reasons = ["版本 11 不大於本機已收過的最大版本 11（退回後要重新核准成新版本）"]
+    if case == "active":
+        reasons.insert(0, "prev_version=10 不等於本機目前生效版本 11")
+    else:
+        reasons.insert(0, "版本 11 正在生效中，等它全部生效（active）後再送")
+    if case in ("signature", "superseded"):
+        reasons.append("策略包簽名不符")
+    active = 10 if case == "pending" else 12 if case == "superseded" else 11
+    put(base / "state.json", {"workstation": HOST, "active_version": active, "accepted_max": max(active, 11),
+                              "staged_version": 11 if case == "pending" else None,
+                              "rejected": {"11": {"at": AT, "reasons": reasons}},
+                              "alerts": ["目標不符"] if case == "other-alert" else []})
+    push = {"kind": "package", "workstation": HOST, "version": 11, "package_sha256": sha}
+    # 第 12 版已生效，後來即使又重送舊 11 版也不影響目前版本。
+    previous = 12 if case == "superseded" else 10
+    lines(root / "packages" / HOST / "pushes.jsonl", {**push, "version": previous, "package_sha256": other},
+          {**push, "package_sha256": other if case == "wrong-push" else sha})
+    event = {"v": 1, "workstation": HOST, "version": 11, "at": AT, "package_sha256": sha, "reasons": []}
+    if case != "no-event":
+        accepted = {**event, "seq": 20, "event": "active" if case == "active" else "staged",
+                    "package_sha256": other if case == "wrong-accepted" else sha}
+        refused = {**event, "seq": 21, "event": "rejected", "reasons": reasons,
+                   "workstation": "another" if case == "wrong-host" else HOST,
+                   "at": "2026-12-16T00:00:00Z" if case == "wrong-time" else AT,
+                   "package_sha256": other if case == "wrong-reject" else sha}
+        events = [accepted, refused]
+        if case == "staging":
+            events.append({**event, "seq": 22, "event": "active"})
+        lines(base / "events.jsonl", *events)
+    pkg = station(root)["packages"]
+    assert pkg["status"] == expected
+    assert pkg["expected_version"] == (11 if case in ("active", "staging", "pending", "other-alert") else previous)
+
+
+def test_current_package_signature_failure_after_rollback_is_not_historical(root):
+    lines(root / "packages" / HOST / "pushes.jsonl",
+          {"kind": "package", "version": 10}, {"kind": "package", "version": 11},
+          {"kind": "control", "action": "rollback", "from": 11, "to": 10},
+          {"kind": "package", "version": 10})
+    put(root / "edge" / HOST / "packages/state.json",
+        {"active_version": 10, "accepted_max": 11, "staged_version": None,
+         "rejected": {"10": {"at": AT, "reasons": ["簽名不符"]}}})
+    pkg = station(root)["packages"]
+    assert pkg["expected_version"] == pkg["active_version"] == 10
+    assert pkg["status"] == "error"
 
 
 def test_rollback_rejected_packages_and_absent_push_history(root):

@@ -145,13 +145,11 @@ def _pull(root, base, now):
         check.flag("error", "拉取進度格式有誤")
     if pos is not None and status_pos is not None and pos < status_pos:
         check.flag("error", "本機進度早於已保存的拉取回報")
-    lag = remote - pos if remote is not None and pos is not None and remote >= pos else None
+    lag = max(0, remote - pos) if remote is not None and pos is not None else None
     if state == "backoff" or last_error:
         check.flag("lagging", "工作站連線待恢復" if state == "backoff" else "工作站有最近的拉取錯誤")
     if not reported or state != "connected" or pos is None or remote is None:
         check.flag("lagging", "等候工作站連線或完整的拉取進度")
-    elif lag is None:
-        check.flag("lagging", "本機已超過上次回報的工作站進度，等候下次核對")
     elif lag:
         check.flag("lagging", f"仍有 {lag} 筆回傳待拉取")
     contact = check.freshness(reported.get("last_contact"), now, PULL_SILENCE_S, "最後聯絡")
@@ -239,9 +237,52 @@ def _shadow(root, base, pipelines, cursor, now, edge):
                         pending_group_count=len(pending) if pending is not None else None, pipelines=rows)
 
 
-def _versions(check, path, rejected):
+def _repeat_shas(check, base, rejected, active, staged):
+    """鏡像 state 的拒收紀錄沒有 SHA，按事件時間回查同站、同版、同內容的受理及重送。"""
+    candidates = {}
+    for v in (active, staged):
+        row = rejected.get(v)
+        if not isinstance(row, dict) or not row.get("at"):
+            continue
+        reasons = row.get("reasons")
+        version_check = (rf"版本 {v} (?:正在生效中，等它全部生效（active）後再送|"
+                         r"不大於本機已收過的最大版本 \d+（退回後要重新核准成新版本）)")
+        # 已生效之後再送，舊包內的 prev_version 也會與當前版不符。
+        if (isinstance(reasons, list) and all(isinstance(r, str) for r in reasons)
+                and any(re.fullmatch(version_check, r) for r in reasons)
+                and all(re.fullmatch(version_check, r) or
+                        re.fullmatch(rf"prev_version=\d+ 不等於本機目前生效版本 {v}", r) for r in reasons)):
+            candidates[v] = row
+    if not candidates:
+        return {}
+    accepted, refused = {}, {}
+    try:
+        with check.checked_path(base / "packages" / "events.jsonl").open("rb") as stream:
+            for line in stream:
+                if not line.strip():
+                    continue
+                ev = json.loads(line)
+                if not isinstance(ev, dict) or ev.get("workstation") != base.name:
+                    continue
+                v = _number(ev.get("version"))
+                if v not in candidates:
+                    continue
+                sha = ev.get("package_sha256")
+                if ev.get("event") in ("staged", "active"):
+                    accepted[v] = sha
+                elif ev.get("event") == "rejected" and ev.get("at") == candidates[v]["at"]:
+                    if ev.get("reasons") == candidates[v]["reasons"]:
+                        refused[v] = sha
+    except (OSError, ValueError, RecursionError):
+        return {}  # 缺證據，保留原拒收告警
+    return {v: sha for v, sha in refused.items() if isinstance(sha, str)
+            and re.fullmatch(r"[0-9a-f]{64}", sha) and sha == accepted.get(v)}
+
+
+def _versions(check, path, rejected, repeats):
     """Use successful Mac pushes in append order, including rollbacks from the expected version."""
     expected = latest_push = None
+    refused = False
     try:
         with check.checked_path(path).open("rb") as stream:
             for line in stream:
@@ -265,7 +306,9 @@ def _versions(check, path, rejected):
                     if version is None or version == 0:
                         raise ValueError
                     latest_push = version
-                    if version not in rejected:
+                    refused = version in rejected and (version not in repeats or
+                                                        record.get("package_sha256") != repeats[version])
+                    if not refused:
                         expected = version
                     elif expected is None:
                         expected = 0
@@ -279,7 +322,7 @@ def _versions(check, path, rejected):
         pass
     except (OSError, ValueError, RecursionError):
         check.flag("error", "總台推送紀錄無法讀取")
-    return expected, latest_push
+    return expected, latest_push, refused
 
 
 def _packages(root, base, host):
@@ -289,11 +332,15 @@ def _packages(root, base, host):
     if not isinstance(rejected, dict):
         check.flag("error", "策略包拒收紀錄格式有誤")
         rejected = {}
-    rejected = {int(k) for k in rejected if re.fullmatch(r"[0-9]{1,18}", k)}
-    expected, pushed = _versions(check, root / "packages" / host / "pushes.jsonl", rejected)
+    rejected = {int(k): v for k, v in rejected.items() if re.fullmatch(r"[0-9]{1,18}", k)}
     active = _number(state.get("active_version"))
     staged = _number(state.get("staged_version"))
-    if state.get("alerts") or state.get("control_rejected") or (pushed in rejected):
+    repeats = _repeat_shas(check, base, rejected, active, staged)
+    expected, pushed, refused = _versions(check, root / "packages" / host / "pushes.jsonl", rejected, repeats)
+    accepted = max(_number(state.get("accepted_max")) or 0, active or 0, staged or 0)
+    # 回退後目前生效的版本可能小於歷史最高受理版。它的新拒收仍須告警。
+    current_rejection = refused and (pushed in (active, staged) or pushed >= accepted)
+    if state.get("alerts") or state.get("control_rejected") or current_rejection:
         check.flag("error", "工作站回報策略包告警或拒收")
     elif (state and active is None) or (state.get("staged_version") is not None and staged is None):
         check.flag("error", "工作站回報的版本格式有誤")
