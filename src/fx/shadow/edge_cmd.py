@@ -11,18 +11,15 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 
 from ..edge import shadow_protocol as sp
-from . import edge_apply as ea
+from ..edge.outbox import iso
+from . import edge_apply as ea, handoff
+from ..edge import shadow_retirement as sr
 
 EDGE_SHADOW = ".edge/shadow"
 _REL_RE = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_./-]{0,200}")
-
-
-def _stamp() -> str:
-    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
 def _rel(value: str) -> str:
@@ -196,74 +193,92 @@ def seed(root, data_dir, name, host_id, phase, remote: Remote, *, force=False, l
     journal = journal_for(root, name)
     if not journal.path.is_file():
         raise ValueError(f"找不到影子管道 {name}")
-    registry = ea.read_registry(root)
-    if name in registry:
-        raise ValueError(f"{name} 已登記（{registry[name]['host']}／{registry[name]['phase']}）；先 retire 再 seed")
     rdir = remote_dir(name)
-    if remote.exists(f"{rdir}/.ready"):
-        if not force:
-            raise ValueError(f"工作站上 {rdir} 已有就緒的帳本，拒絕覆蓋（確定要換掉加 --force）")
-        remote.put_empty(f"{rdir}/disabled")
-        moved = f"replaced-{_stamp()}-{name}"
-        remote.rename(rdir, moved)
-        out(f"工作站上舊的 {rdir} 已停用並改名為 {moved}")
-    since = ea.now_iso()
-    entry = {"host": host_id, "phase": phase, "since": since}
-    registered = False
-    host_dir = data_dir / host_id
-
-    def register(phase_now):
-        nonlocal registered
-        ea.update_registry(root, lambda reg: {**reg, name: {**entry, "phase": phase_now}})
-        registered = True
-
-    with tempfile.TemporaryDirectory(prefix="fx-edge-seed-") as work:
-        snap = Path(work) / "ledger.sqlite3"
-        try:
-            if phase == "edge":
-                register("handover")             # Mac 主循環下一輪起不再推進這條管道
+    with handoff.locked(root, name):
+        previous = handoff.read(root, name)
+        if previous and previous["step"] not in handoff.TERMINAL:
+            if (previous["kind"] != "seed" or previous["entry"]["host"] != host_id
+                    or previous["entry"]["phase"] != phase):
+                raise ValueError("管道有未完交接，請先核對原工作站")
+            if previous["step"] == "arming":
+                if not handoff.verify_seed(remote, rdir, previous):
+                    raise ValueError("就緒回覆未確認，保留原交接記錄，暫停推進")
+                handoff.set_registration(root, previous, previous["entry"])
+                handoff.save(root, previous, step="seeded")
+                return {"name": name, **previous["entry"], "published": previous["published"]}
+            # Nothing in the pre-arming states ever sends .ready. Verify absence
+            # and isolate our staging area before releasing the local writer.
+            _abort_staging(root, remote, rdir, previous)
+            raise ValueError("上次交接已確認未啟動，已保留暫存證據，可重新登記")
+        entry = ea.read_registry(root).get(name)
+        if entry:
+            raise ValueError(f"{name} 已登記（{entry['host']}／{entry['phase']}）；先 retire 再 seed")
+        if remote.exists(rdir):
+            raise ValueError(f"工作站已有就緒或尚待核對的目錄 {rdir}，請先核對及封存")
+        entry = {"host": host_id, "phase": phase, "since": iso(time.time())}
+        op = handoff.start(root, name, "seed", entry, "prepared")
+        with tempfile.TemporaryDirectory(prefix="fx-edge-seed-") as work:
+            snap = Path(work) / "ledger.sqlite3"
+            try:
+                if phase == "edge":
+                    handoff.set_registration(root, op, {**entry, "phase": "handover"})
                 with ea.tick_lock(root, name, blocking=True, timeout=lock_timeout) as held:
                     if not held:
-                        raise TimeoutError(f"{lock_timeout:.0f} 秒內拿不到 {name} 的推進鎖（Mac 正在推進？）")
+                        raise TimeoutError(f"{lock_timeout:.0f} 秒內拿不到 {name} 的推進鎖")
                     ea.snapshot_ledger(journal.path, snap)
-            else:
-                ea.snapshot_ledger(journal.path, snap)
-            published = ea.published_for(snap)
-            if phase == "parallel":
-                target = ea.parallel_dir(data_dir, host_id, name)
-                ea.snapshot_ledger(snap, target / "ledger.sqlite3")
-            local_sha = _sha256_file(snap)
-            pub_bytes = ea.dump_published(published)
-            pub_file = Path(work) / "published.json"
-            pub_file.write_bytes(pub_bytes)
-            if seed_master_fn is not None:
-                seed_master_fn(remote, out=out)
-            remote.mkdir(rdir)
-            # 帳本是 JSON 文字，壓縮後約剩 1/14：先壓再傳、遠端解開，再核對解開後的 sha256
-            import zipfile
-            packed = Path(work) / "_ledger.zip"
-            with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED) as zf:
-                zf.write(snap, "ledger.sqlite3")
-            remote.upload(packed, f"{rdir}/_ledger.zip")
-            remote.extract_zip(f"{rdir}/_ledger.zip", rdir)
-            if remote.sha256(f"{rdir}/ledger.sqlite3") != local_sha:
-                raise RuntimeError("工作站上的帳本 sha256 與快照不同")
-            remote.upload(pub_file, f"{rdir}/published.json")
-            if remote.sha256(f"{rdir}/published.json") != _sha256_bytes(pub_bytes):
-                raise RuntimeError("工作站上的 published.json sha256 不同")
-            ea.clear_alarm(host_dir, name)
-            # 先登記、再放 .ready：工作站一就緒就可能開始發記錄，登記必須已在（parallel 未登記的記錄會被略過）。
-            register(phase)
-            remote.put_empty(f"{rdir}/.ready")
-        except BaseException:
-            if registered:
-                try:
-                    ea.update_registry(root, lambda reg: {k: v for k, v in reg.items() if k != name})
-                except Exception as exc:  # noqa: BLE001
-                    out(f"[警告] 回退登記失敗：{exc}；請手動檢查 {ea.registry_path(root)}")
-            raise
+                published = ea.published_for(snap)
+                if phase == "parallel":
+                    target = ea.parallel_dir(data_dir, host_id, name)
+                    ea.snapshot_ledger(snap, target / "ledger.sqlite3")
+                local_sha = _sha256_file(snap)
+                pub_bytes = ea.dump_published(published)
+                pub_file = Path(work) / "published.json"
+                pub_file.write_bytes(pub_bytes)
+                op = handoff.save(root, op, step="uploading", snapshot_sha256=local_sha, published=published)
+                if seed_master_fn is not None:
+                    seed_master_fn(remote, out=out)
+                stage = f"{EDGE_SHADOW}/staging-{op['id']}"
+                remote.mkdir(stage)
+                import zipfile
+                packed = Path(work) / "_ledger.zip"
+                with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED) as zf:
+                    zf.write(snap, "ledger.sqlite3")
+                    zf.writestr(sr.SEED_ID, op["id"])
+                remote.upload(packed, f"{stage}/_ledger.zip")
+                remote.extract_zip(f"{stage}/_ledger.zip", stage)
+                if (remote.sha256(f"{stage}/ledger.sqlite3") != local_sha
+                        or remote.read(f"{stage}/{sr.SEED_ID}") != op["id"].encode()):
+                    raise RuntimeError("工作站上的帳本或交接編號與快照不同")
+                remote.upload(pub_file, f"{stage}/published.json")
+                if remote.sha256(f"{stage}/published.json") != _sha256_bytes(pub_bytes):
+                    raise RuntimeError("工作站上的 published.json sha256 不同")
+                remote.rename(stage, name)
+                ea.clear_alarm(data_dir / host_id, name)
+                handoff.set_registration(root, op, entry)
+                op = handoff.save(root, op, step="arming")
+                remote.put_empty(f"{rdir}/.ready")
+                handoff.save(root, op, step="seeded")
+            except BaseException:
+                if op["step"] != "arming":
+                    _abort_staging(root, remote, rdir, op)
+                raise
     out(f"{name} 已 seed 到 {host_id}（{phase}），起點 {json.dumps(published['base'], ensure_ascii=False)}")
-    return {"name": name, "host": host_id, "phase": phase, "since": since, "published": published}
+    return {"name": name, **entry, "published": published}
+
+
+def _abort_staging(root, remote, rdir, op):
+    if remote.exists(rdir):
+        if (remote.exists(f"{rdir}/.ready") or
+                remote.read(f"{rdir}/{sr.SEED_ID}") != op["id"].encode()):
+            raise ValueError("工作站暫存目錄來源未能確認，保留交接記錄，暫停推進")
+        remote.rename(rdir, f"aborted-{op['id']}-{op['pipeline']}")
+    stage = f"{EDGE_SHADOW}/staging-{op['id']}"
+    if remote.exists(stage):
+        if remote.exists(f"{stage}/.ready"):
+            raise ValueError("暫存目錄內有未知的就緒帳本，保留交接記錄")
+        remote.rename(stage, f"aborted-stage-{op['id']}")
+    handoff.set_registration(root, op, None)
+    handoff.save(root, op, step="aborted")
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -280,57 +295,67 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _counts(path: Path) -> dict | None:
-    if not Path(path).is_file():
-        return None
-    with sp.connect_ro(path) as db:
-        return sp.counts(db)
-
-
 # ── retire ───────────────────────────────────────────────
 def retire(root, data_dir, name, remote: Remote, *, timeout=600.0, poll=5.0, force=False,
            sleep=time.sleep, clock=time.monotonic, out=print) -> dict:
     """工作站停用 → 等最後的記錄併完 → 刪登記（edge 即交還 Mac 推進）→ 遠端目錄改名。"""
     root, data_dir = Path(root), Path(data_dir)
-    registry = ea.read_registry(root)
-    entry = registry.get(name)
-    if entry is None:
-        raise ValueError(f"{name} 沒有登記")
     rdir = remote_dir(name)
-    present = remote.exists(rdir)
-    if present:
-        remote.put_empty(f"{rdir}/disabled")
-    caught_up, pub_base, have = None, None, None
-    target = ea.target_dir(root, data_dir, name, entry)
-    if present and target is not None:
-        deadline = clock() + timeout
-        while True:
-            raw = remote.read(f"{rdir}/published.json")
-            try:
-                pub_base = json.loads(raw.decode("utf-8"))["base"] if raw else None
-            except (ValueError, KeyError, TypeError):
-                pub_base = None
-            have = _counts(target / "ledger.sqlite3")
-            caught_up = pub_base is not None and pub_base == have
-            if caught_up:
-                break
-            if clock() >= deadline:
-                if not force:
-                    raise TimeoutError(f"{timeout:.0f} 秒內工作站已發佈 {pub_base} 與 Mac 已併入 {have} 仍不一致；"
-                                       "登記未動（確定要放棄未併入的部分加 --force）")
-                out(f"[警告] 未等到一致就交還：工作站已發佈 {pub_base}，Mac 已併入 {have}")
-                break
-            sleep(poll)
-    ea.update_registry(root, lambda reg: {k: v for k, v in reg.items() if k != name})
-    moved = None
-    if present:
-        moved = f"retired-{_stamp()}-{name}"
-        remote.rename(rdir, moved)
-    out(f"{name} 已從 {entry['host']} 退回（{entry['phase']}）"
-        + ("；Mac 接回推進" if entry["phase"] in ("edge", "handover") else ""))
-    return {"name": name, "entry": entry, "caught_up": caught_up, "published_base": pub_base,
-            "applied": have, "remote_renamed": moved}
-
+    with handoff.locked(root, name):
+        op = handoff.read(root, name)
+        entry = ea.read_registry(root).get(name)
+        if not op or op["step"] in handoff.TERMINAL:
+            if entry is None:
+                raise ValueError(f"{name} 沒有登記")
+            if entry["phase"] == "handover":
+                raise ValueError("交接尚未確認，請先核對原 seed")
+            op = handoff.start(root, name, "retire", entry, "stopping")
+        elif op["kind"] != "retire" or (entry is not None and entry != op["entry"]):
+            raise ValueError("另一次交接尚未確認，保留登記")
+        entry = op["entry"]
+        target = ea.target_dir(root, data_dir, name, entry)
+        moved = f"retired-{op['id']}.{name}"
+        archive = f"{EDGE_SHADOW}/{moved}"
+        if op["step"] == "stopping":
+            if not remote.exists(rdir):
+                raise ValueError("找不到原站帳本，保留登記與資源")
+            # The disabled marker contains this operation's challenge. Partial
+            # uploads disable immediately but cannot produce a matching receipt.
+            current = remote.read(f"{rdir}/disabled")
+            if current != op["id"].encode():
+                if current and sr.OP_ID.fullmatch(current.decode("ascii", "replace")):
+                    raise ValueError("原站停用記錄屬於另一次交接，保留登記")
+                with tempfile.TemporaryDirectory(prefix="fx-retire-") as tmp:
+                    marker = Path(tmp) / "disabled"
+                    marker.write_bytes(op["id"].encode())
+                    remote.upload(marker, f"{rdir}/disabled")
+            deadline = clock() + timeout
+            while True:
+                receipt = handoff.retire_receipt(remote, rdir, op, data_dir / entry["host"], target / "ledger.sqlite3")
+                if receipt:
+                    break
+                if clock() >= deadline:
+                    raise TimeoutError(f"{timeout:.0f} 秒內未驗完停推、尾筆與併帳，保留登記與資源")
+                sleep(poll)
+            op = handoff.save(root, op, step="archiving", receipt=receipt, archive=moved)
+        # Archive before deregistration. After a lost rename reply, re-read
+        # the same operation's receipt in its one possible location.
+        if remote.exists(rdir):
+            if remote.exists(archive):
+                raise ValueError("原目錄與封存目錄同時存在，請核對")
+            live = handoff.retire_receipt(remote, rdir, op, data_dir / entry["host"], target / "ledger.sqlite3")
+            if live != op["receipt"]:
+                raise ValueError("退役尾筆已變更，保留登記")
+            remote.rename(rdir, moved)
+        if (not remote.exists(archive) or handoff.retire_receipt(
+                remote, archive, op, data_dir / entry["host"], target / "ledger.sqlite3") != op["receipt"]):
+            raise ValueError("尚未核實原站封存，保留登記")
+        handoff.set_registration(root, op, None)
+        handoff.save(root, op, step="retired")
+    base = op["receipt"]["proof"]["base"]
+    out(f"{name} 已完成尾筆與序號核對，從 {entry['host']} 退回（{entry['phase']}）")
+    return {"name": name, "entry": entry, "caught_up": True, "published_base": base,
+            "applied": base, "receipt": op["receipt"], "remote_renamed": moved}
 
 # ── status ───────────────────────────────────────────────
 def _bar_fields(row: str) -> dict:
@@ -435,12 +460,12 @@ def add_args(parser):
     s.add_argument("name", metavar="管道代號")
     s.add_argument("--host", required=True, help="工作站代號（shadow.workers）")
     s.add_argument("--phase", choices=("parallel", "edge"), default="parallel")
-    s.add_argument("--force", action="store_true", help="工作站上已有就緒帳本時停用並改名後覆蓋")
+    s.add_argument("--force", action="store_true", help="相容舊命令；現有帳本須先核對及封存")
     s.add_argument("--lock-timeout", type=float, default=300.0, help="edge：等 Mac 本輪推進結束的秒數")
     r = sub.add_parser("retire", help="工作站停用該管道，併完最後記錄後交還 Mac")
     r.add_argument("name", metavar="管道代號")
     r.add_argument("--timeout", type=float, default=600.0, help="等工作站已發佈與 Mac 已併入一致的秒數")
-    r.add_argument("--force", action="store_true", help="等不到一致也照樣刪登記（放棄未併入的部分）")
+    r.add_argument("--force", action="store_true", help="相容舊命令；未取得完整退役回執時保留登記")
     t = sub.add_parser("status", help="兩邊進度、告警與 parallel 比對")
     t.add_argument("name", nargs="?", metavar="管道代號")
 
@@ -459,7 +484,10 @@ def command(args, root, settings, *, remote_factory=None):
     elif args.edge_action == "retire":
         entry = ea.read_registry(root).get(args.name)
         if entry is None:
-            raise ValueError(f"{args.name} 沒有登記")
+            op = handoff.read(root, args.name)
+            if not op or op["kind"] != "retire" or op["step"] != "archiving":
+                raise ValueError(f"{args.name} 沒有登記")
+            entry = op["entry"]
         retire(root, data_dir, args.name, remote_factory(entry["host"]), timeout=args.timeout, force=args.force)
     else:
         print(json.dumps(status(root, data_dir, args.name), ensure_ascii=False, indent=2))

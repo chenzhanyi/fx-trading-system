@@ -601,6 +601,9 @@ def probe(host: Host, *, timeout: float | None = None, mux: bool = False) -> dic
         "platform": platform,
         "deps_sha256": fingerprint,
     }
+    if isinstance(reply.get("placement"), dict):
+        from ..edge.shadow_resources import public_observation
+        result["placement"] = public_observation(reply["placement"])
     if reply.get("resource_policy") == "enabled" and reply.get("resource_limits_applied") is True:
         # 舊版工作程式沒有 exclusive 欄位 ⟹ 視為獨佔（light，同時一項）；明確 False ⟹ 有上限但可並行
         result["resource_profile"] = "limited" if reply.get("exclusive") is False else "light"

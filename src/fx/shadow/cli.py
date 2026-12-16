@@ -391,10 +391,8 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
 
 def _edge_owned_now(root, name):
     """拿到推進鎖後再讀一次登記；讀不懂 ⟹ 當作歸工作站（寧可不推）。"""
-    try:
-        return edge_owned(read_edge_registry(root).get(name))
-    except EdgeRegistryError:
-        return True
+    from .handoff import blocks_mac
+    return blocks_mac(root, name)
 
 
 def _release_edge_worker(workers, name):

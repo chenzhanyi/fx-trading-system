@@ -250,6 +250,11 @@ class Server(ThreadingHTTPServer):
                 next_scan = 0.0
             try:
                 hosts = self.screen_worker_inventory()
+                try:
+                    from ..shadow.placement_sampler import observe
+                    observe(self, hosts)
+                except Exception as exc:
+                    print(f"影子負載採樣暫停（{type(exc).__name__}）", flush=True)
                 if self.screen_jobs.auto_enabled and time.monotonic() >= next_scan:
                     next_scan = time.monotonic() + 30
                     self._auto_screen_scan(hosts)
@@ -1081,6 +1086,10 @@ class Handler(BaseHTTPRequestHandler):
             self._check_token()
             from .state_overview import overview
             return 200, overview(self.server)
+        if method == "GET" and path == "/api/diag/shadow-placement":
+            self._check_token()
+            from ..shadow.placement_store import view as placement_view
+            return 200, placement_view(self.server.app.runs_dir)
         if method == "GET" and path == "/api/diag/shadow-overlap":
             self._check_token()
             from .shadow_overlap import overview

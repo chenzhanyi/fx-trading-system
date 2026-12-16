@@ -128,7 +128,7 @@ class Workstations:
                 row["resource_limits"] = result.get("resource_limits")
             if "client" in result:
                 row["client"] = result["client"]
-            for key in ("total_physical_bytes", "process_memory_limit_bytes"):
+            for key in ("total_physical_bytes", "process_memory_limit_bytes", "deps_sha256", "placement"):
                 if key in result:
                     row[key] = result[key]
             if isinstance(result.get("admission"), dict):

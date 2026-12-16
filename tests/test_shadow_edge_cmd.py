@@ -84,8 +84,11 @@ def test_seed_parallel_uploads_ledger_then_published_then_ready(world, tmp_path)
     remote = FakeRemote(tmp_path / "remote")
     result = edge_cmd.seed(world.root, world.data_dir, world.name, world.host, "parallel", remote, out=lambda *_: None)
     rdir = f".edge/shadow/{world.name}"
-    assert [op for op in remote.ops if op[0] in ("upload", "put_empty")] == [
-        ("upload", f"{rdir}/_ledger.zip"), ("upload", f"{rdir}/published.json"), ("put_empty", f"{rdir}/.ready")]
+    from fx.shadow import handoff
+    op = handoff.read(world.root, world.name)
+    stage = f".edge/shadow/staging-{op['id']}"
+    assert [x for x in remote.ops if x[0] in ("upload", "put_empty")] == [
+        ("upload", f"{stage}/_ledger.zip"), ("upload", f"{stage}/published.json"), ("put_empty", f"{rdir}/.ready")]
     published = json.loads((remote.base / rdir / "published.json").read_text(encoding="utf-8"))
     assert set(published) == {"v", "base", "config_sha256", "strategy_sha256", "status_sha256", "status_at"}
     with sp.connect_ro(world.journal.path) as db:
@@ -138,7 +141,7 @@ def test_handover_stops_mac_ticks(world, tmp_path):
     assert dump(world.journal.path)["counts"]["bars"] > before["counts"]["bars"]
 
 
-def test_seed_refuses_existing_ready_unless_forced(world, tmp_path):
+def test_seed_refuses_existing_ready_even_when_forced(world, tmp_path):
     remote = FakeRemote(tmp_path / "remote")
     rdir = remote.base / ".edge" / "shadow" / world.name
     rdir.mkdir(parents=True)
@@ -146,11 +149,9 @@ def test_seed_refuses_existing_ready_unless_forced(world, tmp_path):
     with pytest.raises(ValueError, match="已有就緒"):
         edge_cmd.seed(world.root, world.data_dir, world.name, world.host, "parallel", remote, out=lambda *_: None)
     assert ea.read_registry(world.root) == {} and remote.ops == []
-    edge_cmd.seed(world.root, world.data_dir, world.name, world.host, "parallel", remote, force=True,
-                  out=lambda *_: None)
-    assert remote.ops[0] == ("put_empty", f".edge/shadow/{world.name}/disabled")
-    assert remote.ops[1][0] == "rename" and remote.ops[1][2].startswith("replaced-")
-    assert (rdir / ".ready").exists() and not (rdir / "disabled").exists()
+    with pytest.raises(ValueError, match="已有就緒"):
+        edge_cmd.seed(world.root, world.data_dir, world.name, world.host, "parallel", remote, force=True)
+    assert remote.ops == [] and (rdir / ".ready").exists()
 
 
 def test_seed_refuses_already_registered(world, tmp_path):
@@ -163,7 +164,10 @@ def test_seed_refuses_already_registered(world, tmp_path):
 @pytest.mark.parametrize("phase", ["parallel", "edge"])
 def test_seed_failure_rolls_back_registration_and_never_marks_ready(world, tmp_path, phase):
     rdir = f".edge/shadow/{world.name}"
-    remote = FakeRemote(tmp_path / "remote", fail_on=("upload", f"{rdir}/published.json"))
+    def interrupt(rel):
+        if rel.endswith("/published.json"):
+            raise RuntimeError("上傳中斷")
+    remote = FakeRemote(tmp_path / "remote", on_upload=interrupt)
     with pytest.raises(RuntimeError):
         edge_cmd.seed(world.root, world.data_dir, world.name, world.host, phase, remote, out=lambda *_: None)
     assert ea.read_registry(world.root) == {}                 # edge：交接中也退回 ⟹ Mac 接回推進
@@ -184,24 +188,33 @@ def _publish(remote, world, base):
 
 def test_retire_waits_until_applied_then_hands_back(world, tmp_path):
     remote = _seed_edge(world, tmp_path)
-    world.advance_ws("2024-07-10T10:08:00Z")
-    world.emit(world.bodies())
-    _publish(remote, world, world.published)                  # 工作站已發佈到這裡，Mac 還沒併
+    from types import SimpleNamespace
+    from fx.edge.publisher import Publisher
+    from fx.edge.shadow_lane import ShadowLane
+    from fx.shadow.journal import Journal
+    from fx.shadow.runner import Pipeline
+    remote_shadow = remote.base / ".edge/shadow"
+    remote_ledger = Journal(remote_shadow / world.name)
+    Pipeline(remote_ledger, world.ws_live).tick(now="2024-07-10T10:08:00Z")
+    lane = ShadowLane(remote_shadow, SimpleNamespace(routes={}))
+    pub = Publisher(remote_shadow, world.outbox, now=lambda: world.t)
     polls = []
-
     def sleep(_):
         polls.append(1)
-        world.applier().run_once(ea.read_registry(world.root))   # Mac 主循環這期間併完
-
+        assert len(polls) <= 2
+        lane.step()                                               # 等上輪確實離開
+        pub.run_once()                                            # 尾筆及獨立的退役序號
+        if len(polls) == 2:
+            world.applier().run_once(ea.read_registry(world.root))   # Mac 落後一輪
     result = edge_cmd.retire(world.root, world.data_dir, world.name, remote, poll=0, sleep=sleep,
                              out=lambda *_: None)
     assert polls and result["caught_up"] is True
     assert ea.read_registry(world.root) == {}
     retire_ops = remote.ops[remote.ops.index(("put_empty", f".edge/shadow/{world.name}/.ready")) + 1:]
-    assert retire_ops[0] == ("put_empty", f".edge/shadow/{world.name}/disabled")      # 先停用
+    assert retire_ops[0] == ("upload", f".edge/shadow/{world.name}/disabled")      # 先停用
     assert retire_ops[-1][0] == "rename" and retire_ops[-1][2].startswith("retired-")  # 最後改名
     assert not (remote.base / ".edge" / "shadow" / world.name).exists()
-    assert dump(world.journal.path) == dump(world.ws.path)
+    assert dump(world.journal.path) == dump(remote_shadow / result["remote_renamed"] / "ledger.sqlite3")
 
 
 def test_retire_times_out_without_touching_registration(world, tmp_path):
@@ -213,9 +226,10 @@ def test_retire_times_out_without_touching_registration(world, tmp_path):
                         sleep=lambda _: None, clock=lambda: next(clock), out=lambda *_: None)
     assert ea.read_registry(world.root)[world.name]["phase"] == "edge"
     clock = iter(range(0, 10_000, 100))
-    result = edge_cmd.retire(world.root, world.data_dir, world.name, remote, timeout=300, poll=0, force=True,
-                             sleep=lambda _: None, clock=lambda: next(clock), out=lambda *_: None)
-    assert result["caught_up"] is False and ea.read_registry(world.root) == {}
+    with pytest.raises(TimeoutError):
+        edge_cmd.retire(world.root, world.data_dir, world.name, remote, timeout=300, poll=0, force=True,
+                        sleep=lambda _: None, clock=lambda: next(clock), out=lambda *_: None)
+    assert ea.read_registry(world.root)[world.name]["phase"] == "edge"
 
 
 def test_status_compares_parallel_ignoring_recv_time(tmp_path):

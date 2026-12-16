@@ -735,6 +735,11 @@ class ComputePool:
         with self._lock:
             return {w: next(iter(held.values())).owner for w, held in self._effective_reservations().items()}
 
+    def placement_reservations(self):
+        """A local snapshot for shadow resource estimates, including remote jobs awaiting cancellation."""
+        with self._lock:
+            return {w: [job._asdict() for job in jobs.values()] for w, jobs in self._effective_reservations().items()}
+
     def bursts(self) -> dict[str, tuple[str, int]]:
         with self._lock:
             return self._burst_usage()[0]

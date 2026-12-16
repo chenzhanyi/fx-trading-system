@@ -169,7 +169,7 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
                              disk_warn_mib=ecfg.disk_warn_mib, controller_warn_s=ecfg.controller_warn_s,
                              extra_warnings=extra)
             if supervisor is not None:
-                d["shadow"] = _shadow_status(ecfg, supervisor, publisher)
+                d["shadow"] = {**_shadow_status(ecfg, supervisor, publisher), "outbox_chain_ok": not bool(outbox.broken)}
             if ecfg.packages_enabled:
                 d["packages"] = packages.summary() if packages is not None else {
                     "enabled": True, "error": "包管理器沒有啟動（見 warnings）"}

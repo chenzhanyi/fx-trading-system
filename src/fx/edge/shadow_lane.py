@@ -148,6 +148,16 @@ class ShadowLane:
                 self.info[gone].update(state="disabled", retry_in_s=None)
             else:
                 self.info.pop(gone)
+        # Disabled lanes may first be discovered after a restart. Acknowledge only
+        # after releasing their worker, and never acknowledge a name about to tick.
+        from .shadow_retirement import acknowledge_stopped
+        for path in self.root.glob("*/disabled"):
+            d = path.parent
+            if d.name not in names and ID_RE.fullmatch(d.name) and not d.is_symlink() and (d / READY).is_file():
+                try:
+                    acknowledge_stopped(d)
+                except (OSError, ValueError) as exc:
+                    self.log(f"{d.name}：無法保存停推確認（{type(exc).__name__}）")
         routes = getattr(self.feed, "routes", None) or {}
         for name in names:
             e = self._entry(name)
@@ -155,6 +165,10 @@ class ShadowLane:
                 e["retry_in_s"] = round(e["_retry_at"] - self.mono(), 1)
                 continue
             journal = None
+            from .shadow_resources import working_set_mib
+            wall_start, cpu_start = time.perf_counter(), time.process_time()
+            building = name not in self.workers
+            rss_before = working_set_mib() if building else None
             try:
                 journal = self.journal_factory(self.root / name)
                 if name not in self.workers:
@@ -187,6 +201,20 @@ class ShadowLane:
                          last_ok_at=iso(self.wall()))
                 e.pop("_logged", None)
                 self._observe(name, worker)
+                cfg = getattr(worker, "config", None)
+                if isinstance(cfg, dict):
+                    elapsed = time.perf_counter() - wall_start
+                    cpu = (time.process_time() - cpu_start) * 100 / max(elapsed, 1e-9) / (os.cpu_count() or 1)
+                    costs = e.setdefault("placement_cost", {})
+                    costs.update({k: cfg.get(k) for k in ("symbol", "timeframe", "warmup_days",
+                                                          "version", "sheet_sha256", "code_sha256", "deps_sha256")})
+                    costs["cpu_pct"] = max(costs.get("cpu_pct", 0), round(min(100.0, max(0.0, cpu)), 3))
+                    if rss_before is not None:
+                        rss = working_set_mib()
+                        if rss is not None:
+                            costs["memory_mib"] = max(0, rss - rss_before)
+                    costs["external_sha256"] = (getattr(worker, "status", {}) or {}).get(
+                        "cot_composite_manifest_sha256")
             except Exception as exc:  # noqa: BLE001 - 一條管道出錯不影響其他管道
                 self._fail(name, journal, exc, "推進")
         self.write_status()

@@ -349,6 +349,7 @@
     if (!name) {
       main.append(projectionHost, h("section#shadow-overlap", { "aria-label": "影子共同時段比較" }));
       window.loadShadowOverlap?.();
+      window.mountShadowPlacement?.(main);
     }
     main.append(box);
     let timer, active = true, busy = false, again = false;

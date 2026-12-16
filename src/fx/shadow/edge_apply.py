@@ -477,6 +477,14 @@ class HostApplier:
         name = rec["path"]
         entry = entries.get(name)
         if entry is None:
+            # A lost seed reply can leave a durable intent but no registry row.
+            # Hold the station cursor here until that same operation is reconciled.
+            from . import handoff
+            from .runner import ID_RE
+            if ID_RE.fullmatch(name) and handoff.pending(self.owner.root, name):
+                op = handoff.read(self.owner.root, name)
+                if op and op["entry"]["host"] == self.host:
+                    return self.BLOCK
             self.stats["skipped"] += 1
             return self.CONTINUE
         if entry["phase"] == "handover":
@@ -494,7 +502,16 @@ class HostApplier:
             return self.CONTINUE
         ident = {k: obj[k] for k in ("config_sha256", "strategy_sha256")}
         if rec["kind"] == sp.KIND_STATUS:
-            return self._apply(name, entry, rec, obj["base"], [], [], [], obj["status"], ident, status_only=True)
+            outcome = self._apply(name, entry, rec, obj["base"], [], [], [], obj["status"], ident, status_only=True)
+            terminal = obj.get("retirement")
+            if (terminal and self.owner.verify and outcome == self.CONTINUE
+                    and not active_alarm(read_alarms(self.dir), name, entry)):
+                from ..edge.shadow_retirement import OP_ID
+                if isinstance(terminal, dict) and OP_ID.fullmatch(str(terminal.get("operation", ""))):
+                    atomic_write_json(self.dir / "retire-verified" / (name + ".json"),
+                                      {"operation": terminal["operation"], "entry": entry,
+                                       "seq": rec["seq"], "h": rec["h"]})
+            return outcome
         part = obj["part"]
         if part == 0:
             self.buffers[name] = {"start": (rec["seq"] - 1, rec["prev"]), "key": key, "base": obj["base"],
