@@ -122,8 +122,13 @@ def test_load_token_sources(tmp_path, monkeypatch):
         httpd.load_token({"token_file": "nope.txt"}, tmp_path, env_path=envf)
 
 
-def test_serve_refuses_lan_bind_without_token(monkeypatch, tmp_path):
-    """serve() 在檢查不過時直接退出，不會走到綁定那一步。"""
+@pytest.mark.parametrize("assigned", [True, False])
+def test_serve_refuses_lan_bind_without_token(monkeypatch, tmp_path, assigned):
+    """本機網卡和換網後的備選位址都要拒絕。不依賴測試機是否連網。"""
+    from fx.bridge import bindaddr
+
+    monkeypatch.setattr(bindaddr, "_assigned", lambda ip: assigned and ip == "192.168.1.20")
+    monkeypatch.setattr(bindaddr, "_default_ipv4", lambda: "192.168.1.21")
     called = []
     monkeypatch.setattr(httpd, "make", lambda *a, **k: called.append(1))
     monkeypatch.setattr(httpd, "load_token", lambda *a, **k: None)
