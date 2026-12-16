@@ -73,7 +73,7 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, port: int, app: App, jobs: JobManager, gen=None, token: str | None = None, console=None,
-                 screen_runner=None, workstation_checks=False, auto_enroll=False, auto_screen=False,
+                 screen_runner=None, workstation_checks=False, auto_screen=False,
                  batch_manager=None, operations_snapshot=None, operations_pull=None,
                  operations_quiesce=None, operations_release=None, external_intake_root: Path | None = None,
                  research=None, research_owner_fd=None, job_options=None):
@@ -105,14 +105,9 @@ class Server(ThreadingHTTPServer):
         self.auto_enroller = None
         if research is not None:
             self.shadow_workers = self.screen_jobs = research
-            self.auto_enroll_inventory = lambda: research.snapshot().get("workers", [])
             super().__init__((HOST, port), Handler)
             if console is not None:
                 console.address = f"http://{HOST}:{self.server_address[1]}/"
-            if auto_enroll:
-                from ..shadow.enroll import AutoEnroller
-                self.auto_enroller = AutoEnroller(self.auto_enroll_scan, self._auto_enroll_interval)
-                self.auto_enroller.start()
             return
         from ..shadow.workstations import Workstations
         self.shadow_workers = Workstations()
@@ -170,22 +165,7 @@ class Server(ThreadingHTTPServer):
             self._cancel_reconcile_thread.start()
         if console is not None and not self._headless:
             console.address = f"http://{HOST}:{self.server_address[1]}/"
-        # 自動把通過篩選的策略加入影子運行；只在正式控制台啟動（測試用的 make_server 預設不啟動）
         self.auto_enroll_inventory = self.screen_worker_inventory
-        self.auto_enroller = None
-        if auto_enroll:
-            from ..shadow.enroll import AutoEnroller
-            self.auto_enroller = AutoEnroller(self.auto_enroll_scan, self._auto_enroll_interval)
-            self.auto_enroller.start()
-
-    @staticmethod
-    def _auto_enroll_interval():
-        from ..data.config import settings
-        from ..shadow.enroll import DEFAULTS, auto_settings
-        try:
-            return auto_settings(settings())["interval_s"]
-        except ValueError:
-            return DEFAULTS["interval_s"]
 
     def auto_enroll_scan(self):
         from ..data import config
@@ -201,14 +181,11 @@ class Server(ThreadingHTTPServer):
                     hosts = load_hosts(cfg)
                 except ValueError:
                     hosts = {}
-                view = self.research.snapshot() if self.research else None
-                if view is not None and (not view["available"] or view["bursts"] is None):
-                    return {"state": "waiting_for_research", "message": "等候工作站負載核對完成"}
                 return scan(journal_root(cfg), self.app.strategies_dir, cfg, config.symbols(),
                             inventory=self.auto_enroll_inventory, hosts=hosts,
                             bridge_view=self.console.bridge_view if self.console is not None else None,
-                            bursts=view["bursts"] if view else self.compute_pool.bursts(),
-                            local_free=(lambda: view["local_free"]) if view else self.compute_pool.local_free)
+                            bursts=self.compute_pool.bursts(),
+                            local_free=self.compute_pool.local_free)
         except AdmissionClosed:
             return {"state": "waiting_for_admission"}
 
@@ -380,8 +357,6 @@ class Server(ThreadingHTTPServer):
         batch_scheduler = getattr(self, "batch_scheduler", None)
         if batch_scheduler is not None:
             batch_scheduler.stop()
-        if getattr(self, "auto_enroller", None) is not None:
-            self.auto_enroller.stop()
         if self.research is not None:
             return super().server_close()
         self._workstation_stop.set()
@@ -795,7 +770,11 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:  # noqa: BLE001 - 判讀失敗時頁面退回原始狀態
                 snapshot["pull_judged"] = {}
             scheduler = getattr(self.server, "batch_scheduler", None)
-            snapshot["batch_scheduler"] = scheduler.status() if scheduler is not None else {"running": False}
+            research = getattr(self.server, "research", None)
+            if research is not None:
+                snapshot["batch_scheduler"] = research.snapshot().get("batches") or {"running": False}
+            else:
+                snapshot["batch_scheduler"] = scheduler.status() if scheduler is not None else {"running": False}
             return 200, snapshot
         if path == "/api/batches" and method == "GET":
             if self.server.batch_manager is None:
@@ -1373,7 +1352,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(409, "策略目前的凍結版本已變更，請刷新後重試")
             try:
                 from ..stratgen.sheet import parse
-                from ..shadow.enroll import live_symbol_ok, register_default
+                from ..shadow.enroll import _scan_lock, live_symbol_ok, register_default
                 symbol = parse(code_dir / "規則單.md").info_value("品種")
                 bridge = self.server.console.bridge_view() if self.server.console else {"sources": []}
                 if not live_symbol_ok(bridge, source, symbol):
@@ -1381,8 +1360,10 @@ class Handler(BaseHTTPRequestHandler):
                 registration = ({"source_run": body["run_id"], "expected_deps_sha256": choice["deps_sha256"],
                                  "expected_quote_digits": choice["quote_precision"]["digits"]}
                                 if "run_id" in body else {})
-                journal = register_default(journal_root(cfg), name, code_dir, source, cfg, symbols,
-                                           expected_version=version, **registration)
+                root = journal_root(cfg)
+                with _scan_lock(root):
+                    journal = register_default(root, name, code_dir, source, cfg, symbols,
+                                               expected_version=version, **registration)
                 saved, status = journal.info()
                 return 201, {"id": saved["id"], "config": saved, "status": status}
             except ApiError:
@@ -1400,6 +1381,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(self._read_json(1024), dict):
                     raise ApiError(400, "請求格式不對")
                 try:
+                    if self.server.research is not None:
+                        from ..shadow.enrollment_service import request_scan
+                        return 202, request_scan(journal_root(settings()))
                     return 200, self.server.auto_enroll_scan()
                 except ValueError as e:
                     raise ApiError(409, str(e)) from None
@@ -1410,8 +1394,8 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     hosts = {}
                 out = view(journal_root(cfg), cfg, hosts=hosts)
-                if self.server.auto_enroller is not None and self.server.auto_enroller.last_error:
-                    out["scan_error"] = self.server.auto_enroller.last_error
+                from ..shadow.enrollment_service import status as enrollment_status
+                out.update(enrollment_status(journal_root(cfg)))
                 return 200, out
             raise ApiError(405, "不支持的請求")
         if path in ("/api/shadow/workers", "/api/shadow/assign", "/api/shadow/deploy", "/api/shadow/rebalance"):
@@ -1749,7 +1733,7 @@ class Handler(BaseHTTPRequestHandler):
 def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segments=None,
                 symbols=None, registry=None, runner=None, screen_runner=None, env=None, strategies_dir=None, gen=None,
                 token: str | None = None, console_opts: dict | None = None, inbox_opts: dict | None = None,
-                workstation_checks=False, auto_enroll=False, auto_screen=False, batch_manager=None,
+                workstation_checks=False, auto_screen=False, batch_manager=None,
                 operations_snapshot=None, operations_pull=None, operations_quiesce=None,
                 operations_release=None, external_intake_root: Path | None = None,
                 research_client=False, research_owner_fd=None) -> Server:
@@ -1772,7 +1756,7 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
     from .console import Console
     console = Console(app, gen=gen, **(console_opts or {}))
     server = Server(port, app, jobs, gen=gen, token=token, console=console, screen_runner=screen_runner,
-                    workstation_checks=workstation_checks, auto_enroll=auto_enroll, auto_screen=auto_screen,
+                    workstation_checks=workstation_checks, auto_screen=auto_screen,
                     batch_manager=batch_manager, operations_snapshot=operations_snapshot,
                     operations_pull=operations_pull, operations_quiesce=operations_quiesce,
                     operations_release=operations_release, external_intake_root=external_intake_root,
@@ -1891,11 +1875,9 @@ def _active_managed_work(server):
     return rows
 
 
-def serve(port: int = DEFAULT_PORT) -> None:
+def configure_batches(srv, *, owner=False):
     from ..data import config
     ROOT = config.ROOT
-
-    srv = make_server(port, research_client=True, auto_enroll=True)
     from ..operations.batches import BatchOperations, ConsoleBatchScheduler
     scripts_dir = str(ROOT / "scripts")
     if scripts_dir not in sys.path:
@@ -1930,7 +1912,22 @@ def serve(port: int = DEFAULT_PORT) -> None:
     srv.batch_manager.wake_callback = srv.batch_scheduler.wake
     srv.operations_quiesce = srv.batch_scheduler.quiesce
     srv.operations_release = srv.batch_scheduler.release_quiesce
-    srv.batch_scheduler.start()
+    if owner:
+        from .research_service import batch_request
+        batch_coordinator.managed_request = lambda path, body: batch_request(srv, path, body)
+        srv.batch_scheduler.start()
+    else:
+        # HTTP may issue explicit controls and coordinate maintenance. Only the
+        # research service owns the durable scheduler and its background loop.
+        srv.batch_manager.wake_callback = srv.batch_scheduler.notify_owner
+
+
+def serve(port: int = DEFAULT_PORT) -> None:
+    from ..data import config
+    ROOT = config.ROOT
+
+    srv = make_server(port, research_client=True)
+    configure_batches(srv)
     from ..risk.service import PortfolioClient
     srv.portfolio_monitor = PortfolioClient(config.settings(), ROOT)
 

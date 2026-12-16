@@ -107,6 +107,7 @@
         caps.length ? " · " + FX.joinText(caps) : "",
         auto.last_scan ? h("span.small.muted", null, FX.joinText(["最近掃描", FX.fmtTime(auto.last_scan)])) : null),
       auto.error ? h("p.small.neg", null, "設定有誤：" + auto.error) : null,
+      auto.scan_pending ? h("p.small.muted", null, "影子服務將在下一次輪詢時掃描") : null,
       auto.scan_error ? h("p.small.neg", null, "最近一次掃描失敗：" + auto.scan_error) : null,
       pending.length ? table(["策略", "版本", "品種", "等候原因", "開始等候"], pending.map((p) =>
         [p.strategy, p.version ? "v" + p.version : null, p.symbol, p.reason, FX.fmtTime(p.since)]))

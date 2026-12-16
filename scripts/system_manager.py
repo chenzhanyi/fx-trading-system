@@ -1135,8 +1135,17 @@ def manage(action, target="all", root=ROOT):
                             "全局 stop admission 仍關閉；請先執行 start all/console 恢復，不單獨啟動 shadow")
             except Exception as exc:
                 return _status_with_failure(specs, root, f"無法核實 admission owner：{exc}")
+        # New console-only maintenance cannot pause the independent owner.
+        # Retain the complete old drain path on first upgrade or ambiguous ownership.
+        isolated_console = False
+        if target == "console":
+            from fx.web.research_service import snapshot
+            research = snapshot(_operations_root(root).parent)
+            isolated_console = bool(research["available"] and (research.get("batches") or {}).get("running")
+                                    and research.get("manager_pid") == _pid("research", root))
+        drain_all = target == "all" or ("console" in selected and not isolated_console)
         pending = _remote_pending(root)
-        if action == "stop" and pending and (target == "all" or "console" in selected):
+        if action == "stop" and pending and drain_all:
             services = _action_services(specs, root)
             return {"ok": False, "message": "遠端取消未確認，先確認工作站", "overall": "degraded",
                     "services": services, "busy": {"action": action, "services": selected, "state": "blocked"},
@@ -1144,7 +1153,7 @@ def manage(action, target="all", root=ROOT):
                                                   "state": "uncertain", "detail": f"尚有 {len(pending)} 項遠端取消未確認"}]}
         if action in ("start", "restart"):
             pending = _remote_pending(root)
-            if pending and (target == "all" or "console" in selected):
+            if pending and drain_all:
                 ok, message = False, "遠端取消未確認，先確認工作站"
                 services = _action_services(specs, root)
                 dependencies = _deps() + [{"id": "remote-cancel", "name": "遠端工作取消確認", "state": "uncertain",
@@ -1153,7 +1162,7 @@ def manage(action, target="all", root=ROOT):
                 return {"ok": ok, "message": message, "overall": "degraded", "services": services,
                         "busy": busy, "dependencies": dependencies}
             if action == "restart":
-                if target == "all" or "console" in selected:
+                if drain_all:
                     if _pid("console", root):
                         if owned_gate_token:
                             quiesce_token = owned_gate_token
@@ -1178,7 +1187,7 @@ def manage(action, target="all", root=ROOT):
                             ok = False; message = f"{svc} 停止失敗：{msg}"; break
                         stop_messages[svc] = msg
                         if was_active: stopped_services.append(svc)
-                if _remote_pending(root):
+                if not isolated_console and _remote_pending(root):
                     ok = False
                     message = "遠端取消未確認，先確認工作站"
             if action != "restart" or ok:
@@ -1229,7 +1238,7 @@ def manage(action, target="all", root=ROOT):
                 except Exception as exc:
                     ok, message = False, f"服務已啟動但 lifecycle armed 收條失敗：{exc}"
         elif action == "stop":
-            if target == "all" or "console" in selected:
+            if drain_all:
                 if _pid("console", root):
                     try: quiesce_token = _request_quiesce(selected, root)
                     except Exception as exc:
@@ -1265,7 +1274,7 @@ def manage(action, target="all", root=ROOT):
                             message += f"；回復 {svc} 失敗：{exc}"
         services = _action_services(specs, root)
         pending = _remote_pending(root)
-        if action == "stop" and (target == "all" or "console" in selected) and pending:
+        if action == "stop" and drain_all and pending:
             local_stopped = ok
             ok = False
             if local_stopped:

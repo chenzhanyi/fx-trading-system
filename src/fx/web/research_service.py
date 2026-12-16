@@ -85,11 +85,33 @@ def snapshot(runs_dir):
         return offline("unavailable")
 
 
-def _execute(runtime, request):
+_BATCH_READ = re.compile(
+    rf"/api/(?:gen(?:/{_CODE})?|inbox(?:/plan)?|screen(?:/jobs|/{_CODE}(?:/job)?)"
+    rf"|strategies/{_CODE}|shadow(?:/_auto|/workers)?)")
+_BATCH_WRITE = {"/api/screen/jobs", "/api/inbox/plan", "/api/inbox/plan/pause",
+                "/api/inbox/plan/resume", "/api/inbox/plan/cancel"}
+
+
+def batch_request(runtime, path, body=None):
+    """Run only the scheduler's own calls locally. Never wait on the HTTP console."""
+    if not (_BATCH_READ.fullmatch(path) if body is None else path in _BATCH_WRITE):
+        raise ValueError("未知的批次請求")
+    try:
+        reply = _execute(runtime, {"owner": runtime.research_identity, "path": path,
+                                  "body": body, "method": "GET" if body is None else "POST"}, internal=True)
+    except ApiError as exc:
+        raise RuntimeError(f"{path} HTTP {exc.status}: {exc.message}") from None
+    result = reply["data"]
+    if isinstance(result, dict) and (result.get("generation_service") or {}).get("available") is False:
+        raise RuntimeError("生成與收件服務尚未就緒，請待狀態更新再繼續")
+    return result
+
+
+def _execute(runtime, request, *, internal=False):
     """Reuse the same validation as HTTP. No arbitrary paths, headers or method names cross the socket."""
     from .server import Handler
     path, method = request["path"], request["method"]
-    if not research_route(path) or method not in ("GET", "POST"):
+    if not (internal or research_route(path)) or method not in ("GET", "POST"):
         raise ApiError(404, "沒有這項研究作業")
 
     class LocalRequest(Handler):
@@ -142,6 +164,8 @@ class Dispatcher:
                     "listing": listing, "tune": service.optimizer.summary(),
                     "workers": service._pool_inventory(), "bursts": bursts,
                     "local_free": service.compute_pool.local_free(), "auto": service.auto_screen_status()}
+        if getattr(service, "batch_scheduler", None):
+            snapshot["batches"] = service.batch_scheduler.status()
         atomic_write_json(self.directory / "status.json", clean(snapshot))
 
     def handle(self, request):
@@ -227,7 +251,7 @@ class Dispatcher:
                     conn.close()
 
 
-def run(runs_dir, stop, *, workstation_checks=False, auto_screen=False, **options):
+def run(runs_dir, stop, *, workstation_checks=False, auto_screen=False, batches=False, **options):
     from .server import make_server
     identity = uuid.uuid4().hex
     directory = _directory(runs_dir)
@@ -248,8 +272,18 @@ def run(runs_dir, stop, *, workstation_checks=False, auto_screen=False, **option
         runtime = make_server(0, runs_dir=runs_dir, research_owner_fd=fd, workstation_checks=workstation_checks,
                               auto_screen=auto_screen, **options)
         cleanup.callback(runtime.jobs.shutdown)
-        cleanup.callback(runtime.server_close)
-        Dispatcher(runtime, directory, identity, stop).listen(listener)
+        def close_owner():
+            try:
+                runtime.server_close()
+            finally:
+                if batches and getattr(runtime, "batch_scheduler", None):
+                    runtime.batch_scheduler.coordinator.managed_request = None
+        cleanup.callback(close_owner)
+        dispatcher = Dispatcher(runtime, directory, identity, stop)
+        if batches:
+            from .server import configure_batches
+            configure_batches(runtime, owner=True)
+        dispatcher.listen(listener)
 
 
 def serve():
@@ -259,7 +293,7 @@ def serve():
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     try:
-        run(config.path("runs_dir"), stop, workstation_checks=True,
+        run(config.path("runs_dir"), stop, workstation_checks=True, batches=True,
             auto_screen=(config.settings().get("console") or {}).get("auto_screen") is True)
     finally:
         _close_ssh_masters()
