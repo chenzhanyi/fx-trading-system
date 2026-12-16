@@ -189,3 +189,15 @@ def test_service_stop_in_provider_call_leaves_one_attempt_for_review(sample):
         assert recovered.status_snapshot()["tasks"][0]["recovery_hold"]
         assert not recovered.is_active("beta")
         assert len(e.calls()) == 1
+
+
+def test_automatic_screen_keeps_active_work_reserved_when_service_is_offline(tmp_path):
+    client = GenerationClient(tmp_path)
+    d = tmp_path / "alpha"
+    d.mkdir()
+    assert not client.is_active(d.name)
+    for raw in ("{", '{"state":"queued"}', '{"state":"running"}', '{"state":"interrupted"}'):
+        (d / state.STATE_NAME).write_text(raw)
+        assert client.is_active(d.name)
+    (d / state.STATE_NAME).write_text('{"state":"frozen"}')
+    assert not client.is_active(d.name)

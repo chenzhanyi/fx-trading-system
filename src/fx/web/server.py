@@ -264,8 +264,7 @@ class Server(ThreadingHTTPServer):
         try:
             with self.admission_gate.work_lease("screen-auto-dispatch"):
                 members = BatchOperations.screen_members(self.app.strategies_dir.parent / ".cache")
-                snapshot = getattr(self.gen, "activity_check", None)
-                generating = snapshot() if snapshot else getattr(self.gen, "is_active", None)
+                generating = getattr(self.gen, "is_active", None)
                 candidates = [d for d in api._strategy_dirs(self.app) if not (generating and generating(d.name))]
                 jobs = self.screen_jobs.submit_available(self.formal_tuning.native_candidates(candidates, members), hosts,
                                                          batch_members=members)

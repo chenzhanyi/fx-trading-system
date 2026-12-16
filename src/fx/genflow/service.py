@@ -355,16 +355,13 @@ class GenerationClient:
     def health(self):
         return service_status(self.root)
 
-    def activity_check(self):
-        """Take one queue snapshot for a whole automatic screen scan."""
-        snap, status = _current(self.root)
-        if not status["available"]:
-            # Unverified generation work must not be picked for automatic screening.
-            return lambda code: (self.root / code / state.STATE_NAME).exists()
-        return set(snap["running"] + snap["queued"]).__contains__
-
     def is_active(self, code):
-        return self.activity_check()(code)
+        snap, status = _current(self.root)
+        if status["available"]:
+            return code in snap["running"] or code in snap["queued"]
+        # When offline only an already frozen workflow is known to be finished.
+        directory = self.root / code
+        return (directory / state.STATE_NAME).exists() and (state.read(directory) or {}).get("state") != "frozen"
 
     @staticmethod
     def _exchange(owner, path, *, body=None, key=None, restore=False):
