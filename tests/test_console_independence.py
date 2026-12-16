@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+from datetime import datetime, timezone
 
 import pytest
 
@@ -9,6 +10,7 @@ from fx.data import config
 from fx.operations.batches import ConsoleBatchScheduler
 from fx.shadow import cli, enroll, enrollment_service
 from fx.web import research_service, server
+from fx.web.projection_pages import loaders
 from test_research_service import options, runs, owner, wait  # noqa: F401
 
 
@@ -35,6 +37,26 @@ def test_production_serve_creates_no_background_workers(monkeypatch, runs):
     monkeypatch.setattr("fx.risk.service.PortfolioClient", lambda *_: None)
     server.serve(0)
     assert seen == [True]
+
+
+def test_console_projects_batch_status_from_research_owner(runs, monkeypatch):
+    now = datetime(2026, 12, 16, tzinfo=timezone.utc)
+    monkeypatch.syspath_prepend(str(config.ROOT / "scripts"))
+    monkeypatch.setattr(config, "ROOT", runs.parent)
+    with server.make_server(0, runs_dir=runs, research_client=True, **options(runs.parent)) as console:
+        server.configure_batches(console)
+        assert not console.batch_scheduler.status()["running"]
+        batches = {"running": True, "last_tick": now.timestamp(), "last_error": None}
+        for snapshot, expected in (
+            ({"available": True, "batches": batches}, "SCHEDULER_HEARTBEAT_ALIVE"),
+            ({"available": False, "state": "stopped"}, "SCHEDULER_UNAVAILABLE"),
+            ({"available": True}, "SCHEDULER_UNAVAILABLE"),
+        ):
+            monkeypatch.setattr(console.research, "snapshot", lambda: snapshot)
+            for page in ("overview", "system"):
+                panel = loaders(console.app, page, now, server=console)["scheduler"]()
+                assert panel["cards"][0]["reason_code"] == expected
+                assert panel["last_tick"] == (now.isoformat() if "batches" in snapshot else None)
 
 
 def test_research_scheduler_reads_local_jobs_without_http(runs, monkeypatch):
