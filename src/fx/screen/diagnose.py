@@ -31,7 +31,10 @@ def _obj(value):
 
 
 def _number(value):
-    return value if type(value) in (int, float) and math.isfinite(value) else None
+    try:
+        return value if type(value) in (int, float) and math.isfinite(value) else None
+    except OverflowError:
+        return None
 
 
 def _utc(value):
@@ -78,10 +81,14 @@ def _sheet(path):
 
 def _empty_record(code, rec, cohort, matched):
     recorded = identity(rec)
+    def label(key, fallback):
+        value = rec.get(key)
+        return value if isinstance(value, str) and value else matched.get(key) or fallback
+
     return {"code": code, "version": (recorded or (None,))[0], "cohort": cohort,
-            "name": rec.get("name") or matched.get("name") or code, "source": _source(code, matched),
-            "symbol": rec.get("symbol") or matched.get("symbol") or UNKNOWN,
-            "timeframe": rec.get("timeframe") or matched.get("timeframe") or UNKNOWN,
+            "name": label("name", code), "source": _source(code, matched),
+            "symbol": label("symbol", UNKNOWN),
+            "timeframe": label("timeframe", UNKNOWN),
             "strategy_type": matched.get("strategy_type") or UNKNOWN, "outcome": "unknown", "reason": "data",
             "detail": "首輪記錄未能核對。", "gate": None, "trades": None, "minimum_trades": None,
             "gross_pips": None, "cost_pips": None, "net_pips": None, "gate_net_pips": None,
@@ -265,8 +272,10 @@ def diagnose(strategies_dir: Path, runs_dir: Path, *, tuning_dir=None) -> dict:
         cohort = "unknown"
         matched = {}
         if recorded_id:
-            if cur_id:
-                cohort = "current" if recorded_id == cur_id and sheet_hash == cur_id[1] else "stale"
+            if cur_id and recorded_id != cur_id:
+                cohort = "stale"
+            elif cur_id and sheet_hash:
+                cohort = "current" if sheet_hash == cur_id[1] else "stale"
             if sheet_hash == recorded_id[1]:
                 matched = sheet
             else:

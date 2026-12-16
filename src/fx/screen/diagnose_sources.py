@@ -189,7 +189,12 @@ def job_receipts(runs, warnings):
                 warnings.add("部分任務缺少有效代號，已略過。")
                 continue
             ident = identity(job)
-            item = {"id": job["id"], "state": job.get("state"), "code": job["code"], "version": job.get("version")}
+            state, version = job.get("state"), job.get("version")
+            if state not in ("queued", "running", "done", "error", "skipped", "cancelled", "interrupted"):
+                warnings.add("部分任務狀態未能核對，已略過。")
+                continue
+            item = {"id": job["id"], "state": state, "code": job["code"],
+                    "version": version if type(version) is int and version > 0 else None}
             if ident:
                 by_identity[(job["code"], ident)].append(item)
             if item["state"] == "error":
