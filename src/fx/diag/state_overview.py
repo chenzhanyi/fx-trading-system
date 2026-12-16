@@ -120,7 +120,7 @@ class _Check:
         return _iso(stamp)
 
 
-def _pull(root, base, now):
+def _pull(root, base, now, *, market_only=False):
     check = _Check(root)
     # The status and cursor are separate atomic files. The live cursor can advance after a heartbeat.
     reported = check.station_record(base / "pull_status.json", "拉取回報", "host", base.name)
@@ -136,6 +136,10 @@ def _pull(root, base, now):
     state = reported.get("state")
     pos, remote = _number(cursor.get("seq")), _number(reported.get("remote_last_seq"))
     status_pos = _number(reported.get("cursor_seq"))
+    if (market_only and state == "connected" and reported.get("host") == base.name
+            and status_pos == remote == 0 and not (base / "cursor.json").exists()):
+        # 首筆真實記錄到達前不建立 cursor.json。兩端確實同為空，才能判為已追平。
+        pos = 0
     last_error = _message(reported.get("last_error"))
     if alarm or state in ("alarm", "stopped"):
         check.flag("error", "拉取已停止或有未解除的告警")
@@ -157,8 +161,21 @@ def _pull(root, base, now):
     elif lag:
         check.flag("lagging", f"仍有 {lag} 筆回傳待拉取")
     contact = check.freshness(reported.get("last_contact"), now, PULL_SILENCE_S, "最後聯絡")
+    extra = {}
+    if market_only and state == "connected" and reported.get("host") == base.name:
+        at = _utc(reported.get("market_at"))
+        if not at or not 0 <= (now - at).total_seconds() <= PULL_SILENCE_S:
+            check.flag("lagging", "等待接收器回報")
+        elif reported.get("market") == "receiver_stopped":
+            check.flag("error", "工作站行情接收器未啟動")
+        elif reported.get("market") == "mt4_stopped":
+            check.flag("lagging", "回傳已連線，MT4 未啟動")
+        elif reported.get("market") != "listening" or remote == 0:
+            check.flag("lagging", "等待工作站行情心跳")
+        if reported.get("assisted") is True:
+            extra["assisted"] = True
     return check.result("已追平工作站回報的進度", cursor_seq=pos, remote_last_seq=remote, lag=lag,
-                        last_contact=contact, last_error=last_error, alarm=alarm)
+                        last_contact=contact, last_error=last_error, alarm=alarm, **extra)
 
 
 def _pipeline(root, name, entry, alarms, now):
@@ -470,13 +487,18 @@ def state_overview(data_dir, *, now=None, configured_hosts=(), summary_every_s=6
         base = root / "edge" / host
         edge = host in hosts
         row = {"id": host}
-        pull = _pull(root, base, now) if edge else None
+        options = configured_hosts.get(host) if isinstance(configured_hosts, dict) else None
+        market_only = host == "windows-mt4" and isinstance(options, dict) and options.get("market_only") is True
+        pull = _pull(root, base, now, market_only=market_only) if edge else None
         if edge:
             row["pull"] = pull
         pipes = {name: owner for name, owner in owners.items() if owner["host"] == host}
-        row["shadow"] = _shadow(root, base, pipes, pull["cursor_seq"] if edge else None, now, edge)
-        if edge:
+        # 純行情沒有預期的交易或影子回報。若真的有登記或留存記錄，仍照常核查。
+        if not market_only or pipes or (base / "shadow_apply.json").exists() or (base / "shadow_alarm.json").exists():
+            row["shadow"] = _shadow(root, base, pipes, pull["cursor_seq"] if edge else None, now, edge)
+        if edge and (not market_only or (root / "packages" / host).exists() or (base / "packages").exists()):
             row["packages"] = _packages(root, base, host)
+        if edge and (not market_only or (base / "gateway").exists()):
             row["gateway"] = _gateway(root, base, now, max(1, int(summary_every_s)) * 3)
         worst = max((v for v in row.values() if isinstance(v, dict)), key=lambda v: SEVERITY[v["status"]])
         row.update(status=worst["status"], reason=worst["reason"])
@@ -504,7 +526,8 @@ def details(section, report):
         return "—" if value is None else str(value)
 
     if section == "pull":
-        return [("已拉取／工作站最新", f"{text(report['cursor_seq'])}／{text(report['remote_last_seq'])}"),
+        assisted = [("接收器", "由主控代啟，離線接收需開啟工作站的 FxExec")] if report.get("assisted") else []
+        return assisted + [("已拉取／工作站最新", f"{text(report['cursor_seq'])}／{text(report['remote_last_seq'])}"),
                 ("落後筆數", text(report["lag"])), ("最後聯絡", text(report["last_contact"])),
                 ("最近錯誤", report["last_error"] or "—"),
                 ("拉取告警", {True: "有", False: "無", None: "無法讀取"}[report["alarm"]])]

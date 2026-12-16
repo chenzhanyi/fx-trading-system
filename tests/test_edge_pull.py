@@ -41,7 +41,7 @@ class FakeForward:
         return (self.codes.pop(0) if self.codes else 200), b'{"ok":true}'
 
 
-def pipe_transport(outbox_dir, *, heartbeat_s=60.0):
+def pipe_transport(outbox_dir, *, heartbeat_s=60.0, diagnostic=None):
     """open_session(from) → 在執行緒裡跑 follow，經兩對 os.pipe 連到 Session。"""
     threads = []
 
@@ -50,7 +50,8 @@ def pipe_transport(outbox_dir, *, heartbeat_s=60.0):
         out_r, out_w = os.pipe()        # 工作站 stdout → Mac
         fin, fout = os.fdopen(in_r, "rb"), os.fdopen(out_w, "wb")
         rd = Outbox(outbox_dir)
-        th = threading.Thread(target=lambda: (follow(rd, from_seq, fin, fout, heartbeat_s=heartbeat_s, poll_s=0.02),
+        th = threading.Thread(target=lambda: (follow(rd, from_seq, fin, fout, heartbeat_s=heartbeat_s,
+                                                    poll_s=0.02, diagnostic=diagnostic),
                                               fout.close(), fin.close()), daemon=True)
         th.start()
         threads.append(th)
@@ -64,6 +65,42 @@ def pipe_transport(outbox_dir, *, heartbeat_s=60.0):
 
 def pull_once(p, transport, **kw):
     return p.run_forever(transport, sleep=lambda s: None, silence_s=0.4, max_sessions=1, **kw)
+
+
+def test_market_diagnostic_requires_recent_receiver_status(tmp_path):
+    import fx.edge.follow as stream
+    from fx.edge.settings import EdgeConfig
+    cfg = EdgeConfig(root=tmp_path)
+    assert stream._market_diagnostic(cfg) == "receiver_stopped"
+    cfg.status_file.parent.mkdir()
+    cfg.status_file.write_text("[]")
+    assert stream._market_diagnostic(cfg) == "unknown"
+    now = time.time()
+    for age in (100, -50):
+        cfg.status_file.write_text(json.dumps({"now": iso(now - age)}))
+        assert stream._market_diagnostic(cfg) == "receiver_stopped"
+    cfg.status_file.write_text(json.dumps({"now": iso(now - 1)}))
+    if os.name != "nt":
+        assert stream._market_diagnostic(cfg) == "listening"
+
+
+def test_home_diagnostic_travels_even_when_outbox_empty(tmp_path):
+    fwd = FakeForward()
+    with_heartbeat = pipe_transport(tmp_path / "ws", heartbeat_s=0.08, diagnostic=lambda: "mt4_stopped")
+    pull = Puller("windows-mt4", tmp_path / "mac", fwd)
+    stop = threading.Event()
+    timer = threading.Timer(0.16, stop.set)
+    timer.start()
+    try:
+        assert pull.run_session(with_heartbeat(1), silence_s=2, stop=stop) == 0
+        status = json.loads((pull.dir / "pull_status.json").read_text())
+        assert status["market"] == "mt4_stopped" and status["market_at"]
+        assert status["cursor_seq"] == 0 and not fwd.calls
+        pull._market_status({"market": "normal"})
+        assert "market" not in pull.status and "market_at" not in pull.status
+    finally:
+        timer.cancel()
+        pull.close()
 
 
 def test_follow_pull_end_to_end_mirror_cursor_ack(tmp_path):

@@ -329,3 +329,17 @@ def test_windows_servers_bind_exclusively():
         assert "server_bind" in cls.__dict__
     src = Path(s.__file__).read_text(encoding="utf-8")
     assert "SO_EXCLUSIVEADDRUSE" in src and 'allow_reuse_address = os.name != "nt"' in src
+
+
+def test_home_market_executor_does_not_inherit_order_or_strategy_permissions(host, remote, tmp_path):
+    from dataclasses import replace
+    home = replace(host, id="windows-mt4", remote_home=None, user="mt4ssh")
+    settings = {**ST_MAC, "edge": {"shadow": {"enabled": True}, "packages": {"enabled": True},
+                                   "gateway": {"enabled": True, "send_enabled": True}}}
+    override = deploy_edge.build_override(home, settings)
+    cfg = EdgeConfig.from_settings(override, tmp_path)
+    assert cfg.root == tmp_path / ".edge" and cfg.workstation == "windows-mt4"
+    assert not any((cfg.gateway_enabled, cfg.gateway_send_enabled, cfg.packages_enabled, cfg.shadow_enabled))
+    assert Path(cfg.token_file) == Path(".edge/secret/bridge.token")
+    assert deploy_edge._desktop_user(home) == "Administer"
+    assert "config/live_routing.yaml" not in dict((rel, path) for path, rel in deploy_edge._files_for(home))

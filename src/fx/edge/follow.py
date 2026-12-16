@@ -47,8 +47,36 @@ def parse_in(line: bytes) -> int:
     return msg["seq"]
 
 
+def _market_diagnostic(ecfg):
+    """僅回傳行情服務的狀態，不帶帳戶、報價、進程清單或任何認證資訊。"""
+    import os
+    import subprocess
+
+    from .outbox import parse_iso
+    try:
+        state = json.loads(ecfg.status_file.read_text(encoding="utf-8"))
+        if not 0 <= time.time() - parse_iso(state["now"]) < max(15, 3 * ecfg.status_every_s):
+            return "receiver_stopped"
+    except FileNotFoundError:
+        return "receiver_stopped"
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
+        return "unknown"
+    if os.name != "nt":
+        return "listening"
+    try:
+        check = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+             "if (Get-Process -Name terminal -ErrorAction SilentlyContinue) { 'open' } else { 'closed' }"],
+            capture_output=True, timeout=3, creationflags=subprocess.CREATE_NO_WINDOW)
+        if check.returncode == 0 and check.stdout.strip() == b"closed":
+            return "mt4_stopped"
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return "listening"
+
+
 def follow(outbox: Outbox, from_seq: int, inp, out, *, heartbeat_s: float = HEARTBEAT_S, poll_s: float = 0.2,
-           max_batch: int = 200, stop: threading.Event | None = None, clock=time.monotonic) -> int:
+           max_batch: int = 200, stop: threading.Event | None = None, clock=time.monotonic, diagnostic=None) -> int:
     """inp / out 是二進位串流。回傳碼：0 正常結束（stdin EOF、stop、對方關管道），2 協議或鏈錯誤。"""
     if type(from_seq) is not int or from_seq < 1:
         raise ValueError("--from 必須是 ≥ 1 的整數")
@@ -69,7 +97,15 @@ def follow(outbox: Outbox, from_seq: int, inp, out, *, heartbeat_s: float = HEAR
         finally:
             inbox.put(None)
 
+    last_check = -float("inf")
+    previous = None
+
     def emit(obj):
+        nonlocal last_check, previous
+        if diagnostic and obj["type"] in ("hello", "hb"):
+            if clock() - last_check >= 15:
+                previous, last_check = diagnostic(), clock()
+            obj["market"] = previous
         out.write(wire(obj))
         out.flush()
 
@@ -134,4 +170,5 @@ def main(from_seq: int) -> int:
     from .settings import load
     ecfg, _ = load()
     ob = Outbox(ecfg.outbox_dir, writer=False, retention_days=ecfg.retention_days)
-    return follow(ob, from_seq, sys.stdin.buffer, sys.stdout.buffer)
+    diagnostic = (lambda: _market_diagnostic(ecfg)) if ecfg.workstation == "windows-mt4" else None
+    return follow(ob, from_seq, sys.stdin.buffer, sys.stdout.buffer, diagnostic=diagnostic)

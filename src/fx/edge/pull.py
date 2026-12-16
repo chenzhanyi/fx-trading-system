@@ -231,6 +231,7 @@ class Puller:
         self.dir = Path(data_dir) / host_id
         self.dir.mkdir(parents=True, exist_ok=True)
         self.forward = forward
+        self.receiver = None
         self.now = now
         self._lock = FileLock(self.dir / ".pull.lock")
         try:
@@ -369,6 +370,16 @@ class Puller:
             self.recent.popitem(last=False)
         return True
 
+    def _market_status(self, msg):
+        status = msg.get("market")
+        if self.receiver is not None:
+            self.status["assisted"] = self.receiver.observe(status)
+        if status in ("listening", "mt4_stopped", "receiver_stopped", "unknown"):
+            self.status.update(market=status, market_at=iso(self.now()))
+        else:
+            self.status.pop("market", None)
+            self.status.pop("market_at", None)
+
     def run_session(self, sess: Session, *, silence_s: float = SESSION_SILENCE_S,
                     stop: threading.Event | None = None) -> int:
         """跑一個會話直到斷線（Transient）或停止；回傳本會話前進了幾筆。"""
@@ -382,6 +393,7 @@ class Puller:
             if hello.get("type") != "hello" or hello.get("from") != self.cursor["seq"] + 1:
                 raise Transient("工作站握手不符")
             self._remote_last(hello.get("last_seq"))
+            self._market_status(hello)
             self.drill.connected(self.status["remote_last_seq"], self.cursor)
             self.status.update(state="connected", last_contact=iso(self.now()), last_error=None)
             self.write_status(force=True)
@@ -396,6 +408,7 @@ class Puller:
                         sess.ack(self.cursor["seq"])
                 elif t == "hb":
                     self._remote_last(msg.get("last_seq"))
+                    self._market_status(msg)
                     sess.ack(self.cursor["seq"])
                 elif t == "error":
                     raise Transient(f"工作站回報錯誤：{msg.get('error')}")
@@ -463,7 +476,11 @@ class Puller:
             self.write_status(force=True)
 
     def close(self):
-        self._lock.release()
+        try:
+            if self.receiver is not None:
+                self.receiver.close()
+        finally:
+            self._lock.release()
 
 
 def main(host_id: str, *, max_sessions: int | None = None) -> int:
@@ -504,6 +521,9 @@ def main(host_id: str, *, max_sessions: int | None = None) -> int:
     for sig in ("SIGTERM", "SIGINT"):
         signal.signal(getattr(signal, sig), _term)
     try:
+        if host_id == "windows-mt4" and hcfg.get("market_only") is True and hcfg.get("assist_receiver") is True:
+            from .home import HomeReceiver
+            p.receiver = HomeReceiver(host, remote_root)
         print(f"開始拉取 {host_id}：游標 seq {p.cursor['seq']}；資料在 {p.dir}", flush=True)
         return p.run_forever(ssh_transport(host, remote_root), stop=stop, max_sessions=max_sessions)
     finally:

@@ -182,6 +182,8 @@ def service_specs(root=ROOT):
     }
     specs.update({k: ("Demo SSH 行情轉接" if k == "relay-demo" else "Office SSH 轉接", v, None)
                   for k, v in _relay_commands(settings).items()})
+    if "relay-demo" in specs and _home_market_path(settings):
+        specs["relay-demo"] = ("家用工作站行情回傳", *specs["relay-demo"][1:])
     specs["edge-pull-office"] = ("Real03 工作站回傳",
                                  [str(python), "-u", "-m", "fx", "edge", "pull", "--host", EDGE_PULL_HOST], None)
     specs["portfolio-risk"] = ("組合模擬風控", [str(python), "-u", "-m", "fx", "risk", "monitor"], None)
@@ -254,14 +256,19 @@ def _outage_pause_health(base, report, now):
     return pause_health(base, report, now)
 
 
-def _edge_pull_health(root=ROOT, now=None, *, diagnostics=True):
-    """讀 data/edge/windows-office/ 的 alarm.json、pull_status.json、cursor.json ⟹ (state, 中文說明)。"""
+def _home_market_path(settings):
+    from fx.edge.home import market_only
+    return market_only(settings)
+
+
+def _edge_pull_health(root=ROOT, now=None, *, diagnostics=True, host=EDGE_PULL_HOST):
+    """讀 data/edge/<host>/ 的 alarm.json、pull_status.json、cursor.json ⟹ (state, 中文說明)。"""
     try:
         data_dir = str((((config.settings().get("edge") or {}).get("pull") or {}).get("data_dir")) or "data/edge")
     except Exception:
         data_dir = "data/edge"
     base = Path((os.environ.get("FX_EDGE_PULL_DIR") if diagnostics else None) or data_dir)
-    base = (base if base.is_absolute() else Path(root) / base) / EDGE_PULL_HOST
+    base = (base if base.is_absolute() else Path(root) / base) / host
     alarm = base / "alarm.json"
     if alarm.exists():
         reason = ""
@@ -273,14 +280,21 @@ def _edge_pull_health(root=ROOT, now=None, *, diagnostics=True):
     current = time.time() if now is None else now
     latest = None
     for name, key in (("pull_status.json", "last_contact"), ("cursor.json", "updated_at")):
+        if host == "windows-mt4" and name == "cursor.json":
+            continue   # 家用的舊游標不能替代當前回傳連線
         try:
             report = json.loads((base / name).read_text(encoding="utf-8"))
             if name == "pull_status.json":
+                if host == "windows-mt4":
+                    if report.get("host") != host:
+                        return "uncertain", "家用回傳的工作站識別不符"
+                    if report.get("state") != "connected":
+                        return "waiting", "等待家用工作站回傳"
                 paused = report.get("state") == "drill_paused"
-                if diagnostics and (report.get("host") not in (None, EDGE_PULL_HOST)
-                                    or paused and report.get("host") != EDGE_PULL_HOST):
-                    return "uncertain", "拉取回執的工作站與辦公室設定不符"
-                if paused and report.get("host") == EDGE_PULL_HOST:
+                if diagnostics and (report.get("host") not in (None, host)
+                                    or paused and report.get("host") != host):
+                    return "uncertain", "拉取回執的工作站與設備設定不符"
+                if paused and report.get("host") == host:
                     if diagnostics:
                         return _outage_pause_health(base, report, current)
                     return "waiting", "斷網演練中，總台已暫停拉取，工作站仍可獨立執行"
@@ -291,7 +305,7 @@ def _edge_pull_health(root=ROOT, now=None, *, diagnostics=True):
             continue
     if latest is not None and 0 <= current - latest <= EDGE_PULL_FRESH_S:
         return "ready", "與工作站連線正常"
-    return "waiting", "工作站暫時連不上，交易不受影響"
+    return "waiting", "工作站暫時連不上，交易不受影響" if host == EDGE_PULL_HOST else "等待家用工作站回傳"
 
 
 def _research_health(root, pid, unowned, *, probes=None):
@@ -349,6 +363,10 @@ def _describe(service, specs, root=ROOT, assume_ready=(), diagnostics=False):
     if pid:
         if service == "mt4-order-demo":
             return {"id": service, "name": name, "state": "running", "detail": "遠端會話運行中；以下單 EA 心跳為準", "pid": pid,
+                    "unmanaged_process": unowned}
+        if service == "relay-demo" and _home_market_path(config.settings()):
+            state_name, detail = _edge_pull_health(root, diagnostics=diagnostics, host="windows-mt4")
+            return {"id": service, "name": name, "state": state_name, "detail": detail, "pid": pid,
                     "unmanaged_process": unowned}
         if service.startswith("relay-"):
             return {"id": service, "name": name, "state": "running", "detail": "轉接監控運行中；遠端尚未確認", "pid": pid,

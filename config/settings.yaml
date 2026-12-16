@@ -232,6 +232,7 @@ edge:
     data_dir: data/edge      # 游標、鏡像、告警：data/edge/<主機>/
     hosts:
       windows-office: {}     # remote_root 不寫 ⟹ 沿用 shadow.workers 的 remote_root
+      windows-mt4: {market_only: true, assist_receiver: true}  # 家用本地收行情，現有管理項改為拉取寄件匣。不派策略或送單。
 
 shadow:
   incremental_bars: false   # 僅新 bar 增量處理；已由測試證明與全量結果等價，預設關閉，由使用者決定是否啟用。

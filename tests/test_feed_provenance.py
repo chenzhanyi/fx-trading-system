@@ -301,6 +301,36 @@ def test_data_links_use_separate_fresh_station_and_broker_evidence(desk, monkeyp
     assert [i["station"] for i in links["devices"]] == ["unknown", "error"]
 
 
+@pytest.mark.parametrize("market, expected", [
+    ("receiver_stopped", "receiver_stopped"), ("mt4_stopped", "mt4_stopped"),
+    ("listening", "waiting_ea"), ("unknown", "unknown"), ("normal", "unknown"),
+])
+def test_home_receiver_distinguishes_station_receiver_and_mt4(desk, market, expected):
+    desk.server.console.settings["edge"] = {"pull": {"hosts": {"home": {"market_only": True}}}}
+    worker = {"id": "home", "state": "ready", "last_checked": at(12)}
+    desk.server.research = SimpleNamespace(snapshot=lambda: {"available": True, "workers": [worker]})
+    directory = desk.edge / "home"
+    directory.mkdir(parents=True)
+    report = {"host": "home", "state": "connected", "market_at": at(12), "market": market}
+
+    def row(**changes):
+        (directory / "pull_status.json").write_text(json.dumps({**report, **changes}))
+        links = provenance.data_report(desk.server)["connections"]["devices"]
+        home = next(d for d in links if d["id"] == "home")
+        assert home["station"] == "normal" and not home["interfaces"]
+        return home["feed"]
+
+    assert row() == expected
+    assert row(host="office") == "unknown"
+    assert row(market_at=at(10)) == "unknown"
+    assert row(market_at=at(13)) == "unknown"
+    assert row(state="backoff") == "unknown"
+    assert row(state="backoff", updated_at=at(12)) == "link_down"
+    assert row(state="backoff", updated_at=at(10)) == "unknown"
+    (directory / "alarm.json").write_text("{}")
+    assert row() == "error"
+
+
 def test_device_link_replaces_previous_login_and_keeps_devices_separate(desk, tmp_path, monkeypatch):
     import base64
     from fx.bridge import sshrelay

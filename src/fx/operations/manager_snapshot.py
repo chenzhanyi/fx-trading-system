@@ -9,6 +9,7 @@ import sys
 import re
 from datetime import datetime, timezone
 
+from ..edge.home import market_only
 from .batches import FIRST_ROUND_HOLD
 from .service_health import service_overall
 
@@ -131,6 +132,10 @@ def _attach_success_receipts(root, rows, cot):
             _note_edge_shadow_alarm(row, root)
             _note_package_alerts(row, root)
             _note_outage_misses(row, root)
+        elif service == "relay-demo" and market_only(settings):
+            row["name"] = "家用工作站行情回傳"
+            row["market_only"] = True
+            row["success_meaning"] = "家用工作站回傳連線，行情心跳另列於歷史數據"
         elif service in ("relay-demo", "relay-office"):
             host, server = (("windows-mt4", "FXCM-USDDemo02") if service == "relay-demo" else
                             ("windows-office", "FXCM-USDReal03"))
@@ -919,6 +924,8 @@ def _service_detail(row):
         extra = [*(row.get("strategy_stats") or []), row.get("unmanaged")]
         return "；".join(x for x in ["網關就緒", row["order_ea"]["text"], *extra] if x)   # 下單 EA 在線／離線＋逐條策略統計
     if row.get("state") == "ready":
+        if row.get("id") == "relay-demo" and row.get("market_only"):
+            return "家用回傳已連線"
         ready_text = {"console": "控制台就緒", "bridge": "接收端就緒",
                       "relay-demo": "家裡行情已連線", "relay-office": "辦公室行情已連線",
                       "edge-pull-office": "工作站行情回傳正常",

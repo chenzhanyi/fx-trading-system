@@ -129,7 +129,8 @@
   function links(meta) {
     const devices = meta.connections?.devices || [];
     const states = { normal: ["ok", "正常"], error: ["fault", "連線異常"], partial: ["warn", "部分異常"],
-      paused: ["idle", "演練暫停"], closed: ["idle", "休市"], unknown: ["idle", "待確認"] };
+      mt4_stopped: ["warn", "MT4 未啟動"], receiver_stopped: ["fault", "接收未啟動"],
+      link_down: ["fault", "回傳中斷"], waiting_ea: ["idle", "等待行情"], paused: ["idle", "演練暫停"], closed: ["idle", "休市"], unknown: ["idle", "待確認"] };
     function indicator(state, prefix = "") {
       const [tone, label] = states[state] || states.unknown;
       return h("span.history-connection", { role: "cell" }, FX.dot(tone), prefix || null, h("b." + tone, null, label));
@@ -149,11 +150,14 @@
     if (!devices?.length) return null;
     const reason = { online: "已連線", expired: "心跳逾時", broker_down: "終端無法連上券商",
       closed: "休市", unverified: "暫無可核實的連線紀錄" };
+    const tips = { paused: "斷網演練期間暫停回傳", mt4_stopped: "請在這台工作站開啟 MT4 並確認已登入。",
+      receiver_stopped: "請檢查工作站上的行情執行器。", link_down: "主控與工作站的行情回傳連線中斷。",
+      waiting_ea: "本機行情接收已啟動，正在等待 MT4 行情心跳。" };
     return h("section.panel", null, h("div.plate", null, "設備與行情接口"),
       devices.map((device) => h("div.history-terminal", null, h("strong", null, deviceName(device.id)),
         device.interfaces?.length ? device.interfaces.map((item) => h("div.small", null,
           [item.terminal, item.source, reason[item.reason] || reason.unverified].filter(Boolean).join(" · "))) :
-          h("div.small", null, device.feed === "paused" ? "斷網演練期間暫停回傳" : reason.unverified))));
+          h("div.small", null, tips[device.feed] || reason.unverified))));
   }
 
   function coverage(info, source) {

@@ -60,6 +60,26 @@ def _relay_terminals(root, host):
     return obj["terminals"] if obj.get("host") == host else {}
 
 
+def _receiver(directory, host, now):
+    try:
+        path = directory / "pull_status.json"
+        if path.is_symlink():
+            return None
+        status = json.loads(path.read_text(encoding="utf-8"))
+        if status.get("host") != host:
+            return None
+        if status.get("state") != "connected":
+            if (status.get("state") in ("backoff", "stopped", "alarm")
+                    and 0 <= now - parse_iso(status.get("updated_at")) <= PROBE_FRESH_S):
+                return "link_down"
+            return None
+        if not 0 <= now - parse_iso(status.get("market_at")) <= PROBE_FRESH_S:
+            return None
+        return status.get("market")
+    except (ValueError, TypeError, OSError, OverflowError, AttributeError):
+        return None
+
+
 def _aggregate(states):
     states = set(states)
     if len(states) == 1:
@@ -107,8 +127,16 @@ def device_view(server, settings, edge, bridge, now, paused):
             if paused(edge, host, now):
                 row["feed"] = "paused"
                 continue
+            receiver = None
             if host in pull_hosts:
-                current = _edge_terminals(directory)
+                if (directory / "alarm.json").exists():
+                    row["feed"] = "error"
+                    continue
+                receiver = _receiver(directory, host, stamp)
+                if receiver in ("mt4_stopped", "receiver_stopped", "link_down"):
+                    row["feed"] = receiver
+                    continue
+                current = _edge_terminals(directory) if (directory / "cursor.json").is_file() else {}
             else:
                 current = _relay_terminals(getattr(server.console, "git_root", None), host)
             # 可選的固定終端登記可跨伺服器沿用，舊版僅登記帳戶的設定只用於列出設備。
@@ -136,6 +164,8 @@ def device_view(server, settings, edge, bridge, now, paused):
                 row["interfaces"].append({"source": hb["source"], "terminal": terminal,
                                           "state": state, "reason": reason})
             row["feed"] = _aggregate(i["state"] for i in row["interfaces"])
+            if receiver == "listening" and not row["interfaces"]:
+                row["feed"] = "waiting_ea"
         except (KeyError, TypeError, AttributeError, OSError, ValueError, OverflowError, ChainBroken):
             row.update(feed="unknown", interfaces=[])
     return {"devices": devices}

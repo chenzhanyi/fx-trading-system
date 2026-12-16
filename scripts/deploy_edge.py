@@ -83,11 +83,16 @@ def edge_root_abs(host) -> str:
 
 def build_override(host, st: dict) -> dict:
     """生成 config/edge.local.yaml 的內容（映射）。不含令牌，只含令牌檔路徑。"""
-    root_abs = edge_root_abs(host)
+    # Windows OpenSSH 的使用者目錄可能帶機器名，未固定時讓執行器從專案根解析。
+    root_abs = edge_root_abs(host) if host.remote_home else EDGE_DIR
     token_path = f"{root_abs}/secret/bridge.token"
     e = {k: (st.get("edge") or {})[k] for k in EDGE_KEYS if (st.get("edge") or {}).get(k) is not None}
     e.update({"root": root_abs, "bind": "127.0.0.1", "token_file": token_path,
               "workstation": host.id})          # E3：策略包的 workstation 必須等於它
+    if host.id == "windows-mt4":
+        # 家用僅收行情。不能繼承其他工作站的交易權、策略包或影子開關。
+        e.update(shadow={"enabled": False}, packages={"enabled": False},
+                 gateway={"enabled": False, "send_enabled": False})
     b = {k: (st.get("bridge") or {})[k] for k in BRIDGE_KEYS if (st.get("bridge") or {}).get(k) is not None}
     b.update({"allow_ips": ["127.0.0.1"], "history_check": False, "token_file": token_path})
     sh = {k: (st.get("shadow") or {})[k] for k in SHADOW_KEYS if k in (st.get("shadow") or {})}
@@ -193,7 +198,7 @@ def run_edge_control(host, action: str) -> subprocess.CompletedProcess:
 
 # ── 子命令 ──────────────────────────────────────────────
 def cmd_plan(host, st, out=print) -> int:
-    out(f"目標：{host.id}（{host.destination}），遠端根 {host.remote_home}/{host.remote_root}（不連線，只列計劃）")
+    out(f"目標：{host.id}（{host.destination}），遠端根 {host.remote_home or '%USERPROFILE%'}/{host.remote_root}（不連線，只列計劃）")
     bs = backend_summary()
     out(f"① 後端程式碼：重用 deploy_windows_client.install(backend_only=True)；{json.dumps(bs, ensure_ascii=False)}")
     text = override_text(host, st)
@@ -206,12 +211,13 @@ def cmd_plan(host, st, out=print) -> int:
     except ConfigError as e:
         out(f"③ 令牌 → {TOKEN_REL}：本機取不到（{e}）")
     try:
-        pub = package_public_key()
-        out(f"③b 策略包公鑰 → {PACKAGE_PUB_REL}：" + (f"{pub[:16]}…" if pub else "本機尚無金鑰（fx package keygen），略過"))
+        pub = None if host.id == "windows-mt4" else package_public_key()
+        out("③b 家用只收行情，略過策略包公鑰" if host.id == "windows-mt4" else
+            f"③b 策略包公鑰 → {PACKAGE_PUB_REL}：" + (f"{pub[:16]}…" if pub else "本機尚無金鑰（fx package keygen），略過"))
     except Exception as e:  # noqa: BLE001 - plan 只是展示
         out(f"③b 策略包公鑰 → {PACKAGE_PUB_REL}：讀不到（{e}）")
     out("④⑤ 上傳檔案：")
-    for local, rel in static_files():
+    for local, rel in _files_for(host):
         out(f"     {rel}  <- {local.relative_to(ROOT)}  sha256={sha256_bytes(local.read_bytes())}")
     for a, b in OPTIONAL_FILES:
         if not (ROOT / a).is_file():
@@ -222,6 +228,16 @@ def cmd_plan(host, st, out=print) -> int:
 
 # 面板與看門狗跑在桌面帳戶（UAC 受限權杖下 Administrators 組不生效）⟹ 令牌目錄要單獨給它唯讀（12-13 實戰）
 DESKTOP_USER = "Administrator"
+
+
+def _desktop_user(host):
+    return "Administer" if host.id == "windows-mt4" else DESKTOP_USER
+
+
+def _files_for(host):
+    for local, rel in static_files():
+        if host.id != "windows-mt4" or rel != "config/live_routing.yaml":
+            yield local, rel
 
 
 def cmd_push(host, st, *, skip_backend=False, out=print) -> int:
@@ -241,9 +257,10 @@ def cmd_push(host, st, *, skip_backend=False, out=print) -> int:
             res = _backend_update(host)
             out(f"[成功] ① 後端程式碼已更新：{json.dumps({k: v for k, v in (res or {}).items() if k in ('backend_updated', 'sha256')}, ensure_ascii=False)}")
         mk = ";".join(f"New-Item -ItemType Directory -Force -Path (Join-Path $root '{_rel(d)}') | Out-Null" for d in REMOTE_DIRS)
+        desktop = _desktop_user(host)
         acl = ("$id=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
                "$d=Join-Path $root '.edge\\secret'; "
-               "icacls.exe $d /inheritance:r /grant:r ('*'+$id+':(OI)(CI)F') '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' ('" + DESKTOP_USER + ":(OI)(CI)R') | Out-Null; "
+               "icacls.exe $d /inheritance:r /grant:r ('*'+$id+':(OI)(CI)F') '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' ('" + desktop + ":(OI)(CI)R') | Out-Null; "
                "if($LASTEXITCODE -ne 0){ throw 'icacls failed' }")
         # 冪等：New-Item -Force 與 icacls 重跑結果相同 ⟹ 可重試
         _need_ok(remote_ps(host, f"$ErrorActionPreference='Stop'; $root={host.powershell_worker_root}; {mk}; {acl}"),
@@ -266,7 +283,7 @@ def cmd_push(host, st, *, skip_backend=False, out=print) -> int:
             expect[TOKEN_REL] = sha256_bytes(tok.encode("utf-8"))
             tf.unlink()
             out("[成功] ③ 上傳令牌檔（內容不顯示）")
-            pub = package_public_key()
+            pub = None if host.id == "windows-mt4" else package_public_key()
             if pub:
                 pf = Path(tmp) / "package_ed25519.pub"
                 pf.write_bytes(pub.encode("ascii") + b"\n")
@@ -274,8 +291,8 @@ def cmd_push(host, st, *, skip_backend=False, out=print) -> int:
                 expect[PACKAGE_PUB_REL] = sha256_bytes(pf.read_bytes())
                 out("[成功] ③b 上傳策略包公鑰")
             else:
-                out("[略過] ③b 策略包公鑰：本機尚無金鑰（先執行 fx package keygen）")
-        for local, rel in static_files():
+                out("[略過] ③b 未部署策略包公鑰")
+        for local, rel in _files_for(host):
             upload(host, local, rel, scrub)
             expect[rel] = sha256_bytes(local.read_bytes())
             out(f"[成功] ④⑤ 上傳 {rel}")

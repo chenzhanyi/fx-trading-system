@@ -1627,6 +1627,22 @@ def test_exclusive_services_refuse_to_start_together(monkeypatch, tmp_path, serv
     assert sm._service_runner_active(other, tmp_path) is False        # 對方停了 ⟹ 不再擋
 
 
+def test_home_pull_requires_a_fresh_connected_status_for_this_device(tmp_path, monkeypatch):
+    now = 1_800_000_000.0
+    monkeypatch.setenv("FX_EDGE_PULL_DIR", str(tmp_path))
+    host = "windows-mt4"
+    d = tmp_path / host
+    d.mkdir()
+    from datetime import datetime, timezone
+    stamp = datetime.fromtimestamp(now, timezone.utc).isoformat()
+    (d / "cursor.json").write_text(json.dumps({"updated_at": stamp}))
+    assert sm._edge_pull_health(tmp_path, now, host=host)[0] == "waiting"
+    for name, state, choice in [(host, "backoff", "waiting"), ("windows-office", "connected", "uncertain"),
+                                (host, "connected", "ready")]:
+        (d / "pull_status.json").write_text(json.dumps({"host": name, "state": state, "last_contact": stamp}))
+        assert sm._edge_pull_health(tmp_path, now, host=host)[0] == choice
+
+
 def test_edge_pull_health_states(tmp_path):
     now = 1_800_000_000.0
     iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))

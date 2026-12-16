@@ -350,3 +350,26 @@ def test_intentional_pull_pause_is_visible_without_claiming_current_tip_or_maski
     assert view["lag"] is None and view["remote_last_seq"] is None
     put(base / "alarm.json", {"seq": 29})
     assert station(root)["pull"]["status"] == "error"
+
+
+def test_market_only_reports_the_missing_terminal_without_requiring_trading(tmp_path):
+    host = "windows-mt4"
+    edge = tmp_path / "edge" / host
+    cfg = {host: {"market_only": True}}
+    report = {"host": host, "state": "connected", "last_contact": AT, "cursor_seq": 0, "remote_last_seq": 0,
+              "market": "mt4_stopped", "market_at": AT, "assisted": True}
+
+    def read(**changes):
+        put(edge / "pull_status.json", {**report, **changes})
+        return diag.state_overview(tmp_path, now=NOW, configured_hosts=cfg)["workstations"][0]
+
+    row = read()
+    assert row["status"] == "lagging" and "MT4 未啟動" in row["reason"]
+    assert not set(row) & {"gateway", "packages", "shadow"}
+    assert row["pull"]["cursor_seq"] == row["pull"]["lag"] == 0 and not (edge / "cursor.json").exists()
+    assert "主控代啟" in str(diag.details("pull", row["pull"]))
+    assert read(market="receiver_stopped")["status"] == "error"
+    assert read(market_at=None)["reason"] == "等待接收器回報"
+    assert read(market="listening", remote_last_seq=1)["pull"]["cursor_seq"] is None
+    put(edge / "gateway" / "latest.json", {"workstation": "wrong"})
+    assert read()["gateway"]["status"] == "error"
