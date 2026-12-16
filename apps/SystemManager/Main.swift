@@ -364,7 +364,9 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
             else { impacts = "先關閉新工作入場，再等待進行中的工作安全排空，然後依服務順序重啟設定中已啟用的常駐服務。" }
         case .service("console"):
             if action == .start { impacts = "啟動分析控制台並恢復其工作入口。" }
-            else { impacts = "先關閉新工作入場，再等待進行中的工作安全排空，然後\(action == .stop ? "停止" : "重啟")分析控制台。執行中的生成步驟由策略生成與收件服務接續。" }
+            else if snapshot?.services.contains(where: { $0.id == "research" && $0.state == "ready" }) == true {
+                impacts = effect("分析控制台") + "研究派工與策略生成服務會繼續運行。"
+            } else { impacts = "研究派工尚未就緒時，先關閉新工作入場，等待安全排空，再\(action == .stop ? "停止" : "重啟")分析控制台。執行中的生成步驟由策略生成與收件服務接續。" }
         case .service("research"):
             impacts = action == .start ? "啟動研究派工，核實並接續已保存的作業。" : "等待執行中的研究工作與遠端取消確認完成，保留排隊作業。"
         case .service("genflow"):
@@ -1527,14 +1529,19 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
             ,Service(id: "research", name: "研究派工", state: "ready", detail: "執行中 2 項", pid: 112)
             ,Service(id: "genflow", name: "策略生成與收件", state: "ready", detail: "執行中 1 項，排隊中 2 項", pid: 111)
         ]
-        let digestServiceFixtures = firstServices.enumerated().map { index, service in
-            let metadata: [(String, String, String)] = [("healthy", "正常", "green"), ("working", "運行中", "blue"),
-                ("neutral", "已停止", "gray"), ("healthy", "正常", "green"), ("warning", "待確認", "orange"),
-                ("warning", "等待中", "orange"), ("error", "異常", "red"), ("warning", "需注意", "orange"), ("working", "運行中", "blue"),
-                ("healthy", "正常", "green"), ("neutral", "已停止", "gray"), ("healthy", "正常", "green"),
-                ("healthy", "正常", "green")]
+        let digestServiceFixtures = firstServices.map { service in
+            let metadata: (String, String, String)
+            switch service.state {
+            case "ready": metadata = ("healthy", "正常", "green")
+            case "running": metadata = ("working", "運行中", "blue")
+            case "stopped": metadata = ("neutral", "已停止", "gray")
+            case "uncertain": metadata = ("warning", "待確認", "orange")
+            case "waiting": metadata = ("warning", "等待中", "orange")
+            case "error": metadata = ("error", "異常", "red")
+            default: metadata = ("warning", "需注意", "orange")
+            }
             return DigestService(id: service.id, name: service.name, state: service.state,
-                status_level: metadata[index].0, status_label: metadata[index].1, status_color: metadata[index].2,
+                status_level: metadata.0, status_label: metadata.1, status_color: metadata.2,
                 status_detail: service.detail, detail: service.detail, recent_at_local: nil)
         }
         let displaySnapshot = Snapshot(ok: true, message: "layout fixture", overall: "degraded", services: firstServices, busy: nil,
@@ -1549,6 +1556,10 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
                 cot: DigestCOT(level: "warning", label: "COT 報告缺失", color: "orange", detail: "持倉日期 2026-11-10；已超過 48 小時且報告缺失", latest_report_date: "2026-11-10", expected_report_date: "2026-11-23", next_release_date: nil, expected_release_at_sg: "2026-11-24 04:30 SGT", alert_state: "overdue"),
                 batches: [DigestBatch(id: "main:001", kind: "strategy", state: "running", status_level: "working", status_label: "執行中", status_color: "blue", status_detail: "目前正在計算 12／20 項", short_name: "策略研究", phase_label: "計算", pause_reason_label: nil, batch_number: 1, batch_count: 1, completed: 12, total: 20, phase: "compute", round: "1", error_summary: nil)]))
         snapshot = displaySnapshot
+        let isolatedCopy = confirmationCopy(action: .restart, target: .service("console"), state: "運行中")
+        guard isolatedCopy.detail.contains("研究派工與策略生成服務會繼續運行") else {
+            fatalError("console-only restart must explain which services remain running")
+        }
         updateManagerWindow(); managerWindow?.contentView?.layoutSubtreeIfNeeded()
         guard let displayedBatchAction = findButton(in: managerStack!, id: "pause|main:001|display-version"), displayedBatchAction.isEnabled else {
             fatalError("batch control did not retain the displayed version")
