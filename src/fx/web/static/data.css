@@ -29,7 +29,7 @@
 .history-note { color: var(--text-2); font-variant-numeric: tabular-nums; }
 .history-issues { margin: 4px 0 0 17px; font-size: var(--fs-sm); }
 .history-range { color: var(--text-2); margin-block: 3px; text-wrap: pretty; }
-.history-range span { font-variant-numeric: tabular-nums; }
+.history-range time { display: inline-block; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .history-issues summary { cursor: pointer; color: var(--accent); width: fit-content; padding-block: 4px; }
 .history-ranges { max-height: 14rem; overflow: auto; overscroll-behavior: contain; padding-right: 6px; }
 .history-details { margin-top: var(--sp-3); }

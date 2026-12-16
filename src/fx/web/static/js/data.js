@@ -164,7 +164,9 @@
       const a = FX.fmtTime(item.start), b = FX.fmtTime(item.end);
       const end = a.slice(0, 10) === b.slice(0, 10) ? b.slice(11) : b;
       const why = { price: "價格異常", time: "時間重複或錯序", gap: "缺報價" }[item.kind];
-      return h("div.history-range", null, onlyGaps ? null : why + " ", h("span", null, a === b ? a : a + " – " + end));
+      return h("div.history-range", null, onlyGaps ? null : why + " ",
+        h("time", { datetime: item.start }, a),
+        a === b ? null : [" – ", h("time", { datetime: item.end }, end)]);
     }
     const more = issues.length - 1;
     return h("div.history-issues", null, span(issues[0]),

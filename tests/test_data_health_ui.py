@@ -66,17 +66,18 @@ def test_history_first_glance_keyboard_timezone_and_long_label(console, width):
     assert writes == []
 
 
-def test_history_issues_and_sources_only_when_confirmed(console):
+@pytest.mark.parametrize("width", [320, 390])
+def test_history_issues_and_sources_only_when_confirmed(console, width):
     from playwright.sync_api import expect
 
-    page, reads, _, writes = setup_page(console, 390)
+    page, reads, _, writes = setup_page(console, width)
     reads[DATA]["coverage"]["EURUSD"] = {"state": "lagging", "lag_minutes": 13 * 1440}
     reads[DATA]["market_feed"]["routes"] = [
         {"symbol": "EURUSD", "state": "backup", "current_source": "fxcm-usddemo02", "reason": "broker_disconnected"},
         {"symbol": "XAUUSD", "state": "stale", "reason": "broker_disconnected"}]
     reads[QUALITY]["result"]["symbols"]["EURUSD"]["issues"] = [
         {"kind": "gap", "start": "2025-01-02T03:40Z", "end": "2025-01-02T12:00Z"},
-        {"kind": "price", "start": "2024-12-01T19:55Z", "end": "2024-12-01T19:55Z"}]
+        {"kind": "price", "start": "2024-12-01T19:55Z", "end": "2024-12-02T13:15Z"}]
     view = visit(page)
     eur, gold = view.locator("article").all()
     expect(eur).to_contain_text("有缺口及異常")
@@ -84,6 +85,10 @@ def test_history_issues_and_sources_only_when_confirmed(console):
     assert "斷線" in gold.inner_text() and "斷線" not in eur.inner_text()
     eur.locator("summary").click()
     expect(eur).to_contain_text("2024-12-01 19:55")
+    clocks = eur.locator(".history-ranges time")
+    expect(clocks).to_have_count(2)
+    assert clocks.evaluate_all("""items => items.every(t =>
+      t.offsetHeight <= Math.ceil(parseFloat(getComputedStyle(t).lineHeight)))""")
     assert view.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     assert writes == []
 
