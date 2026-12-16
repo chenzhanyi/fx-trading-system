@@ -363,3 +363,64 @@ def test_inbox_shutdown_waits_for_active_plan_and_drop_threads(tmp_path, monkeyp
         release.set()
     assert plan.shutdown(timeout=2) and drop.shutdown(timeout=2)
     flow.shutdown()
+
+
+def _lost_service(tmp):
+    import subprocess
+    import sys
+    from fx.genflow import service, worker_process
+
+    # A separate, quiet process acts like a provider that has received a request
+    # and has not finished yet. It cannot access the service lock descriptor.
+    command = """
+import os, signal, sys, time
+from pathlib import Path
+try:
+    os.fstat(int(sys.argv[1]))
+except OSError:
+    pass
+else:
+    sys.exit(2)
+signal.signal(signal.SIGTERM, lambda *_: Path('closing').touch())
+Path('received').touch()
+time.sleep(8)
+Path('late-write').touch()
+"""
+    with service._ownership(tmp / "lease", "a" * 32) as fd:
+        worker_process.bind_owner(fd)
+        proc = worker_process.launch([sys.executable, "-I", "-c", command, str(fd)], cwd=tmp,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                     stdin=subprocess.DEVNULL)
+        deadline = time.monotonic() + 6
+        while not (tmp / "received").exists():
+            assert proc.poll() is None and time.monotonic() < deadline
+            time.sleep(0.02)
+        os._exit(42)
+
+
+def test_silent_child_holds_lease_until_service_crash_cleanup(tmp_path):
+    from fx.genflow import service
+
+    proc = multiprocessing.get_context("spawn").Process(target=_lost_service, args=(tmp_path,))
+    proc.start()
+    try:
+        proc.join(12)
+        assert proc.exitcode == 42
+    finally:
+        if proc.is_alive():
+            proc.kill()
+            proc.join()
+        proc.close()
+    directory = tmp_path / "lease"
+    deadline = time.monotonic() + 6
+    while not (tmp_path / "closing").exists():
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    with pytest.raises(RuntimeError, match="已有"):
+        with service._ownership(directory, "b" * 32):
+            pytest.fail("舊的呼叫尚未退出就取得生成權")
+    while service._holder(directory) is not None:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    with service._ownership(directory, "b" * 32):
+        assert not (tmp_path / "late-write").exists()

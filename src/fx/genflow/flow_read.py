@@ -72,7 +72,7 @@ class FlowReadMixin:
         if effective_state == "freezable" and not actions["freeze"]:
             lbl = "待人工重新校驗倉位"
             note = self._verification_sizing_issue(d, st) or note
-        if st.get("state") == "awaiting_ruling":
+        if effective_state == "awaiting_ruling":
             lbl = f"等裁定（{qn} 題，其中必答 {qr}）"
         if replaced:
             lbl = f"已被取代（→ {replaced.get('by')}）"

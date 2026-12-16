@@ -92,6 +92,9 @@ def test_console_restart_during_provider_call_does_not_recover_or_relaunch(sampl
         with console(e) as new:
             assert _req(new, "GET", "/api/gen/alpha")[1]["state"] == "running"
             assert new.console.gen_summary(with_tasks=False)["running"] == 1
+            projected = client.projection()["tasks"][0]
+            assert projected["state"] == "running" and projected["running_step"] == "sheet"
+            assert projected["started_at"]
             assert post(new, "/api/gen/alpha/repair", repair["expected"], revision=repair["revision"],
                         file="sheet", text="過期內容")[0] == 409
             assert post(new, "/api/gen/cancel", old, codes=["alpha"])[0] == 409
@@ -124,10 +127,13 @@ def test_plan_compare_and_act_across_console_restart(sample):
             assert post(new, PLAN + "/pause", current["expected"])[0] == 200
             assert post(new, PLAN + "/cancel", current["expected"])[0] == 409
             assert client.native_plan()["state"] == "paused"
+            available, plan = client.plan_for_resume()
+            assert available and plan["state"] == "paused" and plan["id"] == result["plan"]["id"]
             client.native_action("resume", result["plan"]["id"])
             assert client.native_plan()["state"] == "running"
             assert post(new, PLAN + "/cancel", current["expected"])[0] == 409
             assert post(new, PLAN + "/cancel", client.read(PLAN)["expected"])[0] == 200
+    assert client.plan_for_resume() == (False, None)  # Never act on the last cached plan.
 
 
 def test_read_only_when_missing_stopped_stale_or_generation_owner_changed(sample):
@@ -141,6 +147,8 @@ def test_read_only_when_missing_stopped_stale_or_generation_owner_changed(sample
             expected = web.gen.list()["expected"]
             assert expected["owner"]
         assert web.gen.list()["expected"] is None
+        assert web.gen.plan_for_resume() == (False, None)
+        assert web.gen.projection()["tasks"] == []
         assert post(web, "/api/gen/resume", expected)[0] == 503
         directory = service._directory(e.root)
         with service._ownership(directory, expected["owner"]):

@@ -1846,7 +1846,8 @@ def serve(port: int = DEFAULT_PORT) -> None:
         quota_reader=batch_coordinator.read_quota, guard_reader=resume_guards)
 
     srv.batch_scheduler = ConsoleBatchScheduler(srv.batch_manager, srv.admission_gate,
-                                               repo_root=ROOT, active_work=lambda: _active_managed_work(srv))
+                                               repo_root=ROOT, active_work=lambda: _active_managed_work(srv),
+                                               plan_for_resume=getattr(srv.gen, "plan_for_resume", None))
     srv.batch_manager.wake_callback = srv.batch_scheduler.wake
     srv.operations_quiesce = srv.batch_scheduler.quiesce
     srv.operations_release = srv.batch_scheduler.release_quiesce

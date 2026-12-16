@@ -289,6 +289,8 @@ class FlowQueueMixin:
             self._cv.notify_all()
 
     def _worker(self):
+        from .worker_process import bind_owner
+        bind_owner(getattr(self, "owner_fd", None))
         while True:
             with self._cv:
                 while not self._stopping and (self.paused or not self._queue or self._admission_backoff()):

@@ -11,7 +11,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import sandbox
+from . import sandbox, worker_process
 from .prompts import REVIEW_EVIDENCE_NOTE, REVIEW_RESULT_EXAMPLE, REVIEW_UNKNOWN_RULES
 
 SCRIPT_REL = Path("calc/audit.py")
@@ -286,12 +286,12 @@ def run_script(work: Path, log_dir: Path, *, timeout_s: float, max_output_bytes:
     state = {"reason": None, "total": 0, "stored": 0, "collect": True}
     output_lock = threading.Lock()
     try:
-        proc = subprocess.Popen(argv, cwd=str(work), env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "C.UTF-8",
-                                "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1",
-                                "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1",
-                                "MKL_NUM_THREADS": "1", "VECLIB_MAXIMUM_THREADS": "1"},
-                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               start_new_session=True, close_fds=True)
+        proc = worker_process.launch(
+            argv, cwd=str(work), env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "C.UTF-8",
+                                      "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1",
+                                      "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1",
+                                      "MKL_NUM_THREADS": "1", "VECLIB_MAXIMUM_THREADS": "1"},
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, close_fds=True)
         if on_start:
             on_start(proc)
         def stop(reason):

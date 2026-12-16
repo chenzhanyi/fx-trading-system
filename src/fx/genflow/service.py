@@ -66,7 +66,7 @@ def _ownership(directory, owner):
         stream.truncate(0)
         stream.write(owner)
         stream.flush()
-        yield
+        yield stream.fileno()
 
 
 def _holder(directory):
@@ -173,6 +173,9 @@ class _Owner:
                           "roles": dict(self.flow.agent_roles)}}
 
     def view(self, path, key):
+        if path == "projection":
+            from ..web.projection_pages import generation_task_rows
+            return {"tasks": generation_task_rows(self.flow.root, self.flow)}
         if path == PLAN:
             with self.inbox.plan._lock, self.flow._cv:
                 result = endpoint.view(self.flow, self.inbox, self.drop, path)
@@ -286,7 +289,7 @@ def run(root, stop, *, runs_dir, inbox_dir, plan_path, drop_cfg=None, flow_optio
     root = Path(root).resolve()
     identity = uuid.uuid4().hex
     directory = _directory(root)
-    with _ownership(directory, identity), ExitStack() as cleanup:
+    with _ownership(directory, identity) as owner_fd, ExitStack() as cleanup:
         atomic_write_json(directory / "status.json",
                           {"owner": identity, "state": "starting", "updated_at": time.time()})
         address = _address(identity)
@@ -303,6 +306,7 @@ def run(root, stop, *, runs_dir, inbox_dir, plan_path, drop_cfg=None, flow_optio
             return not stop.is_set() and gate.is_open()
 
         flow = Flow(root, start_workers=False, stop_event=stop, **(flow_options or {}))
+        flow.owner_fd = owner_fd
         cleanup.callback(flow.shutdown)
         flow.set_admission_check(allowed)
         inbox = Inbox(flow, directory=inbox_dir, plan_path=plan_path)
@@ -390,7 +394,7 @@ class GenerationClient:
                 return {**result, "generation_service": health}
         empty = {
             "/api/gen": {"tasks": [], "queue": {"running": {}, "queued": []}, "settings": {}, "symbols": []},
-            "summary": {"tasks": [], "queue": {}},
+            "summary": {"tasks": [], "queue": {}}, "projection": {"tasks": []},
             "/api/inbox": {"ideas": [], "counts": {}, "marks": [], "screen_list": [], "symbols": []},
             "/api/inbox/summary": {"counts": {}}, PLAN: {"plan": None, "last": None},
             "/api/inbox/drop": {"enabled": False},
@@ -416,6 +420,16 @@ class GenerationClient:
 
     def status_snapshot(self):
         return self.read("summary")
+
+    def projection(self):
+        return self.read("projection")
+
+    def plan_for_resume(self):
+        """Distinguish an empty active plan from an unreachable owner. Never use a cached plan."""
+        result = self.read(PLAN)
+        if not result["generation_service"]["available"]:
+            return False, None
+        return True, result.get("plan")
 
     def native_plan(self):
         result = self.read(PLAN)
