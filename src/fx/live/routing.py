@@ -62,6 +62,7 @@ class Strategy:
     account_binding: tuple[str, tuple[int, ...]] | None = None
     entry_cap: tuple[float, float] | None = None   # max lots, max equity risk in percentage points
     entry_hold: str | None = None
+    retired_exit: bool = False  # protected entry's final, flat shadow target has been confirmed
 
     def binding_block(self, server, login, *, real):
         if self.account_binding is None:

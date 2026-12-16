@@ -586,6 +586,13 @@ def plan_transition(old: dict | None, new: dict, *, strict: bool = True) -> dict
     added = sorted(set(new_entries) - set(old_entries))
     removed = sorted(set(old_entries) - set(new_entries))
     problems = []
+    for p in added:
+        b = new_entries[p]
+        for a in (*old_entries.values(), *old_ret.values()):
+            if (a["strategy_id"] == b["strategy_id"] and
+                    (a["pipeline"] != p or a["magic"] != b["magic"]) and
+                    (ENTRY_LIMIT_KEYS.intersection(a) or ENTRY_LIMIT_KEYS.intersection(b))):
+                problems.append(f"受限策略 {b['strategy_id']} 尚有另一管道或下單編號，須先完成退役")
     for p in kept:
         a, b = old_entries[p], new_entries[p]
         if a["strategy_id"] != b["strategy_id"] or a["magic"] != b["magic"]:

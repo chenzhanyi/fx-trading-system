@@ -121,6 +121,8 @@ class EdgeGateway:
 
     # ── 路由（來自策略包）────────────────────────────────
     def _route(self) -> tuple[dict, object]:
+        if getattr(self.packages, "fatal", None):
+            raise ManagerError("策略包狀態無法核對")
         entries = self.packages.routing_entries()
         strategies = {}
         for p, e in sorted(entries.items()):
@@ -128,6 +130,7 @@ class EdgeGateway:
             strategies[p] = Strategy(
                 account_binding=(binding["server"], tuple(binding["logins"])) if binding else None,
                 entry_cap=(float(cap["max_lots"]), float(cap["max_risk_pct"])) if cap else None,
+                retired_exit=bool(e.get("role") == "retiring" and e.get("retired_done") and (binding or cap)),
                 entry_hold="條目已退役，不新增風險" if e.get("role") == "retiring" and (binding or cap) else None,
                 strategy_id=e["strategy_id"], pipeline=p, magic=int(e["magic"]), enabled=True,
                 base_lots=float(e["base_lots"]), sizing=e["sizing"], priority=int(e["priority"]),
@@ -177,7 +180,8 @@ class EdgeGateway:
         if old is not None:
             old.write_status(force=True)
             old.close()
-        gw = Gateway(self._cfg(login), now=self.now)
+        exits = getattr(self.packages, "completed_exits", dict)()
+        gw = Gateway(self._cfg(login), now=self.now, completed_exits=exits)
         self.gateways[login] = gw
         for s in gw.cfg.live_strategies().values():
             if s.entry_hold:
@@ -223,11 +227,22 @@ class EdgeGateway:
         except ProtocolError as e:
             return e.status, {"ok": False, "error": e.reason}
         with self.lock:
-            if kind == "commands":
-                # A package may become effective between the last tick and polling.
-                self._refresh()
+            # Books and results can enqueue a command before the next tick too.
+            self._refresh()
             if not self._strategies and self.error:
-                return 503, dict(UNAVAILABLE)
+                existing = self.gateways.get(obj["account"]["login"])
+                if existing is None or not existing.cfg.strategies:
+                    return 503, dict(UNAVAILABLE)
+            login = obj["account"]["login"]
+            known = self.accounts.get(login)
+            if known and known["server"] != obj["source"]["server"]:
+                # The existing journal, CID receipts and wire identity are
+                # keyed by numeric login. Do not merge a different server.
+                gw = self.gateways[login]
+                gw.mark_book_stale()
+                if kind == "book":
+                    return 200, gw.handle_obj(kind, obj)  # Logs identity mismatch.
+                return 200, {"ok": True, "commands" if kind == "commands" else "acked": []}
             gw = self._observe(obj)
             gw.route_unavailable = bool(self.error)
             if kind != "results":

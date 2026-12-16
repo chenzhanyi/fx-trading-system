@@ -304,3 +304,142 @@ def test_unreadable_package_holds_new_risk_but_does_not_hide_an_exit(rig, monkey
     rig.emit(0)
     rig.run(15)
     assert len(rig.demo.sends) == 1
+
+
+def test_other_account_pending_with_same_magic_is_not_ours(rig):
+    change(rig, account_binding=BOUND)
+    rig.packages.armed.add(REAL)
+    price = rig.real.symbols["EURUSD"]["ask"] + .01
+    foreign, err = rig.real.order_send("EURUSD", 4, .02, price, 0, price - .01, 0., "other", MAGIC_A)
+    assert not err
+    rig.switch(rig.real)
+    rig.run(15)
+    assert foreign in rig.real.orders
+    rig.restart()
+    rig.run(15)
+    assert foreign in rig.real.orders and not rig.gw(REAL).commands
+
+
+@pytest.mark.parametrize("mode", ["retired", "dropped", "missed", "revived"])
+def test_away_account_retires_only_its_claimed_ticket_even_after_expiry(rig, mode):
+    change(rig, account_binding=BOUND)
+    rig.emit(0)
+    assert rig.settle(DEMO)
+    claimed, = rig.mine(rig.demo, MAGIC_A)
+    rig.switch(rig.real)
+    rig.run(8)
+    rig.packages.entries[PIPE].update(role="retiring", retired_done=True)
+    if mode != "missed":
+        rig.host.tick()
+    if mode in ("dropped", "missed"):
+        del rig.packages.entries[PIPE]
+    if mode == "missed":
+        rig.packages.completed_exits = lambda: {PIPE: {"strategy_id": SID, "magic": MAGIC_A}}
+    if mode == "revived":
+        rig.packages.entries[PIPE].update(role="active", retired_done=False)
+    rig.clock.advance(3 * 3600)  # Last target was valid for two hours.
+    other = rig.demo.manual_order("EURUSD", 1, .01, MAGIC_A)
+    rig.restart()
+    rig.run(10)
+    rig.switch(rig.demo)
+    rig.run(20)
+    assert claimed["ticket"] not in rig.demo.orders and other in rig.demo.orders
+    assert not rig.real.orders and len(rig.demo.sends) == 1
+
+
+def test_dropped_retirement_receipt_survives_station_restart_until_revival(tmp_path):
+    s = Station(tmp_path)
+    s.tick("10:05")
+    item = s.entry("pa", 20270001, account_binding=BOUND, mode="exec")
+    s.push(s.manifest(1, 0, [item]))
+    s.run("10:05:30")
+    s.run("10:06:02")
+    s.push(s.manifest(2, 1, [], retiring=[s.retiring("pa", 20270001, 2)]))
+    s.run("10:06:20")
+    s.run("10:07:02")
+    s.tick("10:26")
+    s.run("10:26:05")
+    assert s.pm.routing_entries()["pa"]["retired_done"]
+    s.push(s.manifest(3, 2, []))
+    s.run("10:26:10")
+    s.run("10:27:02")
+    s.pm = s.manager()
+    assert not s.pm.routing_entries()
+    assert s.pm.completed_exits() == {"pa": {"strategy_id": item["strategy_id"], "magic": item["magic"]}}
+    s.push(s.manifest(4, 3, [item]))
+    s.run("10:27:10")
+    s.run("10:28:02")
+    assert not s.pm.completed_exits()
+
+
+def test_same_login_on_another_server_never_overwrites_account_identity(rig):
+    change(rig, account_binding=BOUND)
+    rig.emit(0)
+    assert rig.settle(DEMO)
+    held, = rig.mine(rig.demo, MAGIC_A)
+    rig.real.login = DEMO
+    rig.packages.armed.add(DEMO)
+    rig.switch(rig.real)
+    rig.run(10)
+    assert rig.host.accounts[DEMO]["trade_mode"] == "demo"
+    assert rig.host.accounts[DEMO]["server"] == DEMO_SRV
+    assert not rig.real.sends and held["ticket"] in rig.demo.orders
+    rig.switch(rig.demo)
+    rig.emit(8)
+    rig.run(20)
+    assert not rig.mine(rig.demo, MAGIC_A)
+
+
+def test_cold_fatal_package_recovers_only_claimed_position_from_account_journal(rig):
+    change(rig, account_binding=BOUND)
+    rig.emit(0)
+    assert rig.settle(DEMO)
+    rig.packages.fatal = "無法驗包"
+    rig.packages.entries.clear()
+    rig.restart()
+    rig.emit(1)
+    rig.run(15)
+    assert rig.gw(DEMO).route_unavailable and len(rig.demo.sends) == 1
+    rig.emit(8)
+    rig.run(15)
+    assert not rig.mine(rig.demo, MAGIC_A)
+
+
+def test_current_broker_stop_and_all_unopened_tranches_count_against_cap(rig):
+    change(rig, account_binding=BOUND, entry_cap={"max_lots": .07, "max_risk_pct": 1.})
+    rig.emit(0)
+    assert rig.settle(DEMO)
+    gw = rig.gw(DEMO)
+    strategy = gw.cfg.by_strategy()[SID]
+    held = gw.legs[SID]["L1"]
+    held["group"] = "batch"
+    broker, = [o for o in gw.book["orders"] if o["ticket"] == held["ticket"]]
+    first = next(c for c in gw.commands.values() if c["action"] == "open")
+    planned = {**first, "group": "batch", "leg_id": "next", "group_lots": .02, "lots": .01,
+               "group_split": {"next": .01, "last": .01}}
+    assert not gw._entry_check(strategy, planned, 22)
+    broker["sl"] = .1
+    assert gw._entry_check(strategy, planned, 22)
+    broker["sl"] = held["sl"]
+    broker["lots"] = held["lots"] = .06
+    assert gw._entry_check(strategy, planned, 22)
+
+
+def test_signed_entry_cannot_borrow_permission_from_another_pipeline():
+    previous = entry(account_binding=BOUND)
+    old = manifest([previous])
+    new = manifest([{**previous, "pipeline": "replacement", "magic": previous["magic"] + 1}])
+    new["retiring"] = [{**{k: previous[k] for k in ("pipeline", "strategy_id", "magic")}, "since_version": 2}]
+    with pytest.raises(pk.PackageError, match="管道"):
+        pk.plan_transition(old, new)
+
+
+def test_lower_cap_withdraws_existing_pending_order_before_fill(rig):
+    change(rig, account_binding=BOUND, entry_cap=CAP)
+    rig.emit(9)
+    assert rig.settle(DEMO)
+    pending, = rig.mine(rig.demo, MAGIC_A)
+    assert pending["lots"] == .02
+    change(rig, entry_cap={**CAP, "max_lots": .005})
+    rig.run(12)
+    assert not rig.mine(rig.demo, MAGIC_A) and len(rig.demo.sends) == 1

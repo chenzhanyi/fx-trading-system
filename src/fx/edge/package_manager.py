@@ -127,6 +127,11 @@ def _check_state(obj) -> dict:
         raise ManagerError("state.json 的 real_arm 不對")
     if not isinstance(obj.setdefault("drill", {}), dict):
         raise ManagerError("state.json 的 drill 不對")
+    receipts = obj.get("completed_exits", {})
+    if not isinstance(receipts, dict) or any(
+            not isinstance(r, dict) or not isinstance(r.get("strategy_id"), str)
+            or type(r.get("magic")) is not int for r in receipts.values()):
+        raise ManagerError("state.json 的退役回執不對")
     if type(obj["active_version"]) is not int or obj["active_version"] < 0:
         raise ManagerError("state.json 的 active_version 不對")
     for p, s in obj["entry_state"].items():
@@ -850,6 +855,14 @@ class PackageManager:
                                             "entry_state": st["entry_state"].get(p), "kind": staged["kind"]})
         if all(e["effective"] for e in staged["entries"].values()):
             for p in staged["retiring_dropped"]:
+                # A gateway can miss the whole interval between retired_done
+                # and package replacement. Keep the confirmed exit, never a
+                # grant to open. Omission alone is not proof of retirement.
+                if (st["retiring"].get(p) or {}).get("done"):
+                    prior = self._entry_from_store(p, exclude=staged["version"])
+                    if prior and pk.ENTRY_LIMIT_KEYS.intersection(prior):
+                        st.setdefault("completed_exits", {})[p] = {
+                            k: prior[k] for k in ("strategy_id", "magic")}
                 st["entry_state"].pop(p, None)
                 st["retiring"].pop(p, None)
             prev = st["active_version"]
@@ -871,6 +884,7 @@ class PackageManager:
         es, eff, ch = st["entry_state"], info["effective_at"], info["change"]
         cur = es.get(p)
         if ch in ("added", "revived"):
+            st.get("completed_exits", {}).pop(p, None)
             es[p] = pk.entry_state("active", eff)
             st["retiring"].pop(p, None)
         elif ch == "kept":
@@ -977,6 +991,9 @@ class PackageManager:
             if e is not None:
                 return e
         return None
+
+    def completed_exits(self) -> dict:
+        return {} if self.fatal else copy.deepcopy(self.state.get("completed_exits", {}))
 
     def routing_entries(self) -> dict:
         """網關的策略登記（pipeline → 條目 + role）：閘門狀態裡的每條（生效中與退役中；退役已完畢、仍未被
