@@ -139,12 +139,16 @@ def _pull(root, base, now):
     last_error = _message(reported.get("last_error"))
     if alarm or state in ("alarm", "stopped"):
         check.flag("error", "拉取已停止或有未解除的告警")
-    if state and state not in ("starting", "connected", "alarm", "stopped", "backoff"):
+    if state == "drill_paused":
+        check.flag("lagging", "斷網演練中，總台暫停拉取，待恢復後核對追平進度")
+    elif state and state not in ("starting", "connected", "alarm", "stopped", "backoff"):
         check.flag("error", "無法識別拉取狀態")
     if (cursor and pos is None) or (reported.get("remote_last_seq") is not None and remote is None):
         check.flag("error", "拉取進度格式有誤")
     if pos is not None and status_pos is not None and pos < status_pos:
         check.flag("error", "本機進度早於已保存的拉取回報")
+    if state == "drill_paused":
+        remote = None  # The last pre-drill heartbeat cannot prove the current remote tip.
     lag = max(0, remote - pos) if remote is not None and pos is not None else None
     if state == "backoff" or last_error:
         check.flag("lagging", "工作站連線待恢復" if state == "backoff" else "工作站有最近的拉取錯誤")

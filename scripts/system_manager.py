@@ -266,7 +266,11 @@ def _edge_pull_health(root=ROOT, now=None):
     latest = None
     for name, key in (("pull_status.json", "last_contact"), ("cursor.json", "updated_at")):
         try:
-            value = json.loads((base / name).read_text(encoding="utf-8")).get(key)
+            report = json.loads((base / name).read_text(encoding="utf-8"))
+            if (name == "pull_status.json" and report.get("host") == EDGE_PULL_HOST
+                    and report.get("state") == "drill_paused"):
+                return "waiting", "斷網演練中，總台已暫停拉取，工作站仍可獨立執行"
+            value = report.get(key)
             stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
             latest = stamp if latest is None else max(latest, stamp)
         except (OSError, ValueError, TypeError, AttributeError, OverflowError):

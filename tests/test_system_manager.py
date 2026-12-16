@@ -1633,6 +1633,9 @@ def test_edge_pull_health_states(tmp_path):
     assert sm._edge_pull_health(tmp_path, now) == ("waiting", "工作站暫時連不上，交易不受影響")
     (d / "cursor.json").write_text(json.dumps({"seq": 5, "h": "0" * 64, "updated_at": iso(now - 10)}))
     assert sm._edge_pull_health(tmp_path, now)[0] == "ready"            # 游標剛前進也算有聯繫
+    (d / "pull_status.json").write_text(json.dumps({"state": "drill_paused", "host": sm.EDGE_PULL_HOST}))
+    state, detail = sm._edge_pull_health(tmp_path, now)
+    assert state == "waiting" and "斷網演練" in detail
     (d / "alarm.json").write_text(json.dumps({"reason": "鏈接不上：游標在 seq 5，收到 seq 9"}))
     state, detail = sm._edge_pull_health(tmp_path, now)
     assert state == "error" and "鏈接不上：游標在 seq 5" in detail

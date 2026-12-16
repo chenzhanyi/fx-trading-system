@@ -32,6 +32,7 @@ from ..bridge import protocol
 from ..bridge.httpd import RECEIVED_AT_HEADER
 from .filelock import FileLock, LockHeld
 from .follow import MAX_WIRE, PROTO, wire
+from .pull_drill import PullDrill
 from .shadow_protocol import KINDS as SHADOW_KINDS
 from .outbox import (GENESIS, SEG_RE, ChainBroken, _last_newline, atomic_write_json, check_record, decode_body,
                      encode_line, iso, parse_iso)
@@ -238,6 +239,7 @@ class Puller:
             raise PullError(f"{host_id} 已有另一個 pull 在跑") from None
         self.cursor = self._load_cursor()
         self.mirror = Mirror(self.dir / "outbox")
+        self.drill = PullDrill(self.dir, now)
         self.recent: OrderedDict[int, str] = OrderedDict()
         if self.cursor["seq"]:
             self.recent[self.cursor["seq"]] = self.cursor["h"]
@@ -305,7 +307,7 @@ class Puller:
             return
         self._last_status = t
         atomic_write_json(self.dir / "pull_status.json", {
-            "host": self.host_id, **self.status, "cursor_seq": self.cursor["seq"],
+            "host": self.host_id, "outage_drill_version": 1, **self.status, "cursor_seq": self.cursor["seq"],
             "cursor_at": self.cursor.get("at"), **self.stats, "updated_at": iso(t)})
 
     def alarm(self, reason: str, rec: dict | None = None):
@@ -380,15 +382,17 @@ class Puller:
             if hello.get("type") != "hello" or hello.get("from") != self.cursor["seq"] + 1:
                 raise Transient("工作站握手不符")
             self._remote_last(hello.get("last_seq"))
+            self.drill.connected(self.status["remote_last_seq"], self.cursor)
             self.status.update(state="connected", last_contact=iso(self.now()), last_error=None)
             self.write_status(force=True)
-            while not stop.is_set():
+            while not stop.is_set() and not self.drill.pausing():
                 msg = sess.recv(silence_s)
                 t = msg.get("type")
                 self.status["last_contact"] = iso(self.now())
                 if t == "rec":
                     if self.handle(msg.get("rec")):
                         n += 1
+                        self.drill.advanced(self.cursor)
                         sess.ack(self.cursor["seq"])
                 elif t == "hb":
                     self._remote_last(msg.get("last_seq"))
@@ -420,6 +424,12 @@ class Puller:
         backoff, sessions = 1.0, 0
         try:
             while not stop.is_set():
+                if self.drill.pausing() and self.drill.paused(self.cursor, self.mirror):
+                    if self.status.get("state") != "drill_paused":
+                        self.status.update(state="drill_paused", last_error=None)
+                        self.write_status(force=True)
+                    sleep(1.0)
+                    continue
                 if max_sessions is not None and sessions >= max_sessions:
                     return 0
                 sessions += 1
@@ -440,6 +450,8 @@ class Puller:
                     self.status.update(state="backoff", last_error=str(e))
                     self.write_status(force=True)
                     n = 0
+                if self.drill.pausing():
+                    continue
                 if n or time.monotonic() - started > 60:
                     backoff = 1.0
                 sleep(backoff)
