@@ -963,16 +963,22 @@ class Handler(BaseHTTPRequestHandler):
                 job for job in tasks["jobs"] if job["state"] in ("queued", "running")
             ]}, "tune": tune}
         if path == "/api/overview":
+            from .feed_provenance import market_report
             status, result = con.overview()
-            return status, {**result, "offnetwork": self.server.offnetwork_visibility()}
+            return status, {**result, "offnetwork": self.server.offnetwork_visibility(),
+                            "market_feed": market_report(self.server, result["live"])}
         if path == "/api/data":
-            return con.data()
+            from .feed_provenance import market_report
+            status, result = con.data()
+            return status, {**result, "market_feed": market_report(self.server)}
         if path == "/api/data/quality":
             return con.quality_status()
         if path == "/api/system":
             return con.system()
         if path == "/api/live":
-            return con.live()
+            from .feed_provenance import market_report
+            status, result = con.live()
+            return status, {**result, "market_feed": market_report(self.server, result)}
         if path == "/api/live/bars":
             return con.live_bars(q or {})
         if path == "/api/strategies":
@@ -1156,7 +1162,11 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(405, "控制台投影只接受讀取請求")
             from .projection import get_projection
             page = path.removeprefix(PROJECTION_PATH + "/")
-            return get_projection(self.server.app, page, server=self.server)
+            status, result = get_projection(self.server.app, page, server=self.server)
+            if page == "shadow" and status == 200:
+                from .feed_provenance import market_report
+                result["market_feed"] = market_report(self.server)
+            return status, result
         if path == "/api/screen/_diagnose":
             if method != "GET":
                 raise ApiError(405, "落選原因僅供查閱")
@@ -1476,6 +1486,9 @@ class Handler(BaseHTTPRequestHandler):
             if not journal.path.is_file():
                 raise ApiError(404, "找不到影子管道")
             snapshot = journal.read_snapshot()
+            from .feed_provenance import evidence_for
+            snapshot["source_evidence"] = evidence_for(root, journal.directory.name,
+                                                       until=snapshot["status"].get("as_of"))
             offline = self.server.offnetwork_visibility()
             from .offnetwork import pipeline_is_offline
             if pipeline_is_offline(snapshot.get("config", {}),
@@ -1591,7 +1604,8 @@ class Handler(BaseHTTPRequestHandler):
                 return lm.overview(account)
             m = re.fullmatch(re.escape(MOUNTS_PATH) + r"/strategy/" + GEN_CODE_RE, path)
             if m:
-                return lm.strategy_view(m.group(1))
+                from .feed_provenance import qualification_view, shadow_directory
+                return qualification_view(lm, m.group(1), shadow_directory(self.server))
             raise ApiError(404, "沒有這個接口")
         if method != "POST":
             raise ApiError(405, "不支持的請求")

@@ -57,7 +57,7 @@ def _signature(path: Path):
     return info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size
 
 
-def _read_rows(path, pipeline_id, include_trades, *, immutable):
+def _read_rows(path, pipeline_id, reader, *, immutable):
     uri = path.resolve().as_uri() + ("?mode=ro&immutable=1" if immutable else "?mode=ro")
     with closing(sqlite3.connect(uri, uri=True, timeout=1)) as db:
         db.execute("PRAGMA query_only=ON")
@@ -71,6 +71,11 @@ def _read_rows(path, pipeline_id, include_trades, *, immutable):
         status = json.loads(saved[1])
         if not isinstance(status, dict):
             raise LedgerReadError("影子帳本的狀態無效")
+        return reader(db, config, status)
+
+
+def read_pipeline(shadow_root: Path, pipeline_id: str, *, include_trades: bool = False) -> dict:
+    def summary(db, config, status):
         latest, = db.execute("SELECT max(time) FROM bars").fetchone()
         if latest is not None and type(latest) is not int:
             raise LedgerReadError("影子帳本的行情時間無效")
@@ -86,9 +91,10 @@ def _read_rows(path, pipeline_id, include_trades, *, immutable):
             "state": status.get("state"),
             "trades": trades,
         }
+    return read_committed(shadow_root, pipeline_id, summary)
 
 
-def read_pipeline(shadow_root: Path, pipeline_id: str, *, include_trades: bool = False) -> dict:
+def read_committed(shadow_root: Path, pipeline_id: str, reader) -> dict:
     """Read one SQLite snapshot. bars.time is the UTC opening instant of the recorded minute.
 
     Without a WAL, immutable mode avoids creating -wal and -shm for idle WAL databases.
@@ -118,8 +124,8 @@ def read_pipeline(shadow_root: Path, pipeline_id: str, *, include_trades: bool =
                     shutil.copyfile(wal, replica.with_name(wal.name))
                     if before != (_signature(path), _signature(wal), _signature(rollback)):
                         continue
-                    return _read_rows(replica, pipeline_id, include_trades, immutable=False)
-            result = _read_rows(path, pipeline_id, include_trades, immutable=True)
+                    return _read_rows(replica, pipeline_id, reader, immutable=False)
+            result = _read_rows(path, pipeline_id, reader, immutable=True)
             if before == (_signature(path), _signature(wal), _signature(rollback)):
                 return result
         raise LedgerReadError("讀取期間影子帳本有更新，請稍後重試")

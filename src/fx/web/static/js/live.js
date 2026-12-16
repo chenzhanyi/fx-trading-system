@@ -40,8 +40,9 @@
     }));
     const closed = s.session_status === "closed" || (!s.session_status && symbols.length > 0 &&
       symbols.every((symbol) => symbol.session_status === "closed"));
-    const linkLevel = closed && s.state !== "online" ? "idle" : STATE_DOT[s.state];
-    const linkLabel = LINK_LABEL[s.state] || s.state_label;
+    const covered = s.state !== "online" && FX.feedTakenOver?.(v.market_feed, s.id, s.symbols);
+    const linkLevel = closed && s.state !== "online" ? "idle" : covered ? "warn" : STATE_DOT[s.state];
+    const linkLabel = covered ? "主來源停供，備援已接手" : LINK_LABEL[s.state] || s.state_label;
     const skewWarn = s.clock_skew_s !== null && Math.abs(s.clock_skew_s) > (v.config.clock_skew_warn_s || 120);
     const rd = (val, label, title, cls, attrs = {}) => h("div.readout" + (cls || ""), { ...attrs, title }, h("div.v.live-v", null, val), h("div.l", null, label));
     const rows = symbols.map((x) => ({ ...x, _pip: pipOf(x.symbol) }));
@@ -145,6 +146,7 @@
 
     function render(v) {
       const refreshed = h("div");
+      if (v.market_feed && FX.marketFeed) refreshed.appendChild(FX.marketFeed(v.market_feed));
       statusBox.querySelectorAll(".live-source-panel").forEach((panel) => {
         const pref = sourceTablePrefs[panel.dataset.sourceId];
         pref.scrollLeft = panel.querySelector(".table-wrap").scrollLeft;
@@ -306,7 +308,8 @@
         ` 最後一根 ${FX.fmtTime(x.last_bar)} · 今日 ${FX.num(t.bars || 0, 0)} 根` + (t.gap_open ? ` · 待補缺口 ${t.gap_open}` : ""));
     };
     const row = (s) => h("div.datarow", null,
-      h("div.sym", { title: s.server }, FX.dot(s.session_status === "closed" ? "idle" : STATE_DOT[s.state]), " ",
+      h("div.sym", { title: s.server }, FX.dot(s.session_status === "closed" ? "idle" :
+        s.state !== "online" && FX.feedTakenOver?.(lv.market_feed, s.id, s.symbols) ? "warn" : STATE_DOT[s.state]), " ",
         h("span.small", null, s.session_status === "closed" ? "休市 · " : "", LINK_LABEL[s.state] || s.state_label)),
       h("div", null,
         h("div.small.muted", null, `${s.server || s.id} · 時差 ${s.offset || "未知"} · 最後聯繫 ${s.age_s === null ? "—" : secText(s.age_s) + "前"}`),

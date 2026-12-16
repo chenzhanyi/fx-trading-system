@@ -1,0 +1,308 @@
+"""Read the sources actually adopted by shadow and the published market, plus workstation evidence."""
+from __future__ import annotations
+
+import json
+import os
+from datetime import datetime, timedelta, timezone
+from functools import lru_cache
+from pathlib import Path
+
+import pyarrow.parquet as pq
+import yaml
+
+from ..bridge.livestore import SOURCE_RE, SYMBOL_RE, source_id
+from ..data import config
+from ..master.policy import load_policy
+from ..shadow.feed import load_routes
+from ..shadow.readonly import LedgerReadError, pipeline_ids
+from ..shadow.runner import ID_RE
+from ..shadow.source_history import source_history
+from .live_mounts import workstation_of
+from .projection_shadow import SHADOW_STALE_SECONDS
+
+MINUTE = timedelta(minutes=1)
+
+
+def _directory(server, leaf, env, configured):
+    # A bound console may point at a completely separate data directory (lab, restored copy).
+    value = os.environ.get(env) or configured or "data/" + leaf
+    path = Path(value)
+    if path.is_absolute():
+        return path
+    if path.parts[:1] == ("data",):
+        return Path(server.app.data_dir).joinpath(*path.parts[1:])
+    return config.ROOT / path
+
+
+def shadow_directory(server):
+    settings = getattr(server.console, "settings", None) or {}
+    return _directory(server, "shadow", "FX_SHADOW_DIR", (settings.get("shadow") or {}).get("directory"))
+
+
+def _stamp(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return stamp.astimezone(timezone.utc) if stamp.tzinfo is not None else None
+    except (ValueError, OverflowError):
+        return None
+
+
+def _fresh(when, now, age):
+    return when is not None and 0 <= (now - when).total_seconds() <= age
+
+
+@lru_cache(maxsize=64)
+def _day_tail(path, revision):
+    """Project only source, kind and time. The builder replaces published day files atomically."""
+    with path.open("rb") as stream:
+        rows = pq.ParquetFile(stream).read(columns=["time", "kind", "source"]).to_pydict()
+    last = first = source = None
+    whole_day = True
+    for at, kind, selected in zip(reversed(rows["time"]), reversed(rows["kind"]), reversed(rows["source"])):
+        if kind != "bar":
+            continue
+        if last is not None and source != selected:
+            whole_day = False
+            break
+        if last is None:
+            source, last = selected, at
+        first = at
+    return source, first, last, whole_day
+
+
+def _published(root, symbol, primary):
+    directory = root / symbol / "m1" / "day"
+    if not SYMBOL_RE.fullmatch(symbol) or any(p.is_symlink() for p in (root, root / symbol, directory.parent, directory)):
+        raise ValueError("行情目錄無效")
+    last = first = source = None
+    for path in sorted(directory.glob("????-??-??.parquet"), reverse=True):
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("行情文件無效")
+        st = path.stat()
+        selected, a, b, whole_day = _day_tail(path, (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns))
+        if b is None:
+            continue
+        if last is not None and source != selected:
+            break
+        if last is None:
+            source, last = selected, b
+        first = a
+        if selected == primary or selected is None or not whole_day:
+            break
+    if last is None:
+        return None
+    return {"last_source": source if isinstance(source, str) and SOURCE_RE.fullmatch(source) else None,
+            "last_bar_at": last.isoformat(), "takeover_at": first.isoformat() if source != primary else None,
+            "basis": "published"}
+
+
+def _account_server(root, host, now, age):
+    if not isinstance(host, str) or not ID_RE.fullmatch(host):
+        return None
+    directory = root / host / "gateway"
+    path = directory / "latest.json"
+    if any(p.is_symlink() for p in (root, directory.parent, directory, path)) or not path.is_file():
+        return None
+    try:
+        summary = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(summary, dict) or summary.get("workstation") != host or summary.get("current") is not True:
+            return None
+        # A running gateway can re-publish an old account after its terminal disconnects.
+        ea = summary.get("ea")
+        if (not isinstance(ea, dict) or not _fresh(_stamp(ea.get("last_book_at")), now, age)
+                or not _fresh(_stamp(summary.get("at")), now, age)):
+            return None
+        server = summary.get("server")
+        if isinstance(server, str) and server.strip():
+            return source_id(server)
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _market_row(symbol, primary, observations, raw, account, now, age):
+    # Prefer the newest observed market minute. A tie with differing actual sources is ambiguous.
+    dated = [(at, obs) for obs in observations if (at := _stamp(obs.get("last_bar_at"))) is not None
+             and at + MINUTE <= now]
+    at = max((t for t, _ in dated), default=None)
+    newest = [obs for t, obs in dated if t == at]
+    selected = {obs.get("last_source") for obs in newest}
+    source = next(iter(selected)) if len(selected) == 1 else None
+    takeover = min((t for obs in newest if (t := _stamp(obs.get("takeover_at"))) is not None), default=None)
+    symbol_view = next((s for s in raw.get("symbols", []) if s.get("symbol") == symbol), {})
+    last_primary = _stamp(symbol_view.get("last_bar"))
+    link = raw.get("state")
+    is_closed = symbol_view.get("session_status") == "closed"
+    adopted = _fresh(at + MINUTE if at else None, now, age)
+    state = "unknown"
+    reason = None
+    if not is_closed:
+        if adopted and source:
+            state = "primary" if source == primary else "backup"
+        elif at is not None:
+            state = "conflict" if len(selected) > 1 and adopted else "stale" if not adopted else "unknown"
+    else:
+        state = "closed"
+    # A valid primary quote for the same minute can lose selection for quality reasons.
+    primary_supplied = last_primary is not None and at is not None and last_primary >= at
+    other_account = account and primary != account and not primary.startswith(account + "-i-")
+    if state != "primary" and not is_closed:
+        if state == "backup" and primary_supplied:
+            reason = "primary_not_selected"
+        elif link == "broker_down":
+            reason = "broker_disconnected"
+        elif other_account and link != "online":
+            reason = "other_account"
+        elif link == "offline":
+            reason = "heartbeat_timeout"
+        elif link == "stopped":
+            reason = "receiver_stopped"
+        else:
+            reason = "unconfirmed"
+    stopped_at = None
+    if reason in {"other_account", "broker_disconnected", "heartbeat_timeout"}:
+        if last_primary is not None and last_primary + MINUTE <= now:
+            stopped_at = (last_primary + MINUTE).isoformat()
+        elif state == "backup" and takeover is not None:
+            stopped_at = takeover.isoformat()
+    return {"symbol": symbol, "primary": primary, "state": state, "reason": reason,
+            "current_source": source if state in {"primary", "backup"} else None,
+            "last_source": source, "last_bar_at": at.isoformat() if at else None,
+            "primary_last_bar_at": last_primary.isoformat() if last_primary else None,
+            "stopped_at": stopped_at, "takeover_at": takeover.isoformat() if takeover and state == "backup" else None,
+            "account_source": account if reason == "other_account" else None,
+            "basis": sorted({obs["basis"] for obs in newest}),
+            "differing_sources": [{"basis": obs["basis"], "pipeline": obs.get("id"), "source": obs.get("last_source")}
+                                  for obs in newest] if len(selected) > 1 else []}
+
+
+def market_report(server, bridge=None, *, now=None):
+    """Status only, never invokes a feed builder, credentials, a remote probe or a qualification."""
+    try:
+        return _report(server, bridge, now or datetime.now(timezone.utc))
+    except (AttributeError, KeyError, OSError, TypeError, ValueError):
+        # A damaged optional source must not take down the main console page.
+        return {"routes": [], "partial": True}
+
+
+def _report(server, bridge, now):
+    settings = getattr(server.console, "settings", None) or {}
+    partial = False
+    if bridge is None:
+        try:
+            bridge = server.console.bridge_view()
+        except (AttributeError, KeyError, OSError, TypeError, ValueError):
+            bridge, partial = {}, True
+    try:
+        policy = load_policy()
+        served = {s: policy["priority"][0] for s in policy["symbols"] if (policy.get("serve") or {}).get(s)}
+    except (OSError, KeyError, TypeError, ValueError, yaml.YAMLError):
+        served, partial = {}, True
+    try:
+        routes = {s: r["primary"] for s, r in load_routes().items() if r.get("enabled") and r["mode"] == "failover"}
+    except (OSError, KeyError, TypeError, ValueError, yaml.YAMLError):
+        routes, partial = {}, True
+    routes.update(served)
+    observed = {symbol: [] for symbol in routes}
+    shadow = shadow_directory(server)
+    try:
+        names = pipeline_ids(shadow)
+    except LedgerReadError:
+        names, partial = [], True
+    for name in names:
+        try:
+            history = source_history(shadow, name, full=False)
+        except LedgerReadError:
+            partial = True
+            continue
+        symbol = history["symbol"]
+        if (history["simulated"] or symbol not in routes or history["configured_source"] != routes[symbol]
+                or history["pipeline_state"] not in {"current", "running", "active", "ok"}):
+            continue
+        observed[symbol].append({**history, "basis": "shadow"})
+    master = _directory(server, "master", "FX_MASTER_DIR", (settings.get("master") or {}).get("dir"))
+    for symbol, primary in served.items():
+        try:
+            last = _published(master, symbol, primary)
+        except (OSError, ValueError, KeyError, TypeError):
+            partial = True
+            continue
+        if last:
+            observed[symbol].append(last)
+    sources = {s["id"]: s for s in bridge.get("sources", []) if s.get("id")}
+    bridge_settings = settings.get("bridge") or {}
+    workstations = bridge_settings.get("source_workstations") or {}
+    edge = _directory(server, "edge", "FX_EDGE_PULL_DIR",
+                      ((settings.get("edge") or {}).get("pull") or {}).get("data_dir"))
+    age = max(SHADOW_STALE_SECONDS, float(bridge_settings.get("live_max_delay_s") or 180))
+    accounts = {}
+    result = []
+    for symbol, primary in sorted(routes.items()):
+        host = workstation_of(primary, workstations)
+        if host not in accounts:
+            accounts[host] = _account_server(edge, host, now, age)
+        result.append(_market_row(symbol, primary, observed[symbol], sources.get(primary, {}), accounts[host], now, age))
+    return {"routes": result, "partial": partial}
+
+
+def evidence_for(root, name, *, strategy=None, version=None, until=None, enrolled=None):
+    try:
+        report = source_history(root, name, until=until)
+        if strategy is not None and (report["strategy"] != strategy or report["version"] != version):
+            raise LedgerReadError("影子版本已更替")
+        if enrolled is not None and _stamp(report["start"]) != _stamp(enrolled):
+            raise LedgerReadError("影子加入時間不符")
+        if until is not None and _stamp(report["as_of"]) != _stamp(until):
+            raise LedgerReadError("影子帳本尚未覆蓋所需時段")
+        return report
+    except LedgerReadError:
+        return {"id": name, "available": False}
+
+def _proof_text(report):
+    name = report["id"]
+    if not report.get("available"):
+        return f"{name} 的行情來源暫無法核實"
+    if not report["total_minutes"]:
+        return f"{name} 尚無加入後的行情"
+    shares = "、".join(f"{item['source'] or '未記錄來源'} {item['share']:.1%}（{item['minutes']} 根）"
+                      for item in report["sources"])
+    ranges = "、".join(f"{row['source']} {row['start'][:16].replace('T', ' ')} 至 "
+                      f"{row['end_exclusive'][:16].replace('T', ' ')}" for row in report["backup_intervals"])
+    return f"{name} 行情來源占比 {shares}。備援接手時段（UTC，終點不含）{ranges or '無'}"
+
+
+def qualification_view(mounts, code, root):
+    """Observe the proof returned by the existing judge once, within this GET request only."""
+    from copy import copy
+    from .live_mounts import shadow_ready
+
+    recorded = {}
+    judge_shadow = mounts._judge_kw.get("shadow_fn") or shadow_ready
+
+    def capture(strategy, version):
+        verdict = judge_shadow(strategy, version)
+        if isinstance(verdict, dict) and verdict.get("passed") is True and isinstance(verdict.get("proof"), dict):
+            recorded.update(verdict["proof"])
+        return verdict
+
+    view = copy(mounts)
+    view._judge_kw = {**mounts._judge_kw, "shadow_fn": capture}
+    status, result = view.strategy_view(code)
+    proven = recorded.get("shadow_pipeline")
+    candidates = result.get("shadow_pipelines", [])
+    summaries = []
+    for name in ([proven] if proven in candidates else candidates):
+        history = evidence_for(root, name, strategy=code, version=result.get("version"),
+                               until=recorded.get("shadow_as_of") if name == proven else None,
+                               enrolled=recorded.get("shadow_start") if name == proven else None)
+        if not history.get("simulated"):
+            summaries.append(history)
+    result["shadow_source_evidence"] = {"proof_pipeline": proven, "proof_as_of": recorded.get("shadow_as_of"),
+                                        "pipelines": summaries}
+    if summaries:
+        text = "。".join(_proof_text(row) for row in summaries)
+        result["checks"] = [{**row, "detail": f"{row['detail']}。{text}"}
+                            if row["key"] == "shadow" else row for row in result["checks"]]
+    return status, result
