@@ -185,6 +185,7 @@ class Acceptance:
         self.outage_timeout = outage_timeout
         self.ops, self.desk, self.out = ops, desk, out
         self.expect_login = expect_login
+        self.expect_server = None
         self.restart = restart
         self.tag = tag or time.strftime("%m%d%H%M", time.gmtime(ops.now()))
         self.pend = "P" + self.tag
@@ -214,10 +215,12 @@ class Acceptance:
 
     def _verify_account(self, st):
         account = (st.get("gateway") or {}).get("account") or {}
-        if account.get("trade_mode") != "demo" or (self.expect_login is not None
-                                                   and account.get("login") != self.expect_login):
+        login, server = account.get("login"), account.get("server")
+        if (account.get("trade_mode") != "demo" or type(login) is not int or login <= 0
+                or not isinstance(server, str) or not server.strip()
+                or self.expect_login not in (None, login) or self.expect_server not in (None, server)):
             raise Fail("演練帳戶已切換或無法核實，拒絕繼續操作")
-        self.expect_login = account.get("login")
+        self.expect_login, self.expect_server = login, server
 
     def poll(self, replay=False, *, window=None) -> dict:
         return (window or self.window()).read(lambda: self._observe(replay))
@@ -494,6 +497,9 @@ class Acceptance:
             problems.append(f"MT4 當下登入的不是模擬帳戶（{acc.get('trade_mode')}，帳號 {acc.get('login')}）：一律中止")
         if self.expect_login is not None and acc.get("login") != self.expect_login:
             problems.append(f"MT4 當下登入帳號 {acc.get('login')} 不是指定的 {self.expect_login}")
+        if (type(acc.get("login")) is not int or acc["login"] <= 0
+                or not isinstance(acc.get("server"), str) or not acc["server"].strip()):
+            problems.append("無法核實模擬帳號與伺服器")
         if pkgs.get("staged"):
             problems.append(f"工作站還有待生效的 v{pkgs['staged'].get('version')}，等它生效後再跑")
         if not info["expected_version"] or pkgs.get("active_version") != info["expected_version"]:
@@ -531,7 +537,7 @@ class Acceptance:
                 return 2
             self.out(f"  ✓ 帳號 {info['account'].get('login')}（{info['account'].get('server')}，模擬帳戶）；生效 "
                      f"v{info['active_version']}；系統票據 {info['orders']['system']}、他人票據 {info['orders']['other']}")
-            self.expect_login = info["account"]["login"]
+            self._verify_account(self.st)
             self.step_results[0] = "通過"
             self.steps()
             rc = 0 if all(self.step_results[n] == "通過" for n in self.selected) else 3
@@ -564,7 +570,8 @@ class Acceptance:
         # ── 1. 推演練包 ──
         self.out("1. 推演練包（以目前生效版為底，只加兩條演練條目）")
         self.started = True
-        res = self._package([drill_entry(A), drill_entry(B)], NOTE)
+        binding = {"server": self.expect_server, "logins": [self.expect_login]}
+        res = self._package([{**drill_entry(p), "account_binding": binding} for p in PIPES], NOTE)
         self.drill_version = res["version"]
         self.out(f"    已推 v{res['version']}（prev v{res['prev_version']}，sha256 {res['package_sha256'][:12]}…）")
 

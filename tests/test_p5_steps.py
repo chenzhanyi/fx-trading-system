@@ -121,3 +121,20 @@ def test_unverified_order_evidence_is_failure_and_still_retires(world, monkeypat
 def test_invalid_steps_are_refused_before_workstation_lookup(bad):
     with pytest.raises(argparse.ArgumentTypeError):
         p5.selected_steps(bad)
+
+
+def test_p5_package_is_bound_to_the_verified_demo_and_rejects_a_same_login_switch(world):
+    from test_edge_drill import DEMO_SRV
+
+    class SwitchServer(p5.Acceptance):
+        def _restart_check(self, *args):
+            for entry in self.desk.manifest(self.drill_version)["entries"]:
+                if entry["pipeline"] in p5.PIPES:
+                    assert entry["account_binding"] == {"server": DEMO_SRV, "logins": [DEMO]}
+            state = self.poll()
+            state["gateway"]["account"]["server"] = "Another-Demo"
+            self._verify_account(state)
+
+    rc, status, log = run_case(world, SwitchServer, steps={4})
+    assert rc == 1 and status[4] == "失敗" and "演練帳戶已切換" in log, log
+    assert world.pid == 4000
