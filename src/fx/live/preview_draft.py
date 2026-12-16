@@ -103,6 +103,11 @@ def verify_diff(base: dict, proposed: dict, target: str) -> dict:
     expected_order = old_order if target in old_order else [*old_order, target]
     if new_order != expected_order or new_order.count(target) != 1:
         raise ValueError("條目遺失、重複或順序改動")
+    all_entries = proposed["entries"] + proposed["retiring"]
+    if len({e["magic"] for e in all_entries}) != len(all_entries):
+        raise ValueError("草稿含有重複的下單編號")
+    if len({e["strategy_id"] for e in all_entries}) != len(all_entries):
+        raise ValueError("同版策略不能重複加入另一條管道")
     compare("entries.order", old_order, new_order, change_allowed=target not in old_order)
     for index, new in enumerate(proposed["entries"]):
         pipe = new["pipeline"]

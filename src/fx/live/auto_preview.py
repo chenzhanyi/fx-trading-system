@@ -13,7 +13,7 @@ from pathlib import Path
 import yaml
 
 from ..edge.outbox import atomic_write_json
-from ..edge.package import WORKSTATION_RE
+from ..edge.package import WORKSTATION_RE, validate_manifest
 from ..screen.v2_rules import load_rules
 from ..shadow.edge_apply import edge_data_dir, read_registry
 from ..shadow.readonly import pipeline_ids, utc_stamp
@@ -93,7 +93,6 @@ def _account_list(ws, policy, edge):
 
 
 def _new_entry(root, packages, cfg, checks):
-    from ..edge.package import validate_manifest
     _, routes, _, _, probe, base_lots = parse_routing(yaml.safe_load((root / "config/live_routing.yaml").read_bytes()))
     sid = f"{cfg['strategy']}:v{cfg['version']}"
     route = routes.get(cfg["id"])
@@ -124,32 +123,42 @@ def _new_entry(root, packages, cfg, checks):
             "max_drawdown_pct": route.max_drawdown_pct if route else None}
 
 
+def _active_history(ws, fingerprint, cutoff, packages, edge):
+    """Follow actual activations, including returns to a previously seen version."""
+    known, history = set(), []
+    previous, current_sha = 0, None
+    for ev in _events(edge / ws / "packages/events.jsonl"):
+        if ev.get("event") != "active":
+            continue
+        v = ev["version"]
+        if type(v) is not int or v < 1:
+            raise ValueError("生效包版本不合法")
+        m = validate_manifest(_read(packages / ws / f"pkg-{v}.json"))
+        current_sha = digest(m)
+        if (m["version"] != v or m["workstation"] != ws or current_sha != ev["package_sha256"]
+                or ev["workstation"] != ws or utc_stamp(ev["at"]) > cutoff
+                or (v not in known and m["prev_version"] != previous)):
+            raise ValueError("缺少已核實的完整生效包歷史")
+        known.add(v)
+        previous = v
+        history.append(m)
+    if current_sha != fingerprint:
+        raise ValueError("歷史與生效包不符")
+    return history
+
+
 def _quota(account, members, fingerprint, cutoff, policy, packages, edge):
     # 一期沒有自動簽發。完整生效歷史如從未有綁到本帳號且具單策略限額的執行條目，可證實自動名額為零。
     # 只有遇到可能的試行／正常條目，才需要基準包綁定的分類資料，不能把人工與自動憑空分開。
     reviewed = account.get("allocations")
     if reviewed is None:
         ws = account["workstation"]
-        known, previous, current_sha = set(), 0, None
-        for ev in _events(edge / ws / "packages/events.jsonl"):
-            if ev.get("event") != "active":
-                continue
-            v = ev["version"]
-            m = _read(packages / ws / f"pkg-{v}.json")
-            current_sha = digest(m)
-            if (m["version"] != v or m["workstation"] != ws or current_sha != ev["package_sha256"]
-                    or ev["workstation"] != ws or utc_stamp(ev["at"]) > cutoff
-                    or (v not in known and m["prev_version"] != previous)):
-                raise ValueError("缺少已核實的完整生效包歷史")
+        for m in _active_history(ws, fingerprint, cutoff, packages, edge):
             for e in m["entries"]:
                 binding = e.get("account_binding") or {}
                 if (e["mode"] == "exec" and e.get("entry_cap") and binding.get("server") == account["server"]
                         and account["login"] in binding.get("logins", [])):
                     raise ValueError("需核對既有條目的試行來源及最近新增日期")
-            known.add(v)
-            previous = v
-        if current_sha != fingerprint:
-            raise ValueError("名額歷史與生效包不符")
         return {"trial": 0, "automatic": 0, "days_since_addition": None}, True
     stages = reviewed["stages"]
     if (reviewed["base_sha256"] != fingerprint or set(stages) != set(members)
@@ -165,12 +174,12 @@ def _quota(account, members, fingerprint, cutoff, policy, packages, edge):
             and (elapsed is None or elapsed >= policy["minimum_days_between_additions"]))
 
 
-def _compare_account(account, base, fingerprint, members, summary, cutoff, policy, shadows, sh):
+def _compare_account(account, base, fingerprint, members, summary, cutoff, policy, shadows, sh, *, packages, edge):
     cfg = sh["cfg"]
     if cfg["id"] in members.values():
         raise ValueError("候選已屬於這個帳號的實盤組合")
     weights = account.get("risk_weights", {})
-    histories = {}
+    histories, history = {}, None
     for sid, pipe in members.items():
         peer = shadows.get(pipe)
         if (not peer or not peer.get("reconciled") or peer.get("workstation") != account["workstation"]
@@ -178,7 +187,24 @@ def _compare_account(account, base, fingerprint, members, summary, cutoff, polic
                 or peer["cfg"]["deps_sha256"] != base["engine_deps_sha256"]):
             raise ValueError("組合成員欠缺同時段、同版本的實時影子對帳")
         signed = next((e for e in base["entries"] if e["strategy_id"] == sid), None)
-        if signed and any(signed[k] != peer["cfg"].get(k) for k in ("code_sha256", "sheet_sha256", "symbol", "timeframe")):
+        if not signed:
+            # A retiring entry has no strategy hash. Require an unbroken
+            # history back to the last active entry with the same identity.
+            retired = next((e for e in base["retiring"] if e["strategy_id"] == sid and e["pipeline"] == pipe), None)
+            if not retired:
+                raise ValueError("找不到仍持倉的退役條目")
+            if history is None:
+                history = _active_history(account["workstation"], fingerprint, cutoff, packages, edge)
+            for prior in reversed(history[:-1]):
+                if retired in prior["retiring"]:
+                    continue
+                signed = next((e for e in prior["entries"] if all(e[k] == retired[k]
+                               for k in ("strategy_id", "pipeline", "magic"))), None)
+                if prior["engine_deps_sha256"] != peer["cfg"]["deps_sha256"]:
+                    raise ValueError("退役前的引擎指紋不同")
+                break
+        if (not signed or signed["pipeline"] != pipe or any(signed[k] != peer["cfg"].get(k)
+                for k in ("code_sha256", "sheet_sha256", "symbol", "timeframe"))):
             raise ValueError("組合成員與包內固定的策略指紋不同")
         histories[sid] = peer["daily"]
     actual = None
@@ -263,7 +289,8 @@ def _candidate_report(root, packages, edge, cutoff, policy, shadows, sh, account
             account_error = reason(exc)
         if members is not None:
             try:
-                correlation = _compare_account(account, base, fingerprint, members, summary, cutoff, policy, shadows, sh)
+                correlation = _compare_account(account, base, fingerprint, members, summary, cutoff, policy, shadows, sh,
+                                               packages=packages, edge=edge)
             except (OSError, KeyError, TypeError, ValueError) as exc:
                 portfolio_error = reason(exc)
             try:

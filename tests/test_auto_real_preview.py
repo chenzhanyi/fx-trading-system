@@ -186,6 +186,7 @@ def package_fixture(root, configs):
                                         "version": 1, "package_sha256": fingerprint})
     acct = {"workstation": WS, "login": LOGIN, "server": SERVER}
     summary = {**acct, "seq": 20, "at": CUTOFF.isoformat(), "current": True, "currency": "USD", "trade_mode": "real",
+               "ea": {"last_book_at": CUTOFF.isoformat()}, "send_state": "real_unarmed",
                "foreign_tickets": 0, "commands": {"active": 0}, "positions": [],
                "strategies": {e["strategy_id"]: {k: e[k] for k in ("mode", "pipeline", "magic")} for e in items}}
     write(edge/"gateway/accounts"/f"{LOGIN}.json", summary)
@@ -267,6 +268,7 @@ def test_each_missing_or_borderline_statistic_blocks_independently(offline_proje
     for change in (lambda h: h.pop("bootstrap"), lambda h: h["bootstrap"].update(seed=0),
                    lambda h: h["bootstrap"].update(lower_bound=0, iid_lower_bound=0),
                    lambda h: h["bootstrap"].update(lower_bound=-.1, moving_block_lower_bound=-.1),
+                   lambda h: h["bootstrap"].update(block_length=1),
                    lambda h: h["bootstrap"].update(sample_sha256="invalid")):
         def patch(path, rid):
             ev = deepcopy(original(path, rid))
@@ -297,6 +299,90 @@ def test_draft_rejects_any_unapproved_change(offline_project, change):
             e[key] += 1
     with pytest.raises(ValueError):
         drafts.verify_diff(base, v, "candidate")
+
+
+@pytest.mark.parametrize("duplicate", ["strategy_id", "magic"])
+def test_new_trial_cannot_duplicate_another_entry(offline_project, duplicate):
+    _r, _s, configs, _p, base, fingerprint, _a = offline_project
+    candidate = {**configs[0], "id": "second-copy"}
+    entry = {**base["entries"][0], "pipeline": candidate["id"], "magic": 20330001}
+    if duplicate == "magic":
+        entry["magic"] = base["entries"][1]["magic"]
+    with pytest.raises(ValueError, match="下單編號" if duplicate == "magic" else "同版策略"):
+        drafts.trial_draft(base, fingerprint, candidate, server=SERVER, login=LOGIN,
+                           lots=.01, risk_pct=.1, new_entry=entry)
+
+
+@pytest.mark.parametrize("fault", ["missing", "stale", "future", "no_book", "no_state"])
+def test_new_summary_cannot_refresh_old_broker_evidence(offline_project, tmp_path, fault):
+    root, _, _, _, base, _, account = offline_project
+    edge = tmp_path / "edge"
+    shutil.copytree(root / "data/edge", edge)
+    gateway = edge / WS / "gateway"
+    summary = json.loads((gateway / "latest.json").read_text())
+    if fault == "missing":
+        del summary["ea"]
+    elif fault in ("future", "stale"):
+        delta = pd.Timedelta(seconds=1 if fault == "future" else -91)
+        summary["ea"]["last_book_at"] = (CUTOFF + delta).isoformat()
+    elif fault == "no_book":
+        summary["send_state"] = "no_book"
+    else:
+        del summary["send_state"]
+    write(gateway / "latest.json", summary)
+    write(gateway / "accounts" / f"{LOGIN}.json", summary)
+    with pytest.raises(ValueError, match="券商快照"):
+        evidence.account_members(edge, account, base, {}, CUTOFF, 90)
+
+
+def test_second_round_cannot_backfill_a_different_terminal_receipt(offline_project, tmp_path):
+    root, settings, _, pol, _, _, _ = offline_project
+    original = Path(settings["screen_v2"]["second_round_audit"])
+    audit = tmp_path / "second.jsonl"
+    settings = deepcopy(settings)
+    settings["screen_v2"]["second_round_audit"] = str(audit)
+    full = evidence._terminal_event(original, "candidate")
+    short = deepcopy(full)
+    del short["holdout"]["bootstrap"]
+    first = evidence.read_record(root / "strategies/candidate")
+    def assess():
+        return evidence.audited_holdout("candidate", 1, settings, first, CUTOFF, pol)
+    audit.write_text(json.dumps(full) + "\n" + json.dumps(full) + "\n")
+    assert assess()["lower"] == .8
+    audit.write_text(json.dumps(short) + "\n" + json.dumps(full) + "\n")
+    with pytest.raises(ValueError, match="終局"):
+        assess()
+
+
+def test_retiring_member_needs_confirmed_pre_retirement_fingerprint(offline_project, tmp_path):
+    root, _, configs, pol, base, _, account = offline_project
+    packages, edge = tmp_path / "packages", tmp_path / "edge"
+    shutil.copytree(root / "data/packages", packages)
+    shutil.copytree(root / "data/edge", edge)
+    package = deepcopy(base)
+    peer = package["entries"].pop()
+    sid, pipe = peer["strategy_id"], peer["pipeline"]
+    package.update(version=2, prev_version=1,
+                   retiring=[{k: peer[k] for k in ("strategy_id", "pipeline", "magic")} | {"since_version": 2}])
+    raw = pk.canonical(package)
+    (packages / WS / "pkg-2.json").write_bytes(raw)
+    fingerprint = pk.package_sha256(raw)
+    with (edge / WS / "packages/events.jsonl").open("a") as stream:
+        stream.write("\n" + json.dumps({"event": "active", "workstation": WS, "at": CUTOFF.isoformat(),
+                                          "version": 2, "package_sha256": fingerprint}) + "\n")
+    shadow = {"cfg": dict(configs[1]), "reconciled": True, "workstation": WS, "daily": []}
+    def compare():
+        return preview._compare_account(account, package, fingerprint, {sid: pipe}, {}, CUTOFF, pol,
+                                        {pipe: shadow}, {"cfg": configs[0], "reconciled": False},
+                                        packages=packages, edge=edge)
+    assert compare() is None
+    shadow["cfg"]["code_sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="指紋"):
+        compare()
+    shadow["cfg"] = configs[1]
+    (packages / WS / "pkg-1.json").unlink()
+    with pytest.raises((ValueError, FileNotFoundError)):
+        compare()
 
 
 def test_trial_preserves_stricter_existing_cap_and_binding(offline_project):

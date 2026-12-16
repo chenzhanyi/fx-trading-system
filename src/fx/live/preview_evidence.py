@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 from ..edge.package import STRATEGY_RE
 from ..screen.core import read_record
-from ..screen.v2_holdout_status import _terminal_event, configured_paths, second_round_verdict
+from ..screen.v2_holdout_status import configured_paths, second_round_verdict
 from ..screen.v2_second_round import _add_months, _first_round_floor, _reconcile_snapshot
 from ..shadow.journal import Journal
 from ..shadow.readonly import read_committed, utc_stamp
@@ -21,6 +21,18 @@ from .preview_metrics import number, positive, shadow_equity
 def check(key, label, value, threshold, source, ok, detail=None):
     return {"key": key, "label": label, "value": value, "threshold": threshold, "source": source,
             "passed": bool(ok), "detail": detail}
+
+
+def _terminal_event(path, reservation_id):
+    """An identical delivery may repeat. Later evidence cannot repair an earlier receipt."""
+    terminal = None
+    for row in _events(path):
+        if row.get("reservation_id") != reservation_id or row.get("event") not in ("complete", "failed_closed"):
+            continue
+        if terminal is not None and digest(terminal) != digest(row):
+            raise ValueError("同一第二輪收據有互相衝突的終局紀錄")
+        terminal = row
+    return terminal
 
 
 def audited_holdout(code, version, settings, first, cutoff, policy):
@@ -46,7 +58,8 @@ def audited_holdout(code, version, settings, first, cutoff, policy):
     if (boot.get("confidence") == policy["second_round_confidence"]
             and boot.get("replicates") == policy["bootstrap_replicates"] and boot.get("seed") == policy["bootstrap_seed"]
             and type(boot.get("n_trades")) is int and boot["n_trades"] == h["n_trades"] > 0
-            and type(boot.get("block_length")) is int and 1 <= boot["block_length"] <= h["n_trades"]
+            and type(boot.get("block_length")) is int
+            and min(5, h["n_trades"]) <= boot["block_length"] <= h["n_trades"]
             and boot.get("order") == "close_time_then_entry_time_then_stable_trade_id"
             and boot.get("block_sampling") == "circular_contiguous_close_order_blocks_truncated_at_n"
             and boot.get("interval") == "entry_inclusive_exit_exclusive"
@@ -256,6 +269,13 @@ def account_members(edge, account, base, state, cutoff, max_age):
         raise ValueError("帳號、伺服器或當下登入摘要不符")
     if not timedelta(0) <= cutoff - utc_stamp(summary["at"]) <= timedelta(seconds=max_age):
         raise ValueError("帳戶摘要已過期")
+    # The station keeps publishing summaries even after broker contact stops.
+    ea = summary.get("ea")
+    if (summary.get("send_state") not in ("sending", "real_unarmed", "disabled", "dry")
+            or not isinstance(ea, dict) or not ea.get("last_book_at")
+            or not timedelta(0) <= cutoff - utc_stamp(ea["last_book_at"]) <= timedelta(seconds=max_age)
+            or utc_stamp(ea["last_book_at"]) > utc_stamp(summary["at"])):
+        raise ValueError("券商快照缺失、已過期或時間不符")
     if summary.get("currency") != "USD" or type(summary.get("foreign_tickets")) is not int or summary["foreign_tickets"] != 0:
         raise ValueError("美元結算或外來票據風險未核清")
     if type(summary["commands"].get("active")) is not int or summary["commands"]["active"] != 0:
@@ -264,6 +284,8 @@ def account_members(edge, account, base, state, cutoff, max_age):
         raise ValueError("帳戶部位或策略清單缺失")
     _account_tickets(gateway / "events.jsonl", summary, cutoff)
     all_entries = {e["strategy_id"]: e for e in base["entries"] + base["retiring"]}
+    if len(all_entries) != len(base["entries"]) + len(base["retiring"]):
+        raise ValueError("同一策略版本同時對應多條路由，無法核實實票")
     positions = {p["strategy"] for p in summary["positions"]}
     routes = summary["strategies"]
     if positions - all_entries.keys() or routes.keys() - all_entries.keys():
