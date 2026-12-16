@@ -28,7 +28,9 @@ from .runner import BrokerEmpty, Pipeline, journal_for, journal_root, journals, 
 
 
 def add_args(parser):
+    from . import overlap
     commands = parser.add_subparsers(dest="shadow_action", required=True)
+    overlap.add_args(commands.add_parser("overlap", help="比較影子管道的共同時段"))
     add = commands.add_parser("add", help="啟用一條已凍結策略的影子管道")
     add.add_argument("name", metavar="管道代號")
     add.add_argument("--strategy", required=True, help="已凍結策略代號")
@@ -547,6 +549,9 @@ def command(args):
                 sys.exit(f"影子上工作站：{exc}")
         elif args.shadow_action == "auto-enroll":
             print(json.dumps(_auto_enroll(root, settings), ensure_ascii=False, indent=2))
+        elif args.shadow_action == "overlap":
+            from . import overlap
+            overlap.command(args, root)
         elif args.shadow_action == "compare":
             # Replay reads only the ledger; closures only feed the informational hole count.
             journal = journal_for(root, args.name)

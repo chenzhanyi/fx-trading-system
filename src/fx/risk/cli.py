@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import sqlite3
@@ -15,6 +16,7 @@ from .store import validate_database_path
 
 def add_args(parser):
     commands = parser.add_subparsers(dest="risk_action", required=True)
+    commands.add_parser("monitor", help="持續巡檢組合模擬帳戶並處理人工護欄變更")
     status = commands.add_parser("status", help="查看組合模擬帳戶；--advance 才讀取並處理新影子事件")
     status.add_argument("--advance", action="store_true")
     replay = commands.add_parser("replay", help="以已保存的輸入重放組合帳戶")
@@ -86,6 +88,34 @@ def _pause_callback(official: bool, project_root: Path, settings: dict):
     return paused
 
 
+@contextmanager
+def _opening_lock(database, protected_roots, read_only):
+    """Share the account's existing writer protocol while inspecting its SQLite/WAL schema."""
+    import fcntl
+
+    path = database.with_name(database.name + ".lock")
+    try:
+        stream = path.open("rb")
+    except FileNotFoundError:
+        if read_only:
+            # A legacy snapshot can be read without creating any sidecars.
+            yield
+            return
+        if database.exists():
+            # Do not add a lock beside an unrecognised shadow database.
+            # If another opener acquires ownership meanwhile, recheck inside its lock below.
+            try:
+                validate_database_path(database, protected_roots)
+            except ValueError:
+                if not path.exists():
+                    raise
+        database.parent.mkdir(parents=True, exist_ok=True)
+        stream = path.open("a+")
+    with stream:
+        fcntl.flock(stream, fcntl.LOCK_SH if read_only else fcntl.LOCK_EX)
+        yield
+
+
 def _account(args, cfg, settings, project_root, *, database_override=None, database_context=None,
              read_only=False, need_pause_evidence=False):
     from ..shadow.runner import journals
@@ -100,9 +130,9 @@ def _account(args, cfg, settings, project_root, *, database_override=None, datab
         official = False
     from .account import Account
     capture_pause = partial(_pause_callback, official, project_root, settings) if need_pause_evidence else None
-    return Account(cfg, database, lambda: list(journals(shadow_root)),
-                   capture_pause=capture_pause,
-                   read_only=read_only, protected_roots=protected_roots), database
+    with _opening_lock(database, protected_roots, read_only):
+        return Account(cfg, database, lambda: list(journals(shadow_root)), capture_pause=capture_pause,
+                       read_only=read_only, protected_roots=protected_roots), database
 
 
 def _render_status(data):
@@ -134,6 +164,10 @@ def command(args):
             return
         root = Path(data_config.ROOT).resolve()
         action = args.risk_action
+        if action == "monitor":
+            from .service import serve
+            serve(settings, root)
+            return
         # Validate the user-selected destination before any early-return branch
         # (such as an empty read-only status or missing compare database).
         database_context = _database_target(args, cfg, settings, root)

@@ -47,8 +47,9 @@ def test_invalid_portfolio_settings_leave_console_running_and_explain_disabled_c
     srv.serve_forever.assert_called_once_with()
 
     monitor = srv.portfolio_monitor
-    assert monitor.thread is None and monitor.account is None
-    assert monitor.observe()["error"] == monitor.config_error
+    from fx.risk.service import PortfolioClient
+    assert isinstance(monitor, PortfolioClient) and not hasattr(monitor, "observe")
+    assert monitor.snapshot["error"] == monitor.config_error
     handler = Handler.__new__(Handler)
     handler.server = srv
     handler.headers = {"X-FX-Token": srv.token}
@@ -61,8 +62,8 @@ def test_invalid_portfolio_settings_leave_console_running_and_explain_disabled_c
     handler._read_json = lambda limit: {"mode": "halted", "revision": 0}
     with pytest.raises(ApiError) as error:
         handler._api("POST", "/api/operations/shadow-guard", {})
-    assert error.value.status == 409 and error.value.message == snap["error"]
-    assert monitor.account is None and not database.exists()
+    assert error.value.status == 503 and error.value.message == snap["error"]
+    assert not database.exists() and not database.with_name(database.name + ".monitor").exists()
 
 
 @pytest.mark.parametrize("mode", ["reduce_only", "halted"])

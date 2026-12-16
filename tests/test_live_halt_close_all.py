@@ -218,6 +218,9 @@ def test_cli_and_menubar_controls_write_requests_for_the_running_gateway(tmp, mo
     rig = rg.make_rig(tmp)
     try:
         monkeypatch.setattr("fx.live.routing.load", lambda *a, **k: rig.gw.cfg)
+        from fx.data import config
+        settings = dict(config.settings(), execution_owner={rig.gw.cfg.account.server: "mac"})
+        monkeypatch.setattr(config, "settings", lambda: settings)
         from fx.cli import main as fx_main
         fx_main(["live", "gateway", "close-all", "--reason", "命令列測試", "--json"])
         out = json.loads(capsys.readouterr().out)
@@ -413,6 +416,9 @@ def test_menubar_recovery_lists_and_writes_resume_and_unfreeze(tmp, monkeypatch)
     rig = rg.make_rig(tmp)
     try:
         monkeypatch.setattr("fx.live.routing.load", lambda *a, **k: rig.gw.cfg)
+        from fx.data import config
+        settings = dict(config.settings(), execution_owner={rig.gw.cfg.account.server: "mac"})
+        monkeypatch.setattr(config, "settings", lambda: settings)
         sm = _load_sm()
         directory = rig.gw.cfg.directory
         (directory / "status.json").write_text(json.dumps({

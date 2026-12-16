@@ -347,8 +347,6 @@ class Server(ThreadingHTTPServer):
         return self._screen_inventory(self.shadow_workers.dispatch_inventory(self._configured_workers()))
 
     def server_close(self):
-        if self.portfolio_monitor is not None:
-            self.portfolio_monitor.close()
         batch_scheduler = getattr(self, "batch_scheduler", None)
         if batch_scheduler is not None:
             batch_scheduler.stop()
@@ -457,6 +455,8 @@ class Handler(BaseHTTPRequestHandler):
                 if method != "GET":
                     raise ApiError(405, "不支持的請求")
                 return self._static(path)
+            if path.startswith("/api/diag/") and method != "GET":
+                raise ApiError(405, "診斷頁面只接受讀取請求")
             if (self._is_projection(path) or self._is_risk(path) or
                     path in INDEPENDENT_OPERATIONS_POSTS or path == SPREAD_REPORTS_PATH):
                 # Recovery notices and connectivity probes are safe during a drain and do not admit work.
@@ -690,8 +690,11 @@ class Handler(BaseHTTPRequestHandler):
             body = self._read_json(1024)
             if not isinstance(body, dict) or set(body) != {"mode", "revision"}:
                 raise ApiError(400, "請指定影子模擬模式與目前版本")
+            from ..risk.service import PortfolioUnavailable
             try:
                 return 200, monitor.change(body["mode"], body["revision"])
+            except PortfolioUnavailable as exc:
+                raise ApiError(503, str(exc)) from None
             except ValueError as exc:
                 raise ApiError(409, str(exc)) from None
         if path == "/api/operations" and method == "GET":
@@ -1122,6 +1125,14 @@ class Handler(BaseHTTPRequestHandler):
         return 200, detail
 
     def _api(self, method: str, path: str, q: dict):
+        if method == "GET" and path == "/api/diag/state":
+            self._check_token()
+            from .state_overview import overview
+            return 200, overview(self.server)
+        if method == "GET" and path == "/api/diag/shadow-overlap":
+            self._check_token()
+            from .shadow_overlap import overview
+            return 200, overview(self.server, q)
         if method == "GET" and path == "/api/diag/threads":
             # 進程內診斷：逐執行緒 CPU 與堆疊取樣（只讀，需頁面令牌）
             self._check_token()
@@ -1944,9 +1955,8 @@ def serve(port: int = DEFAULT_PORT) -> None:
     srv.operations_quiesce = srv.batch_scheduler.quiesce
     srv.operations_release = srv.batch_scheduler.release_quiesce
     srv.batch_scheduler.start()
-    from ..risk.monitor import PortfolioMonitor
-    srv.portfolio_monitor = PortfolioMonitor(config.settings(), ROOT)
-    srv.portfolio_monitor.start()
+    from ..risk.service import PortfolioClient
+    srv.portfolio_monitor = PortfolioClient(config.settings(), ROOT)
 
     def _term(*_):                                 # kill / 關終端：與 Ctrl+C 一樣收尾
         raise KeyboardInterrupt

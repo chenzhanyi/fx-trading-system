@@ -344,7 +344,10 @@
     const back = name ? h("a.btn", { href: "#/shadow" }, "返回管道列表") : null;
     main.append(h("div.page-head.shadow-page-head", null, h("div", null, h("h2", null, name || (FX.pageLabel ? FX.pageLabel("shadow") : "影子運行")),
       name ? null : h("div.sub", null, "只處理已啟用的影子管道；每條管道維護獨立模擬賬本，不會向券商下單。只有通過篩選的策略會自動加入，其餘策略不會因此執行。可在此改派工作站、部署或重平衡管道。")), back));
-    if (!name) main.append(projectionHost);
+    if (!name) {
+      main.append(projectionHost, h("section#shadow-overlap", { "aria-label": "影子共同時段比較" }));
+      window.loadShadowOverlap?.();
+    }
     main.append(box);
     let timer, active = true, busy = false, again = false;
     let lastAuto = null;

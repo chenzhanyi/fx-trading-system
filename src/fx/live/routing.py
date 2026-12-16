@@ -32,6 +32,19 @@ class RoutingError(ValueError):
     pass
 
 
+def require_mac_owner(settings: dict, server: str) -> None:
+    """只有明確交還 Mac 才可啟動舊網關。工作站與歷史查詢共用 load，不能在 load 裡攔。"""
+    owners = settings.get("execution_owner")
+    if isinstance(owners, dict):
+        matches = [v for k, v in owners.items() if isinstance(k, str) and k.casefold() == server.casefold()]
+        if matches == ["mac"]:
+            return
+        if (len(matches) == 1 and isinstance(matches[0], str)
+                and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", matches[0])):
+            raise RoutingError(f"{server} 的執行權屬於工作站 {matches[0]}，Mac 不可啟動下單服務或寫入控制指令")
+    raise RoutingError(f"{server} 未明確指定唯一執行者，請檢查 execution_owner，Mac 拒絕接手")
+
+
 @dataclass(frozen=True)
 class Strategy:
     strategy_id: str

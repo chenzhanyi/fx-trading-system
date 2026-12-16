@@ -345,7 +345,13 @@ fx_next_live:
   poll_seconds: 10
   request_timeout_s: 600        # 工作端單次請求上限（秒）；逾時即殺掉重啟
 
-# 實盤並軌 P3：下單網關（全帳戶唯一寫者）。常駐服務 id order-gateway，由選單列 App 統一管理。
+# 以券商伺服器為單位，涵蓋該伺服器下全部帳號。未登記或格式錯誤時 Mac 不接手。
+# 只有先在工作站撤銷執行權、停妥並核對持倉，才可將 Demo 改為 mac，手動啟用舊網關。
+execution_owner:
+  FXCM-USDDemo02: windows-office
+  FXCM-USDReal03: windows-office
+
+# 舊 Mac 下單網關，僅供手動回退。批量啟動不帶下單網關或無介面下單 MT4。
 # 登記表 config/live_routing.yaml；帳本 <directory>/journal.sqlite（只追加）；狀態 <directory>/status.json。
 # 下單 EA 經 relay-demo 的 Windows 本機 127.0.0.1:80 轉接到這裡（/bridge/v2/*）；令牌與行情接收端共用 FX_BRIDGE_TOKEN。
 live_gateway:

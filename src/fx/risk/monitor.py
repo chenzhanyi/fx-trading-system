@@ -25,20 +25,24 @@ def validate_guard_change(snapshot, mode, revision):
         raise ValueError("巡檢異常期間只可收緊人工護欄，放寬須等候巡檢恢復")
 
 
+def monitor_config(settings):
+    try:
+        return Config.from_settings(settings), None
+    except ValueError as exc:
+        return None, f"組合模擬設定無法使用。{exc}。請修正設定並重新啟動組合模擬監測。"
+
+
+def empty_snapshot(enabled, error=None):
+    return {"enabled": enabled, "mode": None, "revision": None, "included": {},
+            "observed_at": None, "error": error}
+
+
 class PortfolioMonitor:
     def __init__(self, settings, root):
         self.settings, self.root = settings, root
-        self.config_error = None
-        try:
-            self.cfg = Config.from_settings(settings)
-        except ValueError as exc:
-            self.cfg = None
-            self.config_error = f"組合模擬設定無法使用。{exc}。請修正設定並重新啟動控制台。"
-        self.snapshot = {"enabled": self.cfg is not None and self.cfg.enabled, "mode": None, "revision": None,
-                         "included": {}, "observed_at": None, "error": self.config_error}
+        self.cfg, self.config_error = monitor_config(settings)
+        self.snapshot = empty_snapshot(self.cfg is not None and self.cfg.enabled, self.config_error)
         self.lock = threading.Lock()
-        self.stop_event = threading.Event()
-        self.thread = None
         self.account = None
 
     def _account(self):
@@ -76,18 +80,3 @@ class PortfolioMonitor:
             validate_guard_change(self.snapshot, mode, revision)
             result = self._account().manual_mode(mode, revision)
             return self._publish(result, error=self.snapshot.get("error"))
-
-    def start(self):
-        if self.snapshot["enabled"] and self.thread is None:
-            self.thread = threading.Thread(target=self._run, daemon=True, name="shadow-portfolio")
-            self.thread.start()
-
-    def _run(self):
-        while not self.stop_event.is_set():
-            self.observe()
-            self.stop_event.wait(60)
-
-    def close(self):
-        self.stop_event.set()
-        if self.thread is not None:
-            self.thread.join(timeout=5)

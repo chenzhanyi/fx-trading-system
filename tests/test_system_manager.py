@@ -50,11 +50,11 @@ def test_label_is_unique_to_checkout(tmp_path):
     assert sm.label_for("relay-office", tmp_path).endswith("relay_office")
 
 
-def test_service_spec_has_seven_managed_services():
+def test_default_services_exclude_mac_order_services():
     specs = sm.service_specs()
     assert set(specs) == set(sm.IDS)
     assert specs["fxnext-live"][1][-4:] == ["fx", "live", "fxnext", "run"]
-    assert specs["order-gateway"][1][-4:] == ["fx", "live", "gateway", "run"] and specs["order-gateway"][2] == 8791
+    assert "order-gateway" not in specs
     assert "mt4-order-demo" not in specs                       # 倉庫預設 attached：不納管
     assert specs["console"][1][-2:] == ["fx", "serve"]
     assert specs["bridge"][1][-2:] == ["fx", "bridge"]
@@ -150,10 +150,10 @@ def test_dependency_probe_retries_once_before_reporting_office_down(monkeypatch)
 
 def test_start_order_and_stop_order_contract():
     assert sm.START_ORDER == ("bridge", "relay-demo", "relay-office", "edge-pull-office", "cot-poll", "cot-sync",
-                              "shadow", "fxnext-live", "order-gateway", "console")
+                              "shadow", "portfolio-risk", "fxnext-live", "console")
     assert sm.START_ORDER.index("edge-pull-office") > sm.START_ORDER.index("bridge")      # 轉送本機接收端 ⟹ 排在 bridge 之後
     assert sm.STOP_ORDER.index("edge-pull-office") < sm.STOP_ORDER.index("bridge")        # 先停回傳再停接收端
-    assert sm.STOP_ORDER[1] == "order-gateway" and "mt4-order-demo" not in sm.STOP_ORDER + sm.IDS
+    assert not set(sm.MAC_ORDER_SERVICES).intersection(sm.STOP_ORDER + sm.IDS)
     assert sm.STOP_ORDER[0] == "shadow" and sm.STOP_ORDER[-1] == "console"
 
 
@@ -1435,11 +1435,12 @@ def test_health_timeout_tolerates_busy_console():
 
 
 
-def _with_order_mt4_mode(monkeypatch, mode):
+def _with_order_mt4_mode(monkeypatch, mode, owner="mac"):
     real = sm.config.settings
 
     def settings():
         st = real()
+        st["execution_owner"]["FXCM-USDDemo02"] = owner
         st.setdefault("live_gateway", {}).setdefault("order_mt4", {})["mode"] = mode
         return st
     monkeypatch.setattr(sm.config, "settings", settings)
@@ -1451,14 +1452,13 @@ def test_order_mt4_mode_controls_service_list_and_orders(monkeypatch, mode):
     headless = mode == "headless"
     assert sm.order_mt4_mode() == mode
     assert ("mt4-order-demo" in sm.service_ids()) is headless
-    assert ("mt4-order-demo" in sm.start_order()) is headless
+    assert not set(sm.MAC_ORDER_SERVICES).intersection(sm.start_order())
     assert ("mt4-order-demo" in sm.stop_order()) is headless
     specs = sm.service_specs()
     assert ("mt4-order-demo" in specs) is headless
     if headless:
         assert specs["mt4-order-demo"][1][-4:] == ["fx", "live", "mt4order", "session"]
-        order = sm.start_order()
-        assert order.index("order-gateway") < order.index("mt4-order-demo")
+        assert specs["order-gateway"][1][-4:] == ["fx", "live", "gateway", "run"]
         assert sm.stop_order()[1:3] == ("mt4-order-demo", "order-gateway")
 
 
@@ -1468,10 +1468,11 @@ def test_order_mt4_mode_unknown_value_is_attached(monkeypatch):
 
 
 @pytest.mark.parametrize("mode", ["attached", "headless"])
-def test_start_all_pulls_mt4_order_only_in_headless(monkeypatch, tmp_path, mode):
+@pytest.mark.parametrize("owner", ["mac", "windows-office"])
+def test_batch_never_starts_mac_order_services(monkeypatch, tmp_path, mode, owner):
     from fx.operations import lifecycle, manager_snapshot
 
-    _with_order_mt4_mode(monkeypatch, mode)
+    _with_order_mt4_mode(monkeypatch, mode, owner)
     specs = sm.service_specs()
     monkeypatch.setattr(sm, "service_specs", lambda root: dict(specs))
     monkeypatch.setattr(sm, "_describe", lambda service, *_: {"id": service, "name": service,
@@ -1486,8 +1487,16 @@ def test_start_all_pulls_mt4_order_only_in_headless(monkeypatch, tmp_path, mode)
     monkeypatch.setattr(manager_snapshot, "operations_snapshot", lambda root: {"services": []})
     monkeypatch.setattr(lifecycle, "set_armed", lambda *args: None)
     sm.manage("start", "all", tmp_path)
-    assert "order-gateway" in started
-    assert ("mt4-order-demo" in started) is (mode == "headless")
+    assert "bridge" in started and "relay-demo" in started
+    assert not set(sm.MAC_ORDER_SERVICES).intersection(started)
+    if owner == "mac":
+        assert sm.manage("start", "order-gateway", tmp_path)["ok"]
+        assert started[-1] == "order-gateway"
+    else:
+        for name in sm.MAC_ORDER_SERVICES:
+            assert name not in specs
+            with pytest.raises(ValueError, match="windows-office"):
+                sm.manage("start", name, tmp_path)
 
 
 def test_quiesce_drain_seconds_env(monkeypatch):
@@ -1563,6 +1572,7 @@ def test_swift_whitelist_and_ids_cover_edge_pull_office():
 @pytest.mark.parametrize("autostart,skipped", [(False, ("edge-pull-office",)), (True, ("relay-office",))])
 def test_batch_start_skips_one_side_by_autostart(monkeypatch, tmp_path, autostart, skipped):
     st = {"edge": {"pull": {"autostart": autostart}}, "bridge": {"port": 8790}}
+    skipped = (*skipped, *sm.MAC_ORDER_SERVICES)
     assert sm.batch_skipped(st) == skipped
     monkeypatch.setattr(sm.config, "settings", lambda: st)
     assert sm.batch_skipped() == skipped
@@ -1633,3 +1643,80 @@ def test_describe_edge_pull_uses_health_when_process_alive(monkeypatch, tmp_path
     monkeypatch.setattr(sm, "_edge_pull_health", lambda root=None, now=None: ("waiting", "工作站暫時連不上，交易不受影響"))
     row = sm._describe("edge-pull-office", {"edge-pull-office": ("Real03 工作站回傳", [], None)}, tmp_path)
     assert row["state"] == "waiting" and row["pid"] == 77 and "交易不受影響" in row["detail"]
+
+
+@pytest.mark.parametrize("action", ["run", "probe", "halt"])
+def test_gateway_rejects_workstation_owner_before_any_io(tmp_path, monkeypatch, action):
+    from fx.cli import main
+    from fx.live import gateway_http, order_mt4, routing
+    def unexpected(*args, **kwargs):
+        pytest.fail("尚未核實執行權就嘗試啟動服務")
+    monkeypatch.setattr(gateway_http, "load_token", unexpected)
+    monkeypatch.setattr(gateway_http, "acquire_lock", unexpected)
+    monkeypatch.setattr(gateway_http, "make", unexpected)
+    monkeypatch.setattr(order_mt4, "Remote", unexpected)
+    with pytest.raises(SystemExit, match="windows-office"):
+        main(["live", "gateway", action] + (["--reason", "test"] if action == "halt" else []))
+    with pytest.raises(routing.RoutingError, match="windows-office"):
+        order_mt4.run_session()
+    assert not any(routing.gateway_dir().iterdir())
+
+
+@pytest.mark.parametrize("owners", [None, {}, {"demo": "maC"}, {"demo": "mac", "DEMO": "windows-office"}])
+def test_invalid_ownership_is_closed(owners):
+    from fx.live.routing import RoutingError, require_mac_owner
+    with pytest.raises(RoutingError):
+        require_mac_owner({"execution_owner": owners}, "Demo")
+    require_mac_owner({"execution_owner": {"Demo": "mac"}}, "DEMO")
+
+
+@pytest.mark.parametrize("retired", ["order-gateway", "mt4-order-demo", "portfolio-risk"])
+def test_restart_all_retires_disabled_service_without_relaunch(monkeypatch, tmp_path, retired):
+    stopped, started = [], []
+    monkeypatch.setattr(sm, "service_specs", lambda root: {"bridge": ("bridge", [], None)})
+    monkeypatch.setattr(sm, "_loaded", lambda service, root: service == retired)
+    monkeypatch.setattr(sm, "_pid", lambda *a: None)
+    monkeypatch.setattr(sm, "_stop_one", lambda s, *a: (stopped.append(s) or True, "ok"))
+    monkeypatch.setattr(sm, "_start_one", lambda s, *a: (started.append(s) or True, "ok"))
+    monkeypatch.setattr(sm, "_close_local_quiescence", lambda root: None)
+    monkeypatch.setattr(sm, "_enable_manager_ui", lambda root: True)
+    monkeypatch.setattr(sm, "_action_services", lambda *a: [])
+    monkeypatch.setattr(sm, "_deps", lambda: [])
+    assert sm.manage("restart", "all", tmp_path)["ok"]
+    assert retired in stopped and started == ["bridge"]
+
+
+def test_portfolio_service_is_opt_in_and_scoped_to_checkout(monkeypatch, tmp_path):
+    settings = sm.config.settings()
+    monkeypatch.setattr(sm.config, "settings", lambda: settings)
+    key = "portfolio-risk"
+    assert key in sm.start_order() and key in sm.stop_order()
+    _, command, port = sm.service_specs(tmp_path)[key]
+    assert command[1:] == ["-u", "-m", "fx", "risk", "monitor"] and port is None
+    monkeypatch.setattr(sm, "_process_cwd", lambda pid: tmp_path)
+    for cmd, root, wanted in [
+        ("python -u -m fx risk monitor", tmp_path, True),
+        ("python -u -m fx risk monitor", tmp_path / "elsewhere", False),
+        ("python -m fx risk status --advance", tmp_path, False),
+    ]:
+        assert sm._is_unmanaged_service_entry(key, "python", cmd, str(root), 101) == wanted
+    settings["risk_account"]["enabled"] = False
+    assert key not in sm.start_order() and key not in sm.service_specs(tmp_path)
+    with pytest.raises(ValueError, match="未知服務"):
+        sm.manage("start", key, tmp_path)
+
+
+def test_portfolio_receipt_does_not_report_live_pid_as_success(tmp_path, monkeypatch):
+    from fx.operations import manager_snapshot
+    from fx.risk import service
+    settings = {"risk_account": {"enabled": True, "database": str(tmp_path / "sample.sqlite3")}}
+    monkeypatch.setattr(manager_snapshot, "system_settings", lambda: settings)
+    row = {"id": "portfolio-risk", "state": "ready", "pid": 15}
+    manager_snapshot._attach_success_receipts(tmp_path, [row], {})
+    assert row["state"] == "degraded" and row["error_summary"] == service.OFFLINE
+    assert row["last_success_utc"] is None
+    observed = "2026-12-15T05:01:00+00:00"
+    monkeypatch.setattr(service.PortfolioClient, "snapshot", {"observed_at": observed, "error": None})
+    row = {"id": "portfolio-risk", "state": "ready", "pid": 15}
+    manager_snapshot._attach_success_receipts(tmp_path, [row], {})
+    assert row["state"] == "ready" and row["last_success_utc"] == observed

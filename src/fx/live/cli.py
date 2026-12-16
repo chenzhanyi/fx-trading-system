@@ -133,7 +133,10 @@ def _gateway(args):
             sys.exit(serve())
         if args.gateway_action == "probe":
             sys.exit(serve(probe=True, out=args.out))
-        cfg = routing.load(config.settings())
+        st = config.settings()
+        cfg = routing.load(st)
+        if args.gateway_action not in ("status", "replay-decisions"):
+            routing.require_mac_owner(st, cfg.account.server)
         if args.gateway_action == "unfreeze":
             if args.strategy not in cfg.by_strategy():
                 sys.exit(f"登記表裡沒有策略 {args.strategy}")
