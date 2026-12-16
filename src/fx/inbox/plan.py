@@ -1,7 +1,7 @@
 """轉換計劃：把用戶在收件庫選的一批想法，按設置分批送進策略生成隊列。
 
-- 同一時間只有一個進行中的計劃；狀態寫在文件裡（默認 `.cache/inbox/轉換計劃.json`，不入庫），平台重啟後接著跑：
-  重啟時流程把運行中的任務標成「中斷」，計劃再把它們從那一步重新排上。
+- 同一時間只有一個進行中的計劃；狀態寫在文件裡（默認 `.cache/inbox/轉換計劃.json`，不入庫）。
+  服務重啟後依原啟動記錄續跑；上一步的執行結果不明時，留下原因等人工核實。
 - 計劃自己控制送進隊列的節奏：同時在跑的不超過「並發」（且不超過流程的 max_parallel）；設了「只在這些鐘點之間跑」
   就只在那段時間裡啟動新任務；設了「每個額度窗口最多啟動 N 個」就數窗口內已啟動的個數（窗口 = 最近 window_hours 小時，
   且從最近一次額度恢復算起）。已經在跑的任務不受這兩條限制，跑完當前這條鏈。
@@ -10,7 +10,7 @@
   （例如「resets 4pm (America/Los_Angeles)」「|1762900000」「try again in 2 hours」），到點加兩分鐘自動恢復；
   解析不了就按間隔（默認 30 分鐘）重試。恢復後還沒有任何一步成功就又額度用盡，算一次「恢復即失敗」，
   下一次等待時間按 2 的次方加倍（最長 12 小時）；連續 max_failures 次就停止自動恢復，頁面提示用戶手動處理。
-- 被額度打斷、被重啟打斷的任務，恢復後由計劃重新排上（不算重試，也不算新任務）。
+- 額度恢復或尚未開始的步驟重新排上時，沿用原啟動記錄與重試次數。
 - 單筆生成失敗會留下原因並讓出名額。開啟自動重試時，先啟動其他可排入的新策略，再從失敗步驟重試一次。
 """
 from __future__ import annotations
@@ -20,6 +20,7 @@ import os
 import re
 import sys
 import threading
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -63,7 +64,8 @@ _RESET_RE = re.compile(
     r"(?P<h>\d{1,2})(?::(?P<m>\d{2}))?\s*(?P<ap>am|pm)?"
     r"(?:\s*\(?\s*(?P<tz>UTC|GMT|[A-Za-z]+/[A-Za-z_]+(?:/[A-Za-z_]+)?)\s*\)?)?", re.I)
 _EPOCH_RE = re.compile(r"\|\s*(\d{10})(?!\d)")
-_IN_RE = re.compile(r"(?:in|after)\s+(?:(?P<h>\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hours?)\b)?\s*(?:(?P<m>\d+)\s*(?:m|min|mins|minutes?)\b)?", re.I)
+_IN_RE = re.compile(r"\b(?:in|after)\s+(?=\d)(?:(?P<h>\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hours?)\b)?"
+                    r"\s*(?:(?P<m>\d+)\s*(?:m|min|mins|minutes?)\b)?", re.I)
 _ISO_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})")
 
 
@@ -116,9 +118,9 @@ def parse_reset(text: str, now: datetime | None = None) -> datetime | None:
             if t <= local_now:
                 t += timedelta(days=1)
         return t.astimezone(timezone.utc)
-    m = _IN_RE.search(text)
-    if m and (m.group("h") or m.group("m")):
-        return now + timedelta(hours=float(m.group("h") or 0), minutes=int(m.group("m") or 0))
+    for m in _IN_RE.finditer(text):
+        if m.group("h") or m.group("m"):
+            return now + timedelta(hours=float(m.group("h") or 0), minutes=int(m.group("m") or 0))
     return None
 
 
@@ -174,6 +176,7 @@ class PlanManager:
         self._lock = threading.RLock()
         self._stop = threading.Event()
         self.data = self._load()
+        self._set_quota_control(bool(self.data.get("active")))
         self._restore_pause()
         self._thread = None
         if start_thread:
@@ -184,10 +187,13 @@ class PlanManager:
     def _load(self) -> dict:
         try:
             d = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except FileNotFoundError:
             d = {}
-        if not isinstance(d, dict):
-            d = {}
+        except (OSError, ValueError) as exc:
+            raise PlanError(503, "無法讀取收件計畫記錄，請核對檔案後再啟動") from exc
+        if (not isinstance(d, dict) or not isinstance(d.get("history", []), list)
+                or d.get("active") is not None and not isinstance(d["active"], dict)):
+            raise PlanError(503, "收件計畫記錄格式無效，請核對檔案後再啟動")
         d.setdefault("active", None)
         d.setdefault("history", [])
         return d
@@ -198,13 +204,18 @@ class PlanManager:
         tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         os.replace(tmp, self.path)
 
+    def _set_quota_control(self, active):
+        if control := getattr(self.flow, "set_plan_quota_control", None):
+            control(active)
+
     def _restore_pause(self):
-        """平台重啟：計劃記著「額度用盡、等重置」而流程已經忘了 ⟹ 讓流程重新暫停，免得一啟動就撞額度。"""
+        """接手舊版只寫在計畫裡的額度暫停；新版的隊列有獨立持久紀錄。"""
         p = self.data.get("active")
         q = (p or {}).get("quota") or {}
-        if p and q.get("active") and not self.flow.paused:
+        if p and q.get("active") and not self.flow.paused and not getattr(self.flow, "_has_pause_record", False):
             ra = _parse_iso(q.get("resume_at"))
-            if ra is None or ra > self.clock() or q.get("suspended") or not p["settings"]["auto_resume"]:
+            if (ra is None or ra > self.clock() or q.get("suspended")
+                    or p["state"] == "paused" or not p["settings"]["auto_resume"]):
                 self.flow.pause(q.get("reason") or "額度用盡（平台重啟前記錄的）", q.get("since"),
                                 provider=q.get("provider", self.flow.provider), agent=q.get("agent"))
                 if self.flow.paused:
@@ -291,7 +302,7 @@ class PlanManager:
         return out
 
     # ── 操作 ────────────────────────────────────────────
-    def create(self, keys, settings: dict | None) -> dict:
+    def create(self, keys, settings: dict | None, *, delivery_id: str | None = None) -> dict:
         if not isinstance(keys, list) or not keys or not all(isinstance(k, str) for k in keys):
             raise PlanError(400, "沒有選擇想法")
         keys = list(dict.fromkeys(keys))
@@ -331,11 +342,14 @@ class PlanManager:
             if dropped:
                 plan["note"] = f"選了 {len(keys)} 個，按「這一批最多轉幾個」只取前 {s['max_items']} 個"
             self.data["active"] = plan
+            self._set_quota_control(True)
+            if delivery_id:
+                self.data["last_drop_delivery"] = {"id": delivery_id, "plan": plan["id"]}
             self._save()
             self.tick()
             return {"ok": True, "plan": self._view(plan), "dropped": dropped}
 
-    def enqueue(self, keys) -> dict:
+    def enqueue(self, keys, *, delivery_id: str | None = None) -> dict:
         """投遞自動導入用：新想法追加進進行中（運行或暫停）的計劃；沒有就按預設設定建一個。
 
         依賴未接入數據（COT 等）的想法不追加、只回報；不因單個想法擋下整批。
@@ -344,6 +358,11 @@ class PlanManager:
         if not keys:
             return {"added": [], "blocked": [], "plan": None, "created": False}
         with self._lock:
+            last = self.data.get("last_drop_delivery") or {}
+            if delivery_id and last.get("id") == delivery_id:
+                # 回執與新增項目同檔保存。投遞程序退出前未取走回執，也不另建或重開已取消的計畫。
+                self._save()
+                return {"added": [], "blocked": [], "plan": last["plan"], "created": False}
             ok, blocked, errors = [], [], {}
             for key in keys:
                 try:
@@ -364,10 +383,12 @@ class PlanManager:
                 for it in cur["items"][n:]:
                     if it["status"] == "pending" and it["key"] in errors:
                         self._dispatch_failed(it, errors[it["key"]])
+                if delivery_id:
+                    self.data["last_drop_delivery"] = {"id": delivery_id, "plan": cur["id"]}
                 self._save()
                 plan_id, created = cur["id"], False
             else:
-                res = self.create(ok, {})
+                res = self.create(ok, {}, delivery_id=delivery_id)
                 plan_id, created = res["plan"]["id"], True
                 added = ok
         self.tick()
@@ -486,6 +507,7 @@ class PlanManager:
     def _archive(self, p):
         self.data["history"] = ([p] + [x for x in self.data["history"] if x.get("id") != p["id"]])[:20]
         self.data["active"] = None
+        self._set_quota_control(False)
 
     # ── 推進 ────────────────────────────────────────────
     def _loop(self, tick_s):
@@ -498,10 +520,11 @@ class PlanManager:
                     if self.data.get("active"):
                         self.data["active"]["last_error"] = f"{type(e).__name__}: {e}"
 
-    def shutdown(self):
+    def shutdown(self, *, timeout: float | None = None) -> bool:
         self._stop.set()
         if self._thread is not None:
-            self._thread.join()
+            self._thread.join(timeout=timeout)
+        return self._thread is None or not self._thread.is_alive()
 
     def _flow_state(self, code) -> dict:
         st = gst.read(self.flow.root / code) if code else None
@@ -533,6 +556,8 @@ class PlanManager:
             review_issue = gst.review_freeze_issue(st) if s == "freezable" else None
             if active:
                 new, note = "running", lab
+            elif s == "interrupted" and st.get("recovery_hold"):
+                new, note = "waiting", state_note
             elif s == "cancelled" or state_note.endswith("已取消排隊"):
                 new, note = "cancelled", "在策略生成頁被取消"
             elif review_issue:
@@ -588,11 +613,12 @@ class PlanManager:
                         and prev.get("ok_steps_at_resume") == ok):
                     failures = int(prev.get("failures") or 0) + 1
                 reason = self.flow.pause_reason or "額度用盡"
-                reset = parse_reset(reason, now)
+                since = _parse_iso(self.flow.pause_since) or now
+                reset = parse_reset(reason, since)
                 wait = timedelta(minutes=s["resume_interval_min"])
-                resume_at = (reset + MARGIN) if reset else now + wait
+                resume_at = (reset + MARGIN) if reset else since + wait
                 if failures:
-                    resume_at = max(resume_at, now + min(wait * (2 ** failures), timedelta(hours=MAX_BACKOFF_H)))
+                    resume_at = max(resume_at, since + min(wait * (2 ** failures), timedelta(hours=MAX_BACKOFF_H)))
                 q = {"active": True, "provider": provider, "agent": agent,
                      "pause_count": self.flow.pause_count, "since": self.flow.pause_since or _iso(now),
                      "reason": reason[:500], "reset_parsed": reset is not None, "resume_at": _iso(resume_at),
@@ -633,9 +659,11 @@ class PlanManager:
             now = self.clock()
             before = json.dumps(p, sort_keys=True, ensure_ascii=False)
             self._sync(p)
-            self._quota(p, now)
-            p["gate"] = None
-            if p["state"] == "running" and not self.flow.paused:
+            with getattr(self.flow, "_cv", nullcontext()):
+                self._quota(p, now)
+            admitted = getattr(self.flow, "_admission_allows", lambda: True)
+            p["gate"] = None if admitted() else "正在準備維護，暫停排入生成任務"
+            if p["state"] == "running" and not self.flow.paused and not p["gate"]:
                 active = sum(1 for it in p["items"] if it.get("code") and self.flow.is_active(it["code"]))
                 cap = p["settings"]["parallel"] - active
                 for it in p["items"]:
@@ -645,6 +673,8 @@ class PlanManager:
                         state = self._flow_state(it["code"]).get("state")
                         if state not in RESTART_STATES:
                             continue
+                        if not admitted():
+                            break
                         if self._start(it):
                             cap -= 1
                         elif state == "imported" and it.get("started") in p["starts"]:
@@ -655,16 +685,21 @@ class PlanManager:
                 p["gate"] = g
                 if not g:
                     for it in p["items"]:
-                        if cap <= 0 or self.flow.paused or self.gate(p, now):
+                        if cap <= 0 or self.flow.paused:
                             break
                         if it["status"] == "pending" and not it.get("started"):
+                            if not admitted() or self.gate(p, now):
+                                break
                             if self._import_and_start(p, it, now):
                                 cap -= 1
                 for it in p["items"]:
                     if cap <= 0 or self.flow.paused:
                         break
-                    if it["status"] == "pending" and it.get("started") and self._start(it, retry=True):
-                        cap -= 1
+                    if it["status"] == "pending" and it.get("started"):
+                        if not admitted():
+                            break
+                        if self._start(it, retry=True):
+                            cap -= 1
             if all(it["status"] in TERMINAL for it in p["items"]) and p["state"] in ("running", "paused"):
                 p["state"] = "done"
                 p["finished"] = _iso(now)

@@ -935,11 +935,14 @@ class Console:
             "enabled": True, "total": len(tasks), "running": by.get("running", 0), "queued": by.get("queued", 0),
             "awaiting": len(awaiting), "awaiting_questions": sum(t.get("questions") or 0 for t in awaiting),
             "awaiting_required": sum(t.get("required") or 0 for t in awaiting),
-            "needs_you": sum(by.get(s, 0) for s in GEN_NEEDS_YOU), "freezable": by.get("freezable", 0),
+            "needs_you": sum(t["state"] in GEN_NEEDS_YOU or bool(t.get("recovery_hold")) for t in tasks),
+            "freezable": by.get("freezable", 0),
             "failed": sum(by.get(s, 0) for s in GEN_FAILED), "frozen": by.get("frozen", 0),
-            "paused": bool(d["queue"]["paused"]), "pause_reason": d["queue"].get("reason") or "",
+            "paused": bool(d["queue"].get("paused")), "pause_reason": d["queue"].get("reason") or "",
             "max_parallel": d["queue"].get("max_parallel"), "by_state": by,
         }
+        if "generation_service" in d:
+            summary["generation_service"] = d["generation_service"]
         if with_tasks:
             summary["tasks"] = tasks
         return summary

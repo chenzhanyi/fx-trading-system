@@ -1,6 +1,6 @@
 """投遞資料夾自動導入：把放進投遞處的交接包搬進 `收件/`，再自動掃描並把新想法排進生成計劃。
 
-每一輪（控制台背景執行緒定時呼叫 `process_once`）：
+每一輪（生成服務定時呼叫 `process_once`）：
 1. 列出投遞處第一層的普通檔（跳過隱藏檔、Word 的 ~$ 鎖檔、子目錄、符號連結）。不認識的副檔名不動，只記一次。
 2. 檔案要「寫完」才處理：大小和修改時間連續兩輪一樣，且修改時間離現在至少 settle_s 秒。
 3. 取文字算內容指紋；與收件索引裡已有的檔相同 ⟹ 是重複，直接刪投遞處原檔並記錄。
@@ -19,6 +19,7 @@ import shutil
 import sys
 import threading
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -61,8 +62,17 @@ class DropIntake:
         self._seen: dict[str, tuple] = {}            # 名稱 → 上一輪看到的 (size, mtime_ns)
         self._attempts: dict[tuple, int] = {}         # (名稱, size, mtime_ns) → 失敗次數
         self._ignored: set[str] = set()               # 已記過「不認識」的檔名
-        self._pending_scan = False
-        self._pending_rels: set[str] = set()          # 搬進來但還沒排進計劃的檔（相對收件）
+        self._pending_path = self.log_path.with_suffix(".pending.json")
+        try:
+            pending = json.loads(self._pending_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            pending = {"id": None, "files": []}
+        if (not isinstance(pending, dict) or not isinstance(pending.get("files"), list)
+                or not all(isinstance(rel, str) for rel in pending["files"])
+                or pending["files"] and not isinstance(pending.get("id"), str)):
+            raise ValueError("投遞待處理清單格式無效")
+        self._delivery_id = pending["id"]
+        self._pending_rels = set(pending["files"])
         self.last_run: str | None = None
         self.last_error: str | None = None
         self._stop = threading.Event()
@@ -84,10 +94,11 @@ class DropIntake:
                 self.last_error = f"{type(exc).__name__}: {exc}"
                 sys.stderr.write(f"投遞資料夾處理出錯：{self.last_error}\n")
 
-    def shutdown(self):
+    def shutdown(self, *, timeout: float | None = None) -> bool:
         self._stop.set()
         if self._thread is not None:
-            self._thread.join(timeout=30)
+            self._thread.join(timeout=timeout)
+        return self._thread is None or not self._thread.is_alive()
 
     # ── 日誌 ────────────────────────────────────────────
     def _log(self, action: str, **fields):
@@ -137,8 +148,29 @@ class DropIntake:
         index = getattr(self.inbox, "_index", None) or {}
         return {f.get("sha") for f in index.get("files", []) if f.get("sha")}
 
+    def _remember_copy(self, rel):
+        files = self._pending_rels | {rel}
+        delivery_id = self._delivery_id or uuid.uuid4().hex
+        self._pending_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self._pending_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"id": delivery_id, "files": sorted(files)}, ensure_ascii=False),
+                       encoding="utf-8")
+        os.replace(tmp, self._pending_path)
+        self._pending_rels, self._delivery_id = files, delivery_id
+
+    def _finish_delivery(self):
+        self._pending_path.unlink(missing_ok=True)
+        self._pending_rels.clear()
+        self._delivery_id = None
+
     def _process(self) -> dict:
         moved, dups = [], []
+        out = {"moved": moved, "duplicates": dups}
+        if self._pending_rels:
+            # 保持上次投遞的識別與檔案集合，先拿到計畫回執再接下一批。
+            out.update(self._scan_and_plan())
+            if self._pending_rels:
+                return out
         try:
             self.drop_dir.mkdir(parents=True, exist_ok=True)
             entries = sorted(os.scandir(self.drop_dir), key=lambda e: e.name)
@@ -184,11 +216,7 @@ class DropIntake:
         for name in set(self._seen) - present:
             self._seen.pop(name, None)
         self._ignored &= present
-        if moved:
-            self._pending_scan = True
-            self._pending_rels.update(m["rel"] for m in moved)
-        out = {"moved": moved, "duplicates": dups}
-        if self._pending_scan:
+        if self._pending_rels:
             out.update(self._scan_and_plan())
         self.last_run = _now_iso()
         return out
@@ -234,6 +262,8 @@ class DropIntake:
             if _stamp(src.stat()) != _stamp(st) or sha256_file(src) != raw_sha:
                 self._log("changed", file=name, reason="複製期間原檔被改動，保留原檔下輪再搬")
                 return None
+            rel = str(target.relative_to(Path(self.inbox.directory).parent))
+            self._remember_copy(rel)                    # 記下待掃描的目的檔後才可移除原檔
             src.unlink()
         except OSError as exc:
             self._log("error", file=name, reason=f"搬移失敗，保留投遞處原檔：{exc}")
@@ -244,7 +274,6 @@ class DropIntake:
                     part.unlink()
                 except OSError:
                     pass
-        rel = str(target.relative_to(Path(self.inbox.directory).parent))   # 與掃描索引的 path 同一口徑
         return self._log("moved", file=name, to=str(target), rel=rel, raw_sha256=raw_sha, sha=text_sha,
                          deleted=str(src), reason="已複製並校驗一致，刪除投遞處原檔")
 
@@ -255,8 +284,7 @@ class DropIntake:
         except PlanError as exc:
             self._log("scan_deferred", reason=f"掃描暫時不能進行（{exc.message}），下輪再試")
             return {"scanned": False}
-        self._pending_scan = False
-        rels, self._pending_rels = self._pending_rels, set()
+        rels = self._pending_rels
         paths = {i.get("key"): i.get("path") for i in (getattr(self.inbox, "_index", None) or {}).get("ideas", [])}
         rows = [r for r in listing.get("ideas", []) if paths.get(r.get("key")) in rels]
         keys = [r["key"] for r in rows if r.get("generation_eligible") and not r.get("code")
@@ -270,12 +298,14 @@ class DropIntake:
                   not_packets=not_packets,
                   reason="新檔已進收件，重新掃描" + (f"；{len(not_packets)} 份不是交接包格式，沒有產生想法" if not_packets else ""))
         if not keys or not self.auto_plan:
+            self._finish_delivery()
             return {"scanned": True, "planned": None}
         try:
-            res = self.inbox.plan.enqueue(keys)
+            res = self.inbox.plan.enqueue(keys, delivery_id=self._delivery_id)
         except Exception as exc:                              # noqa: BLE001 - 記下來，不讓背景循環停
             self._log("plan_failed", keys=keys, reason=f"排進生成計劃失敗：{exc}")
             return {"scanned": True, "planned": None}
+        self._finish_delivery()
         self._log("planned", keys=res["added"], blocked=res["blocked"], plan=res["plan"], created=res["created"],
                   reason=("新建生成計劃" if res["created"] else "追加進進行中的生成計劃"))
         return {"scanned": True, "planned": res}

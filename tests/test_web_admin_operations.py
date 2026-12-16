@@ -695,6 +695,7 @@ El_.prototype.addEventListener = function (name, fn) { this[name] = fn; };
 FX.setTitle = FX.load = () => {};
 FX.mountProjection = () => () => {};
 FX.get = async () => ({services:[
+  {id:"genflow", name:"策略生成與收件", state:"ready", detail:"執行中 1 項，排隊中 2 項"},
   {id:"stopped-service", name:"已停止服務", state:"stopped"},
   {id:"disabled-service", name:"未啟用服務", state:"disabled"},
   {id:"failed-service", name:"失敗服務", state:"failed"},
@@ -718,6 +719,10 @@ const main=document.createElement("main"), dispose=FX.views.system(main);
    const row=rows.find(n=>text(n).includes(name)); assert.ok(row, `missing ${name}`);
    return walk(row).find(n=>String(n.attrs?.class||"").includes("badge"));
  };
+ assert.ok(walk(main).some(n=>n.attrs?.class==="plate" && text(n)==="受控服務"));
+ const genflow=rows.find(n=>text(n).includes("策略生成與收件"));
+ assert.ok(genflow); assert.match(text(genflow),/執行中 1 項，排隊中 2 項/);
+ assert.match(badgeFor("策略生成與收件").attrs.class,/ok/);
  assert.match(badgeFor("已停止服務").attrs.class,/idle/);
  assert.match(badgeFor("未啟用服務").attrs.class,/idle/);
  assert.match(badgeFor("失敗服務").attrs.class,/fault/);

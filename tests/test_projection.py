@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
-from fx.web.projection_pages import loaders
+from fx.web.projection_pages import generation_task_rows, loaders
 from fx.web.projection_status import status_card
 
 
@@ -38,6 +38,63 @@ def test_generation_task_unknown_state_label_is_not_raw_enum(tmp_path):
     row = _task_rows(app)[0]
     assert row["state"] == "future_state"
     assert row["state_label"] == "未知"
+
+
+def test_generation_projections_show_owner_states_and_running_times(tmp_path, monkeypatch):
+    from fx.data import config
+    from fx.genflow.flow import Flow, GenConfig
+
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    app = _app(tmp_path)
+    root = tmp_path / "owner"
+    flow = Flow(root, cfg=GenConfig(ai_autopilot=True), symbols={}, tools=object(),
+                log_root=tmp_path / "logs", start_workers=False)
+    now = datetime(2026, 12, 16, tzinfo=timezone.utc)
+    started = "2026-12-15T23:59:00+00:00"
+    for code, fields in (
+        ("working", {"state": "running", "running_step": "verify"}),
+        ("waiting", {"state": "awaiting_ruling", "ruling_mode": "ai"}),
+        ("interrupted", {"state": "interrupted", "recovery_hold": True}),
+    ):
+        task = root / code
+        task.mkdir(parents=True)
+        (task / "流程狀態.json").write_text(json.dumps({**fields, "updated": now.isoformat()}), encoding="utf-8")
+    flow._running["working"] = {"step": "verify", "since": started, "phase": "verify_prepare"}
+    assert flow._row(root / "waiting")["state_label"].startswith("AI 自動處理中")
+    health = {"state": "running", "available": True}
+
+    def projection():
+        return {"tasks": generation_task_rows(root, flow), "generation_service": health}
+
+    server = SimpleNamespace(gen=SimpleNamespace(projection=projection))
+    for page in ("gen", "overview"):
+        panel = loaders(app, page, now, server)["gen"]()
+        cards = {card["code"]: card for card in panel["cards"]}
+        assert cards["waiting"]["reason_code"] == "GEN_AI_PENDING"
+        assert "AI 自動處理中" in cards["waiting"]["state_label"]
+        assert cards["interrupted"]["state_label"] == "中斷待核實"
+        assert (panel["summary"]["running"], panel["summary"]["awaiting_human"], panel["summary"]["needs_you"]) == (1, 0, 1)
+    work = loaders(app, "system", now, server)["work"]()
+    running, = work["current"]
+    assert (running["code"], running["started_at"], running["current_phase"]) == ("working", started, "verify_prepare")
+
+
+def test_unavailable_generation_projections_drop_old_running_rows(tmp_path):
+    app = _app(tmp_path)
+    now = datetime(2026, 12, 16, tzinfo=timezone.utc)
+    for state, detail in (("stopped", "策略生成與收件服務已停止"), ("stale", "策略生成與收件服務的狀態已過期")):
+        health = {"state": state, "available": False, "detail": detail}
+        last = {"tasks": [{"code": "old", "state": "running"}], "generation_service": health}
+        server = SimpleNamespace(gen=SimpleNamespace(projection=lambda: last))
+        for page in ("gen", "overview"):
+            panel = loaders(app, page, now, server)["gen"]()
+            assert panel["tasks"] == [] and "summary" not in panel
+            assert panel["generation_service"] == health
+            assert panel["cards"][0]["next_action"] == detail
+        work = loaders(app, "system", now, server)["work"]()
+        assert work["current"] == []
+        assert work["source_errors"]["generation"]["message"] == detail
+        assert work["cards"][0]["reason_code"] != "WORK_IDLE"
 
 
 def test_pregate_missing_or_incomplete_estimate_is_explicitly_unknown(tmp_path):

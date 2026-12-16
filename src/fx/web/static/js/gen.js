@@ -13,7 +13,7 @@
   const NEEDS = new Set(["awaiting_ruling", "impl_blocked", "review_mismatch", "review_unclear", "engine_gap", "freezable"]);
   const FAILED = new Set(["sheet_failed", "impl_failed", "review_failed", "error", "interrupted", "quota"]);
   const TABS = [
-    ["needs", "需要你處理", (r) => NEEDS.has(r.state) || r.sizing_review_candidate],
+    ["needs", "需要你處理", (r) => NEEDS.has(r.state) || r.sizing_review_candidate || r.recovery_hold],
     ["failed", "失敗或中斷", (r) => FAILED.has(r.state)],
     ["regen", "可重新生成", (r) => /可重新生成/.test(r.state_label || "")],
     ["frozen", "已凍結", (r) => r.state === "frozen"],
@@ -27,10 +27,11 @@
 
   function stateCell(r, withReviewLink = false) {
     // 黃色只給「需要你處理」（與側欄徽章同一口徑）；失敗或中斷用紅色，免得看起來比徽章數字多
-    const cls = NEEDS.has(r.state) && r.state !== "freezable" ? "span.badge.warn" : GOOD.has(r.state) ? "span.badge.frozen"
+    const cls = r.recovery_hold || (NEEDS.has(r.state) && r.state !== "freezable") ? "span.badge.warn" : GOOD.has(r.state) ? "span.badge.frozen"
       : FAILED.has(r.state) ? "span.badge.fault" : r.state === "running" ? "span.badge.run" : "span.badge";
     const label = phaseLabel(r.current_phase) || r.state_label;
     const kids = [h(cls, { title: r.state_note || "" }, label)];
+    if (r.recovery_hold) kids.push(h("small", null, "　上次工作中斷，請核對已有產物後再繼續。"));
     if (r.current_phase) kids.push(" ", h("span.small.muted", { title: `開始於 ${FX.fmtTime(r.current_phase_started)}` }, secs(phaseElapsed(r))));
     if (r.zero_trades && label !== "待優化") kids.push(" ", h("span.badge", { title: "校驗通過；此區間成交數為零" }, "待優化"));
     if (withReviewLink && r.sizing_review_candidate) kids.push(" ", h("a.strategy-table-link", {
@@ -141,11 +142,12 @@
       await act("/api/gen/provider", { provider: provider.value }, "已切換策略生成工具");
       switchingProvider = false;
       provider.value = data.settings.provider;
-      provider.disabled = false;
+      provider.disabled = !confirmed;
     });
     const listBox = h("div", null, FX.loading());
     const importBox = h("div");
     const readNotice = h("div");
+    let editor = null;
     const roleToolbar = h("div.gen-role-toolbar", null,
       h("label", { for: "gen-provider" }, "策略生成工具", provider),
       ...roles.map((role) => h("label", null, roleNames[role], roleSelects[role])));
@@ -158,19 +160,35 @@
     function setConfirmed(value) {
       confirmed = value;
       // 草稿、搜尋和勾選可繼續使用；操作等重新讀到當前任務才開放。
-      for (const group of [roleToolbar, banner, bar, importBox.querySelector(".gen-import-submit")]) {
+      for (const group of [bar, importBox.querySelector(".gen-import-submit")]) {
         if (group) group.inert = !value;
       }
+      provider.disabled = !value || switchingProvider;
+      roles.forEach((role) => { roleSelects[role].disabled = !value || savingRoles; });
+      const resume = banner.querySelector("button");
+      if (resume) resume.disabled = !value;
+      editor?.updateControls();
+      syncAll();
     }
     const poll = FX.visiblePoll(async (signal) => {
       try {
         const d = await FX.get("/api/gen", { signal });
         if (signal.aborted) return;
-        data = d;
+        const problem = FX.generationProblem(d);
+        if (!problem || !data) {
+          // 保留勾選只適用於同一個任務步驟。同代號已換任務或服務時須重新選取。
+          const changed = [...sel].filter((code) => data?.expected && d.expected &&
+            (data.expected.owner !== d.expected.owner ||
+              JSON.stringify(data.expected.tasks?.[code]) !== JSON.stringify(d.expected.tasks?.[code])));
+          changed.forEach((code) => sel.delete(code));
+          if (changed.length) FX.fill(msg, h("div.warn", { role: "status" }, changed.join("、") + " 的任務已更新，請核對後重新勾選。"));
+          data = d;
+        }
+        confirmed = !problem;
         render();
         lastReadAt = new Date().toISOString();
-        FX.clear(readNotice);
-        setConfirmed(true);
+        FX.fill(readNotice, problem ? h("div.warn", { role: "status" }, problem) : null);
+        setConfirmed(!problem);
         return data.tasks.some((t) => t.state === "running" || t.state === "queued") ? 3000 : 15000;
       } catch (e) {
         if (signal.aborted) return;
@@ -187,12 +205,15 @@
     function act(path, body, okText) {
       if (dead || !confirmed) return Promise.resolve();
       FX.clear(msg);
-      return FX.post(path, body).then((r) => {
+      return FX.postGeneration(data, path, body, body.codes).then((r) => {
         const errs = Object.entries(r.results || {}).filter(([, v]) => !v.ok).map(([k, v]) => `${k}：${v.error}`);
         if (errs.length) msg.appendChild(FX.errorBox(errs.join("\n")));
         else if (okText) msg.appendChild(h("div.ok", null, okText));
         return refresh();
-      }).catch((e) => msg.appendChild(FX.errorBox(e.message)));
+      }).catch((e) => {
+        msg.appendChild(FX.errorBox(e.message));
+        if (e.status === 409 || e.status === 503) { setConfirmed(false); return refresh(); }
+      });
     }
     // 列表的 DOM 節點保持穩定：工具列只建一次；每行按代號建一次，刷新時只改內容變了的格子，
     // 正要點的按鈕和勾選框不會因為每幾秒的刷新而被換掉。
@@ -206,7 +227,7 @@
           "aria-label": r.name || r.code, onclick: (e) => e.stopPropagation() }, r.code) },
       { key: "name", label: "名稱", get: (r) => r.name || "", sig: (r) => r.name || "", fmt: (r) => h("span", { title: r.name || "" }, r.name || "—") },
       { key: "symbol", label: "品種", optional: true, get: (r) => r.symbol || "", sig: (r) => r.symbol || "", fmt: (r) => r.symbol || "—" },
-      { key: "state_label", label: "狀態", get: (r) => r.state_label, sig: (r) => [r.state, r.state_label, r.state_note, r.zero_trades, r.sizing_review_candidate, r.current_phase, r.current_phase_started, Math.floor(phaseElapsed(r) || 0)].join("|"), fmt: (r) => stateCell(r, true) },
+      { key: "state_label", label: "狀態", get: (r) => r.state_label, sig: (r) => [r.state, r.state_label, r.state_note, r.recovery_hold, r.zero_trades, r.sizing_review_candidate, r.current_phase, r.current_phase_started, Math.floor(phaseElapsed(r) || 0)].join("|"), fmt: (r) => stateCell(r, true) },
       { key: "last_step_seconds", label: "最近一步耗時", num: true, optional: true, get: (r) => r.last_step_seconds,
         sig: (r) => `${r.last_step_label}|${r.last_step_seconds}`, fmt: (r) => r.last_step_seconds === null || r.last_step_seconds === undefined ? "—" : `${r.last_step_label} ${secs(r.last_step_seconds)}` },
       { key: "updated", label: "更新時間", get: (r) => FX.toSec(r.updated), sig: (r) => `${r.updated}`, fmt: (r) => FX.timeNode(r.updated) },
@@ -277,8 +298,8 @@
       allCb.disabled = vis.length === 0;
       const selectedTasks = (data?.tasks || []).filter((t) => sel.has(t.code));
       const cancellable = selectedTasks.filter((t) => ["queued", "running"].includes(t.state));
-      if (startSelected) startSelected.disabled = !selectedTasks.length;
-      if (cancelSelected) cancelSelected.disabled = !cancellable.length;
+      if (startSelected) startSelected.disabled = !confirmed || !selectedTasks.length;
+      if (cancelSelected) cancelSelected.disabled = !confirmed || !cancellable.length;
       if (selectedNotice) selectedNotice.textContent = selectedTasks.length && !cancellable.length
         ? "所選任務目前沒有可取消的排隊或執行中項目。" : selectedTasks.length ? `已選 ${selectedTasks.length} 項；可取消 ${cancellable.length} 項。` : "請先選取任務。";
     }
@@ -330,11 +351,11 @@
     function render() {
       FX.clear(banner);
       if (data.queue.paused) banner.appendChild(h("div.warn", null, "隊列已暫停：" + (data.queue.reason || "額度用盡") + "　",
-        h("button.btn", { onclick: () => act("/api/gen/resume", {}, "隊列已恢復") }, "恢復隊列")));
+        h("button.btn", { disabled: !confirmed, onclick: () => act("/api/gen/resume", {}, "隊列已恢復") }, "恢復隊列")));
       const st = data.settings;
       if (!switchingProvider && document.activeElement !== provider) {
         provider.value = st.provider;
-        provider.disabled = false;
+        provider.disabled = !confirmed;
       }
       const agents = st.agents || {};
       agentsSupported = Object.prototype.hasOwnProperty.call(st, "agents") && Object.prototype.hasOwnProperty.call(st, "agent_roles");
@@ -349,9 +370,12 @@
           roleSignatures[role] = signature;
         }
         if (document.activeElement !== select && select.value !== chosen) select.value = chosen;
-        select.disabled = savingRoles;
+        select.disabled = !confirmed || savingRoles;
       });
-      if (!importBox.firstChild) importBox.appendChild(importForm(data, refresh, () => confirmed && !dead));
+      if (!editor && st.upload_max_kb && data.symbols?.length) {
+        editor = importForm(data, refresh, () => confirmed && !dead ? data : null);
+        importBox.appendChild(editor.element);
+      }
       sel = new Set([...sel].filter((c) => data.tasks.some((t) => t.code === c)));
       if (!bar) {
         FX.clear(listBox);
@@ -383,7 +407,8 @@
         emptyBox = h("div");
         listBox.append(bar, tabBar, emptyBox, table);
       }
-      const noteText = `模型 ${st.model || "CLI 預設"}，力度 ${st.effort}；AI 每次最多 ${st.timeout_minutes} 分鐘，平台校驗 ${st.verify_timeout_minutes || 60} 分鐘；同時最多 ${data.queue.max_parallel} 條在跑。`;
+      const noteText = st.timeout_minutes == null ? "尚未取得生成工具設定。" :
+        `模型 ${st.model || "CLI 預設"}，力度 ${st.effort}；AI 每次最多 ${st.timeout_minutes} 分鐘，平台校驗 ${st.verify_timeout_minutes || 60} 分鐘；同時最多 ${data.queue.max_parallel} 條在跑。`;
       if (bar.note.textContent !== noteText) bar.note.textContent = noteText;
       const codes = new Set(data.tasks.map((t) => t.code));
       for (const [code, ent] of rowEls) if (!codes.has(code)) { ent.tr.remove(); rowEls.delete(code); }
@@ -395,14 +420,15 @@
       order();
       applyFilter();
       table.hidden = !data.tasks.length;
-      if (!data.tasks.length) { if (!emptyBox.firstChild) emptyBox.appendChild(FX.empty("還沒有生成任務", "先在上面導入思路說明。")); }
+      if (!data.tasks.length) FX.fill(emptyBox, confirmed ? FX.empty("還沒有生成任務", "先在上面導入思路說明。") : FX.empty("尚無可顯示的生成任務"));
       else FX.clear(emptyBox);
     }
+    setConfirmed(false);
     refresh();
     return { preserveOnThemeChange: true, destroy() { dead = true; poll.destroy(); stopProjection(); } };
   };
 
-  function importForm(data, after, canSubmit) {
+  function importForm(data, after, currentView) {
     const st = data.settings, maxBytes = st.upload_max_kb * 1024;
     const items = [];
     const hasControlChars = (text) => /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(text);
@@ -458,7 +484,7 @@
     function updateImportControls() {
       const valid = items.filter((x) => !x.err);
       addPaste.disabled = !paste.value.trim() && !hasControlChars(paste.value);
-      if (goButton) goButton.disabled = importPending || !valid.length;
+      if (goButton) goButton.disabled = importPending || !valid.length || !currentView();
       importStatus.textContent = importPending ? `正在送出 ${importPendingCount} 份內容；導入按鈕暫時停用。`
         : valid.length ? `已準備 ${valid.length} 份有效內容，可導入。`
         : items.length ? "目前沒有有效內容；請移除空白或格式不合的項目，或加入有效文本。"
@@ -466,14 +492,15 @@
     }
     const go = h("button.btn.primary", { disabled: true,
       onclick: () => {
-        if (importPending || !canSubmit()) return;
+        const view = currentView();
+        if (importPending || !view) return;
         const ok = items.filter((x) => !x.err);
         if (!ok.length) { importStatus.textContent = "沒有有效內容，未送出導入請求。"; updateImportControls(); return; }
         const submitted = new Set(ok);
         importPending = true;
         importPendingCount = ok.length;
         updateImportControls();
-        FX.post("/api/gen/import", { auto_freeze: auto.checked, items: ok.map((x) => ({ filename: x.filename, text: x.text, code: x.code.value.trim(), symbol: x.sym.value, tf_hint: x.tf.value || null })) })
+        FX.postGeneration(view, "/api/gen/import", { auto_freeze: auto.checked, items: ok.map((x) => ({ filename: x.filename, text: x.text, code: x.code.value.trim(), symbol: x.sym.value, tf_hint: x.tf.value || null })) })
           .then((r) => {
             const bad = r.results.filter((x) => !x.ok), good = r.results.filter((x) => x.ok);
             out.replaceChildren(...(good.length ? [h("div.ok", null, "已導入：" + good.map((x) => x.code).join("、") + "。在下面的列表裡勾選後點「啟動／繼續所選」。")] : []),
@@ -481,15 +508,19 @@
             for (let i = items.length - 1; i >= 0; i--) if (submitted.has(items[i])) items.splice(i, 1);
             draw();
             after();
-          }).catch((e) => out.replaceChildren(FX.errorBox(e.message))).finally(() => { importPending = false; importPendingCount = 0; updateImportControls(); });
+          }).catch((e) => {
+            out.replaceChildren(FX.errorBox(e.message));
+            if (e.status === 409 || e.status === 503) after();
+          }).finally(() => { importPending = false; importPendingCount = 0; updateImportControls(); });
       },
     }, "導入");
     goButton = go;
     updateImportControls();
-    return h("details.gen-import", { open: !data.tasks.length }, h("summary", null, "導入思路說明"),
+    const element = h("details.gen-import", { open: !data.tasks.length }, h("summary", null, "導入思路說明"),
       h("p.small.muted", null, `每份一條任務。只收文本（.md / .markdown / .txt），每份不超過 ${st.upload_max_kb} KB，一次最多 ${st.upload_max_files} 份。代號用小寫英文、數字、底線，不能和已有的重名。`),
       drop, paste, h("div.toolbar", null, addPaste), importStatus, rows,
       h("div.toolbar.gen-import-submit", null, h("label", null, auto, " 抽查通過後自動凍結版本（校驗通過且零成交時可略過抽查；預設關閉，由你在詳情頁決定）"), go), out);
+    return { element, updateControls: updateImportControls };
   }
 
   // ── 詳情 ────────────────────────────────────────────
@@ -500,22 +531,26 @@
     const msg = h("div");
     const readNotice = h("div");
     main.append(h("div.page-head", null, h("h2", null, "策略生成：" + code), h("div.toolbar", null, h("a.btn", { href: "#/strategies/" + encodeURIComponent(code) }, "在策略庫打開"), h("a.btn", { href: "#/gen" }, "返回列表"))), msg, readNotice, box);
-    function post(path, body, okText) {
+    function send(d, path, body, okText) {
+      if (dead || d !== writableDetail) return;
       FX.clear(msg);
-      return FX.post(path, body).then((r) => {
+      return FX.postGeneration(d, path, body, [code]).then((r) => {
         const errs = Object.entries((r && r.results) || {}).filter(([, v]) => !v.ok).map(([k, v]) => v.error);
         if (errs.length) msg.appendChild(FX.errorBox(errs.join("\n")));
         else if (okText) msg.appendChild(h("div.ok", null, okText));
         load();
-      }).catch((e) => msg.appendChild(FX.errorBox(e.message)));
+      }).catch((e) => {
+        msg.appendChild(FX.errorBox(e.message));
+        if (e.status === 409 || e.status === 503) load();
+      });
     }
-    let readGeneration = 0, lastReadAt = null, lastDetail = null, sizingPending = false;
-    async function submitSizing(revision) {
-      if (sizingPending || dead) return;
+    let readGeneration = 0, lastReadAt = null, lastDetail = null, writableDetail = null, sizingPending = false;
+    async function submitSizing(d, revision) {
+      if (sizingPending || dead || d !== writableDetail) return;
       sizingPending = true;
       FX.clear(msg);
       try {
-        await FX.post(`/api/gen/${encodeURIComponent(code)}/rerun`, { step: "verify", review_revision: revision });
+        await FX.postGeneration(d, `/api/gen/${encodeURIComponent(code)}/rerun`, { step: "verify", review_revision: revision }, [code]);
         if (!dead) msg.appendChild(h("div.ok", null, "這條策略已排入重新校驗。"));
       } catch (e) {
         if (!dead) msg.appendChild(FX.errorBox(e.message));
@@ -534,16 +569,50 @@
       if (dead) return;
       if (timer) clearTimeout(timer);
       const generation = ++readGeneration;
-      FX.get("/api/gen/" + encodeURIComponent(code)).then((d) => { if (dead || generation !== readGeneration) return; lastDetail = d; lastReadAt = new Date().toISOString(); FX.clear(readNotice); render(d); })
+      FX.get("/api/gen/" + encodeURIComponent(code)).then((d) => {
+        if (dead || generation !== readGeneration) return;
+        const problem = FX.generationProblem(d);
+        const active = ["running", "queued"].includes(d.state);
+        FX.fill(readNotice, problem ? h("div.warn", { role: "status" }, problem) : null);
+        // 待人工決定時保留正在填寫或確認的表單。任務已換步驟時不能沿用舊答案。
+        const unchanged = !problem && !active && writableDetail?.expected && d.state === writableDetail.state &&
+          JSON.stringify(writableDetail.expected) === JSON.stringify(d.expected);
+        if (!unchanged) {
+          const previous = lastDetail;
+          if (!problem || !lastDetail) lastDetail = d;
+          writableDetail = problem ? null : lastDetail;
+          const sameTask = !previous?.expected || !lastDetail.expected || (previous.expected.owner === lastDetail.expected.owner &&
+            JSON.stringify(previous.expected.tasks?.[code]) === JSON.stringify(lastDetail.expected.tasks?.[code]));
+          render(lastDetail, sameTask);
+        }
+        lastReadAt = new Date().toISOString();
+        timer = setTimeout(load, active ? 3000 : 15000);
+      })
         .catch((e) => { if (dead || generation !== readGeneration) return;
-          if (lastDetail) FX.sourceFailure(readNotice, lastReadAt, "生成詳情", e);
+          if (lastDetail) {
+            writableDetail = null;
+            render(lastDetail, true);
+            FX.sourceFailure(readNotice, lastReadAt, "生成詳情", e);
+            if (e.status === 503) readNotice.appendChild(h("div.warn", { role: "status" }, e.message));
+          }
           else FX.clear(box).appendChild(FX.errorBox(e.message, load));
           if (!dead) timer = setTimeout(load, lastDetail && ["running", "queued"].includes(lastDetail.state) ? 3000 : 15000);
         });
     }
-    function render(d) {
-      const draft = new Map(Array.from(box.querySelectorAll("[data-focus-key]"), (el) => [el.getAttribute("data-focus-key"),
+    function render(d, sameTask) {
+      const fields = Array.from(box.querySelectorAll("[data-focus-key]"));
+      if (!sameTask) {
+        const notes = fields.flatMap((el) => {
+          if (el.tagName === "TEXTAREA" && el.value.trim()) return [h("pre.gen-log", null, el.value)];
+          return el.checked ? [h("p", null, el.parentElement.textContent)] : [];
+        });
+        if (notes.length) FX.fill(msg, h("div.warn", { role: "status" }, "生成任務已更新，請核對目前步驟後再裁定。",
+          h("details", null, h("summary", null, "上次未提交的裁定"), notes)));
+      }
+      const draft = new Map(Array.from(sameTask ? fields : [], (el) => [el.getAttribute("data-focus-key"),
         { value: el.value, checked: el.checked }]));
+      const enabled = d === writableDetail;
+      const post = (path, body, okText) => send(d, path, body, okText);
       const focusedKey = box.contains(document.activeElement) ? document.activeElement.getAttribute("data-focus-key") : null;
       const rendered = h("div");
       const a = d.actions;
@@ -562,7 +631,8 @@
       } }, "重新" + STEP[s]));
       if (a.freeze) rendered.appendChild(h("p.small.muted", { id: "freeze-help" },
         "凍結會固定目前版本並保留歷史；之後可另行啟動篩選，篩選以這個版本為準。生成流程須先通過校驗和抽查；校驗通過且零成交時可略過抽查。點「凍結」會排入凍結步驟，完成後狀態才更新。"));
-      if (d.sizing_review) rendered.appendChild(sizingReviewPanel(d, submitSizing, showEvidence));
+      btns.forEach((b) => { b.disabled = !enabled; });
+      if (d.sizing_review) rendered.appendChild(sizingReviewPanel(d, (revision) => submitSizing(d, revision), showEvidence, enabled));
       if (btns.length) rendered.appendChild(h("div.toolbar", { style: { margin: "10px 0" } }, btns));
       if (a.screen_hint) rendered.appendChild(h("div.group.gen-screen-next", null,
         h("h3", null, "下一步：策略篩選"),
@@ -574,8 +644,8 @@
         d.current_phase ? h("p.small.muted", null, `已運行 ${secs(phaseElapsed(d))}`) : null,
         d.live.step !== "freeze" ? h("div.small.muted", null, [PROVIDER[d.live.provider] || d.live.provider, d.live.agent, d.live.model].filter(Boolean).join(" · ")) : null,
         h("pre.gen-log", null, d.live.progress_tail || "等待輸出…")));
-      if (d.questions && d.questions.length && a.rule) rendered.appendChild(rulingForm(d, post));
-      if (a.supplement) rendered.appendChild(supplementForm(d, post));
+      if (d.questions && d.questions.length && a.rule) rendered.appendChild(rulingForm(d, post, enabled));
+      if (a.supplement) rendered.appendChild(supplementForm(d, post, enabled));
       if (d.review && d.review.verdicts) rendered.appendChild(reviewBlock(d));
       if (d.verify) rendered.appendChild(verifyBlock(d.verify));
       if (d.lint) rendered.appendChild(lintBlock(d.lint));
@@ -588,14 +658,12 @@
         if (old && el.dispatchEvent && typeof Event !== "undefined") el.dispatchEvent(new Event(el.type === "radio" ? "change" : "input", { bubbles: true }));
       }
       if (focusedKey) box.querySelector(`[data-focus-key="${CSS.escape(focusedKey)}"]`)?.focus({ preventScroll: true });
-      if (timer) clearTimeout(timer);
-      if (!dead && (d.state === "running" || d.state === "queued")) timer = setTimeout(load, 3000);
     }
     load();
     return { destroy() { dead = true; readGeneration++; if (timer) clearTimeout(timer); } };
   };
 
-  function sizingReviewPanel(d, submit, showEvidence) {
+  function sizingReviewPanel(d, submit, showEvidence, enabled) {
     const review = d.sizing_review;
     const actual = review.actual;
     const value = actual ? (actual.mode === "risk" ? `每筆風險 ${actual.risk_pct}%` : `固定 ${actual.lots} 手`) : "未知";
@@ -628,7 +696,7 @@
     const status = h("p.small.muted", { role: "status" }, help);
     const controls = h("div.toolbar");
     let armed = false;
-    const start = h("button.btn", { type: "button", onclick: () => {
+    const start = h("button.btn", { type: "button", disabled: !enabled, onclick: () => {
       if (armed || !start.isConnected) return;
       armed = true;
       controls.replaceChildren(confirmButton, cancel);
@@ -652,7 +720,7 @@
     return card;
   }
 
-  function rulingForm(d, post) {
+  function rulingForm(d, post, enabled) {
     const qs = d.questions;
     const req = qs.filter((q) => q.required).length;
     const inputs = {};
@@ -702,9 +770,9 @@
         const hasAnswer = x.radios.some((r) => r.checked) || Boolean(x.ta.value.trim());
         if (hasAnswer) { answered++; if (x.q.required) requiredAnswered++; }
       }
-      submit.disabled = !answered || requiredAnswered < req;
+      submit.disabled = !enabled || !answered || requiredAnswered < req;
       rulingStatus.textContent = `將套用答案 ${answered}/${qs.length} 題；必答 ${requiredAnswered}/${req} 題。` +
-        (submit.disabled ? (requiredAnswered < req ? "請先回答所有必答題。" : "請至少回答一題再提交。") : "可以提交裁定。");
+        (!enabled ? "" : submit.disabled ? (requiredAnswered < req ? "請先回答所有必答題。" : "請至少回答一題再提交。") : "可以提交裁定。");
     }
     updateRulingState();
     return h("div.group", null, h("h3", null, `未決問題（${qs.length} 題，其中必答 ${req}）`),
@@ -712,7 +780,7 @@
       form, rulingStatus, h("div.toolbar", null, keepAll, submit));
   }
 
-  function supplementForm(d, post) {
+  function supplementForm(d, post, enabled) {
     const ta = h("textarea", { rows: 4, "data-focus-key": "gen-supplement", style: { width: "100%" }, placeholder: "針對上面的問題寫你的裁定或補充說明（原話會逐字保存），AI 會據此修改規則單，再重新寫實現" });
     const issues = d.blocked_issues || [];
     const supplementStatus = h("p.small.muted", { role: "status" }, "請輸入非空白補充內容後提交。");
@@ -721,8 +789,8 @@
       post(`/api/gen/${d.code}/ruling`, { supplement: ta.value }, "已保存，AI 會據此修改規則單");
     } }, "提交補充裁定");
     ta.addEventListener("input", () => {
-      submit.disabled = !ta.value.trim();
-      supplementStatus.textContent = submit.disabled ? "請輸入非空白補充內容後提交。" : "內容已填寫，可以提交補充裁定。";
+      submit.disabled = !enabled || !ta.value.trim();
+      supplementStatus.textContent = !ta.value.trim() ? "請輸入非空白補充內容後提交。" : enabled ? "內容已填寫，可以提交補充裁定。" : "已保留補充內容。";
     });
     return h("div.group", { "data-user-editing": "true", "data-sizing-supplement": "true" }, h("h3", null, d.state === "impl_blocked" ? "寫實現時停下來的問題" : d.state === "review_unclear" ? "抽查發現規則含糊" : "補充裁定"),
       issues.length ? h("ol", null, issues.map((x) => h("li", null, x))) : null,

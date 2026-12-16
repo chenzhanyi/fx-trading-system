@@ -66,7 +66,7 @@
 
   function summary(rows) {
     if (!rows.length) return h("div.empty", null, h("b", null, "尚未建立影子管道"),
-      h("div", null, "選定行情來源和已凍結策略後，可在策略詳情加入影子運行。"),
+      h("div", null, "自動加入影子前，策略須通過第二輪保留段驗證。手動研究可在策略詳情選擇行情來源。"),
       h("a.btn", { href: "#/strategies" }, "前往策略庫"));
     return table(["管道", "策略", "品種／週期", "配置來源", "目前有效路由", "最後合格來源", "上次賬本記錄狀態", "賬本時間", "已平倉", "模擬權益"],
       rows.map(({ config, status, projection, projectionReadError, auto, newer_version, offnetwork, pause }) => [
@@ -257,11 +257,11 @@
             })) : h("span.small.muted", null, "無")),
           deploy ? h("div.worker-deploy", null, deploy) : null);
       })) : h("p.muted", null, "尚未設定 Windows 工作站。"),
-      h("p.small.muted", null, "Windows 工作站離線或未就緒時，管道會回退至 Mac。指派欄顯示期望執行位置，狀態欄顯示實際執行器。"),
+      h("p.small.muted", null, "由 Mac 管理的管道在工作站離線時可回到 Mac 計算。已由工作站獨立運行的管道仍由原站負責，恢復連線後 Mac 會補取記錄。"),
       h("div.toolbar", null, FX.connectivityLink("測試全部連線"))),
       h("section.panel.worker-assignment", null, h("h3", null, "管道指派"),
       h("div.toolbar", null, auto, mac ? h("span.small.muted", null, "Mac " + usageText(mac)) : null),
-      h("p.small.muted", null, "自動委派會按各執行位置的記憶體預算與目前實際可用記憶體重新分配管道：優先保留現有指派，只在工作站離線、超出預算或有空閒工作站時改派；先預覽，確認後才生效。"),
+      h("p.small.muted", null, "自動委派會根據記憶體預算和可用空間安排計算，優先保留現有指派。先預覽，確認後才生效。變更計算指派不會搬移工作站獨立運行的影子帳本。"),
       payload.pool_error ? h("p.small.neg", null, "算力設定有誤，暫用預設值：" + payload.pool_error) : null,
       rebalanceView(workers),
       Array.isArray(rows) && rows.length ?
@@ -343,7 +343,7 @@
     const projectionHost = h("div.projection-slot.shadow-projection");
     const back = name ? h("a.btn", { href: "#/shadow" }, "返回管道列表") : null;
     main.append(h("div.page-head.shadow-page-head", null, h("div", null, h("h2", null, name || (FX.pageLabel ? FX.pageLabel("shadow") : "影子運行")),
-      name ? null : h("div.sub", null, "只處理已啟用的影子管道；每條管道維護獨立模擬賬本，不會向券商下單。只有通過篩選的策略會自動加入，其餘策略不會因此執行。可在此改派工作站、部署或重平衡管道。")), back));
+      name ? null : h("div.sub", null, "每條影子管道都有獨立模擬帳本，不會向券商下單。只有通過第二輪保留段驗證的策略才會自動加入。可在此改派工作站、部署或重平衡管道。")), back));
     if (!name) {
       main.append(projectionHost, h("section#shadow-overlap", { "aria-label": "影子共同時段比較" }));
       window.loadShadowOverlap?.();

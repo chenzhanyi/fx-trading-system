@@ -100,6 +100,10 @@ def console_owner_active():
         return False
 
 
+def _expected(response):
+    return {"expected": response["expected"]} if "expected" in response else {}
+
+
 def json_request(route: str, body=None):
     headers = {}
     data = None
@@ -116,7 +120,10 @@ def json_request(route: str, body=None):
     while True:
         try:
             with urllib.request.urlopen(request, timeout=120) as response:
-                return json.load(response)
+                result = json.load(response)
+                if isinstance(result, dict) and (result.get("generation_service") or {}).get("available") is False:
+                    raise RuntimeError("生成與收件服務尚未就緒，請待狀態更新再繼續")
+                return result
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode(errors="replace")[:400]
             if body is None and exc.code >= 500:
@@ -765,6 +772,9 @@ def start_batch(manifest, batch, checkpoint, *, quota=None):
     verify_batch_still_eligible(batch)
     ledgers_before = snapshot_old_ledgers()
     settings = expected_plan_settings(manifest, batch)
+    before = json_request("/api/inbox/plan")
+    if before.get("plan"):
+        raise RuntimeError("已有收件計畫，請重新查看")
     checkpoint["manifest_sha256"] = manifest["manifest_sha256"]
     checkpoint["active_batch"] = {"number": batch["number"], "batch_sha256": batch["sha256"],
                                    "state": "submitting", "started_at": now(),
@@ -775,7 +785,7 @@ def start_batch(manifest, batch, checkpoint, *, quota=None):
     save_checkpoint(checkpoint)
     try:
         result = json_request("/api/inbox/plan", {"keys": batch["keys"],
-                                                  "settings": settings})
+                                                  "settings": settings, **_expected(before)})
     except Exception:
         # A transport error can happen after the server accepted the plan. Never retry blindly.
         checkpoint["active_batch"]["state"] = "submission_uncertain"
@@ -913,7 +923,7 @@ def wait_for_batch(manifest, batch, checkpoint, poll_seconds, *, one_tick=False)
                 native_quota = bool((plan.get("quota") or {}).get("active"))
                 cancel_requested = (cohort_control_dir(batch) / "CANCEL").exists()
                 if cancel_requested and state == "running" and not native_quota:
-                    json_request("/api/inbox/plan/pause", {})
+                    json_request("/api/inbox/plan/pause", _expected(response))
                     active["paused_reason"] = "batch_cancel_draining_current_items"
                     active["pause_owner"] = "operator"
                     save_checkpoint(checkpoint)
@@ -922,20 +932,20 @@ def wait_for_batch(manifest, batch, checkpoint, poll_seconds, *, one_tick=False)
                 elif (cancel_requested and state == "paused" and not native_quota):
                     counts = plan.get("counts") or {}
                     if int(counts.get("running", 0) or 0) == 0:
-                        json_request("/api/inbox/plan/cancel", {})
+                        json_request("/api/inbox/plan/cancel", _expected(response))
                         if one_tick:
                             return {"state": "cancelling", "plan_id": plan_id, "counts": counts}
                     elif one_tick:
                         return {"state": "cancelling", "plan_id": plan_id, "counts": counts}
-                if state == "running" and pause_reason and not native_quota:
-                    json_request("/api/inbox/plan/pause", {})
+                elif state == "running" and pause_reason and not native_quota:
+                    json_request("/api/inbox/plan/pause", _expected(response))
                     active["paused_reason"] = pause_reason
                     active["pause_owner"] = "operator" if operator_pause else "coordinator"
                     save_checkpoint(checkpoint)
                 elif (state == "paused" and not native_quota and not pause_reason
                       and may_auto_resume_coordinator_plan(active, plan, quota,
                             model_ok=model_ok, development_busy=busy)):
-                    json_request("/api/inbox/plan/resume", {})
+                    json_request("/api/inbox/plan/resume", _expected(response))
                     active.pop("paused_reason", None)
                     active.pop("pause_owner", None)
                     save_checkpoint(checkpoint)
@@ -1358,11 +1368,12 @@ def pause_entrypoint():
         PAUSE_FILE.write_text("manual pause requested at " + now() + "\n", encoding="utf-8")
     try:
         active = load_checkpoint().get("active_batch") or {}
-        plan = json_request("/api/inbox/plan").get("plan")
+        response = json_request("/api/inbox/plan")
+        plan = response.get("plan")
         if checkpoint_owns_plan(active, plan) \
                 and plan.get("state") in ("running", "paused"):
             if plan.get("state") == "running":
-                json_request("/api/inbox/plan/pause", {})
+                json_request("/api/inbox/plan/pause", _expected(response))
             checkpoint = load_checkpoint()
             if checkpoint_owns_plan(checkpoint.get("active_batch") or {}, plan):
                 checkpoint["active_batch"]["paused_reason"] = "manual_pause"
@@ -1378,7 +1389,8 @@ def resume_entrypoint():
         PAUSE_FILE.unlink(missing_ok=True)
     try:
         active = load_checkpoint().get("active_batch") or {}
-        plan = json_request("/api/inbox/plan").get("plan")
+        response = json_request("/api/inbox/plan")
+        plan = response.get("plan")
         quota = batch_quota({"number": active.get("number"), "sha256": active.get("batch_sha256")})
         own_codes = ([row.get("code") for row in plan.get("items", []) if row.get("code")]
                      if checkpoint_owns_plan(active, plan) else [])
@@ -1386,7 +1398,7 @@ def resume_entrypoint():
         development_busy = bool(active_development_work(own_codes))
         if may_resume_owned_plan(active, plan, quota, model_ok=model_ok,
                                   development_busy=development_busy):
-            json_request("/api/inbox/plan/resume", {})
+            json_request("/api/inbox/plan/resume", _expected(response))
             checkpoint = load_checkpoint()
             if checkpoint_owns_plan(checkpoint.get("active_batch") or {}, plan):
                 checkpoint["active_batch"].pop("paused_reason", None)

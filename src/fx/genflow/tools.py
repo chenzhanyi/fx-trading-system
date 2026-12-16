@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 from ..data.config import ROOT
-from . import sandbox
+from . import sandbox, worker_process
 
 GIT_TRAILER = "Co-Authored-By: Claude <noreply@anthropic.com>"
 _git_lock = threading.Lock()
@@ -192,9 +192,8 @@ class ProcTools:
             Path(prof).write_text(sandbox.tool_profile(code_dir, with_data=True, data_dir=self.data_dir), encoding="utf-8")
             argv = sandbox.sandboxed_argv(Path(prof), argv)
         try:
-            p = subprocess.Popen(argv, cwd=str(code_dir), env=env, stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
-                                 bufsize=0)
+            p = worker_process.launch(argv, cwd=str(code_dir), env=env, stdin=subprocess.DEVNULL,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
             log_path = self._hook("progress_path", code_dir.name)
             proc_registered_cancel = self._hook("on_start", code_dir.name, p, default=False)
             events: queue.Queue = queue.Queue(maxsize=128)

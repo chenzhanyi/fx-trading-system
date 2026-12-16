@@ -1159,8 +1159,9 @@ class ConsoleBatchScheduler:
 
     def __init__(self, manager: BatchOperations, admission_gate, *, repo_root: Path,
                  interval_seconds=60, tracker_interval_seconds=60, coordinator=None, tracker=None,
-                 active_work=None):
+                 active_work=None, plan_for_resume=None):
         self.manager = manager
+        self._resume_plan = plan_for_resume or (lambda: (True, self.manager.native_plan()))
         self.admission_gate = admission_gate
         self.repo_root = Path(repo_root).resolve()
         self.interval_seconds = max(1, int(interval_seconds))
@@ -1299,8 +1300,14 @@ class ConsoleBatchScheduler:
         if existing and existing.get("token") != token and not existing.get("released_at"):
             raise RuntimeError("another service stop owns the recorded quiesce")
         plan = self.manager.native_plan()
-        owned_pause = False
         plan_id = plan.get("id") if isinstance(plan, dict) else None
+        # A second maintenance window may start before the service has returned.
+        owned_pause = False
+        if existing.get("resume_pending") and existing.get("paused_by_quiesce") and existing.get("plan_id"):
+            same_pause = plan_id == existing["plan_id"] and plan.get("state") == "paused"
+            if same_pause or (not plan and not self._resume_plan()[0]):
+                owned_pause = True
+                plan_id = existing["plan_id"]
         if plan and plan.get("state") == "running":
             self.manager.native_action("pause", plan_id)
             owned_pause = True
@@ -1333,8 +1340,10 @@ class ConsoleBatchScheduler:
             raise RuntimeError("quiesce token does not own the saved batch pause")
         resumed = False
         if record.get("paused_by_quiesce") and record.get("plan_id"):
-            plan = self.manager.native_plan()
-            if plan and plan.get("id") == record["plan_id"] and plan.get("state") == "paused":
+            available, plan = self._resume_plan()
+            if not available:
+                record["resume_pending"] = {"reason": "generation_service_offline", "since": time.time()}
+            elif plan and plan.get("id") == record["plan_id"] and plan.get("state") == "paused":
                 reason = self._quiesce_resume_block(record["plan_id"])
                 if reason is None:
                     self.manager.native_action("resume", record["plan_id"])
@@ -1394,7 +1403,9 @@ class ConsoleBatchScheduler:
         if not pending or not record.get("released_at"):
             return None
         plan_id = record.get("plan_id")
-        plan = self.manager.native_plan()
+        available, plan = self._resume_plan()
+        if not available:
+            return {"state": "resume_pending", "reason": "generation_service_offline"}
         outcome = None
         if not plan or plan.get("id") != plan_id or plan.get("state") != "paused":
             outcome = "plan_no_longer_paused"

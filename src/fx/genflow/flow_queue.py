@@ -1,8 +1,11 @@
 """Queue lifecycle operations for generation tasks."""
 from __future__ import annotations
 
+import json
 import logging
+import os
 import pathlib
+from datetime import datetime, timezone
 
 from .flow_support import facade_global
 
@@ -65,6 +68,8 @@ class FlowQueueMixin:
 
     def _enqueue_locked(self, d, step, st, *, plan_id=None, retry=False, manual_verify_range=None, note=None):
         """Persist the dispatch before making it visible to another worker."""
+        if self._stopping:
+            raise _flow_error()(409, "生成服務正在停止，請稍後再試")
         auto_note = note
         note = st.get("state_note") or ""
         fields = {}
@@ -77,7 +82,8 @@ class FlowQueueMixin:
         if retry:
             fields["auto_retries"] = int(st.get("auto_retries") or 0) + 1
         facade_global('stt').update(
-            d, state="queued", queued_step=step, resume_state=st.get("state"), resume_note=note,
+            d, state="queued", queued_step=step, queued_at=datetime.now(timezone.utc).isoformat(),
+            running_step=None, handoff_step=None, resume_state=st.get("state"), resume_note=note,
             state_note=auto_note if auto_note else
             f"自動重試一次（上次：{note or facade_global('stt').label(st)}）" if retry else "", **fields)
         self._active.add(d.name)
@@ -97,16 +103,21 @@ class FlowQueueMixin:
         for c in codes:
             try:
                 d = self.code_dir(c)
-                st = facade_global('stt').read(d) or {}
-                if self._cot_now_available(st):          # 不論目前停在哪一步，都先補來源再從寫規則單重來
-                    self._resource_cot_task(d, st)
-                    step = "sheet"
-                else:
-                    step = self.next_step(st)
-                if step is None:
-                    out[c] = {"ok": False, "error": f"「{facade_global('stt').label(st)}」狀態不能直接繼續"}
-                    continue
-                self._enqueue(d, step, plan_id=plan_id)
+                with self._cv:
+                    st = facade_global('stt').read(d) or {}
+                    if c in self._active:
+                        raise _flow_error()(409, f"{c} 已經在排隊或運行中")
+                    if plan_id is not None and st.get("recovery_hold"):
+                        raise _flow_error()(409, "請先在策略生成頁核實已中斷的步驟")
+                    if self._cot_now_available(st):
+                        self._resource_cot_task(d, st)
+                        step = "sheet"
+                    else:
+                        step = self.next_step(st)
+                    if step is None:
+                        out[c] = {"ok": False, "error": f"「{facade_global('stt').label(st)}」狀態不能直接繼續"}
+                        continue
+                    self._enqueue(d, step, plan_id=plan_id)
                 out[c] = {"ok": True, "step": step}
             except _flow_error() as e:
                 out[c] = {"ok": False, "error": e.message}
@@ -183,7 +194,57 @@ class FlowQueueMixin:
             self._cv.notify_all()
         return {"ok": True}
 
+    def _restore_queue_pause(self):
+        """先恢復根目錄自己的配額紀錄，再建立工作執行緒。已恢復的紀錄也要保留，以免舊計畫再次暫停。"""
+        self._has_pause_record = False
+        try:
+            value = json.loads(self.pause_file.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError) as exc:
+            raise ValueError("無法讀取生成隊列的額度紀錄") from exc
+        if (not isinstance(value, dict) or type(value.get("paused")) is not bool
+                or type(value.get("count")) is not int or value["count"] < 0):
+            raise ValueError("生成隊列的額度紀錄格式無效")
+        self._has_pause_record = True
+        self.pause_count = value["count"]
+        if not value["paused"]:
+            return
+        parse_time = facade_global("_parse_time")
+        if (value.get("provider") not in facade_global("PROVIDERS") or not isinstance(value.get("reason"), str)
+                or not parse_time(value.get("since"))
+                or value.get("agent") is not None and not isinstance(value["agent"], str)
+                or value.get("auto_resume_at") is not None and not parse_time(value["auto_resume_at"])):
+            raise ValueError("生成隊列的額度紀錄格式無效")
+        self.paused = True
+        self.pause_reason = value["reason"]
+        self.pause_since = value["since"]
+        self.pause_provider = value["provider"]
+        self.pause_agent = value.get("agent")
+        self._auto_resume_at = parse_time(value.get("auto_resume_at"))
+        # 程序可能剛保存新工具設定就退出，尚未清除前一個工具的額度。
+        if self.pause_agent:
+            profile = self.agent_profiles.get(self.pause_agent)
+            if self.pause_agent not in self.agent_roles.values() or not profile or profile["provider"] != self.pause_provider:
+                self._clear_pause()
+        elif self.pause_provider != self.provider:
+            self._clear_pause()
+
+    def _save_pause(self, paused):
+        value = {"paused": paused, "count": self.pause_count}
+        if paused:
+            value.update(reason=self.pause_reason, since=self.pause_since, provider=self.pause_provider,
+                         agent=self.pause_agent,
+                         auto_resume_at=self._auto_resume_at.isoformat() if self._auto_resume_at else None)
+        self.pause_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        tmp = self.pause_file.with_name(self.pause_file.name + ".tmp")
+        tmp.write_text(json.dumps(value, ensure_ascii=False) + "\n", encoding="utf-8")
+        os.replace(tmp, self.pause_file)
+        self._has_pause_record = True
+
     def _clear_pause(self):
+        if self.paused:
+            self._save_pause(False)
         self.paused, self.pause_reason, self.pause_since = False, "", None
         self.pause_provider, self.pause_agent = None, None
         self._auto_resume_at = None
@@ -193,11 +254,14 @@ class FlowQueueMixin:
         沒有轉換計劃時也要能自己恢復（2026-11-23：直接排隊的任務暫停後空等 2 小時）。
         解析不出重置時刻就不自動恢復，等人或計劃處理。調用者須持有 self._cv。"""
         at = getattr(self, "_auto_resume_at", None)
-        if self.paused and at is not None:
-            from datetime import datetime, timezone
-            if datetime.now(timezone.utc) >= at:
-                self._clear_pause()
-                self._cv.notify_all()
+        if self.paused and at is not None and not self._plan_controls_quota and datetime.now(timezone.utc) >= at:
+            self._clear_pause()
+            self._cv.notify_all()
+
+    def set_plan_quota_control(self, active: bool):
+        with self._cv:
+            self._plan_controls_quota = active
+            self._cv.notify_all()
 
     def pause(self, reason: str, since: str | None = None, *, provider: str | None = None,
               agent: str | None = None) -> None:
@@ -217,18 +281,22 @@ class FlowQueueMixin:
             self.pause_provider, self.pause_agent = provider or self.provider, agent
             try:
                 from ..inbox.plan import MARGIN, parse_reset
-                reset = parse_reset(reason)
+                reset = parse_reset(reason, facade_global("_parse_time")(self.pause_since))
             except Exception:                                   # noqa: BLE001 - 解析失敗就不自動恢復
                 reset = None
             self._auto_resume_at = (reset + MARGIN) if reset else None
+            self._save_pause(True)
             self._cv.notify_all()
 
     def _worker(self):
+        from .worker_process import bind_owner
+        bind_owner(getattr(self, "owner_fd", None))
         while True:
             with self._cv:
                 while not self._stopping and (self.paused or not self._queue or self._admission_backoff()):
                     self._cv.wait(timeout=1.0)
-                    self._maybe_auto_resume()
+                    if not self._stopping:
+                        self._maybe_auto_resume()
                 if self._stopping:
                     return
                 code, step = self._queue.popleft()
@@ -268,8 +336,12 @@ class FlowQueueMixin:
                             error = exc
                     if error is not None:
                         try:
-                            facade_global('stt').update(d, state="error", running_step=None, queued_step=None,
-                                last_step=run["step"], state_note=f"內部錯誤：{type(error).__name__}: {error}")
+                            current = facade_global("stt").read(d) or {}
+                            if current.get("state") == "running" and current.get("active_attempt"):
+                                self._hold_interrupted(d, current, run["step"], f"記錄步驟結果出錯（{error}）")
+                            else:
+                                facade_global('stt').update(d, state="error", running_step=None, queued_step=None,
+                                    last_step=run["step"], state_note=f"內部錯誤：{type(error).__name__}: {error}")
                         except Exception:
                             logging.getLogger(__name__).exception("無法記錄 %s 的生成錯誤 %s", code, error)
                     self._cv.notify_all()
@@ -333,14 +405,15 @@ class FlowQueueMixin:
             facade_global("time").sleep(0.05)
         return False
 
-    def shutdown(self, *, timeout: float = 0):
+    def shutdown(self, *, timeout: float | None = None) -> bool:
+        """停止取件；等當步收尾與所有執行緒退出後，外層才可交還根目錄租約。"""
         with self._cv:
             self._stopping = True
             self._cv.notify_all()
-        if timeout > 0:
-            deadline = facade_global("time").monotonic() + timeout
-            for worker in self._threads:
-                worker.join(max(0, deadline - facade_global("time").monotonic()))
+        deadline = None if timeout is None else facade_global("time").monotonic() + timeout
+        for worker in self._threads:
+            worker.join(None if deadline is None else max(0, deadline - facade_global("time").monotonic()))
+        return not any(worker.is_alive() for worker in self._threads)
 
     def _run_chain(self, code: str, step: str):
         d = self.root / code
@@ -357,7 +430,8 @@ class FlowQueueMixin:
                 if run["cancel"]:
                     state, note = "cancelled", "已取消，這一步沒有開始"
                 elif self._stopping:
-                    state, note = "interrupted", "平台關閉，這一步沒有開始"
+                    # 入隊或上一步的交接已落盤，這一步尚未開始，供下次原樣接手。
+                    return
                 elif self.paused and step not in ("freeze", "verify") and (
                     agent == self.pause_agent if self.pause_agent else provider == self.pause_provider
                 ):
@@ -370,5 +444,6 @@ class FlowQueueMixin:
                 if state:
                     facade_global('stt').update(d, state=state, last_step=step, running_step=None, queued_step=None, state_note=note)
                     return
-            facade_global('stt').update(d, state="running", running_step=step, queued_step=None, last_step=step, state_note="")
+                facade_global('stt').update(d, state="running", running_step=step, queued_step=None, queued_at=None,
+                                           handoff_step=None, recovery_hold=False, last_step=step, state_note="")
             step = getattr(self, "_step_" + step)(d)

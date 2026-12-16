@@ -6,7 +6,7 @@
   const PLAN_COUNTS = { pending: "排隊中", running: "轉換中", done: "完成", waiting: "待處理",
     failed: "失敗", skipped: "跳過", cancelled: "已取消" };
 
-  const CONVERSION = { incomplete: "未完成轉換（未轉換＋失敗）", none: "未轉換", failed: "轉換失敗",
+  const CONVERSION = { incomplete: "未完成轉換", none: "未轉換", failed: "轉換失敗", waiting: "待人工核實",
     running: "轉換中", done: "已轉換成功", all: "全部" };   // 已淘汰的想法只在「全部」裡顯示（安靜分組）
   const CONVERSION_KEY = "fx.inbox.conversion";
 
@@ -14,17 +14,18 @@
   function stage(idea) {
     if (!idea.code) return "none";
     const outcome = idea.conversion && idea.conversion.outcome;
-    return ["done", "failed", "running", "eliminated"].includes(outcome) ? outcome : "none";
+    return ["done", "failed", "running", "waiting", "eliminated"].includes(outcome) ? outcome : "none";
   }
   function conversionMatch(value, idea) {
     const st = stage(idea);
-    return value === "all" || (value === "incomplete" ? st === "none" || st === "failed" : st === value);
+    return value === "all" || (value === "incomplete" ? ["none", "failed", "waiting"].includes(st) : st === value);
   }
   function conversionBadge(idea) {
     const c = idea.conversion;
     if (!idea.code || !c) return null;
     if (c.outcome === "done") return h("span.badge.frozen", null, "已凍結（在策略庫）");
     if (c.outcome === "failed") return h("span.badge.warn", null, `轉換失敗：${c.label}`);
+    if (c.outcome === "waiting") return h("span.badge.warn", null, c.label || "中斷待核實");
     if (c.outcome === "running") return h("span.badge.run", null, `轉換中：${c.label}`);
     if (c.outcome === "eliminated") return h("span.badge", { title: c.note || "" }, "已淘汰（要精調請到策略生成頁重跑）");
     return h("span.badge", null, "生成任務已不存在");
@@ -33,6 +34,7 @@
     const st = stage(idea);
     return idea.blocked ? (idea.dependency?.label || "需外部數據（COT），暫不可生成")
       : st === "done" ? "已凍結在策略庫，不需要再轉換" : st === "running" ? "正在轉換中"
+      : st === "waiting" ? "請到生成流程核對已有產物後再繼續"
       : st === "eliminated" ? "已淘汰；要精調請到策略生成頁手動重跑"
       : "";
   }
@@ -64,6 +66,8 @@
     if (/^#\/inbox\/external(?:\?|$)/.test(location.hash)) return externalArtifacts(main);
     FX.setTitle("收件庫");
     let data, plan, page = 0, busy = false, alive = true;
+    let catalogProblem = "", planProblem = "", catalogRead = 0, planRead = 0;
+    let planDraft = null, updateToolControls = null;
     const selected = new Set();
     const heading = h("div.page-head", null,
       h("div", null, h("h2", null, "收件庫"), h("div.sub", null, "從影片交接包挑選要轉成策略的想法。")),
@@ -72,19 +76,19 @@
     const summary = h("section.panel.inbox-summary", { "aria-label": "收件統計" });
     const scanStatus = h("span.small.muted");
     const toolLine = h("span.small.muted.inbox-tool-line");
-    let genState = null;
-    const scanButton = h("button.btn", { onclick: () => act(async () => {
-      data = await FX.post("/api/inbox/scan", {});
+    const scanButton = h("button.btn", { disabled: true, onclick: () => act(async () => {
+      await FX.postGeneration(data, "/api/inbox/scan", {});
       page = 0;
-      renderCatalog();
+      await refreshCatalog();
       return "收件掃描完成";
     }) }, "掃描收件");
     const notice = h("div", { role: "status", "aria-live": "polite" });
+    const serviceNotice = h("div");
     const planBox = h("div");
     const catalog = h("section.panel.inbox-catalog");
     const preview = h("dialog.inbox-dialog", { "aria-label": "策略想法詳情" });
     const dropBox = h("div");
-    main.append(heading, summary, h("div.toolbar.inbox-scan", null, scanButton, scanStatus, toolLine), notice, planBox, dropBox, catalog, preview);
+    main.append(heading, serviceNotice, summary, h("div.toolbar.inbox-scan", null, scanButton, scanStatus, toolLine), notice, planBox, dropBox, catalog, preview);
 
     const search = h("input", { type: "search", placeholder: "搜尋想法、影片或標籤", "aria-label": "搜尋想法" });
     const type = options({ all: "全部類型", ...TYPES }, "all", "想法類型");
@@ -118,18 +122,19 @@
     }
 
     async function act(action) {
-      if (busy) return;
+      if (busy || !alive || catalogProblem || planProblem) return;
       busy = true;
-      scanButton.disabled = true;
+      syncControls();
       try {
         FX.clear(notice);
         const message = await action();
         if (message) notice.append(h("div.ok", null, message));
       } catch (e) {
         notice.append(FX.errorBox(e.message));
+        if (e.status === 409 || e.status === 503) await Promise.allSettled([refreshPlan(), refreshCatalog()]);
       } finally {
         busy = false;
-        scanButton.disabled = false;
+        syncControls();
       }
     }
 
@@ -138,9 +143,39 @@
       return [...selected].filter((key) => !failed.has(key));
     }
 
+    function syncControls() {
+      const waitingCatalog = data?.expected && plan?.expected && data.expected.owner !== plan.expected.owner;
+      const problem = planProblem || catalogProblem || (waitingCatalog ? "正在重新核對收件清單…" : "");
+      const blocked = busy || !!problem;
+      scanButton.disabled = blocked || !data;
+      markButton.disabled = blocked || !selected.size;
+      configure.disabled = blocked || !plan || Boolean(plan.plan) || !convertibleKeys().length;
+      for (const button of planBox.querySelectorAll(".inbox-plan-head button")) button.disabled = blocked;
+      if (planDraft) {
+        const before = planDraft.view?.expected, now = plan?.expected;
+        const changed = before?.owner !== now?.owner || JSON.stringify(before?.plan) !== JSON.stringify(now?.plan) ||
+          JSON.stringify(before?.queue) !== JSON.stringify(now?.queue);
+        planDraft.submit.disabled = blocked || !plan || Boolean(plan.plan) || changed;
+        planDraft.note.textContent = changed ? "轉換設定或計劃已變更，請核對後重新開啟設定。" : "";
+      }
+      updateToolControls?.();
+      if (serviceNotice.textContent !== problem) FX.fill(serviceNotice, problem ? h("div.warn", { role: "status" }, problem) : null);
+    }
+
     async function refreshCatalog() {
-      data = await FX.get("/api/inbox");
-      if (alive) renderCatalog();
+      const read = ++catalogRead;
+      try {
+        const latest = await FX.get("/api/inbox");
+        if (!alive || read !== catalogRead) return;
+        catalogProblem = FX.generationProblem(latest);
+        if (!catalogProblem || !data) data = latest;
+        renderCatalog();
+      } catch (e) {
+        if (!alive || read !== catalogRead) return;
+        catalogProblem = "無法更新收件清單，請稍後重試。";
+        if (!data) FX.fill(result, FX.errorBox(e.message, refreshCatalog));
+      }
+      syncControls();
     }
 
     function renderCatalog() {
@@ -178,9 +213,9 @@
     function renderRows() {
       if (!data) return;
       const term = search.value.trim().toLowerCase();
-      const tally = { none: 0, failed: 0, running: 0, done: 0 };
+      const tally = { none: 0, failed: 0, waiting: 0, running: 0, done: 0, eliminated: 0 };
       for (const idea of data.ideas) tally[stage(idea)] += 1;
-      const countOf = { incomplete: tally.none + tally.failed, all: data.ideas.length, ...tally };
+      const countOf = { incomplete: tally.none + tally.failed + tally.waiting, all: data.ideas.length, ...tally };
       Object.keys(CONVERSION).forEach((name, i) => {
         if (conversion.options[i]) conversion.options[i].textContent = `${CONVERSION[name]}（${countOf[name]}）`;
       });
@@ -198,8 +233,8 @@
       page = Math.min(page, pages - 1);
       const rows = matching.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
       selectionText.textContent = `已選 ${selected.size} 個 · 符合 ${matching.length} 個`;
-      clearButton.disabled = markButton.disabled = !selected.size;
-      configure.disabled = !convertibleKeys().length || Boolean(plan?.plan);
+      clearButton.disabled = !selected.size;
+      syncControls();
       if (!rows.length) {
         FX.fill(result, FX.empty(data.scanned_at ? "沒有符合的策略想法" : "尚未掃描收件",
           data.scanned_at ? "調整搜尋條件，或掃描新加入的材料。" : "點「掃描收件」建立清單。"));
@@ -263,7 +298,7 @@
 
     async function setMarks(keys, value) {
       await act(async () => {
-        const r = await FX.post("/api/inbox/mark", { keys, mark: value === "clear" ? null : value });
+        const r = await FX.postGeneration(data, "/api/inbox/mark", { keys, mark: value === "clear" ? null : value });
         await refreshCatalog();
         return `已更新 ${r.updated} 個標記`;
       });
@@ -300,9 +335,8 @@
     // 生成工具：與策略生成頁共用同一份選擇
     async function loadGen() {
       const r = await FX.get("/api/gen");
-      genState = r.settings || null;
-      if (alive) toolLine.textContent = FX.genTool.summary(genState);
-      return genState;
+      if (alive) toolLine.textContent = FX.genTool.summary(r.settings);
+      return r;
     }
 
     function toolPicker() {
@@ -312,14 +346,18 @@
       const roleSelects = Object.fromEntries(G.ROLES.map((role) => [role, h("select", { "aria-label": `${G.ROLE_LABEL[role]}用的工具` })]));
       const all = [provider, ...Object.values(roleSelects)];
       const status = h("div");
+      let shown = null;
       const box = h("div.inbox-tool", null,
         h("div.inbox-fields", null, h("label", null, "生成工具", provider),
           ...G.ROLES.map((role) => h("label", null, G.ROLE_LABEL[role], roleSelects[role]))),
         status,
         h("p.small.muted", null, "與策略生成頁共用；更改後，之後開始的步驟都用新的選擇，進行中的步驟不受影響。"));
 
-      function fillValues() {
-        const st = genState || {};
+      function fillValues(view) {
+        shown = view;
+        const st = shown.settings || {};
+        const problem = FX.generationProblem(shown);
+        FX.fill(status, problem ? h("div.warn", { role: "status" }, problem) : null);
         const agents = st.agents || {};
         provider.value = st.provider || "";
         const supported = "agents" in st && "agent_roles" in st;
@@ -330,30 +368,46 @@
           select.parentElement.hidden = !supported;
         });
       }
-      function setDisabled(value) { all.forEach((field) => { field.disabled = value; }); }
+      function syncPicker() {
+        const changed = shown?.expected && plan?.expected && (shown.expected.owner !== plan.expected.owner ||
+          JSON.stringify(shown.expected.queue) !== JSON.stringify(plan.expected.queue));
+        if (changed) FX.fill(status, h("p.small.muted", { role: "status" }, "生成工具設定已變更，請重新開啟設定核對。"));
+        const blocked = busy || changed || !!planProblem || !!catalogProblem || !!FX.generationProblem(shown);
+        all.forEach((field) => { field.disabled = blocked; });
+      }
+      updateToolControls = syncPicker;
       async function save(path, body, okText) {
-        setDisabled(true);
         await act(async () => {
-          await FX.post(path, body);
-          await loadGen();
+          let result;
+          try { result = await FX.postGeneration(shown, path, body); }
+          catch (e) { if (shown) fillValues(shown); throw e; }
+          const before = planDraft?.view?.expected, after = result.expected;
+          // 表單內親自更改的工具可沿用；別人更換的計劃或設定仍須重新核對。
+          if (before && after && before.owner === after.owner && JSON.stringify(before.plan) === JSON.stringify(after.plan) &&
+              JSON.stringify(before.queue) === JSON.stringify(shown.expected?.queue)) {
+            planDraft.view = { ...planDraft.view, expected: after };
+          }
+          shown = null;
+          try { fillValues(await loadGen()); }
+          catch (e) { FX.fill(status, FX.errorBox("工具設定已保存，請重新開啟設定核對。")); throw e; }
+          if (after) await refreshPlan();
           return okText;
         });
-        fillValues();
-        setDisabled(false);
       }
       provider.addEventListener("change", () => save("/api/gen/provider", { provider: provider.value }, "已切換生成工具"));
       G.ROLES.forEach((role) => roleSelects[role].addEventListener("change", () =>
         save("/api/gen/agents", { roles: Object.fromEntries(G.ROLES.map((r) => [r, roleSelects[r].value || null])) }, "已更新各步驟用的工具")));
 
-      setDisabled(true);
+      syncPicker();
       status.append(FX.loading());
-      loadGen().then(() => { FX.clear(status); fillValues(); setDisabled(false); }).catch((e) => {
+      loadGen().then((r) => { fillValues(r); syncPicker(); }).catch((e) => {
         FX.fill(status, FX.errorBox(`讀不到生成工具設定：${e.message}（不影響提交計劃）`));
       });
       return box;
     }
 
     function showSettings() {
+      const draft = { view: plan };
       const parallel = h("input", { type: "number", min: "1", max: String(data.max_parallel), value: String(data.max_parallel), required: true });
       const hours = h("input", { type: "text", placeholder: "例如 22:00-06:00" });
       const limit = h("input", { type: "number", min: "1", max: "1000", placeholder: "不限" });
@@ -365,19 +419,26 @@
         ...(syms.length > 1 ? { all: `${syms.join("、")} 各生成一份` } : {}) }, "original", "試跑品種");
       const autoFreeze = h("input", { type: "checkbox", checked: true });
       const autoResume = h("input", { type: "checkbox", checked: true });
+      const submit = h("button.btn.primary", { type: "submit" }, "開始轉換");
+      const note = h("span.small.muted", { role: "status" });
+      const closeSettings = () => {
+        FX.clear(settingsBox);
+        planDraft = updateToolControls = null;
+      };
       const form = h("form.inbox-settings", { onsubmit: (event) => {
         event.preventDefault();
+        if (submit.disabled) return;
         act(async () => {
           const keys = convertibleKeys();
           if (!keys.length) throw new Error("請先選擇想法");
-          await FX.post("/api/inbox/plan", { keys, settings: {
+          await FX.postGeneration(draft.view, "/api/inbox/plan", { keys, settings: {
             parallel: parallel.valueAsNumber, hours: hours.value.trim() || null,
             window_limit: limit.value ? limit.valueAsNumber : null, window_hours: windowHours.valueAsNumber,
             ruling_mode: ruling.value, auto_freeze: autoFreeze.checked, auto_resume: autoResume.checked,
             symbol_mode: symbolMode.value,
           } });
           selected.clear();
-          FX.clear(settingsBox);
+          closeSettings();
           await refreshCatalog();
           await refreshPlan();
           return `已提交 ${keys.length} 個想法`;
@@ -390,33 +451,35 @@
       toolPicker(),
       h("div.toolbar", null, h("label", null, autoFreeze, " 通過後自動凍結"),
         h("label", null, autoResume, " 額度恢復後自動繼續")),
-      h("div.toolbar", null, h("button.btn.primary", { type: "submit" }, "開始轉換"),
-        h("button.btn", { type: "button", onclick: () => FX.clear(settingsBox) }, "關閉設定")));
+      h("div.toolbar", null, submit, h("button.btn", { type: "button", onclick: closeSettings }, "關閉設定"), note));
+      planDraft = Object.assign(draft, { submit, note });
       FX.fill(settingsBox, form);
+      syncControls();
       parallel.focus();
     }
 
-    function planAction(action) {
+    function planAction(action, view) {
       act(async () => {
-        await FX.post(`/api/inbox/plan/${action}`, {});
+        await FX.postGeneration(view, `/api/inbox/plan/${action}`, {});
         await refreshPlan();
         return { pause: "已暫停排入新任務", resume: "已繼續轉換計劃", cancel: "已取消轉換計劃" }[action];
       });
     }
 
     function renderPlan() {
-      const current = plan.plan || plan.last;
-      if (!current) return;
+      const view = plan;
+      const current = view.plan || view.last;
+      if (!current) { FX.clear(planBox); return; }
       const active = Boolean(plan.plan);
       const completed = current.total - (current.counts.pending || 0) - (current.counts.running || 0);
       const byKey = new Map((data?.ideas || []).map((idea) => [idea.key, idea.name || idea.title]));
       const text = Object.entries(PLAN_COUNTS).filter(([key]) => current.counts[key])
         .map(([key, label]) => `${label} ${current.counts[key]}`).join(" · ");
       const actions = active ? h("div.toolbar", null, current.state === "paused" || current.quota?.active
-        ? h("button.btn", { onclick: () => planAction("resume") }, "繼續計劃")
-        : h("button.btn", { onclick: () => planAction("pause") }, "暫停排入"),
+        ? h("button.btn", { onclick: () => planAction("resume", view) }, "繼續計劃")
+        : h("button.btn", { onclick: () => planAction("pause", view) }, "暫停排入"),
       h("button.btn", { onclick: () => {
-        if (window.confirm("取消計劃並停止仍在轉換的任務？")) planAction("cancel");
+        if (window.confirm("取消計劃並停止仍在轉換的任務？")) planAction("cancel", view);
       } }, "取消計劃")) : null;
       const quota = active && current.quota?.active ? h("div.warn", null, current.quota.reason,
         current.settings.auto_resume && current.state === "running" && !current.quota.suspended && current.quota.resume_at
@@ -433,6 +496,7 @@
             h("tbody", null, rows))));
       FX.fill(planBox, h("section.panel.inbox-plan", null,
         h("div.inbox-plan-head", null, h("h3", null, active ? "轉換計劃" : "上次轉換計劃"),
+          current.id ? h("span.small.mono", { title: "計劃代號" }, current.id) : null,
           h("span.badge", null, { running: "進行中", paused: "已暫停", done: "已結束", cancelled: "已取消" }[current.state]), actions),
         h("progress", { max: String(current.total), value: String(completed), "aria-label": "轉換進度" }),
         h("p.small.muted", null, text),
@@ -463,7 +527,7 @@
     let renderedDrop = "", lastDropScan = null;
     async function refreshDrop() {
       const drop = await FX.get("/api/inbox/drop");
-      if (!alive) return;
+      if (!alive || (drop.generation_service && FX.generationProblem(drop))) return;
       const signature = JSON.stringify(drop);
       if (signature === renderedDrop) return;
       renderedDrop = signature;
@@ -489,33 +553,42 @@
     let renderedPlan = "", pollCount = 0;
     loadGen().catch(() => {});
     async function refreshPlan() {
+      const read = ++planRead;
       const wasActive = Boolean(plan?.plan);
-      plan = await FX.get("/api/inbox/plan");
-      if (!alive) return;
-      configure.disabled = !convertibleKeys().length || Boolean(plan.plan);
+      let latest;
+      try { latest = await FX.get("/api/inbox/plan"); }
+      catch (e) {
+        if (!alive || read !== planRead) return;
+        planProblem = "無法更新轉換計劃，請稍後重試。";
+        syncControls();
+        return;
+      }
+      if (!alive || read !== planRead) return;
+      planProblem = FX.generationProblem(latest);
+      if (!planProblem || !plan) plan = latest;
       if (++pollCount % 5 === 0) loadGen().catch(() => {});
       if (pollCount % 3 === 1) refreshDrop().catch(() => {});
-      if (wasActive && !plan.plan) await refreshCatalog();
       const signature = JSON.stringify(plan);
       if (signature !== renderedPlan) {
         renderedPlan = signature;
         renderPlan();
       }
+      syncControls();
+      if (!planProblem && (catalogProblem || (wasActive && !plan.plan) || data?.expected?.owner !== plan.expected?.owner)) {
+        await refreshCatalog();
+      }
     }
 
     let timer;
     async function poll() {
-      if (FX.isEditing()) { if (alive) timer = setTimeout(poll, 3000); return; }
       try {
         await refreshPlan();
-      } catch (e) {
-        if (alive) FX.fill(planBox, FX.errorBox(e.message));
-        renderedPlan = "";
       } finally {
         if (alive) timer = setTimeout(poll, 4000);
       }
     }
-    refreshCatalog().catch((e) => { if (alive) FX.fill(result, FX.errorBox(e.message, refreshCatalog)); }).finally(() => {
+    syncControls();
+    refreshCatalog().finally(() => {
       if (alive) poll();
     });
     return { destroy() { alive = false; clearTimeout(timer); } };

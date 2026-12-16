@@ -34,19 +34,19 @@ def _iso(value):
     return None
 
 
-def _task_rows(app, server=None):
+def generation_task_rows(root, gen=None):
+    """Read the workflow rows with the owning Flow's derived states and live step times."""
     from ..genflow.state import list_dirs, read
     from ..genflow.questions import open_questions
     from ..genflow.flow import Flow, superseded
     superseded_map = superseded()
     live = {}
-    gen = getattr(server, "gen", None) if server is not None else None
     lock = getattr(gen, "_lock", None)
     if gen is not None and lock is not None:
         with lock:
             live = {code: dict(info) for code, info in getattr(gen, "_running", {}).items()}
     rows = []
-    for directory in list_dirs(Path(app.strategies_dir)):
+    for directory in list_dirs(Path(root)):
         state = read(directory) or {}
         if not state:
             rows.append({"code": directory.name, "title": directory.name, "state": "state_corrupt",
@@ -58,7 +58,9 @@ def _task_rows(app, server=None):
                                                and hasattr(gen, "display_state")
                                                else Flow.effective_state(state, directory.name, superseded_map))
         stored_state = state.get("state")
-        state_label = generation_label(state) if stored_state == "error" else STATE_LABEL.get(stored_state, "未知")
+        state_label = generation_label(state) if stored_state in STATE_LABEL else "未知"
+        if eff_state == "ai_pending":
+            state_label = f"AI 自動處理中（{state_label}）"
         qs = open_questions(directory) if state.get("state") in {"awaiting_ruling", "engine_gap"} else []
         steps = state.get("steps") if isinstance(state.get("steps"), list) else []
         active_step = next((step for step in reversed(steps) if isinstance(step, dict) and not step.get("finished")), None)
@@ -75,14 +77,36 @@ def _task_rows(app, server=None):
                      "current_phase": runtime.get("phase"),
                      "running_step": runtime.get("step") or state.get("running_step"), "queued_step": state.get("queued_step"),
                      "awaiting_human": eff_state == "awaiting_ruling",
+                     "recovery_hold": eff_state == "interrupted" and bool(state.get("recovery_hold")),
                      "questions": len(qs), "required": sum(bool(q.get("required")) for q in qs)})
     rows.sort(key=lambda row: row.get("updated") or "", reverse=True)
     return rows
 
 
+def _generation_snapshot(app, server, now):
+    gen = getattr(server, "gen", None)
+    projection = getattr(gen, "projection", None)
+    if projection is None:
+        return {"tasks": generation_task_rows(app.strategies_dir, gen)}
+    view = projection()
+    health = view["generation_service"]
+    if health["available"]:
+        return {"tasks": view["tasks"], "generation_service": health}
+    card = status_card("gen", title="策略生成與收件", state="stale" if health["state"] == "stale" else "unknown",
+                       reason_code="PROJECTION_SOURCE_ERROR", message=health["detail"], next_action=health["detail"],
+                       at=health.get("updated_at"), now=now)
+    return {"tasks": [], "cards": [card], "generation_service": health}
+
+
+def _task_rows(app, server=None):
+    return _generation_snapshot(app, server, None)["tasks"]
+
+
 def _gen_state(row, now):
     s = row["state"]
-    if s == "awaiting_ruling":
+    if row.get("recovery_hold"):
+        state, reason, action = "action_required", "GEN_INTERRUPTED", "核對步驟日誌與已有產物，再決定是否重跑。"
+    elif s == "awaiting_ruling":
         state, reason, action = "action_required", "GEN_AWAITING_HUMAN", "提交規則單裁定"
     elif s in {"impl_blocked", "review_mismatch", "review_unclear", "engine_gap", "freezable"}:
         state, reason, action = "action_required", f"GEN_{s.upper()}", "檢視此生成工作並決定下一步"
@@ -110,7 +134,10 @@ def _gen_state(row, now):
 
 
 def _gen(app, now, server=None):
-    rows = [row for row in _task_rows(app, server) if row["state"] != "superseded"]
+    snapshot = _generation_snapshot(app, server, now)
+    if "cards" in snapshot:
+        return snapshot
+    rows = [row for row in snapshot["tasks"] if row["state"] != "superseded"]
     cards = [_gen_state(row, now) for row in rows]
     card_by_code = {card.get("code"): card for card in cards}
     def is_current(row):
@@ -119,9 +146,9 @@ def _gen(app, now, server=None):
 
     current_rows = [row for row in rows if is_current(row)]
     states = [row["state"] for row in current_rows]
-    return {"cards": cards, "summary": {"total": len(rows), "running": states.count("running"),
+    return {**snapshot, "cards": cards, "summary": {"total": len(rows), "running": states.count("running"),
             "queued": states.count("queued"), "awaiting_human": sum(row["awaiting_human"] for row in current_rows),
-            "needs_you": sum(s in {"awaiting_ruling", "impl_blocked", "review_mismatch", "review_unclear", "engine_gap", "freezable"} for s in states),
+            "needs_you": sum(card_by_code[r["code"]]["state"] == "action_required" for r in current_rows),
             "freezable": states.count("freezable"), "failed": sum(s in {"sheet_failed", "impl_failed", "review_failed", "error", "interrupted", "quota"} for s in states),
             "frozen": states.count("frozen"), "historical": sum(card.get("state") == "stale" for card in cards)}, "tasks": rows}
 
@@ -305,7 +332,10 @@ def _scheduler(server, now):
 
 
 def _work_generation(app, server, now):
-    gen_rows = _task_rows(app, server)
+    snapshot = _generation_snapshot(app, server, now)
+    if "cards" in snapshot:
+        return {"error": snapshot["cards"][0]}
+    gen_rows = snapshot["tasks"]
     current = [{"kind": "generation", "code": r["code"], "title": r["title"], "state": r["state"],
                 "running_step": r["running_step"], "current_phase": r["current_phase"],
                 "started_at": r["started_at"], "updated_at": r["updated"]}
@@ -364,11 +394,15 @@ def _work(app, server, now):
     completed = gen.get("last_completed", []) + screen.get("last_completed", [])
     completed.sort(key=lambda r: r.get("finished_at") or "", reverse=True)
     awaiting = gen.get("awaiting_human", [])
-    return {"cards": [status_card("work", state="normal" if current else "waiting" if pending else "unknown",
-                reason_code="WORK_ACTIVE" if current else "WORK_QUEUED" if pending else "WORK_IDLE",
-                next_action="檢視目前執行與排隊工作。" if current or pending else "目前沒有執行中工作。",
-                at=max((r.get("updated_at") or r.get("started_at") or "" for r in current + pending), default=None) or None,
-                now=now)], "current": current, "pending": pending,
+    work_card = status_card(
+        "work", state="normal" if current else "waiting" if pending else "unknown",
+        reason_code="WORK_ACTIVE" if current else "WORK_QUEUED" if pending else "WORK_IDLE",
+        next_action="檢視目前執行與排隊工作。" if current or pending else "目前沒有執行中工作。",
+        at=max((r.get("updated_at") or r.get("started_at") or "" for r in current + pending), default=None) or None,
+        now=now)
+    if not current and not pending and "error" in gen:
+        work_card = gen["error"]
+    return {"cards": [work_card], "current": current, "pending": pending,
             "last_completed": completed[:10], "awaiting_human": awaiting,
             "stale_work": stale_current + stale_pending,
             "source_errors": {key: value["error"] for key, value in (("generation", gen), ("screen", screen)) if "error" in value}}

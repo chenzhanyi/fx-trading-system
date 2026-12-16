@@ -139,7 +139,7 @@ def managed_main(argv):
                 while child.poll() is None and not stopping and os.getppid() == owner:
                     time.sleep(.2)
                 if stopping or os.getppid() != owner:
-                    _stop_group(child)
+                    _stop_group(child, args.service)
                     break
                 code = child.wait()
                 if code == 0:
@@ -162,7 +162,7 @@ def managed_main(argv):
                 time.sleep(.2)
     finally:
         if child is not None and child.poll() is None:
-            _stop_group(child)
+            _stop_group(child, args.service)
         _atomic_json(state_path, {"service": args.service, "state": "stopped", "pid": None,
                                   **owner_fields(),
                                   "parent_pid": owner, "stopped_at": time.time(),
@@ -171,12 +171,14 @@ def managed_main(argv):
     return 0
 
 
-def _stop_group(process):
+def _stop_group(process, service):
     if process.poll() is not None:
         return
     try: os.killpg(process.pid, signal.SIGTERM)
     except ProcessLookupError: pass
-    try: process.wait(timeout=8)
+    # 生成程序另有供應方子程序要收回，之前需等收件操作結束；在 launchd 的 40 秒時限內收尾。
+    grace_seconds = 30 if service == "genflow" else 8
+    try: process.wait(timeout=grace_seconds)
     except subprocess.TimeoutExpired:
         try: os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError: pass

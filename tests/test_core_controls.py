@@ -158,6 +158,8 @@ def test_log_stream_is_bounded_and_sensitive_records_are_hidden(tmp_path):
     with pytest.raises(ApiError):
         service_logs(tmp_path, "../console")
     assert service_logs(tmp_path, "edge-pull-office")["streams"]["out"]["state"] == "missing"
+    (logs / "genflow.out.log").write_text("已讀取收件計畫\n")
+    assert service_logs(tmp_path, "genflow")["streams"]["out"]["lines"] == ["已讀取收件計畫"]
 
 
 def test_model_prepares_canonical_request_without_executing(monkeypatch):

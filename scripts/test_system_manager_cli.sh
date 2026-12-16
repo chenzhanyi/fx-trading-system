@@ -29,8 +29,26 @@ struct Dep: Decodable { var id: String }
 struct Busy: Decodable { var state: String?; var action: String? }
 struct Snapshot: Decodable { var ok: Bool; var message: String?; var busy: Busy?; var dependencies: [Dep] = [] }
 @main struct TestRunner {
+    static func checkGenflowCommand(root: String) {
+        let python = root + "/.venv/bin/python"
+        let state = root + "/.cache/service-manager/services/genflow"
+        let wrapper = [python, root + "/scripts/service_runner.py", "--managed", "--service", "genflow",
+                       "--lock-file", state + ".lock", "--state-file", state + ".json",
+                       "--wait-host", "127.0.0.1", "--wait-port", "0", "--"]
+        let command = wrapper + [python, "-u", "-m", "fx", "genflow", "serve"]
+        precondition(ServiceHost.validatedCommand(service: "genflow", command: command, root: root) == command)
+        var wrongPort = command
+        wrongPort[12] = "8790"
+        for invalid in [command + ["--extra"], wrapper + [python, "-u", "-m", "fx", "serve"], wrongPort] {
+            precondition(ServiceHost.validatedCommand(service: "genflow", command: invalid, root: root) == nil)
+        }
+        precondition(ServiceHost.validatedCommand(service: "console", command: command, root: root) == nil)
+        precondition(ServiceHost.validatedCommand(service: "genflow", command: command, root: root + "/other") == nil)
+        print("genflow command whitelist: passed")
+    }
     static func main() {
         let root = CommandLine.arguments[1]
+        checkGenflowCommand(root: root)
         for mode in ["busy", "failure", "timeout"] {
             var finished = false
             SystemManagerCLI.run(root: root, args: ["status"], timeout: mode == "timeout" ? 0.5 : 5, environment: ["FX_MOCK_MODE": mode]) { result in
@@ -53,6 +71,7 @@ struct Snapshot: Decodable { var ok: Bool; var message: String?; var busy: Busy?
 }
 SWIFT
 mkdir -p "$TMP/swift-module-cache"
-swiftc -module-cache-path "$TMP/swift-module-cache" "$ROOT/apps/SystemManager/SystemManagerCLI.swift" "$TMP/runner_test.swift" -o "$TMP/runner_test"
+swiftc -module-cache-path "$TMP/swift-module-cache" "$ROOT/apps/SystemManager/SystemManagerCLI.swift" \
+    "$ROOT/apps/SystemManager/ServiceHost.swift" "$TMP/runner_test.swift" -o "$TMP/runner_test"
 "$TMP/runner_test" "$TMP/root"
 "$ROOT/scripts/test_service_host_relay.sh"

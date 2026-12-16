@@ -21,6 +21,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import worker_process
+
 ROLE_TOOLS = "Read,Edit,Write,Bash"
 DISALLOWED = ["WebFetch", "WebSearch", "Task", "Agent", "NotebookEdit", "Glob", "Grep", "TodoWrite",
               "KillShell", "BashOutput", "SlashCommand", "Skill", "ExitPlanMode", "mcp__*"]
@@ -165,8 +167,8 @@ def run(argv: list[str], *, cwd: Path, env: dict, log_dir: Path, timeout_s: floa
     t0 = time.monotonic()
     res = RunResult(rc=None, outcome="error")
     try:
-        proc = subprocess.Popen(argv, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, start_new_session=True)
+        proc = worker_process.launch(argv, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as e:
         res.outcome, res.message = "no_start", f"AI 沒能啟動：{e}"
         for f in (raw_f, err_f, prog_f):

@@ -184,8 +184,13 @@ def test_waiting_batch_requires_same_frozen_member_when_queued_and_run(idle_queu
 def test_legacy_rows_deep_link_and_do_not_fetch_evidence_while_polling():
     run_dom("common.js", "screen.js", code=r'''
 FX.setTitle = () => {}; FX.mountProjection = () => () => {};
-let disposition = "deferred", evidenceReads = 0;
+let disposition = "deferred", evidenceReads = 0, lifecycleReads = 0;
 FX.get = async (path) => {
+  if (path === "/api/screen/_lifecycle") {
+    lifecycleReads++;
+    return { total: 0, omitted: 0, stages: ["first","correlation","second","shadow","mount","package","execution"]
+      .map(key => ({ key, label: key, count: 0, rows: [] })) };
+  }
   if (path === "/api/screen/jobs") return { jobs: [], workers: [], summary: {},
     strategies: [{ code: "alpha", version: 1, eligible: false, legacy_screen: true, legacy_disposition: disposition }] };
   if (path === "/api/screen") return { strategies: [{ code: "alpha", freeze: { version: 1, status: "frozen" },
@@ -208,6 +213,7 @@ disposition = "review"; await advance(2500);
 assert.match(text(main), /上次處置 · 待人工複核/);
 assert.equal(document.activeElement.getAttribute("data-legacy-code"), "alpha");
 assert.equal(evidenceReads, 0);
+assert.equal(lifecycleReads, 1);
 view.destroy();
 ''')
 

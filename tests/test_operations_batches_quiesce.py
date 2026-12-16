@@ -102,6 +102,39 @@ def test_ad_hoc_plan_paused_by_quiesce_is_resumed_by_a_later_tick(tmp_path):
     assert "quiesce_resume" not in scheduler.tick_once()
 
 
+def test_offline_release_waits_for_same_plan_across_maintenance_windows(tmp_path):
+    scheduler, plan, actions, _ = _setup(
+        tmp_path, quota=lambda: {"remaining_percent": 80},
+        guards=lambda: {"development_busy": False, "model_ok": True}, batch_owned=False)
+    online = True
+    scheduler.manager.native_plan = lambda: dict(plan) if online else None
+    scheduler._resume_plan = lambda: (online, scheduler.manager.native_plan())
+    for key in ("a", "b"):
+        scheduler.quiesce({"token": key * 24, "timeout_seconds": 0})
+        online = False
+        result = scheduler.release_quiesce({"token": key * 24})
+        assert result["resume_pending"] == "generation_service_offline"
+        assert scheduler.tick_once()["quiesce_resume"]["state"] == "resume_pending"
+        assert actions == [("pause", plan["id"])]
+    online = True
+    assert scheduler.tick_once()["quiesce_resume"]["state"] == "resumed"
+    assert actions == [("pause", plan["id"]), ("resume", plan["id"])]
+    assert "quiesce_resume" not in scheduler.tick_once()
+
+
+def test_offline_pending_resume_never_controls_a_different_plan(tmp_path):
+    scheduler, plan, actions, _ = _setup(
+        tmp_path, quota=lambda: {"remaining_percent": 80},
+        guards=lambda: {"development_busy": False, "model_ok": True}, batch_owned=False)
+    scheduler.quiesce({"token": "c" * 24, "timeout_seconds": 0})
+    scheduler._resume_plan = lambda: (False, None)
+    scheduler.release_quiesce({"token": "c" * 24})
+    scheduler._resume_plan = lambda: (True, {"id": "replacement", "state": "paused"})
+    assert scheduler.tick_once()["quiesce_resume"]["state"] == "plan_no_longer_paused"
+    assert actions == [("pause", plan["id"])]
+    assert "quiesce_resume" not in scheduler.tick_once()
+
+
 def _plan_book(state, plans):
     (state / "inbox").mkdir(parents=True, exist_ok=True)
     (state / "inbox" / "轉換計劃.json").write_text(json.dumps({"active": None, "history": plans}),

@@ -9,6 +9,8 @@
 3. 審閱並提交新 manifest 作為事前登記。只由單一排程器運行：`python scripts/run_registered_cot_batches.py --follow`。它核對已提交的清單，只啟動仍負責派工的 COT namespace，並在主 196-key checkpoint 完成及共享 dispatcher lock 空閒後才派發。主批仍優先；不可同時啟動第二個 coordinator。
 4. 各 COT manifest 使用 `.cache/cot-main-NNN-<sha12>-coordinator/` checkpoint 和 `reports/cot-main-NNN-<sha12>-reports/`，不覆用主批 checkpoint/report。排程器會按 namespace 啟動第二輪追蹤器，並以同一份正式 manifest 辨識該批。追蹤器會留存新影子管道的行情來源、計算位置和進度。
 
+   > **12-16 起改為第二輪在影子之前。** COT 批次中的候選也先做保留段驗證。同版通過並實際加入影子後，才有管道的行情來源與進度可記。
+
 5. 真實開發工作需要額度或資源時，建立該 COT namespace 狀態目錄的 `PAUSE`，或用相同 manifest 執行 `python scripts/main_batch_coordinator.py --namespace cot-main-NNN-<elig-sha12> --manifest-path docs/cot-main-batch-NNN-<manifest-sha12>.json --pause`。工作結束後以相同兩個身份參數加 `--resume`，或移除該補批的 `PAUSE`；程式仍須重新確認額度、開發佔用、模型政策與 plan ownership，未知額度不會恢復派工。不要直接恢復 native quota-paused 或別人的 plan。
 
 Manifest 只會在成為 tracked 文件後被排程器採用；註冊順序和完整性由 sequence、內容 SHA、來源索引 SHA、逐鍵 fingerprint、symbol、family mapping 共同鎖定。後續登記按序附加。序號 005 承接 001–004 的全部收件鍵；排程器只派 005。首次派工前再次比對舊登記的進度檔、報告、收件庫與原生計劃收據。兩個執行批次共用的順序 SHA-256 為 `82e3af27214ee42b8c16675fce899e6366dfc235ed93ce43c6ccc44a4c03eb50`。
