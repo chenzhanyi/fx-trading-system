@@ -82,7 +82,16 @@ class Returned:
         held = position(2, 9) if fault == "new_risk" else opened
         self.evidence(9, copy.deepcopy(held), n_closed=1,
                       projection={"released_early": "flat", "wrong_stop": "wrong_stop"}.get(fault))
-        close = {"trade_id": 2, "entry_time": opened["entry_time"], "exit_time": at(10)}
+        if fault == "still_held":
+            self.evidence(10, opened, n_closed=1)
+        if fault in ("unreported_stop", "same_stop"):
+            trade = {**opened, "stop": 1.1 if fault == "unreported_stop" else opened["stop"]}
+            snap = {"n_decisions": 10, "n_closed": 1, "position": trade, "pending": None, "order": None,
+                    "balance": 1000, "equity": 1000}
+            st = json.dumps({"as_of": at(10), "execution": snap})
+            self.emit(sp.KIND_STATUS, PIPE, sp.status_body(PIPE, self.counts, IDENT, st))
+        close = {"trade_id": 2, "entry_time": opened["entry_time"],
+                 "exit_time": at({"early_trade": 8, "still_held": 9}.get(fault, 10))}
         self.evidence(11, None, n_closed=2, closed=None if fault == "no_exit" else close)
         if fault != "no_receipt":
             self.event(11, 2, "retired_done", {"entry_state": state, "as_of_bar": at(11),
@@ -118,6 +127,8 @@ def test_normal_entry_reads_only_returned_records_without_writes(returned, capsy
 @pytest.mark.parametrize("fault,rule,result", [
     ("adopted", "added", "未通過"), ("missing_snapshot", "added", "未驗"), ("malformed_snapshot", "added", "未驗"),
     ("always_flat", "added", "未驗"), ("released_early", "removed", "未通過"), ("wrong_stop", "removed", "未通過"),
+    ("unreported_stop", "removed", "未驗"), ("same_stop", "removed", "通過"),
+    ("early_trade", "removed", "未通過"), ("still_held", "removed", "未通過"),
     ("new_risk", "removed", "未通過"), ("wrong_receipt", "removed", "未通過"),
     ("no_exit", "removed", "未驗"), ("no_receipt", "removed", "未驗"), ("no_prior", "removed", "未驗")])
 def test_partial_evidence_and_rule_violations(returned, fault, rule, result):

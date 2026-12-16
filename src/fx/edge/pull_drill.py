@@ -15,6 +15,8 @@ RUN_ID = re.compile(r"[0-9a-f]{32}\Z")
 def read_object(path: Path, *, optional=False) -> dict:
     try:
         obj = json.loads(path.read_bytes())
+    except RecursionError as exc:
+        raise ValueError(f"{path.name} 層次過深") from exc
     except FileNotFoundError:
         if optional:
             return {}
@@ -29,13 +31,24 @@ def read_control(directory: Path) -> dict:
         control = read_object(directory / CONTROL)
     except FileNotFoundError:
         return {}
-    if (not RUN_ID.fullmatch(str(control.get("id"))) or control.get("phase") not in {"pause", "resume", "finished"}
+    if (not isinstance(control.get("id"), str) or not RUN_ID.fullmatch(control["id"])
+            or not isinstance(control.get("phase"), str) or control["phase"] not in {"pause", "resume", "finished"}
             or control.get("host") != directory.parent.name or not isinstance(control.get("registry"), dict)
             or not isinstance(control.get("shadow_dir"), str)):
         raise ValueError("演練控制檔格式錯誤")
-    parse_iso(control.get("requested_at"))
-    if control["phase"] != "pause":
-        parse_iso(control.get("released_at"))
+    try:
+        parse_iso(control.get("requested_at"))
+        if control["phase"] != "pause":
+            parse_iso(control.get("released_at"))
+        run = directory / control["id"]
+        if control["phase"] == "pause" and (run / "result.json").exists():
+            raise ValueError("此演練已完成，不能再次暫停")
+        if control["phase"] != "finished":
+            initial = read_object(run / "start.json")
+            if initial != {**{k: v for k, v in control.items() if k != "released_at"}, "phase": "pause"}:
+                raise ValueError("演練控制檔與開始意圖不符")
+    except (FileNotFoundError, OverflowError, RecursionError) as exc:
+        raise ValueError("演練開始意圖或時間無法核對") from exc
     return control
 
 

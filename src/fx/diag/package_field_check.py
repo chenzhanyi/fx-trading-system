@@ -54,10 +54,10 @@ def _returned(directory, end, pipeline):
 
 
 def _shadow(directory, end, books):
-    """只保留目標單曾使用的執行快照；成交原文取自最終分片。"""
+    """保留目標快照及其間的持倉變化。成交原文取自最終分片。"""
     needed = {pipe: {_key(b["shadow"]["as_of"], b["shadow"]) for b in rows.values() if b["shadow"]["as_of"]}
               for pipe, rows in books.items()}
-    snaps, exits = {}, defaultdict(list)
+    snaps, exits, interim = {}, defaultdict(list), defaultdict(list)
     for rec in records(directory, end):
         pipe = rec["path"]
         if rec["kind"] not in sp.KINDS or pipe not in needed:
@@ -81,6 +81,12 @@ def _shadow(directory, end, books):
         except (KeyError, TypeError, ValueError):
             continue
         if key not in needed[pipe]:
+            pos = execution.get("position")
+            if pos:
+                # Keep only the fields used by the native position projection.
+                ref = (pipe, identity, pos["trade_id"], parse_iso(pos["entry_time"]))
+                subset = {k: execution.get(k) for k in ("position", "order", "pending", "n_closed")}
+                interim[ref].append((status["as_of"], subset, rec["seq"]))
             continue
         idx = (pipe, key)
         prev = snaps.get(idx)
@@ -89,7 +95,7 @@ def _shadow(directory, end, books):
             snaps[idx] = point
         elif prev and prev[:2] != point[:2]:
             snaps[idx] = None  # 同時刻與計數卻是兩種持倉，不能猜哪份產生目標
-    return snaps, exits
+    return snaps, exits, interim
 
 
 def _project(book, snap):
@@ -100,7 +106,7 @@ def _project(book, snap):
     return _apply_native(snap, symbol, book["risk_basis"], book["as_of_bar"])[0]
 
 
-def _case(pipe, event, stop_at, done_events, books, snaps, exits):
+def _case(pipe, event, stop_at, done_events, books, snaps, exits, interim):
     detail = event["detail"]
     change = "added" if detail["change"] == "revived" else detail["change"]
     case = {"pipeline": pipe, "version": event["version"], "change": detail["change"],
@@ -173,7 +179,9 @@ def _case(pipe, event, stop_at, done_events, books, snaps, exits):
                         and old_pos.get("trade_id") == pos["trade_id"]
                         and parse_iso(old_pos["entry_time"]) == parse_iso(pos["entry_time"])):
                     key = (identity, pos["trade_id"], pos["entry_time"])
-                    held.setdefault(key, {**witness, "leg_id": leg["leg_id"], "prior_target_seq": prior["seq"]})
+                    if key not in held or parse_iso(shadow["as_of"]) >= parse_iso(held[key]["last_held_at"]):
+                        held[key] = {**witness, "leg_id": leg["leg_id"], "prior_target_seq": prior["seq"],
+                                     "last_held_at": shadow["as_of"]}
     if change == "added":
         if case["evidence"] and not unknown:
             return {**case, "result": "通過", "reason": "同時刻影子仍持有舊倉，生效後目標未接管"}
@@ -196,9 +204,31 @@ def _case(pipe, event, stop_at, done_events, books, snaps, exits):
         for (held_identity, trade, entry_time), holding in held.items():
             if held_identity != identity or holding["target_seq"] >= book["seq"]:
                 continue
+            # A new shadow observation may legitimately reuse a target only
+            # while that target is valid and still matches the full projection.
+            for as_of, snapshot, row_seq in interim[(pipe, identity, trade, parse_iso(entry_time))]:
+                instant = parse_iso(as_of)
+                if not cut <= instant <= parse_iso(book["shadow"]["as_of"]):
+                    continue
+                coverage = next((b for _, source, b in reversed(matched.values())
+                                 if source == identity and parse_iso(b["shadow"]["as_of"]) <= instant), prior)
+                try:
+                    valid = (coverage and parse_iso(coverage["valid_until"]) > instant and
+                             _project({**coverage, "as_of_bar": as_of}, snapshot) == coverage["positions"])
+                except (KeyError, TypeError, ValueError, _Unmappable):
+                    valid = False
+                if not valid:
+                    return {**case, "reason": "退役期間的持倉或保護價變更缺少相符的有效目標",
+                            "evidence": [holding, {"shadow_seq": row_seq}]}
+                if instant > parse_iso(holding["last_held_at"]):
+                    holding = {**holding, "last_held_at": as_of, "last_shadow_seq": row_seq}
             for close_seq, closed in exits[(pipe, identity, trade)]:
-                if (parse_iso(closed["entry_time"]) == parse_iso(entry_time)
-                        and cut <= parse_iso(closed["exit_time"]) <= parse_iso(book["shadow"]["as_of"])
+                if parse_iso(closed["entry_time"]) != parse_iso(entry_time):
+                    continue
+                if parse_iso(closed["exit_time"]) < parse_iso(holding["last_held_at"]):
+                    return {**case, "result": "未通過", "reason": "出場時間早於仍持有同一筆倉位的影子快照",
+                            "evidence": [holding, {"close_record_seq": close_seq}]}
+                if (cut <= parse_iso(closed["exit_time"]) <= parse_iso(book["shadow"]["as_of"])
                         and book["shadow"]["n_closed"] >= trade and not unknown):
                     return {**case, "result": "通過", "reason": "原倉持續受管，平倉成交、空目標與退役回執相符",
                             "evidence": [holding, {"close_record_seq": close_seq, "target_seq": book["seq"],
@@ -211,7 +241,7 @@ def check(directory, *, pipeline=None, version=None, rule=None):
     try:
         end = cursor_at(directory / "cursor.json")
         events, books = _returned(directory, end, pipeline)
-        snaps, exits = _shadow(directory, end, books)
+        snaps, exits, interim = _shadow(directory, end, books)
         for pipe, audit_events in events.items():
             changes = sorted((e for e in audit_events if e["event"] == "entry_effective" and
                               e["detail"].get("change") in {"added", "revived", "removed"}),
@@ -223,7 +253,7 @@ def check(directory, *, pipeline=None, version=None, rule=None):
                 if key not in selected or (version is not None and event["version"] != version):
                     continue
                 stop = parse_iso(changes[i + 1]["at"]) if i + 1 < len(changes) else float("inf")
-                selected[key].append(_case(pipe, event, stop, done, books[pipe], snaps, exits))
+                selected[key].append(_case(pipe, event, stop, done, books[pipe], snaps, exits, interim))
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         return {"result": "未驗", "reason": f"回傳證據無法核實（{exc}）"}
     rules = {}

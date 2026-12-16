@@ -156,6 +156,27 @@ def test_incomplete_and_contradictions_never_pass(desk, damage):
         assert "missing_records" not in got
 
 
+def test_non_shadow_tail_cannot_hide_contradictory_account_state(desk):
+    desk.run()
+    assert drill.status(desk.directory, desk.t)["head"]["seq"] == 3
+    assert drill.cursor_at(desk.directory / "shadow_apply.json")["seq"] == 4
+    desk.journal.set_status({"state": "contradiction"})
+    report = drill.finish(desk.directory, desk.root, desk.t)
+    assert report["result"] == "未通過" and "快照" in report["reason"]
+
+
+def test_later_shadow_update_must_match_without_moving_the_outage_boundary(desk):
+    desk.run()
+    with desk.journal.connect() as db:
+        base, identity = sp.counts(db), sp.identity(db)
+    later = sp.status_body(desk.name, base, identity, '{"state":"later"}')
+    desk.p.handle(desk.ws.append(sp.KIND_STATUS, desk.name, later, desk.t))
+    desk.applier.run_once(desk.registry)
+    report = drill.finish(desk.directory, desk.root, desk.t)
+    assert report["head"]["seq"] == 3 and report["mirrored_records"] == 2
+    assert report["shadow_confirmed_through_seq"] == 5 and report["result"] == "通過"
+
+
 def test_old_puller_missing_or_wrong_host_preflight_does_not_write(tmp_path, capsys):
     args = ["--host", "ws", "--edge-dir", str(tmp_path / "edge"), "--shadow-dir", str(tmp_path / "shadow")]
     before = set(tmp_path.iterdir())
@@ -231,12 +252,17 @@ def test_pause_and_recovery_restarts_keep_original_receipts(desk):
 
 
 @pytest.mark.parametrize("restore_control", [True, False])
-def test_damaged_control_does_not_stop_normal_pull_or_pass_audit(desk, restore_control):
+@pytest.mark.parametrize("damage", [None, {"phase": []}, {"phase": {}}, {"id": 10**31},
+                                    {"id": "8" * 32}, {"registry": {}}])
+def test_damaged_control_does_not_stop_normal_pull_or_pass_audit(desk, restore_control, damage):
     setup_baseline(desk)
     assert desk.p.drill.pausing() and desk.p.drill.paused(desk.p.cursor, desk.p.mirror)
     control = desk.directory / "outage-drills" / "control.json"
     saved = control.read_bytes()
-    control.write_bytes(b"{")
+    if damage is None:
+        control.write_bytes(b"{")
+    else:
+        atomic_write_json(control, {**json.loads(saved), **damage})
     desk.t += drill.DAY
     rec = desk.ws.append("synthetic", "offline", b"{}", desk.t)
     restart(desk)

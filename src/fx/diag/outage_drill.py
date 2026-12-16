@@ -137,7 +137,7 @@ def _check_shadow(db, name, rec, lane):
     lane["parts"].clear()
 
 
-def _audit(directory, root, request, report):
+def _audit(directory, root, request, report, applied):
     baseline, head = report["paused"], report["caught"]
     lanes = request["registry"]
     if str(root.resolve()) != request["shadow_dir"] or _lanes(directory.name, root) != lanes:
@@ -146,7 +146,6 @@ def _audit(directory, root, request, report):
     report["mirrored_records"] = 0
     report["records_during_outage"] = 0
     paused_at, released_at = parse_iso(baseline["at"]), parse_iso(request["released_at"])
-    applied = cursor_at(directory / "shadow_apply.json")
     with ExitStack() as stack:
         states, dbs = {}, {}
         for name, entry in lanes.items():
@@ -157,6 +156,14 @@ def _audit(directory, root, request, report):
                             "rows": 0, "groups": 0, "offline_groups": 0, "parts": []}
         for rec in records(directory, applied, anchor=baseline):
             if rec["seq"] > head["seq"]:
+                # Keep the original outage range fixed, but compare the
+                # database against all changes through this applied cursor.
+                if rec["kind"] in sp.KINDS and rec["path"] in lanes:
+                    name = rec["path"]
+                    lane = states[name]
+                    if "window" not in lane:
+                        lane["window"] = lane["rows"], lane["groups"], bool(lane["parts"])
+                    _check_shadow(dbs[name], name, rec, lane)
                 continue
             if rec["seq"] == head["seq"] and rec["h"] != head["h"]:
                 raise EvidenceError("影子游標的前綴與首次追平尾筆不同")
@@ -176,16 +183,14 @@ def _audit(directory, root, request, report):
         latest = cursor_at(directory / "shadow_apply.json")
         for name, lane in states.items():
             after = lane["after"]
-            report["shadow"][name] = {"matched_rows": lane["rows"], "matched_commits": lane["groups"],
+            rows, groups, partial = lane.get("window", (lane["rows"], lane["groups"], bool(lane["parts"])))
+            report["shadow"][name] = {"matched_rows": rows, "matched_commits": groups,
                                       "commits_during_outage": lane["offline_groups"]}
-            if lane["parts"] or not lane["rows"] or not lane["offline_groups"]:
+            if partial or not rows or not lane["offline_groups"]:
                 raise Incomplete(f"{name} 缺少斷網期間完整的影子增量可供核對")
             have = sp.counts(dbs[name])
-            if any(have[k] < after[k] for k in after):
-                raise EvidenceError(f"{name} 帳本行數不足")
-            # 已併到後續記錄時 status 可能已更新；此時核對窗內不可變的原始行。
-            if latest["seq"] == head["seq"] and (have != after or sp.status_text(dbs[name]) != lane["last_status"]):
-                if cursor_at(directory / "cursor.json")["seq"] > head["seq"]:
+            if have != after or sp.status_text(dbs[name]) != lane["last_status"]:
+                if latest["seq"] > applied["seq"] or cursor_at(directory / "cursor.json")["seq"] > applied["seq"]:
                     raise Applying("併帳器正在處理尾號以後的記錄，再核對同一範圍")
                 raise EvidenceError(f"{name} 核對尾號上的行數或執行快照不同")
     rejected = directory / "rejected.jsonl"
@@ -263,7 +268,7 @@ def finish(directory, root, now):
                     0, parse_iso(applied["updated_at"]) + 1 - parse_iso(request["released_at"]))
                 if head["seq"] <= report["paused"]["seq"]:
                     raise Incomplete("斷網期間未觀察到可補傳的新增記錄")
-                _audit(directory, root, request, report)
+                _audit(directory, root, request, report, applied)
                 if report["offline_seconds"] < DAY or report["catchup_seconds"] < 0:
                     result, reason = "未驗", "實際暫停未滿 24 小時或時鐘倒退"
                 else:
