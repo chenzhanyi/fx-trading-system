@@ -503,6 +503,11 @@ def cmd_screen_upgrade(args):
     print("請先提交升級理由文件，再開始修改策略或重新凍結。")
 
 
+def cmd_genflow(args):
+    from .genflow.service import serve
+    serve()
+
+
 def cmd_serve(args):
     from .web.server import serve
 
@@ -647,6 +652,8 @@ def main(argv=None):
     tb.set_defaults(func=cmd_tune_batch)
     vp = sub.add_parser("serve", help="啟動分析平台（只綁 127.0.0.1）")
     vp.set_defaults(func=cmd_serve)
+    generation = sub.add_parser("genflow", help="策略生成與收件服務")
+    generation.add_subparsers(required=True).add_parser("serve").set_defaults(func=cmd_genflow)
     vp.add_argument("--port", type=int, help="覆蓋 settings.yaml 的 console.port")
     br = sub.add_parser("bridge", help="MT4 橋接接收端：bridge（啟動）| bridge status | bridge sim")
     br.set_defaults(func=cmd_bridge, action=None, bind=None, port=None)

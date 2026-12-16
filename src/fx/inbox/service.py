@@ -26,6 +26,8 @@ def conversion_of(st):
         return {"state": None, "label": "生成任務已不存在", "outcome": "missing"}
     state = st.get("state")
     label = gstate.label(st)
+    if state == "interrupted" and st.get("recovery_hold"):
+        return {"state": state, "label": label, "outcome": "waiting", "note": str(st.get("state_note") or "")[:600]}
     if state == "freezable" and gstate.review_freeze_issue(st):
         state, label = "review_failed", "抽查待核實"
     outcome = ("done" if state in DONE_STATES else "eliminated" if state == "eliminated"
@@ -50,11 +52,11 @@ class Inbox:
         self.flow = flow
         self._scanning = threading.Lock()
         self._index = scan.read_index(self.index_path)
-        self.plan = PlanManager(flow, self.store, plan_path, self.source)
         flow.inbox_source_resolver = self.resolve_source
+        self.plan = PlanManager(flow, self.store, plan_path, self.source)
 
-    def shutdown(self):
-        self.plan.shutdown()
+    def shutdown(self, *, timeout: float | None = None) -> bool:
+        return self.plan.shutdown(timeout=timeout)
 
     def rescan(self):
         if not self._scanning.acquire(blocking=False):

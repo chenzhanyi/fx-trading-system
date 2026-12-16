@@ -1,6 +1,6 @@
 """流程狀態文件 `strategies/<代號>/流程狀態.json`（入庫）與導入。
 
-狀態全部在文件裡：平台重啟後從文件恢復，運行中的步驟標「中斷」。
+生成服務依這些記錄恢復佇列、辨認尚待核實的步驟。
 """
 from __future__ import annotations
 
@@ -117,6 +117,8 @@ def update(code_dir: Path, **kw) -> dict:
 
 def label(st: dict) -> str:
     s = st.get("state")
+    if s == "interrupted" and st.get("recovery_hold"):
+        return "中斷待核實"
     if s == "skipped" and st.get("data_gap"):
         return "跳過（缺少必要資料）"
     if s == "engine_gap":
@@ -220,4 +222,5 @@ def list_dirs(root: Path) -> list[Path]:
     root = Path(root)
     if not root.is_dir():
         return []
-    return sorted(p for p in root.iterdir() if p.is_dir() and CODE_RE.fullmatch(p.name) and (p / STATE_NAME).is_file())
+    return sorted(p for p in root.iterdir() if CODE_RE.fullmatch(p.name) and not p.is_symlink()
+                  and p.is_dir() and not (p / STATE_NAME).is_symlink() and (p / STATE_NAME).is_file())

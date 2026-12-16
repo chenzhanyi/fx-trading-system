@@ -291,7 +291,11 @@ def test_wait_auto_resumes_only_its_recorded_quota_pause_after_recovery(monkeypa
     def api(route, body=None):
         routes.append(route)
         if route == "/api/inbox/plan":
-            return {"plan": plans.pop(0)}
+            plan = plans.pop(0)
+            return {"plan": plan, "expected": {"plan": {"id": plan["id"], "state": plan["state"]}}}
+        if route in ("/api/inbox/plan/pause", "/api/inbox/plan/resume"):
+            state = "running" if route.endswith("pause") else "paused"
+            assert body == {"expected": {"plan": {"id": "p-own", "state": state}}}
         if route == "/api/gen":
             return {"queue": {}, "settings": {}}
         if route == "/api/screen/jobs":

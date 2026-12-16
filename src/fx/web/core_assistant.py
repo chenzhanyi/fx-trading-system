@@ -83,6 +83,8 @@ def telemetry(handler, question):
     monitor = handler.server.portfolio_monitor
     batches = (ops.get("batches") or {}).get("batches", [])
     bridge = st.get("bridge") or {}
+    inbox = handler.server.inbox.summary() if handler.server.inbox else None
+    expected = (inbox or {}).get("expected")
     status = {"now": st.get("now"), "gen": st.get("gen"),
               "bridge": {**_pick(bridge, "level running"), "sources": [_pick(s, "id server state state_label session_status")
                                                                        for s in bridge.get("sources", [])]},
@@ -94,15 +96,17 @@ def telemetry(handler, question):
               "workers": [_pick(w, "id hostname state research_enabled") for w in wk.get("workers", [])],
               "pool": [_pick(w, "id usable budget_mib used_mib live_free_mib shadow") for w in wk.get("pool", [])],
               "portfolio": monitor.snapshot if monitor else None,
-              "inbox": handler.server.inbox.summary() if handler.server.inbox else None}
+              "inbox": _pick(inbox, "counts scanned_at generation_service") if inbox else None}
     status["market_data"] = {"cot": {k: (ops.get("cot_report", {}).get(k) or {}).get("state")
                                      for k in ("poll", "sync")},
                              "pull": _pick(ops.get("pull") or {}, "state detail error_summary")}
     guard = _pick(status["portfolio"] or {}, _GUARD_FIELDS)
     status["portfolio"] = {k: v for k, v in (status["portfolio"] or {}).items() if k != "error"} | {
         "observation_error": bool((status["portfolio"] or {}).get("error"))}
-    if re.search(r"生成|任務|裁定|凍結|策略|代號", question):
-        tasks = read("/api/gen").get("tasks", [])
+    if re.search(r"生成|任務|裁定|凍結|策略|代號|佇列|隊列", question):
+        generation = read("/api/gen")
+        expected = generation.get("expected")
+        tasks = generation.get("tasks", [])
         matched = [t for t in tasks if any(t.get(k) and t[k] in question for k in ("code", "name"))]
         status["generation_tasks"] = [_pick(t, "code name symbol state state_label") for t in (matched or tasks)[:32]]
         status["generation_task_count"] = len(tasks)
@@ -124,7 +128,10 @@ def telemetry(handler, question):
                 summary[key + "_count"] = len(rows)
                 summary[key] = [_pick(r, "strategy version symbol reason") for r in (matched or rows)[:16]]
             status["shadow_enrollment"] = summary
-    return status, {**ws_context(wk, batches), "guard": guard}
+    ctx = {**ws_context(wk, batches), "guard": guard}
+    if "generation_service" in (inbox or {}):
+        ctx["generation_expected"] = expected
+    return status, ctx
 
 def ws_context(wk, batches):
     return {"workers": {w["id"] for w in wk.get("workers", [])},
@@ -234,6 +241,14 @@ def _proposal(action, target, value, handler, ctx, question):
             raise ValueError("請指定現有的影子管道與工作站")
         body = {"pipeline": target, "worker": None if value == "local" else value,
                 "expected_worker": ctx["assignments"].get(target)}
+    if (action.startswith("gen_") or action == "inbox_scan") and "generation_expected" in ctx:
+        expected = dict(ctx["generation_expected"] or {})
+        tasks = expected.pop("tasks", {})
+        if not expected or ("codes" in body and target not in tasks):
+            raise ValueError("請先查看最新的生成與收件進度")
+        if "codes" in body:
+            expected["tasks"] = {target: tasks[target]}
+        body["expected"] = expected
     return {"kind": "confirm", "label": label, "path": path.replace("{id}", quote(target, safe="")),
             "body": body, "target": target}
 

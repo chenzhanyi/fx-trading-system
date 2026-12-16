@@ -2,7 +2,7 @@
 
 一個導入的思路 = 一條任務（以策略代號標識）。同時最多 max_parallel 條任務在跑，其餘排隊；同一策略同一時間只有一步在跑。
 一條任務被取出後連續做下去（寫規則單 → 寫實現 → 抽查 → 〔自動凍結〕），直到停在需要用戶處理的狀態。
-狀態只在文件裡；平台重啟時把運行中、排隊中的任務標為「中斷」，用戶可從那一步重跑。
+生成服務重啟時恢復尚未開始的步驟。已開始且缺少結束記錄的步驟保留現場，等用戶核對。
 """
 from __future__ import annotations
 
@@ -205,9 +205,22 @@ class _ProviderFailed(Exception):
 
 
 class Flow(_FlowReadMixin, _FlowQueueMixin):
+    @property
+    def _stopping(self):
+        # The service signal must reach provider cancellation even while intake is winding down.
+        return self._stop_event.is_set()
+
+    @_stopping.setter
+    def _stopping(self, value):
+        if value:
+            self._stop_event.set()
+        else:
+            self._stop_event.clear()
+
     def __init__(self, strategies_dir: Path, *, cfg: GenConfig | None = None, tools=None, symbols: dict | None = None,
                  log_root: Path | None = None, ws_root: Path | None = None, reserved: set = frozenset(),
-                 data_dir: Path | None = None, start_workers: bool = True, git: bool | None = None):
+                 data_dir: Path | None = None, start_workers: bool = True, git: bool | None = None,
+                 stop_event: threading.Event | None = None):
         from ..data import config
         self.root = Path(strategies_dir).resolve()
         self.data_dir = Path(data_dir or (self.root.parent / "data")).resolve()
@@ -227,7 +240,7 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         self.ws_root = Path(ws_root or Path(tempfile.gettempdir()) / "fx-stratgen").resolve()
         self.reserved = set(reserved)
         self.git = self.cfg.git_commit if git is None else git
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._cv = threading.Condition(self._lock)
         self._queue: collections.deque = collections.deque()       # (code, step)
         self._active: set[str] = set()                              # 排隊中或運行中的代號
@@ -238,14 +251,27 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         self.pause_provider: str | None = None
         self.pause_agent: str | None = None
         self.pause_count = 0                                        # 累計暫停次數（轉換計劃靠它認出「又暫停了一次」）
-        self._stopping = False
+        self.pause_file = self.root / ".genflow-service" / "queue.json"
+        self._auto_resume_at = None
+        self._plan_controls_quota = False
+        self._stop_event = stop_event or threading.Event()
+        self._threads = []
         if isinstance(self.tools, ProcTools):
             self.tools.set_flow_hooks(progress_path=self._proc_progress_path, on_start=self._proc_started,
                                       on_finish=self._proc_finished, cancelled=self._proc_cancelled,
                                       on_progress=self._proc_progress)
+        self._restore_queue_pause()
         self.recover()
-        self._threads = []
         if start_workers:
+            self.start_workers()
+
+    def start_workers(self):
+        """獨立服務先恢復計畫額度、設好准入和收件來源，再開放派工。"""
+        with self._cv:
+            if self._stopping:
+                raise RuntimeError("生成服務正在停止")
+            if self._threads:
+                return
             for i in range(max(1, int(self.cfg.max_parallel))):
                 t = threading.Thread(target=self._worker, daemon=True, name=f"genflow-{i}")
                 t.start()
@@ -320,14 +346,32 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
 
     # ── 恢復 ─────────────────────────────────────────────
     def recover(self):
+        queued = []
         for d in stt.list_dirs(self.root):
             st = stt.read(d) or {}
-            if st.get("state") in stt.ACTIVE:
-                step = st.get("running_step") or st.get("queued_step") or st.get("last_step")
-                was = "運行中" if st.get("state") == "running" else "排隊中"
-                stt.update(d, state="interrupted", last_step=step, running_step=None, queued_step=None,
-                           state_note=f"平台重啟時這一步還在{was}，已中斷；可從「{stt.STEPS.get(step, step)}」重跑")
-            elif st.get("state") == "zero_trades":
+            state = st.get("state")
+            if state in stt.ACTIVE:
+                step = st.get("queued_step" if state == "queued" else "running_step") or st.get("last_step")
+                # 新寫入的入隊記錄可直接還原；步驟一旦開始會先清掉 queued_at。
+                # 人工複審倉位沿用原契約，每次服務重啟後都要再確認校驗區間。
+                if (state == "queued" and step in stt.STEPS and isinstance(st.get("queued_at"), str)
+                        and not st.get("manual_verify_range")):
+                    queued.append((st["queued_at"], d.name, step))
+                elif state == "running" and step in stt.STEPS and st.get("handoff_step") == step:
+                    # 上一步與後繼步驟同時落盤；後繼步驟還沒被取走，故不重跑已完成的一步。
+                    with self._cv:
+                        self._enqueue_locked(d, step, {**st, "state": "interrupted"},
+                                             plan_id=st.get("retry_plan_id"))
+                elif state == "running":
+                    self._hold_interrupted(d, st, step)
+                else:
+                    stt.update(d, state="interrupted", last_step=step, running_step=None, queued_step=None,
+                               state_note=f"服務重啟時仍在排隊，已中斷，可從「{stt.STEPS.get(step, step)}」繼續")
+            elif state == "interrupted" and not st.get("recovery_hold") and str(st.get("state_note")).startswith(
+                    ("平台重啟時這一步還在運行中", "平台關閉，這一步可以繼續", "平台關閉，子程序已停止並回收")):
+                # 舊控制台可能已在切換前停下程序或寫過一次「中斷」，當時並未區分是否能重送。
+                self._hold_interrupted(d, st, st.get("last_step"))
+            elif state == "zero_trades":
                 if self._verification_sizing_issue(d, st):
                     continue  # 舊倉位需用戶逐條決定，啟動服務不改狀態、不排隊。
                 if self._verified_zero_trades(st):
@@ -342,6 +386,21 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                 else:
                     stt.update(d, state="impl_failed", last_step="impl",
                                state_note="舊零成交記錄缺少通過校驗且成交數為零的證據，請重跑實現校驗")
+        with self._cv:
+            for _, code, step in sorted(queued):
+                self._queue.append((code, step))
+                self._active.add(code)
+
+    @staticmethod
+    def _hold_interrupted(d, st, step, reason="服務重啟"):
+        note = (f"{reason}時「{stt.STEPS.get(step, step)}」已中斷，結果待核實。"
+                "請核對步驟日誌、生成工具的執行紀錄與已有產物，再決定是否重跑。")
+        changes = {}
+        attempt = st.get("active_attempt")
+        if isinstance(attempt, dict) and attempt.get("step") == step:
+            changes["steps"] = [*(st.get("steps") or []), {**attempt, "outcome": "interrupted", "message": note}]
+        stt.update(d, state="interrupted", state_note=note, last_step=step, running_step=None,
+                   queued_step=None, handoff_step=None, active_attempt=None, recovery_hold=True, **changes)
 
     # ── 路徑 ─────────────────────────────────────────────
     def code_dir(self, code: str) -> Path:
@@ -616,6 +675,7 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                 run["execution_info"] = info
                 run["log_dir"] = str(log_dir)
                 run["log_dirs"] = [str(log_dir)]
+                stt.update(d, active_attempt=rec)
         return rec, log_dir
 
     def _finish_step(self, d: Path, rec: dict, *, state: str, note: str, **extra) -> None:
@@ -628,6 +688,10 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                 state, note = "cancelled", "已取消，子程序已停止並回收；可從這一步重跑" + ("\n" + note if note else "")
             elif stopping:
                 state, note = "interrupted", "平台關閉，子程序已停止並回收；可從這一步繼續" + ("\n" + note if note else "")
+        if state == "interrupted":
+            # 叫停本機程序不能證明外部工作未受理；校驗之前也可能已寫入實現。
+            note = f"「{stt.STEPS[rec['step']]}」已中斷，請核對步驟日誌與已有產物後再決定是否重跑。"
+            extra["recovery_hold"] = True
         rec["finished"] = stt.now_iso()
         t0 = datetime.fromisoformat(rec["started"])
         rec["seconds"] = round((datetime.fromisoformat(rec["finished"]) - t0).total_seconds(), 1)
@@ -661,10 +725,11 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                 artifacts["result_sha256"] = hashlib.sha256(json.dumps(
                     record, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")).hexdigest()
             rec["artifact_fingerprints"] = artifacts
-        with stt.lock_for(d):
+        with self._cv, stt.lock_for(d):
             st = stt.read(d) or {}
             st["steps"] = (st.get("steps") or []) + [rec]
-            st.update({"state": state, "state_note": note, "running_step": None, **extra})
+            st.update({"state": state, "state_note": note, "running_step": None, "active_attempt": None,
+                       "handoff_step": extra.get("running_step") if state == "running" else None, **extra})
             stt.write(d, st)
         rec["commit"] = self._commit(d, f"{stt.STEPS[rec['step']]}：{stt.STATE_LABEL.get(state, state)}", rec.get("provider"))
 
@@ -1749,7 +1814,8 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
     # ── AI 補完模式的自動推進 ─────────────────────────────
     def ai_autopilot_on(self, st: dict) -> bool:
         cfg = getattr(self, "cfg", None)
-        return bool(getattr(cfg, "ai_autopilot", False)) and isinstance(st, dict) and st.get("ruling_mode") == "ai"
+        return (bool(getattr(cfg, "ai_autopilot", False)) and isinstance(st, dict)
+                and st.get("ruling_mode") == "ai" and not st.get("recovery_hold"))
 
     def _ai_hold(self, d: Path, st: dict) -> bool:
         """舊倉位要用戶逐條確認的任務不自動推進（那是安全閘，不是小問題）。"""
@@ -1968,7 +2034,7 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         first = True
         while True:
             with self._cv:
-                if not first:
+                if not first and not self._stopping:
                     self._cv.wait(timeout=max(1.0, float(self.cfg.ai_scan_interval_s)))
                 if self._stopping:
                     return

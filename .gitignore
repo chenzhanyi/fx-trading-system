@@ -23,3 +23,5 @@ __pycache__/
 # 工作站執行器（fx edge）：本機根目錄與本機覆寫檔不入庫
 /.edge/
 /config/edge.local.yaml
+
+/strategies/.genflow-service/

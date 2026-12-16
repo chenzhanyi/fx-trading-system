@@ -264,7 +264,8 @@ class Server(ThreadingHTTPServer):
         try:
             with self.admission_gate.work_lease("screen-auto-dispatch"):
                 members = BatchOperations.screen_members(self.app.strategies_dir.parent / ".cache")
-                generating = getattr(self.gen, "is_active", None)
+                snapshot = getattr(self.gen, "activity_check", None)
+                generating = snapshot() if snapshot else getattr(self.gen, "is_active", None)
                 candidates = [d for d in api._strategy_dirs(self.app) if not (generating and generating(d.name))]
                 jobs = self.screen_jobs.submit_available(self.formal_tuning.native_candidates(candidates, members), hosts,
                                                          batch_members=members)
@@ -368,7 +369,7 @@ class Server(ThreadingHTTPServer):
         if self.inbox_drop is not None:
             self.inbox_drop.shutdown()
         try:
-            if self.inbox is None:
+            if self.inbox is None or self.inbox is self.gen:
                 self.screen_jobs.shutdown()
             else:
                 screen = Thread(target=self.screen_jobs.shutdown, daemon=True, name="screen-shutdown")
@@ -381,6 +382,34 @@ class Server(ThreadingHTTPServer):
             prewarm.join()
             optimizer.join()
             super().server_close()
+
+
+def _generation_request(handler, method, path, key=None):
+    from ..genflow import endpoint
+    from ..genflow.flow import COPY_MAX, FlowError
+    from ..genflow.service import GenerationClient
+    from ..inbox.plan import PlanError
+
+    server = handler.server
+    gen, inbox = getattr(server, "gen", None), getattr(server, "inbox", None)
+    remote = isinstance(gen, GenerationClient)
+    try:
+        if method == "GET":
+            if remote:
+                return 200, gen.read(path, key)
+            return 200, endpoint.view(gen, inbox, getattr(server, "inbox_drop", None), path, key)
+        handler._check_token()
+        limit = 65_536 if path.startswith("/api/inbox") else 262_144
+        if path == "/api/gen/import":
+            limit = int(gen.cfg.upload_max_kb) * 1024 * int(gen.cfg.upload_max_files) * 2 + 65_536
+        elif path.endswith("/repair"):
+            limit = 6 * COPY_MAX + 4096
+        body = handler._read_json(limit)
+        if not isinstance(body, dict):
+            raise ApiError(400, "請求格式不對")
+        return 200, gen.change(path, body) if remote else endpoint.change(gen, inbox, path, body)
+    except (FlowError, PlanError) as exc:
+        raise ApiError(exc.status, exc.message) from None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -942,61 +971,9 @@ class Handler(BaseHTTPRequestHandler):
         raise ApiError(404, "沒有這個接口")
 
     def _gen(self, method: str, path: str):
-        from ..genflow.flow import COPY_MAX, FlowError
-        gen = self.server.gen
-        if gen is None:
+        if self.server.gen is None:
             raise ApiError(404, "策略生成沒有啟用")
-        try:
-            repair = re.fullmatch(r"/api/gen/" + GEN_CODE_RE + r"/repair", path)
-            if method == "GET":
-                if path == "/api/gen":
-                    return 200, gen.list()
-                if repair:
-                    return 200, gen.repair_source(repair.group(1))
-                m = re.fullmatch(r"/api/gen/" + GEN_CODE_RE, path)
-                if m:
-                    return 200, gen.detail(m.group(1))
-                raise ApiError(404, "沒有這個接口")
-            self._check_token()
-            cfg = gen.cfg
-            limit = 262_144
-            if path == "/api/gen/import":
-                limit = int(cfg.upload_max_kb) * 1024 * int(cfg.upload_max_files) * 2 + 65_536
-            elif repair:
-                limit = 6 * COPY_MAX + 4096
-            body = self._read_json(limit)
-            if not isinstance(body, dict):
-                raise ApiError(400, "請求格式不對")
-            if repair:
-                return 200, gen.save_repair(repair.group(1), body)
-            if path == "/api/gen/import":
-                return 200, gen.import_items(body.get("items"), bool(body.get("auto_freeze")))
-            if path == "/api/gen/start":
-                return 200, gen.start(body.get("codes"))
-            if path == "/api/gen/cancel":
-                return 200, gen.cancel(body.get("codes"))
-            if path == "/api/gen/resume":
-                return 200, gen.resume_queue()
-            if path == "/api/gen/provider":
-                return 200, gen.select_provider(body.get("provider"))
-            if path == "/api/gen/agents":
-                return 200, gen.select_agents(body.get("roles"))
-            m = re.fullmatch(r"/api/gen/" + GEN_CODE_RE + r"/(ruling|freeze|rerun)", path)
-            if m:
-                code, act = m.group(1), m.group(2)
-                if act == "ruling":
-                    return 200, gen.submit_ruling(code, body)
-                if act == "freeze":
-                    return 200, gen.request_freeze(code)
-                step = body.get("step")
-                if not isinstance(step, str):
-                    raise ApiError(400, "沒有指明重跑哪一步")
-                if step == "verify":
-                    return 200, gen.rerun(code, step, review_revision=body.get("review_revision"))
-                return 200, gen.rerun(code, step)
-            raise ApiError(404, "沒有這個接口")
-        except FlowError as e:
-            raise ApiError(e.status, e.message) from None
+        return _generation_request(self, method, path)
 
     def _attach_plan_pause_reason(self, status):
         """轉換計劃暫停時附上所屬批次的暫停原因（與菜單欄、系統頁同一來源，控制台計劃 P1-2）。"""
@@ -1017,71 +994,12 @@ class Handler(BaseHTTPRequestHandler):
             return
 
     def _inbox(self, method: str, path: str, q: dict):
-        from ..inbox.plan import PlanError
-
-        inbox = self.server.inbox
-        if inbox is None:
+        if self.server.inbox is None:
             raise ApiError(404, "收件庫沒有啟用")
-        def flow_availability(code):
-            from ..genflow import state as gstate
-            from ..genflow.flow import FlowError
-            flow = self.server.gen
-            if flow is None:
-                return False, "策略生成沒有啟用"
-            if not code:
-                return False, "尚未產生生成流程"
-            try:
-                directory = flow.code_dir(code)
-                state = gstate.read(directory)
-                if isinstance(state, dict):
-                    return True, None
-                return False, "生成流程記錄格式無法讀取"
-            except FlowError as exc:
-                if getattr(exc, "status", None) == 400:
-                    return False, "策略代號格式不對"
-                return False, "生成流程記錄不存在或格式無法讀取"
-        try:
-            if method == "GET":
-                if path == "/api/inbox/summary":
-                    return 200, inbox.summary()
-                if path == "/api/inbox/drop":
-                    drop = self.server.inbox_drop
-                    return 200, (drop.status() if drop is not None else {"enabled": False})
-                if path == "/api/inbox":
-                    payload = inbox.list()
-                    for idea in payload.get("ideas", []):
-                        idea["flow_available"], idea["flow_missing_reason"] = flow_availability(idea.get("code"))
-                    return 200, payload
-                if path == "/api/inbox/idea":
-                    idea = inbox.detail(q.get("key"))
-                    idea["flow_available"], idea["flow_missing_reason"] = flow_availability(idea.get("code"))
-                    return 200, idea
-                if path == "/api/inbox/plan":
-                    status = inbox.plan.status()
-                    self._attach_plan_pause_reason(status)
-                    for section in (status.get("plan"), status.get("last")):
-                        if isinstance(section, dict):
-                            for item in section.get("items") or []:
-                                item["flow_available"], item["flow_missing_reason"] = flow_availability(item.get("code"))
-                    return 200, status
-            else:
-                self._check_token()
-                body = self._read_json(65_536)
-                if not isinstance(body, dict):
-                    raise ApiError(400, "請求格式不對")
-                if path == "/api/inbox/scan":
-                    return 200, inbox.rescan()
-                if path == "/api/inbox/mark":
-                    return 200, inbox.mark(body.get("keys"), body.get("mark"))
-                if path == "/api/inbox/plan":
-                    return 200, inbox.create(body.get("keys"), body.get("settings"))
-                actions = {"/api/inbox/plan/pause": inbox.plan.pause, "/api/inbox/plan/resume": inbox.plan.resume,
-                           "/api/inbox/plan/cancel": inbox.plan.cancel}
-                if action := actions.get(path):
-                    return 200, action()
-            raise ApiError(404, "沒有這個收件庫接口")
-        except PlanError as e:
-            raise ApiError(e.status, e.message) from None
+        code, result = _generation_request(self, method, path, q.get("key"))
+        if method == "GET" and path == "/api/inbox/plan":
+            self._attach_plan_pause_reason(result)
+        return code, result
 
     def _external_intake(self, method: str, path: str):
         from ..data import config
@@ -1787,10 +1705,9 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
               load_errors=LOAD_ERRORS if registry is None else {}, strategies_dir=strategies_dir)
     kw = {} if runner is None else {"runner": runner}
     jobs = JobManager(app, env=env, **kw)
+    from ..genflow.service import GenerationClient
     if gen is None:
-        from ..genflow.flow import Flow
-        from ..strategies import BUILTIN
-        gen = Flow(app.strategies_dir, symbols=app.symbols, data_dir=app.data_dir, reserved=set(BUILTIN))
+        gen = GenerationClient(app.strategies_dir)
     from .console import Console
     console = Console(app, gen=gen, **(console_opts or {}))
     server = Server(port, app, jobs, gen=gen, token=token, console=console, screen_runner=screen_runner,
@@ -1819,7 +1736,9 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
     server.packages = PackagesApi(context_from_settings(
         config.settings(), data_dir=Path(app.data_dir), judge_fn=_judge,
         tradable_fn=lambda: server.live_mounts._tradable(), mounts_dir=mounts_dir))
-    if inbox_opts is not None:
+    if isinstance(gen, GenerationClient):
+        server.inbox = gen
+    elif inbox_opts is not None:
         from ..inbox.service import Inbox
         server.inbox = Inbox(gen, **inbox_opts)
     server.optimizer.start()
@@ -1873,9 +1792,7 @@ def _active_managed_work(server):
                 rows.append({"kind": "backtest", "id": job.get("id"), "state": status})
     except Exception as exc:
         rows.append({"kind": "backtest", "state": "read_error", "error": str(exc)[:200]})
-    # 策略生成不擋停止（用戶 2026-12-08）：AI 補完模式持續自動推進，等它排空就永遠重啟不了。
-    # 生成每一步都可中斷後續跑：停止時 gen.shutdown 收回子程序並標「中斷」，重啟後 recover 再由自動推進
-    # （AI 模式）或收件計劃從同一步接著跑。
+    # 生成與收件由獨立服務持鎖，控制台停機不等待也不收回它的工作。
     try:
         optimizer = server.optimizer
         with optimizer.lock:
@@ -1897,43 +1814,20 @@ def serve(port: int = DEFAULT_PORT) -> None:
     ROOT = config.ROOT
 
     auto_screen = (config.settings().get("console") or {}).get("auto_screen") is True
-    srv = make_server(port, workstation_checks=True, auto_enroll=True, auto_screen=auto_screen, inbox_opts={"directory": ROOT / "收件",
-                                      "plan_path": ROOT / ".cache" / "inbox" / "轉換計劃.json"})
-    drop_cfg = (config.settings().get("inbox") or {}).get("drop") or {}
-    if srv.inbox is not None and drop_cfg.get("enabled", True) and drop_cfg.get("dir"):
-        from ..inbox.drop import DropIntake
-        srv.inbox_drop = DropIntake(srv.inbox, Path(str(drop_cfg["dir"])).expanduser(),
-                                    log_path=ROOT / ".cache" / "inbox" / "投遞日誌.jsonl",
-                                    subdir=str(drop_cfg.get("subdir") or "視頻md"),
-                                    settle_s=float(drop_cfg.get("settle_seconds", 10)),
-                                    interval_s=float(drop_cfg.get("interval_seconds", 30)),
-                                    auto_plan=drop_cfg.get("auto_plan", True) is True,
-                                    should_run=lambda: not srv._admission_closed)
+    srv = make_server(port, workstation_checks=True, auto_enroll=True, auto_screen=auto_screen)
     from ..operations.batches import BatchOperations, ConsoleBatchScheduler
     scripts_dir = str(ROOT / "scripts")
     if scripts_dir not in sys.path:
         sys.path.insert(0, scripts_dir)
     import main_batch_coordinator as batch_coordinator
 
-    def native_plan():
-        return (srv.inbox.plan.status().get("plan") if srv.inbox is not None else None)
-
-    def native_action(action, plan_id):
-        if srv.inbox is None:
-            raise RuntimeError("收件庫原生計畫未啟用")
-        plan = srv.inbox.plan.status().get("plan")
-        if not plan or plan.get("id") != plan_id:
-            raise RuntimeError("native plan changed; refresh before acting")
-        if action == "pause" and plan.get("state") == "running":
-            return srv.inbox.plan.pause(expected_id=plan_id)
-        if action == "resume" and plan.get("state") == "paused":
-            return srv.inbox.plan.resume(expected_id=plan_id)
-        if action == "cancel" and plan.get("state") in ("running", "paused"):
-            return srv.inbox.plan.cancel(expected_id=plan_id)
-        return {"ok": True, "state": plan.get("state")}
+    native_plan = getattr(srv.gen, "native_plan", None)
+    native_action = getattr(srv.gen, "native_action", None)
 
     def resume_guards():
         gen = srv.gen.list() if srv.gen is not None else {}
+        if not (gen.get("generation_service") or {}).get("available"):
+            return {"development_busy": True, "model_ok": False}
         plan = native_plan() or {}
         own_codes = {row.get("code") for row in plan.get("items", []) if row.get("code")}
         queue = gen.get("queue") or {}
@@ -1974,11 +1868,6 @@ def serve(port: int = DEFAULT_PORT) -> None:
             backtests = Thread(target=srv.jobs.shutdown, daemon=True, name="backtest-shutdown")
             backtests.start()
             try:
-                if srv.gen is not None:
-                    # 留時間給 CLI 的取消監控停止子程序並寫入中斷狀態。
-                    srv.gen.shutdown(timeout=8)
+                backtests.join()
             finally:
-                try:
-                    backtests.join()
-                finally:
-                    _close_ssh_masters()
+                _close_ssh_masters()

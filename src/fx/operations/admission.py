@@ -83,6 +83,11 @@ class AdmissionGate:
             return {"closed": bool(state.get("closed")), "active_count": len(state["active"]),
                     "active": list(state["active"].values())}
 
+    def is_open(self):
+        """Check admission without housekeeping, writing state or exposing the owner's token."""
+        with self._locked():
+            return self._read().get("closed") is False
+
     def owner_token(self):
         """Internal recovery hook; callers must never publish this in status APIs."""
         with self._locked():

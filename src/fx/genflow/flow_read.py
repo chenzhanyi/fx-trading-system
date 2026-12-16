@@ -54,8 +54,8 @@ class FlowReadMixin:
         questions = facade_global("qs").open_questions(d)
         return len(questions), sum(1 for q in questions if q["required"])
 
-    def _row(self, d: pathlib.Path, superseded_map: dict | None = None, sizing_default=None) -> dict:
-        st = facade_global("stt").read(d) or {}
+    def _row(self, d: pathlib.Path, superseded_map: dict | None = None, sizing_default=None, *, state=None) -> dict:
+        st = (facade_global("stt").read(d) or {}) if state is None else state
         qn = qr = 0
         actions = self.actions(st)
         if st.get("state") in ("awaiting_ruling", "engine_gap") or actions["rule"]:
@@ -106,6 +106,10 @@ class FlowReadMixin:
                 or sizing_review.list_hint(st, parsed_sheet, sizing_default, self.symbols.get(st.get("symbol"))))
         if effective_state != st.get("state"):
             row["stored_state"] = st.get("state")
+        if st.get("state") == "interrupted" and st.get("recovery_hold"):
+            row["recovery_hold"] = True
+        if hasattr(self, "task_version"):
+            row["_expected"] = self.task_version(st)
         return row
 
     def list(self) -> dict:
@@ -150,6 +154,8 @@ class FlowReadMixin:
             state = stt.read(directory) or {}
             effective, _, _ = self.display_state(state, directory, superseded_map)
             row = {"state": effective}
+            if state.get("state") == "interrupted" and state.get("recovery_hold"):
+                row["recovery_hold"] = True
             if effective == "awaiting_ruling":
                 row["questions"], row["required"] = self._question_counts(directory)
             tasks.append(row)
@@ -167,7 +173,10 @@ class FlowReadMixin:
                 can_freeze = self._verification_sizing_issue(directory, st) is None
             except _flow_error():
                 can_freeze = False
-        return {"start": nxt, "start_label": facade_global("stt").STEPS.get(nxt) if nxt else None,
+        start_label = facade_global("stt").STEPS.get(nxt) if nxt else None
+        if start_label and s == "interrupted" and st.get("recovery_hold"):
+            start_label = "核實後重跑" + start_label
+        return {"start": nxt, "start_label": start_label,
                 "cancel": s in facade_global("stt").ACTIVE,
                 "rule": s in ("awaiting_ruling", "engine_gap") or (s == "sheet_failed" and bool((st.get("lint") or {}).get("ok"))
                                                                    and bool((st.get("lint") or {}).get("open_questions"))),
@@ -188,6 +197,9 @@ class FlowReadMixin:
 
     @staticmethod
     def next_step(st: dict) -> str | None:
+        if st.get("state") == "interrupted" and st.get("recovery_hold"):
+            step = st.get("last_step")
+            return step if step in facade_global("stt").STEPS and not sizing_review.manual_retry_range(st) else None
         if st.get("repair_pending_verify"):
             return "verify"
         if st.get("repair_pending_impl"):
@@ -252,7 +264,7 @@ class FlowReadMixin:
     def detail(self, code: str) -> dict:
         d = self.code_dir(code)
         st = facade_global("stt").read(d) or {}
-        row = self._row(d)
+        row = self._row(d, state=st)
         row["sizing_review"] = self._sizing_review(d, st)
         sheet = (d / "規則單.md").read_text(encoding="utf-8") if (d / "規則單.md").is_file() else None
         steps = []
@@ -354,7 +366,10 @@ class FlowReadMixin:
                         frozen_version = None
                 except (ValueError, OSError):
                     pass
-            return {"files": files, "revision": self._repair_revision(d), "frozen_version": frozen_version}
+            result = {"files": files, "revision": self._repair_revision(d), "frozen_version": frozen_version}
+            if hasattr(self, "task_version"):
+                result["_expected"] = self.task_version(st)
+            return result
 
     def save_repair(self, code: str, body) -> dict:
         if not isinstance(body, dict) or body.get("file") not in ("sheet", "impl"):
