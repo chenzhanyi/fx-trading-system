@@ -83,6 +83,8 @@ core.destroy();
 main.replaceChildren();
 const shadow = FX.views.shadow(main);
 await flush();
+assert.match(text(main), /已由工作站獨立運行的管道仍由原站負責/);
+assert.match(text(main), /變更計算指派不會搬移工作站獨立運行的影子帳本/);
 const shadowCard = (wid) => findText(main, "strong", wid).closest("article");
 assert.match(text(shadowCard("windows-office")), /篩選 2\/2/);
 assert.match(text(shadowCard("windows-office")), /單項 CPU ≤50%/);

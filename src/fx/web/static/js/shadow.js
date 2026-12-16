@@ -257,11 +257,11 @@
             })) : h("span.small.muted", null, "無")),
           deploy ? h("div.worker-deploy", null, deploy) : null);
       })) : h("p.muted", null, "尚未設定 Windows 工作站。"),
-      h("p.small.muted", null, "Windows 工作站離線或未就緒時，管道會回退至 Mac。指派欄顯示期望執行位置，狀態欄顯示實際執行器。"),
+      h("p.small.muted", null, "由 Mac 管理的管道在工作站離線時可回到 Mac 計算。已由工作站獨立運行的管道仍由原站負責，恢復連線後 Mac 會補取記錄。"),
       h("div.toolbar", null, FX.connectivityLink("測試全部連線"))),
       h("section.panel.worker-assignment", null, h("h3", null, "管道指派"),
       h("div.toolbar", null, auto, mac ? h("span.small.muted", null, "Mac " + usageText(mac)) : null),
-      h("p.small.muted", null, "自動委派會按各執行位置的記憶體預算與目前實際可用記憶體重新分配管道：優先保留現有指派，只在工作站離線、超出預算或有空閒工作站時改派；先預覽，確認後才生效。"),
+      h("p.small.muted", null, "自動委派會根據記憶體預算和可用空間安排計算，優先保留現有指派。先預覽，確認後才生效。變更計算指派不會搬移工作站獨立運行的影子帳本。"),
       payload.pool_error ? h("p.small.neg", null, "算力設定有誤，暫用預設值：" + payload.pool_error) : null,
       rebalanceView(workers),
       Array.isArray(rows) && rows.length ?

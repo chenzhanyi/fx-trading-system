@@ -138,6 +138,10 @@ const panel = FX.packagePanel(host);
 await new Promise(setImmediate); await new Promise(setImmediate);
 const text = host.textContent;
 assert.ok(text.includes("真倉要另行開啟，未開啟時只算不送"));
+assert.ok(text.includes("已有實單仍按原規則管理到出場"));
+assert.ok(text.includes("新進場只在紙上成交"));
+assert.ok(text.includes("領取指令時會再檢查帳戶"));
+assert.ok(text.includes("按登入帳號分開記帳"));
 for (const s of ["目前登入帳戶", "真倉 7000123", "真倉未開啟", "辦公室工作站", "v3", "生效中", "退役中", "20263003", "有不符", "目標單核對不符", "不符合：當前版本沒有通過篩選", "這一版移除、進入退役：yt_alpha:v1"])
   assert.ok(text.includes(s), s);
 for (const bad of ["/api/", "§", "magic", "sha", "intent", "manifest", "SSH", "寄件匣"])
