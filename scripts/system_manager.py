@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import fcntl
 from datetime import datetime
 import hashlib
@@ -755,34 +756,78 @@ def _prepare_office_start(root):
     return cfg, from_receipt
 
 
-def _stop_one(service, specs, root=ROOT, *, force_bootout=False):
-    if service != "research" or not _pid(service, root):
-        return _stop_process(service, specs, root, force_bootout=force_bootout)
+def _research_admission(root):
+    """Return an interrupted research intent only when the active gate agrees."""
+    from fx.operations.admission import ResearchAdmissionGate
+    gate = ResearchAdmissionGate(_operations_root(root)).local
+    receipt = _managed_admission_receipt(root, scope="research")
+    token = receipt["token"] if receipt else None
+    if not gate.is_open() and (token is None or gate.owner_token() != token):
+        raise RuntimeError("另一項維護操作仍持有受理權")
+    return gate, token
+
+
+def _release_research_admission(root, gate, token):
+    if not gate.is_open():
+        gate.release(token)
+    _forget_admission_token(root, token, scope="research")
+
+
+@contextmanager
+def _research_stop_admission(root, running, quiesce_token):
     from fx.operations.admission import AdmissionGate
-    from fx.web.research_service import snapshot
-    gate = AdmissionGate(_operations_root(root))
-    token = None
+    shared = AdmissionGate(_operations_root(root))
+    if quiesce_token is None and not shared.is_open():
+        raise RuntimeError("另一項維護操作仍持有全域受理權")
+    gate, saved = _research_admission(root)
+    if quiesce_token is not None:
+        if _managed_admission_token(root) != quiesce_token:
+            raise RuntimeError("無法核對管理器的全域維護收條")
+        shared.close(quiesce_token, timeout=_quiesce_drain_seconds())
+        if saved is not None:
+            _release_research_admission(root, gate, saved)
+        # The enclosing operation keeps the global gate closed through its remaining stops.
+        yield
+        return
+    if not running and saved is None:
+        yield
+        return
+    token = saved or secrets.token_urlsafe(32)
+    if saved is None:
+        _remember_admission_token(root, token, "research")
     try:
-        if gate.is_open():
-            token = secrets.token_urlsafe(32)
-            gate.close(token, timeout=_quiesce_drain_seconds())
-        deadline = time.monotonic() + _quiesce_drain_seconds()
-        # Only a publication made after closing admission can certify a drain.
-        since = time.time()
-        while True:
-            view = snapshot(_operations_root(root).parent)
-            if not view["available"] or view.get("manager_pid") != _pid(service, root):
-                return False, "尚未核實研究派工已排空，未停止服務"
-            if view["updated_at"] > since and not view["active"] and not _remote_pending(root):
-                return _stop_process(service, specs, root, force_bootout=force_bootout)
-            if time.monotonic() >= deadline:
-                return False, "研究工作尚未排空，未停止服務"
-            time.sleep(0.2)
-    except (ValueError, OSError, RuntimeError):
-        return False, "無法確認研究工作已排空，未停止服務"
+        gate.close(token, timeout=_quiesce_drain_seconds())
+        yield
     finally:
-        if token and gate.owner_token() == token:
-            gate.release(token)
+        _release_research_admission(root, gate, token)
+
+
+def _stop_one(service, specs, root=ROOT, *, force_bootout=False, quiesce_token=None):
+    if service != "research":
+        return _stop_process(service, specs, root, force_bootout=force_bootout)
+    from fx.web.research_service import snapshot
+    pid = _pid(service, root)
+    try:
+        with _research_stop_admission(root, bool(pid), quiesce_token):
+            if pid:
+                deadline = time.monotonic() + _quiesce_drain_seconds()
+                since = time.time()
+                while True:
+                    view = snapshot(_operations_root(root).parent)
+                    if not view["available"] or view.get("manager_pid") != pid or _pid(service, root) != pid:
+                        return False, "尚未核實研究派工已排空，未停止服務"
+                    if view["updated_at"] > since:
+                        if quiesce_token is None and "research_paused" not in view:
+                            return False, "這版研究派工尚未支援單獨排空，請使用全部服務的安全停止"
+                        paused = quiesce_token is not None or view.get("research_paused") is True
+                        if paused and not view["active"] and not _remote_pending(root):
+                            break
+                    if time.monotonic() >= deadline:
+                        return False, "研究工作尚未排空，未停止服務"
+                    time.sleep(0.2)
+            return _stop_process(service, specs, root, force_bootout=force_bootout)
+    except (ValueError, OSError, RuntimeError):
+        return False, "無法完成研究派工維護，請確認受理狀態後重試"
 
 
 def _stop_process(service, specs, root, *, force_bootout=False):
@@ -1117,6 +1162,13 @@ def manage(action, target="all", root=ROOT):
         current_gate_token = None
         owned_gate_token = None
         office_prepared = None
+
+        def stop_selected(service, *, force_bootout=False):
+            options = {"force_bootout": True} if force_bootout else {}
+            if service == "research" and (quiesce_token or local_token):
+                options["quiesce_token"] = quiesce_token or local_token
+            return _stop_one(service, specs, root, **options)
+
         if action in ("start", "restart") and "relay-office" in selected:
             try:
                 office_prepared = _prepare_office_start(root)
@@ -1165,6 +1217,15 @@ def manage(action, target="all", root=ROOT):
                 busy["state"] = "blocked"
                 return {"ok": ok, "message": message, "overall": "degraded", "services": services,
                         "busy": busy, "dependencies": dependencies}
+            if action == "start" and "research" in selected:
+                try:
+                    if target == "research" and _gate_owner_token(root) is not None:
+                        return _status_with_failure(specs, root, "另一項維護操作仍持有全域受理權")
+                    gate, saved = _research_admission(root)
+                    if saved is not None:
+                        _release_research_admission(root, gate, saved)
+                except (OSError, ValueError, RuntimeError):
+                    return _status_with_failure(specs, root, "無法核對或解除研究維護收條，請確認受理狀態後重試")
             if action == "restart":
                 if drain_all:
                     if _pid("console", root):
@@ -1185,7 +1246,7 @@ def manage(action, target="all", root=ROOT):
                 for svc in _ALL_STOP_ORDER:
                     if svc in selected:
                         was_active = bool(_pid(svc, root) or _loaded(svc, root))
-                        good, msg = _stop_one(svc, specs, root)
+                        good, msg = stop_selected(svc)
                         if not good:
                             failures.append({"service": svc, "message": msg})
                             ok = False; message = f"{svc} 停止失敗：{msg}"; break
@@ -1258,10 +1319,7 @@ def manage(action, target="all", root=ROOT):
             for svc in _ALL_STOP_ORDER:
                 if svc in selected:
                     was_active = bool(_pid(svc, root) or _loaded(svc, root))
-                    if svc in unknown_loads:
-                        good, msg = _stop_one(svc, specs, root, force_bootout=True)
-                    else:
-                        good, msg = _stop_one(svc, specs, root)
+                    good, msg = stop_selected(svc, force_bootout=svc in unknown_loads)
                     if not good:
                         failures.append({"service": svc, "message": msg})
                         ok = False; message = f"{svc} 停止失敗：{msg}"; break
@@ -1536,8 +1594,9 @@ def _operations_root(root):
     return root / "runs" / "_operations"
 
 
-def _admission_owner_path(root):
-    return manager_dir(root) / "services" / "admission-owner.json"
+def _admission_owner_path(root, *, scope=None):
+    name = "research-admission-owner.json" if scope == "research" else "admission-owner.json"
+    return manager_dir(root) / "services" / name
 
 
 def _gate_owner_token(root):
@@ -1555,12 +1614,13 @@ def _managed_admission_token(root):
         return None
 
 
-def _managed_admission_receipt(root):
-    path = _admission_owner_path(root)
+def _managed_admission_receipt(root, *, scope=None):
+    path = _admission_owner_path(root, scope=scope)
     try:
         if path.is_symlink(): return None
         receipt = json.loads(path.read_text(encoding="utf-8"))
         if receipt.get("schema") != "fx-manager-admission-owner-v1": return None
+        if scope is not None and receipt.get("scope") != scope: return None
         token = receipt.get("token")
         if not isinstance(token, str) or len(token) < 16: return None
         return receipt
@@ -1569,7 +1629,7 @@ def _managed_admission_receipt(root):
 
 
 def _remember_admission_token(root, token, scope):
-    path = _admission_owner_path(root)
+    path = _admission_owner_path(root, scope=scope)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -1580,8 +1640,8 @@ def _remember_admission_token(root, token, scope):
     os.replace(tmp, path)
 
 
-def _forget_admission_token(root, token):
-    path = _admission_owner_path(root)
+def _forget_admission_token(root, token, *, scope=None):
+    path = _admission_owner_path(root, scope=scope)
     try:
         if not path.is_symlink():
             current = json.loads(path.read_text(encoding="utf-8"))

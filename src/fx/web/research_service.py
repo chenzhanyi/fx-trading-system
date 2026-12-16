@@ -161,6 +161,7 @@ class Dispatcher:
         snapshot = {"owner": self.identity, "pid": os.getpid(), "state": "running",
                     "manager_pid": int(os.environ.get("FX_SERVICEHOST_PID") or os.getpid()),
                     "updated_at": started, "revision": self.revision, "active": active,
+                    "research_paused": not service.admission_gate.local.is_open(),
                     "listing": listing, "tune": service.optimizer.summary(),
                     "workers": service._pool_inventory(), "bursts": bursts,
                     "local_free": service.compute_pool.local_free(), "auto": service.auto_screen_status()}

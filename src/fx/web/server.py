@@ -95,8 +95,9 @@ class Server(ThreadingHTTPServer):
         self._admission_lock = RLock()
         self._admission_closed = False
         self._quiesce_token = None
-        from ..operations.admission import AdmissionGate
-        self.admission_gate = AdmissionGate(app.runs_dir / "_operations")
+        from ..operations.admission import AdmissionGate, ResearchAdmissionGate
+        gate = ResearchAdmissionGate if self._headless else AdmissionGate
+        self.admission_gate = gate(app.runs_dir / "_operations")
         self._quiesce_token = self.admission_gate.owner_token()
         self._admission_closed = self._quiesce_token is not None
         self.inbox = None

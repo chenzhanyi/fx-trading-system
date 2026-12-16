@@ -149,6 +149,39 @@ def test_research_gate_denies_new_work_even_when_http_is_absent(runs):
             gate.release(token)
 
 
+def test_research_only_maintenance_keeps_shadow_and_generation_admitted(runs):
+    root = runs / "_operations"
+    with owner(runs, runner=lambda *_a, **_k: (1, "", "synthetic")) as client:
+        local = AdmissionGate(root / "research")
+        local.close("r" * 32)
+        try:
+            with AdmissionGate(root).work_lease("shadow-tick:test"):
+                with pytest.raises(ApiError) as exc:
+                    client.request("POST", "/api/jobs", body=_form())
+                assert exc.value.status == 409
+            wait(lambda: client.snapshot().get("research_paused") is True)
+            assert not client.request("GET", "/api/jobs")[1]["jobs"]
+            with AdmissionGate(root).work_lease("generation"):
+                assert AdmissionGate(root).is_open()
+        finally:
+            local.release("r" * 32)
+        wait(lambda: client.snapshot().get("research_paused") is False)
+        assert client.request("POST", "/api/jobs", body=_form())[0] == 202
+
+
+def test_research_lease_must_drain_at_either_gate(tmp_path):
+    from fx.operations.admission import ResearchAdmissionGate
+    gate = ResearchAdmissionGate(tmp_path)
+    for other in (AdmissionGate(tmp_path), AdmissionGate(tmp_path / "research")):
+        with gate.work_lease("dispatch"):
+            with pytest.raises(RuntimeError, match="draining"):
+                other.close("q" * 32, timeout=0)
+            assert not gate.is_open() and gate.status()["closed"]
+        assert other.close("q" * 32, timeout=0)["drained"]
+        other.release("q" * 32)
+        assert gate.is_open()
+
+
 def _crash_in_runner(runs):
     from fx.web import optimize_remote
     server.Server._configured_workers = staticmethod(lambda: {})
