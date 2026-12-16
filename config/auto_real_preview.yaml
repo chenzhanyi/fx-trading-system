@@ -1,0 +1,29 @@
+# 總台每日唯讀試算。下列數值僅供草稿，未經裁定。
+status: 建議值，未裁定
+mode: preview_only
+schedule_hour_utc: 0
+retry_minutes: 30
+shadow_days: 120
+closed_trades: 60
+second_round_confidence: 0.95
+bootstrap_replicates: 10000
+bootstrap_seed: 20261118
+second_mean_fraction: 0.50
+max_drawdown_pct: 3.0
+common_days: 60
+exposure_days: 20
+max_portfolio_abs_correlation: 0.40
+max_member_abs_correlation: 0.60
+trial_max_lots: 0.01
+trial_max_risk_pct: 0.10
+max_account_age_seconds: 120
+# 名單未裁定。每項指定 workstation、server、login、strategies（策略版本代號）及
+# risk_weights（同帳號已核准的組合成員「策略版本代號 → 相對風險權重」）。
+accounts: []
+# 試算名額也以同帳號、生效包及人工核對表為準。未指定或記錄不符時需覆核。
+max_trial_per_account: 1
+max_auto_per_account: 3
+minimum_days_between_additions: 7
+# 歷次已生效包若含可能屬本帳號的自動條目，單憑手數無法分辨人工與試行。
+# 可在該帳戶下用 allocations 記錄 base_sha256、as_of、stages（策略版本 → manual/trial/normal）
+# 及 last_addition（UTC 最近一次自動新增，確實從未新增時填 null）。

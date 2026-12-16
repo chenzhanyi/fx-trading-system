@@ -44,6 +44,9 @@
     const pkgBox = h("div", { style: { marginTop: "16px" } });
     main.append(pkgBox);
     const pkgPanel = FX.packagePanel(pkgBox);
+    const evaluation = h("section#auto-real-preview.panel", { style: { marginTop: "16px" } });
+    main.append(evaluation);
+    FX.autoRealPreview?.(evaluation);
 
     function remember() { try { if (account) localStorage.setItem(ACCOUNT_KEY, account); } catch (e) { /* 忽略 */ } }
 

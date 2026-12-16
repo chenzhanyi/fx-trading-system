@@ -1086,6 +1086,10 @@ class Handler(BaseHTTPRequestHandler):
             self._check_token()
             from .state_overview import overview
             return 200, overview(self.server)
+        if method == "GET" and path == "/api/diag/auto-real-preview":
+            self._check_token()
+            from ..live.auto_preview import latest_report
+            return 200, latest_report(self.server.app.data_dir)
         if method == "GET" and path == "/api/diag/shadow-placement":
             self._check_token()
             from ..shadow.placement_store import view as placement_view
