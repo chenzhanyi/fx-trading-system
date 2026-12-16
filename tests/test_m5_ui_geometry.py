@@ -221,6 +221,8 @@ def test_optional_playwright_matrix_and_keyboard(tmp_path: Path):
             pytest.skip(f"Chromium 無法在此環境啟動：{exc}")
         try:
             page = browser.new_page(viewport={"width": 1600, "height": 1000})
+            errors = []
+            page.on("pageerror", lambda exc: errors.append(str(exc)))
             page.route("**/*", lambda route: route.abort() if route.request.url.startswith(("http:", "https:", "ws:", "wss:")) else route.continue_())
             page.goto(fixture.as_uri(), wait_until="load")
             page.wait_for_function("document.querySelector('#report')?.textContent.includes('WIDTH 900 · THEME light')")
@@ -240,6 +242,7 @@ def test_optional_playwright_matrix_and_keyboard(tmp_path: Path):
                 for index in range(count - 2, -1, -1):
                     page.keyboard.press("Shift+Tab")
                     assert controls.nth(index).evaluate("el => el === document.activeElement"), f"Shift+Tab missed control {index}"
+            assert not errors
         finally:
             browser.close()
     finally:

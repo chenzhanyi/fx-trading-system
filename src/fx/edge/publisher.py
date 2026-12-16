@@ -169,7 +169,15 @@ class Publisher:
             return {"published": "commit", "parts": len(bodies), "rows": {
                 "bars": len(delta["bars"]), "ledger": len(delta["ledger"]), "skips": len(delta["skips"])},
                 "base": delta["counts"]}
-        if target is not None:            # 目標等於 base（空組）：作廢
+        stale = None
+        if target is None and inflight_path.exists():
+            try:
+                old = json.loads(inflight_path.read_bytes())
+                if old["counts"] == base and status_sha256(old["status"]) == pub["status_sha256"]:
+                    stale = old
+            except (ValueError, KeyError, TypeError):
+                pass
+        if target is not None or stale is not None:  # Empty or provably published group
             try:
                 inflight_path.unlink()
             except OSError:
@@ -201,6 +209,9 @@ class Publisher:
                                                     "error_at": None, "last_publish_at": None, "base": None})
             try:
                 res = self._publish_one(d)
+                if (d / DISABLED).is_file():
+                    from .shadow_retirement import finalize
+                    finalize(d, self.outbox, self.now)
             except (PublishError, sp.ProtocolError, OutboxError, OSError, sqlite3.Error) as e:
                 msg = str(e) if isinstance(e, PublishError) else f"{type(e).__name__}: {e}"
                 info.update(error=msg, error_at=iso(self.now()))

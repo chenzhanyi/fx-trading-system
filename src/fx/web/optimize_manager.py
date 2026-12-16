@@ -55,6 +55,7 @@ class Optimizer:
         from .worker_slots import WorkerSlots
 
         self.jobs, self.app = jobs, jobs.app
+        self.service_owned = getattr(self.app, "research_owner_fd", None) is not None
         self.worker_slots = worker_slots if worker_slots is not None else WorkerSlots()
         # Console admission gate (operations.admission.AdmissionGate). Every case start takes
         # a bounded work lease; a closed gate leaves the case queued instead of starting it.
@@ -91,16 +92,27 @@ class Optimizer:
                 if owned:
                     self._requeue_interrupted()
 
-    def _requeue_interrupted(self):
+    def _requeue_interrupted(self, *, crash=False):
         with self.lock:
             for batch in self._batches():
                 changed = False
+                held = None
                 for case in batch.get("cases", []):
                     if case.get("status") == "running":
+                        if crash:
+                            tag = f"opt-{batch['id']}-{case['id']}"
+                            if not self.jobs.completed_run(tag, case.get("request") or {}, "optimize"):
+                                case["interruptions"] = case.get("interruptions", 0) + 1
+                                if not case.get("supervised"):
+                                    # An old console never passed its lock to the local subprocess
+                                    # and did not journal remote launches. Its pid alone is not proof.
+                                    held = "舊平台工作是否停止仍待核對，請先查看原案例結果"
+                                elif case["interruptions"] >= 3:
+                                    held = "同一調優案例已連續中斷三次，請先查看原案例結果"
                         case.update(status="queued", message="平台已停止，任務中斷；重啟後會繼續")
                         changed = True
                 if changed or batch.get("status") == "running":
-                    batch.update(status="queued", message="平台已停止，未完成項目已排回隊列")
+                    batch.update(status="paused" if held else "queued", message=held or "平台已停止，未完成項目已排回隊列")
                     self._write(batch)
 
     def start(self):
@@ -660,6 +672,8 @@ class Optimizer:
                 with self._dispatch_lease() as owned:
                     if owned:
                         try:
+                            if self.service_owned:
+                                self._requeue_interrupted(crash=True)
                             self._dispatch_batches()
                         finally:
                             # Keep the lease until every station has stopped writing its case.
@@ -717,7 +731,8 @@ class Optimizer:
                             except OSError:
                                 pass
                         continue
-                    if not self.worker_slots.acquire(worker or "local", "optimize"):
+                    reservation_id = "optimize:" + batch["id"] if self.service_owned else None
+                    if not self.worker_slots.acquire(worker or "local", "optimize", job_id=reservation_id):
                         # Held by another burst job, or the shadow pipelines there leave no room.
                         if (batch["status"] == "queued" and "id" in batch
                                 and (worker or "local") not in self.worker_slots.owners()
@@ -736,7 +751,7 @@ class Optimizer:
                     except RuntimeError:
                         self.active.discard(worker)
                         self.batch_threads.discard(thread)
-                        self.worker_slots.release(worker or "local", "optimize")
+                        self.worker_slots.release(worker or "local", "optimize", job_id=reservation_id)
                         raise
             self.wake.wait(5)
             self.wake.clear()
@@ -774,6 +789,8 @@ class Optimizer:
                     with self._admission_lease(f"optimize-case:{batch['id']}-{case['id']}"):
                         with self.lock:
                             case["status"] = "running"
+                            if self.service_owned:
+                                case["supervised"] = True
                             self._write(batch)
                 except RuntimeError:       # AdmissionClosed, or unreadable gate state (fails closed)
                     self._hold_for_admission(batch)
@@ -801,7 +818,8 @@ class Optimizer:
                     if market_files is not None and self._market_files(request) != market_files:
                         raise CaseContractError("調參行情已更新，請用同一份行情重新送出整批調優")
                     tag = f"opt-{batch['id']}-{case['id']}"
-                    run_id = self.jobs._find_run("", tag)
+                    run_id = (self.jobs.completed_run(tag, request, "optimize") if self.service_owned
+                              else self.jobs._find_run("", tag))
                     if run_id and not (self.app.run_dir(run_id) / "summary.json").is_file():
                         run_id = None
                     if run_id:
@@ -866,6 +884,11 @@ class Optimizer:
                         self._write(batch)
                     return
                 except (OSError, ValueError, RuntimeError, ApiError, subprocess.SubprocessError) as exc:
+                    if host and self.service_owned:
+                        from .optimize_remote import pending_remote_reservations
+                        if (worker, "optimize", "optimize:" + batch["id"]) in pending_remote_reservations():
+                            self._wait_for_worker(batch, "正在核對工作站是否已停止計算，確認後續跑")
+                            return
                     if self.stop.is_set():
                         case.update(status="queued", message="平台已停止，任務中斷；重啟後會繼續")
                         batch.update(status="queued", message="平台已停止，未完成項目已排回隊列")
@@ -888,7 +911,8 @@ class Optimizer:
             with self.lock:
                 if worker in self.active:
                     self.active.remove(worker)
-                    self.worker_slots.release(worker or "local", "optimize")
+                    reservation_id = "optimize:" + batch["id"] if self.service_owned else None
+                    self.worker_slots.release(worker or "local", "optimize", job_id=reservation_id)
                 self.batch_threads.discard(threading.current_thread())
 
     @staticmethod

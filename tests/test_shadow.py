@@ -186,6 +186,7 @@ def test_shadow_add_cli_passes_source_digits_to_registration(tmp_path, monkeypat
                              "spread_pips": None, "slippage_pips": 0.0},
                 "shadow": {"directory": str(tmp_path / "shadow"),
                            "source_digits": {"fxcm-usddemo02": {"XAUUSD": 2}}}}
+    settings["runs_dir"] = str(tmp_path / "runs")  # CLI manual and automatic registration share a work lease.
     monkeypatch.setattr(config, "settings", lambda: settings)
     monkeypatch.setattr(cli, "journal_root", lambda _settings: tmp_path / "shadow")
     args = Namespace(shadow_action="add", name="gold-cli", strategy=strategy.name, source="fxcm-usddemo02",

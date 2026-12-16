@@ -149,6 +149,28 @@ class AdmissionGate:
             return {"closed": False, "released": True, "active_count": len(state["active"])}
 
 
+class ResearchAdmissionGate(AdmissionGate):
+    """Research work participates in both independent and whole-system drains."""
+
+    def __init__(self, root: Path):
+        super().__init__(root)
+        self.local = AdmissionGate(self.root / "research")
+
+    def is_open(self):
+        return self.local.is_open() and super().is_open()
+
+    def status(self):
+        status = super().status()
+        return {**status, "closed": status["closed"] or not self.local.is_open()}
+
+    @contextlib.contextmanager
+    def work_lease(self, owner: str):
+        # Neither gate holds its file lock during the body. If the global
+        # gate closes while entering, the local reservation is unwound too.
+        with self.local.work_lease(owner), super().work_lease(owner) as lease_id:
+            yield lease_id
+
+
 @contextlib.contextmanager
 def work_lease(root: Path, owner: str):
     """Convenience API for task managers that know the shared operation root."""

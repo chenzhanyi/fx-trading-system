@@ -44,6 +44,9 @@
     const pkgBox = h("div", { style: { marginTop: "16px" } });
     main.append(pkgBox);
     const pkgPanel = FX.packagePanel(pkgBox);
+    const evaluation = h("section#auto-real-preview.panel", { style: { marginTop: "16px" } });
+    main.append(evaluation);
+    FX.autoRealPreview?.(evaluation);
 
     function remember() { try { if (account) localStorage.setItem(ACCOUNT_KEY, account); } catch (e) { /* 忽略 */ } }
 
@@ -145,7 +148,14 @@
 
   /* ── 策略包：總台審核後推到工作站的執行清單（按下單時登入的帳戶分帳，切換紙上後仍管理既有實單） ── */
   const PKG_STATE = { active: ["生效中", "ok"], pending: ["待生效", "idle"], retiring: ["退役中", "warn"], retired: ["已退役", "idle"] };
-  const PKG_NOTICE = "工作站按登入帳號分開記帳。改為紙上後，新進場只在紙上成交，已有實單仍按原規則管理到出場。領取指令時會再檢查帳戶和交易條件。真倉要另行開啟，未開啟時只算不送。";
+  const PKG_NOTICE = "工作站按登入帳號分開記帳。改為紙上後，新進場只在紙上成交，已有實單仍按原規則管理到出場。領取指令時會再檢查帳戶和交易條件。真倉要另行開啟，未開啟時只算不送。開啟後，策略仍須綁定該伺服器和帳號才能新增風險。";
+
+  function entryLimits(e) {
+    const binding = e.account_binding, cap = e.entry_cap;
+    const account = binding ? binding.server + " " + binding.logins.join("、") : "未綁定，真倉不開新單";
+    const limit = cap ? "整筆最多 " + cap.max_lots + " 手，風險最多為淨值 " + cap.max_risk_pct + "%" : "沿用原風控";
+    return (e.mode === "exec" ? "實際執行" : "紙上") + " · " + account + " · " + limit;
+  }
 
   FX.packagePanel = function (host) {
     let dead = false;
@@ -163,7 +173,7 @@
     }
     function approve(ws, d) {
       let special = null;
-      const list = d.entries.map((e) => `${e.strategy_id}（${e.eligible ? "合資格" : "不合資格"}）`).join("\n") || "（沒有條目）";
+      const list = d.entries.map((e) => `${e.strategy_id}（${e.eligible ? "合資格" : "不合資格"}）${entryLimits(e)}`).join("\n") || "（沒有條目）";
       const retire = d.retiring.length ? "\n退役：" + d.retiring.map((r) => r.strategy_id).join("、") : "";
       if (!d.eligible_all) {
         special = window.prompt(`有策略不合資格，必須特批才能推送。\n${list}${retire}\n\n請填寫特批理由：`, "");
@@ -211,9 +221,9 @@
           h("td.small", null, e.pipeline || ""), h("td.small.muted", null, (e.reasons || []).join("；")))))) : null;
       const draftView = open ? h("div", { style: { margin: "10px 0" } },
         h("p.small", null, `草稿（${FX.fmtTime(open.created_at)}，接在 ${ver(open.prev_version) === "—" ? "第一版" : ver(open.prev_version)} 之後）`),
-        grid(["策略", "影子管道", "品種／週期", "下單編號", "資格"], open.entries.map((e) => h("tr", null,
+        grid(["策略", "影子管道", "品種／週期", "下單編號", "帳戶與入場限制", "資格"], open.entries.map((e) => h("tr", null,
           h("td", null, e.strategy_id), h("td.small", null, e.pipeline), h("td", null, `${e.symbol} ${e.timeframe}`),
-          h("td", null, String(e.magic)),
+          h("td", null, String(e.magic)), h("td.small", null, entryLimits(e)),
           h("td", null, e.eligible ? h("span.pos", null, "符合") : h("span.neg", { title: (e.reasons || []).join("\n") }, "不符合：" + ((e.reasons || [])[0] || "原因未知")))))),
         open.retiring.length ? h("p.small.muted", null, "這一版移除、進入退役：" + open.retiring.map((r) => r.strategy_id).join("、")) : null) : null;
       const tools = h("div.toolbar", null,

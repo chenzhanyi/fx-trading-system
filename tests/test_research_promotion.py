@@ -140,6 +140,19 @@ def test_discovery_and_nomination_do_not_run_or_use_validation(project):
         manager.submit(CODE, BID, {**req, "code_sha256": "c" * 64})
 
 
+def test_unrelated_final_receipt_cannot_release_a_frozen_nomination(project):
+    manager, batch, identity, _ = project
+    nomination = manager.submit(CODE, BID, {"case_id": "02", **identity})
+    _, progress = manager._paths(batch)
+    progress.parent.mkdir(exist_ok=True, parents=True)
+    progress.write_text(json.dumps({"request_sha256": "0" * 64, "state": "approved"}))
+    assert manager.claimed_codes() == {CODE}
+    with pytest.raises(ApiError, match="進度與已提交收據不符"):
+        manager.submit(CODE, BID, {"case_id": "02", **identity})
+    progress.write_text(json.dumps({"request_sha256": nomination["request_sha256"], "state": "rejected"}))
+    assert not manager.claimed_codes()
+
+
 @pytest.mark.parametrize(
     "damage",
     [

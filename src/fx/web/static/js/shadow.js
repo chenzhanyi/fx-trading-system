@@ -107,6 +107,7 @@
         caps.length ? " · " + FX.joinText(caps) : "",
         auto.last_scan ? h("span.small.muted", null, FX.joinText(["最近掃描", FX.fmtTime(auto.last_scan)])) : null),
       auto.error ? h("p.small.neg", null, "設定有誤：" + auto.error) : null,
+      auto.scan_pending ? h("p.small.muted", null, "影子服務將在下一次輪詢時掃描") : null,
       auto.scan_error ? h("p.small.neg", null, "最近一次掃描失敗：" + auto.scan_error) : null,
       pending.length ? table(["策略", "版本", "品種", "等候原因", "開始等候"], pending.map((p) =>
         [p.strategy, p.version ? "v" + p.version : null, p.symbol, p.reason, FX.fmtTime(p.since)]))
@@ -318,6 +319,7 @@
     h("section.panel", null, h("h3", null, "行情來源狀態"),
       data.projection ? h("p", { class: "shadow-active-route" }, "有效路由：", routeView(data.projection)) : null,
       h("p.shadow-last-source.small.muted", null, "最後合格來源：", sourceEvidence(data.projection, data.projectionReadError))),
+    FX.marketFeed?.(data.marketFeed), FX.shadowSourceHistory?.(data.source_evidence),
     statusView(status, Boolean(data.source_offline), data.pause),
     table(["啟用時間", "處理至", "M1 根數", "補發根數", "暖機根數", "模擬餘額", "模擬權益"],
       [[FX.fmtTime(config.start), FX.fmtTime(status.as_of), status.m1_bars ?? 0, status.backfilled ?? 0,
@@ -347,6 +349,7 @@
     if (!name) {
       main.append(projectionHost, h("section#shadow-overlap", { "aria-label": "影子共同時段比較" }));
       window.loadShadowOverlap?.();
+      window.mountShadowPlacement?.(main);
     }
     main.append(box);
     let timer, active = true, busy = false, again = false;
@@ -391,6 +394,7 @@
               const autoError = auto.error ? h("div") : null;
               if (autoError) FX.sourceFailure(autoError, lastAuto?.stamp, "自動加入狀態", auto.error);
               FX.refreshDetails(box, h("div", null,
+                FX.marketFeed?.(projection?.market_feed),
                 homeOffline ? h("section.panel", { style: { marginBottom: "16px", borderColor: "var(--warn)" } },
                   h("b", null, "Mac 目前不在家裡網路"),
                   h("p.small", { style: { margin: "6px 0 0" } }, "Demo 行情或家裡工作站暫不可達；下方逐管道列出有效路由與最近合格來源。")) : null,
@@ -414,7 +418,9 @@
               const projectionReadError = Boolean(projectionResult.error || shadowProjection?.error ||
                 projectionErrors.some((item) => item.id === data.config?.id) ||
                 (!projection && projectionErrors.some((item) => item.reason_code === "SHADOW_JOURNAL_DISCOVERY_ERROR")));
-              FX.fill(box, detail({ ...data, projection, projectionReadError }));
+              const feeds = projectionResult.value?.market_feed;
+              const marketFeed = feeds && { ...feeds, routes: feeds.routes.filter((r) => r.symbol === data.config?.symbol) };
+              FX.refreshDetails(box, detail({ ...data, projection, projectionReadError, marketFeed }));
             }
           }
         }

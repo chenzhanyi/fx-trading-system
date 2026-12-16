@@ -673,3 +673,26 @@ def test_script_cleanup_deadline_prints_recovery_command(world):
     cleanup = acc_mod.Acceptance(SimOps(world), world.desk, out=lines.append)
     assert cleanup.cleanup(), "\n".join(lines)
     assert world.pm.state["active_version"] == 3 and all(world.pm.state["retiring"][p]["done"] for p in acc_mod.PIPES)
+
+
+def test_package_activation_and_order_delivery_are_serialized(world):
+    import copy
+    from concurrent.futures import ThreadPoolExecutor
+
+    world.base_v1()
+    before = world.pm.state
+    update = copy.deepcopy(before)
+    started = threading.Event()
+
+    def publish():
+        started.set()
+        world.pm._save(update)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with world.host.lock:
+            task = pool.submit(publish)
+            assert started.wait(2)
+            assert world.host.lock is world.pm.route_lock
+            assert not task.done() and world.pm.state is before
+        task.result(timeout=5)
+        assert world.pm.state is update

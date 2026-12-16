@@ -1229,13 +1229,21 @@ class ConsoleBatchScheduler:
                     "last_tick": self._last_tick, "last_result": self._last_result,
                     "last_error": self._last_error}
 
+    def notify_owner(self):
+        """Coalesce a manual control into a wake-up even across a service restart."""
+        path = self._quiesce_path.with_name("wake")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+
     def wake(self):
         self._wake_event.set()
 
     def _run(self):
         while not self._stop.is_set():
             self._wake_event.clear()
+            marker = self._quiesce_path.with_name("wake")
             try:
+                marker.unlink(missing_ok=True)
                 result = self.tick_once()
                 with self._lock:
                     self._last_tick = time.time()
@@ -1245,7 +1253,9 @@ class ConsoleBatchScheduler:
                 with self._lock:
                     self._last_tick = time.time()
                     self._last_error = f"{type(exc).__name__}: {exc}"[:500]
-            self._wake_event.wait(self.interval_seconds)
+            for _ in range(self.interval_seconds):
+                if self._stop.is_set() or self._wake_event.wait(1) or marker.exists():
+                    break
 
     def _next_namespace(self):
         rows = [row for row in self.manager.listing()["batches"] if row.get("kind") != "native"]

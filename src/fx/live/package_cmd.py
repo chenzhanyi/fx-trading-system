@@ -446,7 +446,8 @@ class Desk:
             return cands[0]
         raise PackageCmdError("找不到這個工作站對應的真倉帳戶，請指定帳戶", 409)
 
-    def draft(self, pipelines=(), *, account: str | None = None, mode: str = "paper") -> dict:
+    def draft(self, pipelines=(), *, account: str | None = None, mode: str = "paper",
+              entry_rules: dict | None = None) -> dict:
         from .mounts import MountStore
         if mode not in pk.MODES:
             raise PackageCmdError(f"mode 只能是 {'/'.join(pk.MODES)}", 400)
@@ -460,6 +461,12 @@ class Desk:
                 configs[name] = None
                 if name in pipelines:
                     problems.extend(exc.reasons)
+        if entry_rules is None:
+            entry_rules = {}
+        if not isinstance(entry_rules, dict) or not all(
+                isinstance(name, str) and isinstance(rules, dict) and rules and rules.keys() <= pk.ENTRY_LIMIT_KEYS
+                for name, rules in entry_rules.items()):
+            raise PackageCmdError("請按管道指定帳戶綁定與入場上限", 400)
         chosen: dict[str, str] = {}                        # 管道 → 來源說明
         for name in pipelines:
             if name not in edge:
@@ -524,6 +531,20 @@ class Desk:
                     problems.append("自動配號的 magic 用完了")
                     continue
             allocated.add(magic)
+            # Retiring records only carry identity. Follow the active lineage,
+            # never a rejected or merely signed package, when reviving a route.
+            source = old
+            while prior and "since_version" in prior and prior["strategy_id"] == sid:
+                previous = source["prev_version"]
+                if not 0 < previous < source["version"]:
+                    raise PackageCmdError(f"無法核實管道 {name} 退役前的限制", 409)
+                source = self.manifest(previous)
+                prior = next((i for i in source["entries"] + source["retiring"] if i["pipeline"] == name), None)
+                if not prior or prior["strategy_id"] != sid:
+                    raise PackageCmdError(f"管道 {name} 退役前的身分不符", 409)
+            limits = {k: prior[k] for k in pk.ENTRY_LIMIT_KEYS
+                      if prior and prior["strategy_id"] == sid and k in prior}
+            limits.update(entry_rules.get(name, {}))
             elig, reasons = self._eligibility(cfg)
             entries.append({
                 "strategy_id": sid, "strategy": cfg["strategy"], "version": int(cfg["version"]), "pipeline": name,
@@ -534,8 +555,10 @@ class Desk:
                 "max_lots": route.max_lots if route else None,
                 "priority": route.priority if route else DEFAULT_PRIORITY,
                 "max_drawdown_pct": route.max_drawdown_pct if route else None,
-                "mode": mode, "eligibility": elig, "special": None})
+                "mode": mode, "eligibility": elig, "special": None, **limits})
             notes[name] = {"source": chosen[name], "magic_from": origin, "reasons": reasons}
+        if entry_rules.keys() - chosen.keys():
+            problems.append("限制指定了不在草稿中的管道")
         retiring = []
         if old is not None:
             reported = (self.reported().get("entries") or {})
@@ -905,6 +928,7 @@ def add_args(parser):
     dr.add_argument("--workstation", required=True)
     dr.add_argument("--pipeline", action="append", default=[], help="直接指定工作站影子管道（可重複；演練用）")
     dr.add_argument("--account", help="真倉帳戶（掛載或設定能唯一確定時可省略）")
+    dr.add_argument("--entry-rules", help="各管道的帳戶綁定及完整入場上限（JSON 物件，省略時保留原限制）")
     dr.add_argument("--mode", choices=pk.MODES, default="paper",
                     help="paper：只走紙上帳（預設）；exec：送到工作站當下登入的帳戶（真倉要另行 arm-real）")
     ap = sub.add_parser("approve", help="核准草稿：簽名、配版本號，預設接著推送")
@@ -945,8 +969,16 @@ def run(args, ctx: Context) -> dict:
         return {"key_file": str(ctx.key_file), "public_key": public,
                 "next": "用 scripts/deploy_edge.py --host <工作站> push 把公鑰推上去"}
     if act == "draft":
+        rules = {}
+        if getattr(args, "entry_rules", None) is not None:
+            try:
+                rules = json.loads(args.entry_rules, object_pairs_hook=pk._no_dup_pairs)
+                if not isinstance(rules, dict):
+                    raise ValueError
+            except (ValueError, RecursionError):
+                raise PackageCmdError("請提供按管道區分、欄位不重複的限制清單", 400) from None
         return Desk(ctx, args.workstation).draft(args.pipeline, account=args.account,
-                                                 mode=getattr(args, "mode", "paper"))
+                                                 mode=getattr(args, "mode", "paper"), entry_rules=rules)
     if act == "approve":
         ws = args.workstation or _find_draft_ws(ctx, args.draft)
         return Desk(ctx, ws).approve(args.draft, special=args.special, push=not args.no_push)

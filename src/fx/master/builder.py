@@ -224,6 +224,14 @@ class MasterBuilder:
             "policy_sha256": self.policy_sha,
             "elapsed_ms": round((time.perf_counter() - started) * 1000, 1),
         })
+        # The frontier may be a closed or confirmed-empty minute. Placement needs the
+        # last actual completed price bar and the time of a recorded market outage.
+        price_rows = frame[frame["kind"] == "bar"]
+        if len(price_rows):
+            status["last_complete_bar"] = price_rows["time"].iloc[-1].isoformat()
+            gaps = price_rows[price_rows["master_flags"].str.contains("network_outage", na=False)]
+            if len(gaps):
+                status["last_market_outage"] = gaps["time"].iloc[-1].isoformat()
         status["late_total"] = int(status.get("late_total", 0)) + late
         self._write_status(symbol, status)
         return status

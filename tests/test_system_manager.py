@@ -150,7 +150,7 @@ def test_dependency_probe_retries_once_before_reporting_office_down(monkeypatch)
 
 def test_start_order_and_stop_order_contract():
     assert sm.START_ORDER == ("bridge", "relay-demo", "relay-office", "edge-pull-office", "cot-poll", "cot-sync",
-                              "shadow", "genflow", "portfolio-risk", "fxnext-live", "console")
+                              "genflow", "research", "shadow", "portfolio-risk", "fxnext-live", "console")
     assert sm.START_ORDER.index("edge-pull-office") > sm.START_ORDER.index("bridge")      # 轉送本機接收端 ⟹ 排在 bridge 之後
     assert sm.STOP_ORDER.index("edge-pull-office") < sm.STOP_ORDER.index("bridge")        # 先停回傳再停接收端
     assert not set(sm.MAC_ORDER_SERVICES).intersection(sm.STOP_ORDER + sm.IDS)
@@ -705,7 +705,13 @@ def test_offline_all_stop_drains_local_gate_before_stopping_services(monkeypatch
     monkeypatch.setattr(sm, "_describe", lambda service, *_: {"id": service, "name": service,
         "state": "stopped", "detail": "offline", "pid": None})
     stopped = []
-    monkeypatch.setattr(sm, "_stop_one", lambda service, *_: stopped.append(service) or (True, "stopped"))
+    def stop(service, *_args, quiesce_token=None):
+        assert not gate.is_open()
+        if service == "research":
+            assert gate.owner_token() == quiesce_token
+        stopped.append(service)
+        return True, "stopped"
+    monkeypatch.setattr(sm, "_stop_one", stop)
     monkeypatch.setattr(lifecycle, "mark_clean", lambda *args: None)
     gate = AdmissionGate(tmp_path / "runs/_operations")
     result = sm.manage("stop", "all", tmp_path)
@@ -784,7 +790,7 @@ def test_single_service_start_arms_lifecycle_and_clean_stop_keeps_manager_ui(mon
     monkeypatch.setattr(sm, "service_specs", lambda root: all_specs)
     monkeypatch.setattr(sm, "_pid", lambda *args: 4321)
     monkeypatch.setattr(sm, "_request_quiesce", lambda *args: "valid-token")
-    monkeypatch.setattr(sm, "_stop_one", lambda *args: (True, "stopped"))
+    monkeypatch.setattr(sm, "_stop_one", lambda *args, **kwargs: (True, "stopped"))
     monkeypatch.setattr(sm, "_describe", lambda service, *_: {"id": service, "name": service, "state": "stopped", "detail": "", "pid": None})
     monkeypatch.setattr(sm, "_disable_manager_ui", lambda *args: (_ for _ in ()).throw(AssertionError("UI must remain")))
     monkeypatch.setattr(sm, "_release_quiesce", lambda token: None)
@@ -1633,6 +1639,9 @@ def test_edge_pull_health_states(tmp_path):
     assert sm._edge_pull_health(tmp_path, now) == ("waiting", "工作站暫時連不上，交易不受影響")
     (d / "cursor.json").write_text(json.dumps({"seq": 5, "h": "0" * 64, "updated_at": iso(now - 10)}))
     assert sm._edge_pull_health(tmp_path, now)[0] == "ready"            # 游標剛前進也算有聯繫
+    (d / "pull_status.json").write_text(json.dumps({"state": "drill_paused", "host": sm.EDGE_PULL_HOST}))
+    state, detail = sm._edge_pull_health(tmp_path, now)
+    assert state == "waiting" and "斷網演練" in detail
     (d / "alarm.json").write_text(json.dumps({"reason": "鏈接不上：游標在 seq 5，收到 seq 9"}))
     state, detail = sm._edge_pull_health(tmp_path, now)
     assert state == "error" and "鏈接不上：游標在 seq 5" in detail
@@ -1720,7 +1729,7 @@ def test_genflow_service_command_and_unmanaged_detection(monkeypatch, tmp_path):
     assert not sm._is_unmanaged_service_entry("genflow", python, "python -u -m fx serve", str(tmp_path), 101)
 
 
-@pytest.mark.parametrize("service,expected_grace", [("genflow", 30), ("console", 8)])
+@pytest.mark.parametrize("service,expected_grace", [("genflow", 30), ("research", 30), ("console", 8)])
 def test_managed_runner_allows_genflow_to_reap_provider_on_stop(tmp_path, monkeypatch, service, expected_grace):
     spec = importlib.util.spec_from_file_location("service_runner", Path(sm.__file__).with_name("service_runner.py"))
     runner = importlib.util.module_from_spec(spec)
@@ -1832,3 +1841,182 @@ def test_portfolio_receipt_does_not_report_live_pid_as_success(tmp_path, monkeyp
     row = {"id": "portfolio-risk", "state": "ready", "pid": 15}
     manager_snapshot._attach_success_receipts(tmp_path, [row], {})
     assert row["state"] == "ready" and row["last_success_utc"] == observed
+
+
+def test_research_service_identity_and_start_order(tmp_path, monkeypatch):
+    from fx.web import research_service
+    specs = sm.service_specs(tmp_path)
+    assert specs["research"][1][-3:] == ["fx", "research", "serve"]
+    order = sm._ALL_START_ORDER
+    assert order.index("genflow") < order.index("research") < order.index("shadow") < order.index("console")
+    monkeypatch.setattr(research_service, "snapshot", lambda *_: {
+        "available": True, "manager_pid": 1234, "active": [], "listing": {"summary": {"queued": 2}}})
+    assert sm._research_health(tmp_path, 1234, None)[0] == "ready"
+    assert sm._research_health(tmp_path, 1235, None)[0] == "unmanaged"
+
+
+@pytest.mark.parametrize("scenario", ["drained", "busy", "remote", "stale", "foreign", "legacy", "unpaused"])
+def test_research_stop_checks_new_snapshot_and_releases_own_gate(tmp_path, monkeypatch, scenario):
+    from fx.operations.admission import AdmissionGate
+    from fx.web import research_service
+    shared = AdmissionGate(sm._operations_root(tmp_path))
+    gate = AdmissionGate(shared.root / "research")
+    stopped = []
+    monkeypatch.setattr(sm, "_pid", lambda *_: 1234)
+    monkeypatch.setattr(sm, "_quiesce_drain_seconds", lambda: .05)
+    monkeypatch.setattr(sm, "_remote_pending", lambda *_: [1] if scenario == "remote" else [])
+
+    def observe(_):
+        assert shared.is_open() and not gate.is_open()
+        view = {"available": True, "manager_pid": 1235 if scenario == "foreign" else 1234,
+                "active": [{}] if scenario == "busy" else [],
+                "updated_at": 0 if scenario == "stale" else time.time() + .01}
+        if scenario != "legacy":
+            view["research_paused"] = scenario != "unpaused"
+        return view
+
+    def stop(*args, **kwargs):
+        assert not gate.is_open()
+        stopped.append(args[0])
+        return True, "done"
+
+    monkeypatch.setattr(research_service, "snapshot", observe)
+    monkeypatch.setattr(sm, "_stop_process", stop)
+    with shared.work_lease("shadow-tick:fixture"):
+        assert sm._stop_one("research", {}, tmp_path)[0] is (scenario == "drained")
+    assert stopped == (["research"] if scenario == "drained" else [])
+    assert gate.is_open() and shared.is_open()
+
+
+def test_interrupted_research_stop_persists_owner_before_closing_and_recovers(tmp_path, monkeypatch):
+    from fx.operations.admission import AdmissionGate
+    from fx.web import research_service
+
+    gate = AdmissionGate(sm._operations_root(tmp_path) / "research")
+    receipt_file = sm.manager_dir(tmp_path) / "services" / "research-admission-owner.json"
+    real_close = AdmissionGate.close
+    tokens = []
+    def observe_close(instance, token, **kwargs):
+        assert receipt_file.is_file()
+        receipt = json.loads(receipt_file.read_bytes())
+        assert receipt and receipt["token"] == token and receipt["scope"] == "research"
+        tokens.append(token)
+        return real_close(instance, token, **kwargs)
+    monkeypatch.setattr(AdmissionGate, "close", observe_close)
+    monkeypatch.setattr(sm, "_pid", lambda *_: 1234)
+    monkeypatch.setattr(sm, "_remote_pending", lambda *_: [])
+    monkeypatch.setattr(research_service, "snapshot", lambda _: {
+        "available": True, "manager_pid": 1234, "research_paused": True, "active": [], "updated_at": time.time() + .01})
+    monkeypatch.setattr(sm, "_stop_process", lambda *_a, **_k: (True, "done"))
+    # Leave the same durable state as an abrupt manager exit before its finally block.
+    def interrupt_release(*_):
+        raise OSError("interrupted")
+    with monkeypatch.context() as crash:
+        crash.setattr(AdmissionGate, "release", interrupt_release)
+        assert not sm._stop_one("research", {}, tmp_path)[0]
+    assert tokens and gate.owner_token() == tokens[0]
+    assert sm._stop_one("research", {}, tmp_path)[0]
+    assert tokens == [tokens[0], tokens[0]]
+    assert gate.is_open() and not receipt_file.exists()
+
+
+@pytest.mark.parametrize("research_pid", [None, 1234])
+@pytest.mark.parametrize("scope", ["shadow", "research"])
+def test_standalone_research_stop_preserves_other_maintenance(tmp_path, monkeypatch, research_pid, scope):
+    from fx.operations.admission import AdmissionGate
+    from fx.web import research_service
+    root = sm._operations_root(tmp_path)
+    gate = AdmissionGate(root / "research" if scope == "research" else root)
+    token = "another-maintenance-owner"
+    gate.close(token)
+    saved = "superseded-research-stop" if scope == "research" else token
+    sm._remember_admission_token(tmp_path, saved, scope)
+    monkeypatch.setattr(sm, "_pid", lambda *_: research_pid)
+    monkeypatch.setattr(research_service, "snapshot", lambda _: {
+        "available": True, "manager_pid": research_pid, "active": [], "updated_at": time.time() + .01})
+    monkeypatch.setattr(sm, "_stop_process", lambda *_a, **_k: pytest.fail("foreign maintenance"))
+    assert not sm._stop_one("research", {}, tmp_path)[0]
+    assert gate.owner_token() == token
+    assert sm._managed_admission_receipt(tmp_path, scope=scope)["token"] == saved
+
+
+@pytest.mark.parametrize(("action", "target"), [("start", "research"), ("stop", "research"),
+                                               ("restart", "research"), ("start", "all")])
+def test_research_retries_after_bootout_and_releases_only_its_own_gate(tmp_path, monkeypatch, action, target):
+    from fx.operations.admission import AdmissionGate
+    gate = AdmissionGate(sm._operations_root(tmp_path) / "research")
+    token = "interrupted-research-stop"
+    sm._remember_admission_token(tmp_path, token, "research")
+    gate.close(token)
+    monkeypatch.setattr(sm, "service_specs", lambda root: {"research": ("research", [], None)})
+    monkeypatch.setattr(sm, "_pid", lambda *_: None)
+    monkeypatch.setattr(sm, "_loaded", lambda *_: False)
+    monkeypatch.setattr(sm, "_action_services", lambda *_: [])
+    monkeypatch.setattr(sm, "_deps", lambda: [])
+    monkeypatch.setattr(sm, "_enable_manager_ui", lambda *_: True)
+    calls = []
+    monkeypatch.setattr(sm, "_stop_process", lambda *_a, **_k: (calls.append("stop") or True, "stopped"))
+    monkeypatch.setattr(sm, "_start_one", lambda *_: (calls.append("start") or True, "ready"))
+    assert sm.manage(action, target, tmp_path)["ok"]
+    assert calls == (["stop", "start"] if action == "restart" else [action])
+    assert gate.is_open()
+
+
+def test_research_joins_owned_global_stop_without_requiring_local_pause_ack(tmp_path, monkeypatch):
+    from fx.operations import lifecycle
+    from fx.operations.admission import AdmissionGate
+    from fx.web import research_service
+    shared = AdmissionGate(sm._operations_root(tmp_path))
+    local = AdmissionGate(shared.root / "research")
+    saved = "previous-standalone-research-stop"
+    sm._remember_admission_token(tmp_path, saved, "research")
+    local.close(saved)
+    monkeypatch.setattr(sm, "service_specs", lambda root: {"research": ("research", [], None)})
+    monkeypatch.setattr(sm, "_loaded", lambda *_: False)
+    monkeypatch.setattr(sm, "_pid", lambda service, *_: 1234 if service == "research" else None)
+    monkeypatch.setattr(sm, "_offline_quiescence_blocker", lambda *_: None)
+    monkeypatch.setattr(sm, "_action_services", lambda *_: [])
+    monkeypatch.setattr(sm, "_deps", lambda: [])
+    monkeypatch.setattr(lifecycle, "mark_clean", lambda *_: None)
+    monkeypatch.setattr(research_service, "snapshot", lambda _: {
+        "available": True, "manager_pid": 1234, "active": [], "updated_at": time.time() + .01})
+    stopped = []
+    def stop(service, *_a, **_k):
+        assert local.is_open()
+        assert shared.owner_token() == sm._managed_admission_receipt(tmp_path)["token"]
+        stopped.append(service)
+        return True, "stopped"
+    monkeypatch.setattr(sm, "_stop_process", stop)
+    assert sm.manage("stop", "all", tmp_path)["ok"]
+    assert stopped == ["research"] and shared.is_open()
+    assert sm._managed_admission_receipt(tmp_path, scope="research") is None
+
+
+def test_blocked_start_all_keeps_pending_research_stop(tmp_path, monkeypatch):
+    from fx.operations.admission import AdmissionGate
+    gate = AdmissionGate(sm._operations_root(tmp_path) / "research")
+    token = "interrupted-local-research-stop"
+    sm._remember_admission_token(tmp_path, token, "research")
+    gate.close(token)
+    monkeypatch.setattr(sm, "service_specs", lambda root: {"research": ("research", [], None)})
+    monkeypatch.setattr(sm, "_remote_pending", lambda *_: [{"reason": "unconfirmed"}])
+    monkeypatch.setattr(sm, "_action_services", lambda *_: [])
+    monkeypatch.setattr(sm, "_deps", lambda: [])
+    assert not sm.manage("start", "all", tmp_path)["ok"]
+    assert gate.owner_token() == token
+    assert sm._managed_admission_receipt(tmp_path) is None
+    assert sm._managed_admission_receipt(tmp_path, scope="research")["token"] == token
+
+
+def test_only_live_owner_can_explain_a_running_remote_entry(tmp_path, monkeypatch):
+    from fx.web import optimize_remote as remote
+    path = tmp_path / ".cache/service-manager/remote-cancel-uncertain.json"
+    monkeypatch.setattr(remote, "_CANCEL_DIAGNOSTIC", path)
+    row = {"job_dir": "synthetic", "reason": "worker_running", "host_id": "fake", "tag": "test"}
+    lease = remote._attempt_lock_path(row["job_dir"])
+    lease.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"pending": [row]}))
+    with lease.open("w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        assert not sm._remote_pending(tmp_path)
+    assert sm._remote_pending(tmp_path) == [row]

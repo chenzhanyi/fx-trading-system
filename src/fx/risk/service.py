@@ -113,9 +113,10 @@ def run(settings, root, stop, *, interval=OBSERVE_SECONDS, poll=POLL_SECONDS):
         return
     directory = _directory(settings, root, monitor.cfg)
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    from ..live.auto_preview import daily_worker
     owner = uuid.uuid4().hex
     try:
-        with _lease(directory / "owner.lock", owner, create=True):
+        with _lease(directory / "owner.lock", owner, create=True), daily_worker(root, settings):
             (directory / "control.lock").touch(mode=0o600, exist_ok=True)
             _publish(directory, owner, monitor.snapshot)
             next_observe = 0.0

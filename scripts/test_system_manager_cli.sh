@@ -45,6 +45,12 @@ struct Snapshot: Decodable { var ok: Bool; var message: String?; var busy: Busy?
         precondition(ServiceHost.validatedCommand(service: "console", command: command, root: root) == nil)
         precondition(ServiceHost.validatedCommand(service: "genflow", command: command, root: root + "/other") == nil)
         print("genflow command whitelist: passed")
+        let research = command.map { $0.replacingOccurrences(of: "genflow", with: "research") }
+        precondition(ServiceHost.validatedCommand(service: "research", command: research, root: root) == research)
+        for bad in [command, research + ["--extra"], Array(research.dropLast()) + ["status"]] {
+            precondition(ServiceHost.validatedCommand(service: "research", command: bad, root: root) == nil)
+        }
+        print("research command whitelist: passed")
     }
     static func main() {
         let root = CommandLine.arguments[1]

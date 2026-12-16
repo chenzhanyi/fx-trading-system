@@ -177,7 +177,7 @@ def _stop_group(process, service):
     try: os.killpg(process.pid, signal.SIGTERM)
     except ProcessLookupError: pass
     # 生成程序另有供應方子程序要收回，之前需等收件操作結束；在 launchd 的 40 秒時限內收尾。
-    grace_seconds = 30 if service == "genflow" else 8
+    grace_seconds = 30 if service in ("genflow", "research") else 8
     try: process.wait(timeout=grace_seconds)
     except subprocess.TimeoutExpired:
         try: os.killpg(process.pid, signal.SIGKILL)

@@ -104,7 +104,12 @@ def _expected(response):
     return {"expected": response["expected"]} if "expected" in response else {}
 
 
+managed_request = None  # Installed only in the research owner; standalone CLI keeps HTTP.
+
+
 def json_request(route: str, body=None):
+    if managed_request is not None:
+        return managed_request(route, body)
     headers = {}
     data = None
     if body is not None:

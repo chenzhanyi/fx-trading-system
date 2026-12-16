@@ -36,17 +36,20 @@ from __future__ import annotations
 import dataclasses
 import json
 import re
+import sqlite3
+from contextlib import closing
 import threading
 import time
 from pathlib import Path
 
 from ..bridge import protocol_v2 as P2
 from ..bridge.protocol import ProtocolError
-from ..live.gateway import ACTIVE, Gateway, REAL_NOT_ARMED, load_broker_rules
+from ..live.gateway import ACTIVE, JOURNAL_FILE, Gateway, REAL_NOT_ARMED, load_broker_rules
 from ..live.journal import iso
 from ..live.risk_gate import RiskConfigError, digest, parse_risk
 from ..live.routing import Account, GatewayConfig, RoutingError, Strategy, Timing, host_parts
 from .outbox import OutboxError, atomic_write_json
+from .package_manager import ManagerError
 
 EVENT_KIND = "gateway_event"
 SUMMARY_KIND = "gateway_summary"
@@ -76,6 +79,34 @@ def _read_json(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _ledger_account(directory: Path) -> dict:
+    """The append-only journal owns the numeric account directory, even if account.json is lost."""
+    login = int(directory.name)
+    meta = _read_json(directory / "account.json")
+    valid = (type(meta.get("login")) is int and meta["login"] == login
+             and isinstance(meta.get("server"), str) and bool(meta["server"].strip()))
+    path = directory / JOURNAL_FILE
+    if path.is_file():
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            rows = db.execute("SELECT data FROM events WHERE kind='gateway_start' ORDER BY id")
+            server = None
+            for raw, in rows:
+                account = json.loads(raw)["account"]
+                value = account["server"]
+                if (type(account["login"]) is not int or account["login"] != login
+                        or not isinstance(value, str) or not value.strip() or server not in (None, value)):
+                    raise ValueError("帳本身分不一致")
+                server = value
+        if server is None:
+            raise ValueError("帳本沒有可核對的身分")
+        if not valid or meta["server"] != server:
+            # Never infer a trading mode. Only the original server may supply a new observation.
+            return {"login": login, "server": server}
+    if not valid:
+        raise ValueError("無法核對原帳戶")
+    return meta
+
+
 class EdgeGateway:
     def __init__(self, root: Path, outbox, packages, *, routing_file: Path, rules_dir: Path, send_enabled: bool,
                  workstation: str | None = None, symbols: dict | None = None, timing: Timing | None = None,
@@ -92,7 +123,9 @@ class EdgeGateway:
         self.timing = timing or Timing()
         self.summary_every_s = float(summary_every_s)
         self.parts = host_parts(routing_file, symbols)
-        self.lock = threading.RLock()
+        # Package publication and the final delivery check must be serialized.
+        self.lock = getattr(packages, "route_lock", None) or threading.RLock()
+        self.identity_errors: set[int] = set()
         self.gateways: dict[int, Gateway] = {}
         self.accounts: dict[int, dict] = {}
         self.current: int | None = None
@@ -110,9 +143,10 @@ class EdgeGateway:
         self.current = cur if isinstance(cur, int) and not isinstance(cur, bool) else None
         for p in sorted(self.dir.iterdir()):
             if p.is_dir() and LOGIN_DIR_RE.fullmatch(p.name):
-                acc = _read_json(p / "account.json")
-                if acc.get("login") == int(p.name) and isinstance(acc.get("server"), str):
-                    self.accounts[int(p.name)] = acc
+                try:
+                    self.accounts[int(p.name)] = _ledger_account(p)
+                except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
+                    self.identity_errors.add(int(p.name))
         with self.lock:
             self._refresh(force=True)
             for login in sorted(self.accounts):
@@ -120,10 +154,17 @@ class EdgeGateway:
 
     # ── 路由（來自策略包）────────────────────────────────
     def _route(self) -> tuple[dict, object]:
+        if getattr(self.packages, "fatal", None):
+            raise ManagerError("策略包狀態無法核對")
         entries = self.packages.routing_entries()
         strategies = {}
         for p, e in sorted(entries.items()):
+            binding, cap = e.get("account_binding"), e.get("entry_cap")
             strategies[p] = Strategy(
+                account_binding=(binding["server"], tuple(binding["logins"])) if binding else None,
+                entry_cap=(float(cap["max_lots"]), float(cap["max_risk_pct"])) if cap else None,
+                retired_exit=bool(e.get("role") == "retiring" and e.get("retired_done") and (binding or cap)),
+                entry_hold="條目已退役，不新增風險" if e.get("role") == "retiring" and (binding or cap) else None,
                 strategy_id=e["strategy_id"], pipeline=p, magic=int(e["magic"]), enabled=True,
                 base_lots=float(e["base_lots"]), sizing=e["sizing"], priority=int(e["priority"]),
                 max_lots=None if e["max_lots"] is None else float(e["max_lots"]),
@@ -139,7 +180,7 @@ class EdgeGateway:
         """路由或風控數值變了 ⟹ 各帳號的網關重建（帳本重放）。出錯 ⟹ 保留現有的網關，記錯誤。"""
         try:
             strategies, risk = self._route()
-        except (RoutingError, KeyError, TypeError, ValueError, OSError) as exc:
+        except (RoutingError, ManagerError, KeyError, TypeError, ValueError, OSError) as exc:
             self.error = f"{exc}"
             return
         self.error = None
@@ -147,16 +188,23 @@ class EdgeGateway:
                      + [digest(risk.normalized())])
         if sig == self._route_sig and not force:
             return
-        self._route_sig, self._strategies, self._risk = sig, strategies, risk
+        self._route_sig = None
+        self._strategies, self._risk = strategies, risk
         for login in list(self.gateways):
             self._open(login)
+        self._route_sig = sig
 
     def _cfg(self, login: int) -> GatewayConfig:
         acc = self.accounts[login]
+        # Keep the original magic and route for reduction and position servicing.
+        strategies = {}
+        for pipe, strategy in self._strategies.items():
+            hold = strategy.binding_block(acc["server"], login, real=acc.get("trade_mode") != "demo")
+            strategies[pipe] = dataclasses.replace(strategy, entry_hold=hold) if hold else strategy
         return GatewayConfig(
             send_enabled=self.send_enabled,
             account=Account(id=str(login), server=acc["server"], login=login, require_demo=False),
-            strategies=dict(self._strategies), symbol_map=dict(self.parts["symbol_map"]),
+            strategies=strategies, symbol_map=dict(self.parts["symbol_map"]),
             probe_symbol=self.parts["probe_symbol"], probe_magics=tuple(self.parts["probe_magics"]),
             directory=self.dir / str(login), rules_dir=self.rules_dir, targets_dir=self.targets_dir,
             timing=self.timing, risk=self._risk, symbol_specs=dict(self.parts["symbol_specs"]),
@@ -167,8 +215,12 @@ class EdgeGateway:
         if old is not None:
             old.write_status(force=True)
             old.close()
-        gw = Gateway(self._cfg(login), now=self.now)
+        exits = getattr(self.packages, "completed_exits", dict)()
+        gw = Gateway(self._cfg(login), now=self.now, completed_exits=exits)
         self.gateways[login] = gw
+        for s in gw.cfg.live_strategies().values():
+            if s.entry_hold:
+                gw.alert(s.entry_hold, s.strategy_id)
         self._rules_sig.pop(login, None)
         self._check_rules(login, gw)
         return gw
@@ -179,11 +231,12 @@ class EdgeGateway:
         mode = obj["account"]["trade_mode"]
         now = self.now()
         acc = self.accounts.get(login)
-        if acc is None or acc.get("trade_mode") != mode:
+        mode_changed = acc is not None and acc.get("trade_mode") != mode
+        if acc is None or mode_changed:
             acc = {**(acc or {"login": login, "server": server, "first_seen": iso(now)}), "trade_mode": mode}
             self.accounts[login] = acc
             atomic_write_json(self.dir / str(login) / "account.json", acc)
-        gw = self.gateways.get(login) or self._open(login)
+        gw = self._open(login) if mode_changed else self.gateways.get(login) or self._open(login)
         if login != self.current:
             prev = self.current
             data = {"from": prev, "to": login, "server": server, "trade_mode": mode}
@@ -209,9 +262,28 @@ class EdgeGateway:
         except ProtocolError as e:
             return e.status, {"ok": False, "error": e.reason}
         with self.lock:
+            # Books and results can enqueue a command before the next tick too.
+            self._refresh()
             if not self._strategies and self.error:
-                return 503, dict(UNAVAILABLE)
+                existing = self.gateways.get(obj["account"]["login"])
+                if existing is None or not existing.cfg.strategies:
+                    return 503, dict(UNAVAILABLE)
+            login = obj["account"]["login"]
+            known = self.accounts.get(login)
+            if login in self.identity_errors or (known and known["server"] != obj["source"]["server"]):
+                if self.current in self.gateways:
+                    self.gateways[self.current].mark_book_stale()
+                if login in self.identity_errors:
+                    return 503, dict(UNAVAILABLE)
+                # The existing journal, CID receipts and wire identity are
+                # keyed by numeric login. Do not merge a different server.
+                gw = self.gateways.get(login) or self._open(login)
+                gw.mark_book_stale()
+                if kind == "book":
+                    return 200, gw.handle_obj(kind, obj)  # Logs identity mismatch.
+                return 200, {"ok": True, "commands" if kind == "commands" else "acked": []}
             gw = self._observe(obj)
+            gw.route_unavailable = bool(self.error)
             if kind != "results":
                 return 200, gw.handle_obj(kind, obj)
             groups: dict[int, list] = {}
@@ -229,6 +301,7 @@ class EdgeGateway:
             self._refresh()
             for login, gw in sorted(self.gateways.items()):
                 try:
+                    gw.route_unavailable = bool(self.error)
                     self._check_rules(login, gw)
                     self._check_armed(login, gw)
                     gw.tick()
@@ -347,6 +420,7 @@ class EdgeGateway:
             "positions": positions, "foreign_tickets": foreign,
             "strategies": {s.strategy_id: {"pipeline": p, "mode": "exec" if not s.paper else "paper",
                                            **gw.transition_status(s.strategy_id),
+                                           **({"entry_hold": s.entry_hold} if not s.paper and s.entry_hold else {}),
                                            "magic": s.magic, "frozen": gw.frozen.get(s.strategy_id),
                                            "legs": len((gw.paper.legs if s.paper else gw.legs).get(s.strategy_id)
                                                        or {})}
@@ -403,6 +477,8 @@ class EdgeGateway:
         out = []
         if self.error:
             out.append(f"本機下單網關設定有誤：{self.error}")
+        for login in sorted(self.identity_errors):
+            out.append(f"帳號 {login} 的原帳本身分無法核對，已停止該帳號送單，請人工核實")
         if self.publish_error:
             out.append(f"下單網關回傳寫入失敗（下一輪重試）：{self.publish_error}")
         with self.lock:
@@ -411,6 +487,8 @@ class EdgeGateway:
                 code, label = self.send_state(gw)
                 if code == "real_unarmed" and gw.live_cfg.strategies:
                     out.append(f"MT4 目前登入真倉（帳號 {self.current}）：{REAL_NOT_ARMED}，只算不送")
+                out.extend(f"{s.strategy_id}：{s.entry_hold}" for s in gw.cfg.live_strategies().values()
+                           if s.entry_hold)
                 rb = gw.rules_block()
                 if rb:
                     out.append(f"帳號 {self.current}：{rb}，停新增風險")

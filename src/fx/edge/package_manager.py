@@ -127,6 +127,11 @@ def _check_state(obj) -> dict:
         raise ManagerError("state.json 的 real_arm 不對")
     if not isinstance(obj.setdefault("drill", {}), dict):
         raise ManagerError("state.json 的 drill 不對")
+    receipts = obj.get("completed_exits", {})
+    if not isinstance(receipts, dict) or any(
+            not isinstance(r, dict) or not isinstance(r.get("strategy_id"), str)
+            or type(r.get("magic")) is not int for r in receipts.values()):
+        raise ManagerError("state.json 的退役回執不對")
     if type(obj["active_version"]) is not int or obj["active_version"] < 0:
         raise ManagerError("state.json 的 active_version 不對")
     for p, s in obj["entry_state"].items():
@@ -318,6 +323,7 @@ class PackageManager:
         self._last_key: dict[str, tuple] = {}
         self._last_book: dict[str, dict | None] = {}
         self._active_written = None
+        self.route_lock = threading.RLock()
         self.state = new_state(workstation)
         try:
             self._load()
@@ -343,8 +349,11 @@ class PackageManager:
 
     def _save(self, st: dict):
         st["updated_at"] = iso(self.now())
-        atomic_write_json(self.state_path, st)
-        self.state = st
+        # EdgeGateway holds this same lock from route selection through CID delivery.
+        # Keep inbox I/O, signing checks and shadow reads outside this critical section.
+        with self.route_lock:
+            atomic_write_json(self.state_path, st)
+            self.state = st
         self._write_active()
 
     def _write_active(self):
@@ -850,6 +859,14 @@ class PackageManager:
                                             "entry_state": st["entry_state"].get(p), "kind": staged["kind"]})
         if all(e["effective"] for e in staged["entries"].values()):
             for p in staged["retiring_dropped"]:
+                # A gateway can miss the whole interval between retired_done
+                # and package replacement. Keep the confirmed exit, never a
+                # grant to open. Omission alone is not proof of retirement.
+                if (st["retiring"].get(p) or {}).get("done"):
+                    prior = self._entry_from_store(p, exclude=staged["version"])
+                    if prior and pk.ENTRY_LIMIT_KEYS.intersection(prior):
+                        st.setdefault("completed_exits", {})[p] = {
+                            k: prior[k] for k in ("strategy_id", "magic")}
                 st["entry_state"].pop(p, None)
                 st["retiring"].pop(p, None)
             prev = st["active_version"]
@@ -871,6 +888,7 @@ class PackageManager:
         es, eff, ch = st["entry_state"], info["effective_at"], info["change"]
         cur = es.get(p)
         if ch in ("added", "revived"):
+            st.get("completed_exits", {}).pop(p, None)
             es[p] = pk.entry_state("active", eff)
             st["retiring"].pop(p, None)
         elif ch == "kept":
@@ -882,7 +900,9 @@ class PackageManager:
                 return
             since = eff if cur is None else cur["active_since"]
             es[p] = pk.entry_state("retiring", since, eff)
-            st["retiring"][p] = {"done": False, "done_at": None, "since_version": version}
+            st["retiring"][p] = {"done": False, "done_at": None, "since_version": version,
+                                 "source_version": st["active_version"],
+                                 "source_sha256": st["active_package_sha256"]}
 
     # ── 目標單 ────────────────────────────────────────────
     def _targets_path(self, p: str) -> Path:
@@ -964,9 +984,20 @@ class PackageManager:
             return False
         return bool((self.state.get("real_arm") or {}).get(str(login), {}).get("armed"))
 
-    def _entry_from_store(self, pipeline: str) -> dict | None:
+    def _entry_from_store(self, pipeline: str, *, exclude=None) -> dict | None:
         """退役中的條目：在本機保存的包裡找最近一版把它列為條目的那一條（拿 sizing 等路由參數）。"""
+        # A higher version can have been rolled back. Pin the last active entry,
+        # not a later discarded version or a revival that has not taken effect.
+        retired = self.state["retiring"].get(pipeline) or {}
+        if "source_version" in retired:
+            m = self._manifest(retired["source_version"], retired["source_sha256"])
+            item = next((e for e in m["entries"] if e["pipeline"] == pipeline), None)
+            if item is None:
+                raise ManagerError(f"無法核對管道 {pipeline} 退役前的條目")
+            return item
         for v in sorted(self.state["seen_versions"], reverse=True):
+            if v == exclude:
+                continue
             try:
                 m = self._manifest(v, None)
             except (ManagerError, OSError, ValueError, pk.PackageError):
@@ -975,6 +1006,9 @@ class PackageManager:
             if e is not None:
                 return e
         return None
+
+    def completed_exits(self) -> dict:
+        return {} if self.fatal else copy.deepcopy(self.state.get("completed_exits", {}))
 
     def routing_entries(self) -> dict:
         """網關的策略登記（pipeline → 條目 + role）：閘門狀態裡的每條（生效中與退役中；退役已完畢、仍未被
@@ -989,7 +1023,17 @@ class PackageManager:
             books.append(self._manifest(st["active_version"], st["active_package_sha256"]))
         out = {}
         for p, es in sorted(st["entry_state"].items()):
-            e = next((x for m in books for x in m["entries"] if x["pipeline"] == p), None) or self._entry_from_store(p)
+            candidates = [x for m in books for x in m["entries"] if x["pipeline"] == p]
+            transition = ((st["staged"] or {}).get("entries") or {}).get(p)
+            e = candidates[0] if candidates else self._entry_from_store(p)
+            if transition and not transition["effective"]:
+                # A future package must not grant permissions or relax a cap
+                # before this pipeline's bar, including when reviving a route.
+                current = next((x for m in books[1:] for x in m["entries"] if x["pipeline"] == p), None)
+                if current is None and es["role"] == "retiring":
+                    current = self._entry_from_store(p, exclude=st["staged"]["version"])
+                if any(pk.ENTRY_LIMIT_KEYS.intersection(item) for item in (e, current) if item):
+                    e = current
             if e is None:
                 continue
             out[p] = {**e, "role": es["role"],

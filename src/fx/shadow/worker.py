@@ -209,7 +209,9 @@ def dispatch(request):
             exc.admission = verdict
             raise
         from ..stratgen.freeze import deps_sha256
-        return {"host": socket.gethostname(), "platform": platform.system(),
+        from ..edge.shadow_resources import observation
+        sample = observation() if sys.platform == "win32" and request.get("controller") is True else None
+        return {"placement": sample, "host": socket.gethostname(), "platform": platform.system(),
                 "deps_sha256": deps_sha256()["combined"], "protocol": 1,
                 "features": ["network_outage"],
                 "resource_policy": "enabled" if applied else "disabled",

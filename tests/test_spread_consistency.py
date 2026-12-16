@@ -334,6 +334,7 @@ def test_shadow_cli_add_picks_spread_floor_by_sheet_symbol(monkeypatch, tmp_path
                              "initial_balance": 10000, "warmup_days": 0, "cost_model": "data",
                              "spread_pips": None, "slippage_pips": 0.0, "spread_floor_pips": floors},
                 "shadow": {"directory": str(tmp_path / "shadow"), "source_digits": {}}}
+    settings["runs_dir"] = str(tmp_path / "runs")  # CLI manual and automatic registration share a work lease.
     monkeypatch.setattr(config, "settings", lambda: settings)
     monkeypatch.setattr(shadow_cli, "journal_root", lambda _settings: tmp_path / "shadow")
     args = Namespace(shadow_action="add", name="gold-floor", strategy=strategy.name, source="fxcm-usddemo02",

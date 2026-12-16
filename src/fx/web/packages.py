@@ -76,18 +76,23 @@ class PackagesApi:
                            "eligible_all": d.get("eligible_all"), "approved": d.get("approved"),
                            "entries": [{"strategy_id": e["strategy_id"], "pipeline": e["pipeline"],
                                         "symbol": e["symbol"], "timeframe": e["timeframe"], "magic": e["magic"],
+                                        **{k: e[k] for k in ("account_binding", "entry_cap", "mode") if k in e},
                                         "eligible": all(e["eligibility"].values()),
                                         "reasons": ((d.get("notes") or {}).get(e["pipeline"]) or {}).get("reasons")
                                         or []} for e in d.get("entries") or []],
                            "retiring": [{"strategy_id": r["strategy_id"], "pipeline": r["pipeline"]}
                                         for r in d.get("retiring") or []]})
         reported = st["reported"]
+        alerts = list(st["alerts"])
+        for sid, row in ((st.get("gateway") or {}).get("strategies") or {}).items():
+            if isinstance(row, dict) and row.get("entry_hold"):
+                alerts.append(f"{sid}：{row['entry_hold']}")
         return {"id": ws, "label": WORKSTATION_LABELS.get(ws, ws), "active_version": reported.get("active_version"),
                 "staged_version": reported.get("staged_version"), "pushed_version": st["pushed_version"],
                 "expected_version": st["expected_version"], "updated_at": reported.get("updated_at"),
                 "entries": st["entries"], "events": st["events"][:15], "checks": checks,
                 "mismatches": st["checks"]["mismatches"][-10:][::-1], "pending_checks": st["checks"]["pending"],
-                "alerts": st["alerts"], "drafts": drafts, "gateway": gateway_view(st.get("gateway")),
+                "alerts": alerts, "drafts": drafts, "gateway": gateway_view(st.get("gateway")),
                 "can_rollback": bool(reported.get("active_version")) and not reported.get("staged_version")}
 
     def overview(self) -> tuple[int, dict]:
@@ -104,7 +109,8 @@ class PackagesApi:
         account = body.get("account")
         if account is not None and not isinstance(account, str):
             raise ApiError(400, "帳戶格式不對")
-        d = self._call(self._desk(body.get("workstation")).draft, pipes, account=account or None)
+        d = self._call(self._desk(body.get("workstation")).draft, pipes, account=account or None,
+                       entry_rules=body.get("entry_rules"))
         return 200, {"draft": d}
 
     def approve(self, body) -> tuple[int, dict]:

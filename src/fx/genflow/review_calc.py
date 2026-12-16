@@ -241,13 +241,16 @@ def _terminate_group(pgid: int, *, grace_s: float = .25) -> bool:
         os.killpg(pgid, signal.SIGTERM)
     except ProcessLookupError:
         return False
+    except PermissionError:
+        # An exiting group may still be visible. Only disappearance confirms cleanup.
+        pass
     deadline = time.monotonic() + grace_s
     while time.monotonic() < deadline and _group_alive(pgid):
         time.sleep(.02)
     if _group_alive(pgid):
         try:
             os.killpg(pgid, signal.SIGKILL)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
             pass
         deadline = time.monotonic() + 1.0
         while time.monotonic() < deadline and _group_alive(pgid):

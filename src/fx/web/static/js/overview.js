@@ -252,6 +252,7 @@
         stopped.length ? h("p.small.muted", { style: { margin: "4px 0 0" } }, "影子停在（", FX.tzLabel(), "）：", stopSummary) : null) : null;
       topContent.append(
         ...(networkNotice ? [networkNotice] : []),
+        ...(o.market_feed && FX.marketFeed ? [FX.marketFeed(o.market_feed)] : []),
         h("div.ov-top", null, heroCard(o.gen, o.strategies), statCards(o.gen)),
         h("div.ov-row", null,
           h("section.panel.overview-attention-panel", null, plate(o.attention.length ? `待處理事項 · ${o.attention.length} 項` : "待處理事項"), attentionPanel(o.attention || [])),
@@ -264,7 +265,7 @@
       lowerContent.append(
         h("section.panel.overview-section", null, plate("開發階段", ["#/system", "系統信息"]), track(o.roadmap)),
         h("section.panel.overview-section", null, plate("實時數據（MT4）", ["#/live", "打開實時數據"]), vpnNotice,
-          FX.livePanel(o.live || { running: false, sources: [], start_cmd: "python -m fx bridge" })),
+          FX.livePanel({ ...(o.live || { running: false, sources: [], start_cmd: "python -m fx bridge" }), market_feed: o.market_feed })),
         h("div.grid-3.overview-recent", null, recentPanels(o.recent)),
       );
       keyFocusTargets(topContent);

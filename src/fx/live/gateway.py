@@ -92,7 +92,7 @@ from .journal import Journal, iso
 from .paper import PaperBook, triggered
 from .risk_gate import (INPUT_VERSION, NEW_RISK, RISK_EVENTS, RiskBook, aggregate, consecutive_losses, digest, evaluate,
                         floating_pnl, parse_risk, registered_positions, size_base, text as risk_text)
-from .routing import GatewayConfig
+from .routing import GatewayConfig, Strategy
 from .target_book import TargetBookError, decode_book
 
 ACTIVE = ("queued", "sent", "unknown")
@@ -180,13 +180,15 @@ def resume_payload(have: dict, since, curve: float, equity: float, old_peak) -> 
 
 
 class Gateway:
-    def __init__(self, cfg: GatewayConfig, *, now=time.time, probe: bool = False):
+    def __init__(self, cfg: GatewayConfig, *, now=time.time, probe: bool = False, completed_exits=None):
         self.cfg = cfg
         self.now = now
         self.lock = threading.RLock()
         cfg.directory.mkdir(parents=True, exist_ok=True)
         self.journal = Journal(cfg.directory / JOURNAL_FILE)
         self.probe_mode = probe
+        self.route_unavailable = False
+        self._exit_routes = {}
         # 由帳本重放得到的持久狀態
         self.legs: dict[str, dict] = {}
         self.retired: dict[str, set] = {}
@@ -239,12 +241,43 @@ class Gateway:
         self.risk = RiskBook(self.risk_cfg)
         self.paper = PaperBook(self.risk_cfg)         # 紙上策略另有一本帳與風控狀態（P5）
         self._replay()
+        # A signed route may have gone away while this account was offline.
+        # Recover only identities carrying real exposure or an unresolved CID.
+        # Never recover authority to open, or infer an exit merely from absence.
+        saved = {}
+        if cfg.follow and not probe:
+            cfg = self.cfg = dataclasses.replace(cfg, strategies=dict(cfg.strategies))
+            for pipe, row in self._exit_routes.items():
+                sid = row["strategy_id"]
+                if not self.legs.get(sid) and not any(
+                        c["strategy"] == sid and c["state"] in ACTIVE for c in self.commands.values()):
+                    continue
+                current = cfg.by_strategy().get(sid)
+                same = current and current.pipeline == pipe and current.magic == row["magic"]
+                if same and (not row["retired_exit"] or current.retired_exit):
+                    continue
+                receipt = (completed_exits or {}).get(pipe)
+                if receipt == {"strategy_id": sid, "magic": row["magic"]}:
+                    row = {**row, "retired_exit": True}
+                # The ledger indexes by SID and magic. Never let a replacement
+                # authorize the earlier identity while its tickets remain.
+                for p, candidate in list(cfg.strategies.items()):
+                    if candidate.strategy_id == sid or candidate.magic == row["magic"]:
+                        cfg.strategies.pop(p)
+                cfg.strategies[pipe] = Strategy(**row, entry_hold="舊條目仍有未結票據，只准減少風險")
+                saved[pipe] = row
+            for pipe, s in cfg.strategies.items():
+                if s.account_binding or s.entry_cap:
+                    saved[pipe] = {k: getattr(s, k) for k in ("pipeline", "strategy_id", "magic", "enabled",
+                                                           "base_lots", "sizing", "priority", "max_lots",
+                                                           "max_drawdown_pct", "mode", "retired_exit")}
         self.rules_mode, self.rules_note = load_broker_rules(cfg)
         self._emit("gateway_start", None, None, {
             "send_enabled": cfg.send_enabled, "probe": probe, "account": {
                 "server": cfg.account.server, "login": cfg.account.login},
             "rules": self.rules_mode, "strategies": {p: s.strategy_id for p, s in cfg.strategies.items()},
             "paper": sorted(s.strategy_id for s in cfg.paper_strategies().values()),
+            **({"exit_routes": saved} if saved else {}),
             "risk": {"hash": self.risk_hash, "config": self.risk_norm}})
 
     # 真帳戶只看真倉策略（每次現取：登記可在運行中調整）
@@ -267,6 +300,7 @@ class Gateway:
         return {leg["leg_id"] for k in ("positions", "pending") for leg in book.get(k) or ()}
 
     def _route_start(self, data):
+        self._exit_routes = data.get("exit_routes", {})
         # 切換點取自舊帳本，不能用重啟時讀到的最新目標，否則會吞掉下一次進場。
         for sid in data.get("strategies", {}).values():
             paper = sid in data.get("paper", ())
@@ -691,7 +725,7 @@ class Gateway:
                 if cmd["state"] == "queued":
                     self._emit("lost", cmd["strategy"], cmd["cid"], {"reason": "期限前未送出"})
                 continue
-            block = self._delivery_block(cmd)
+            block = self._delivery_block(cmd, obj["account"])
             if block and cmd["state"] == "queued":
                 # 排隊期間出現全停／熔斷／日虧鎖／未就緒／全部平倉…：新增風險的指令不再交給 EA（確定沒送出）
                 self._emit("cancel", cmd["strategy"], cmd["cid"], {"reason": block})
@@ -742,7 +776,95 @@ class Gateway:
         self._step()
         return {"ok": True, "acked": acked}
 
-    def _delivery_block(self, cmd) -> str | None:
+    def _entry_hold(self, strategy, account=None):
+        if self.route_unavailable:
+            return "無法核對生效中的策略包，不新增風險"
+        if strategy.entry_hold:
+            return strategy.entry_hold
+        account = account or (self.book or {}).get("account", {})
+        return strategy.binding_block(self.cfg.account.server, self.cfg.account.login,
+                                      real=self.cfg.follow and account.get("trade_mode") != "demo")
+
+    def _entry_check(self, strategy, order, seq, account=None):
+        """Recheck the live route and full entry at enqueue and at every delivery.
+
+        A queued command has an immutable identity. If a new limit makes it
+        oversized, cancel it before sending instead of changing the same CID.
+        """
+        if order.get("risk") not in NEW_RISK and order["action"] not in ("open", "pending"):
+            return None
+        if strategy is None or order.get("magic", strategy.magic) != strategy.magic:
+            return "策略或下單編號已不在目前的路由中"
+        hold = self._entry_hold(strategy, account)
+        if hold or strategy.entry_cap is None:
+            return hold
+        sid = strategy.strategy_id
+        leg = None
+        if order["action"] == "modify":  # widened stop or pending repricing
+            leg = self.legs.get(sid, {}).get(order["leg_id"])
+            if not leg or leg["ticket"] != order["ticket"]:
+                return "找不到原票，無法核對新增風險"
+        from .risk_gate import entry_ceiling
+        book = self.book or {}
+        si = next((row for row in book.get("symbols", ()) if row["sym"] == order["sym"]), None)
+        if not si:
+            return "無法核對券商手數與報價"
+        symbol = self._inv_map().get(order["sym"], order["sym"])
+        spec = self.cfg.symbol_specs.get(symbol)
+        if not spec:
+            return "無法核對品種規格"
+        if leg:
+            price = order["price"] or leg["price"]
+        else:
+            price = order["price"] if order["action"] == "pending" else (
+                si["ask"] if order.get("side") == "long" else si["bid"])
+        ceiling = entry_ceiling({
+            "symbol": symbol, "spec": spec, "account_ccy": book["account"]["currency"],
+            "equity": book["funds"]["equity"], "quotes": self._quotes(), "stop": order["sl"], "price": price,
+            "buffer_price": self.risk_cfg.risk_buffer_pips.get(symbol, 0.) * float(spec["pip_size"]),
+            "lot_min": si["lot_min"], "lot_max": si["lot_max"], "lot_step": si["lot_step"],
+            "max_lots": strategy.max_lots,
+        }, {"max_lots": strategy.entry_cap[0], "max_risk_pct": strategy.entry_cap[1]})
+        if ceiling["reason"]:
+            return ceiling["reason"]
+        lots = float((leg or order)["lots"])
+        if leg:
+            ticket = next((o for o in book["orders"] if o["ticket"] == leg["ticket"]), None)
+            if not ticket or ticket["magic"] != strategy.magic:
+                return "無法核對原票手數"
+            lots = max(lots, ticket["lots"])
+        total = lots
+        group = (leg or order).get("group")
+        if group:
+            prior = self.group_ok.get((sid, seq, f"{sid}/{group}", False)) or {}
+            split = (prior.get("split") if isinstance(prior, dict) else None) or order.get("group_split", {})
+            remaining = dict(split)
+            remaining[order["leg_id"]] = lots
+            buffer = self.risk_cfg.risk_buffer_pips.get(symbol, 0.) * float(spec["pip_size"])
+            distance = abs(price - order["sl"]) + buffer
+            held = weighted = 0.
+            # First decision holds the whole split. New sequences can contain
+            # only the unopened part. Count each leg once, at current exposure.
+            orders = {o["ticket"]: o for o in book["orders"]}
+            for lid, other in self.legs.get(sid, {}).items():
+                if other.get("group") != group or other is leg:
+                    continue
+                o = orders.get(other["ticket"])
+                if not o or not o["sl"] or o["sym"] != order["sym"] or o["magic"] != strategy.magic:
+                    return "同組已有票據未能核對止損"
+                size = max(o["lots"], other["lots"], remaining.pop(lid, 0.))
+                held += size
+                weighted += size * (abs(o["open_price"] - o["sl"]) + buffer)
+            total = max(held + sum(remaining.values()), order.get("group_lots") or 0.)
+            weighted += (total - held) * distance
+            if weighted * ceiling["per_lot"] / distance > book["funds"]["equity"] * strategy.entry_cap[1] / 100 + 1e-9:
+                return "已成交與待開各段合計超過策略淨值風險上限"
+        if (total > ceiling["lots"] + 1e-9 or lots < si["lot_min"] - 1e-9
+                or abs(lots - round(lots / si["lot_step"]) * si["lot_step"]) > 1e-9):
+            return "整筆入場超過策略手數、淨值風險上限或不符券商步長"
+        return None
+
+    def _delivery_block(self, cmd, account=None) -> str | None:
         """交給 EA 前重查（只對新增風險的指令；減倉、收緊、重錨永遠放行）：人工全停、回撤全停、當日虧損鎖、
         策略熔斷、凍結、重啟／重連後未就緒、全部平倉進行中、合約大小核對未過。"""
         if cmd.get("withdrawn") or self._modes.get(cmd["strategy"]):
@@ -750,9 +872,12 @@ class Gateway:
             if cmd["action"] in ("open", "pending") or (
                     cmd["action"] == "modify" and leg and leg["kind"] == "pending"):
                 return "策略已切換至紙上，禁止新增實單或移動實掛單"
-        if cmd.get("risk") not in NEW_RISK or cmd["strategy"] == PROBE:
+        if cmd["strategy"] == PROBE or (
+                cmd.get("risk") not in NEW_RISK and cmd["action"] not in ("open", "pending")):
             return None
         sid = cmd["strategy"]
+        if reason := self._entry_check(self.cfg.by_strategy().get(sid), cmd, cmd["seq"], account):
+            return reason
         if self.manual_halt is not None:
             return f"人工全停新風險中（{self.manual_halt.get('reason')}）"
         if self.risk.halted is not None:
@@ -1079,8 +1204,12 @@ class Gateway:
                 continue
             if self.last_effect.get(sid, 0) >= self.book_at:
                 continue                                 # 等反映上一個動作的新快照
-            if sid in self._draining and not gates and self._cancel_pending(strat):
-                continue
+            entry_hold = self._entry_hold(strat)
+            if (sid in self._draining or entry_hold or strat.entry_cap) and not gates:
+                if self._withdraw_owned(strat, entry_hold):
+                    continue
+            if strat.retired_exit:
+                continue  # No new target follows the final retirement receipt.
             hold = self.target_hold(sid)
             if hold:
                 self.notes[sid] = [hold]
@@ -1098,15 +1227,27 @@ class Gateway:
             if actions:
                 self._issue(strat, actions[0])
 
-    def _cancel_pending(self, strat):
-        """切到紙上即撤原實掛單，連目標過期也要撤。被拒時沿用全部平倉的退避，不擋其他票。"""
+    def _withdraw_owned(self, strat, entry_hold):
+        """自動撤掛單或完成退役只動本帳本認領的票，沿用原退避。"""
         sid = strat.strategy_id
         for a in self._flatten_actions(strat):
-            if a["action"] != "delete":
+            leg = self.legs.get(sid, {}).get(a["leg_id"])
+            if not leg or leg["ticket"] != a["ticket"]:
                 continue
-            seq, retry_at, gave_up = self._flatten_round(sid, {"seq": f"paper-{a['ticket']}"}, a)
+            reason = entry_hold
+            if not strat.retired_exit:
+                if a["action"] != "delete":
+                    continue
+                if sid not in self._draining and not reason:
+                    o = next(o for o in self.book["orders"] if o["ticket"] == a["ticket"])
+                    reason = self._entry_check(strat, {**a, "action": "modify", "risk": "new_risk",
+                                               "price": o["open_price"], "sl": o["sl"]}, None)
+                    if not reason:
+                        continue
+            prefix = "retired" if strat.retired_exit else "paper"
+            seq, retry_at, gave_up = self._flatten_round(sid, {"seq": f"{prefix}-{a['ticket']}"}, a)
             if gave_up:
-                self.alert(f"切換至紙上：撤單 #{a['ticket']} {gave_up}，請人工處理", sid)
+                self.alert(f"{reason or '切換至紙上'}：處理票據 #{a['ticket']} {gave_up}，請人工處理", sid)
             elif retry_at is None and self._issue(strat, a, seq=seq):
                 return True
         return False
@@ -1455,6 +1596,8 @@ class Gateway:
                  "buffer_price": (rc.risk_buffer_pips.get(sym, 0.0) * float(spec["pip_size"])) if spec else 0.0,
                  "size_factor": float(leg["risk_basis"]["size_factor"]), "lot_step": si["lot_step"],
                  "lot_min": si["lot_min"], "lot_max": si["lot_max"], "max_lots": strat.max_lots}
+            if strat.entry_cap is not None:
+                s["entry_cap"] = {"max_lots": strat.entry_cap[0], "max_risk_pct": strat.entry_cap[1]}
             r = size_base(s)
             return r["lots"], r["reason"], s
         return size
@@ -1635,7 +1778,7 @@ class Gateway:
         seq = (self.targets.get(sid) or {}).get("seq")
         block = self.new_risk_block()
         if not paper:
-            block = block or self.contract_block() or self.rules_block()
+            block = block or self._entry_hold(strat) or self.contract_block() or self.rules_block()
         elif self.contract_issues and any(a["risk"] in NEW_RISK for a in actions):
             notes.append(f"{self.contract_block()}：紙上照常成交，真倉策略此刻會停新增風險")
         for a in actions:
@@ -1858,6 +2001,12 @@ class Gateway:
         if self._modes.get(sid) and a["action"] in ("open", "pending"):
             return None
         seq = self.targets[sid]["seq"] if seq is None else seq
+        if sid != PROBE and (a["risk"] in NEW_RISK or a["action"] in ("open", "pending")):
+            route = self.cfg.by_strategy().get(sid)
+            why = self._entry_check(route, a, seq)
+            if why or route.magic != (magic or strat.magic) or route.pipeline != strat.pipeline:
+                self.alert(why or "下單編號或管道已變更，不新增風險", sid)
+                return None
         tries = self._tries(sid, seq, a)
         if any(c["state"] in ("done", "rejected") for c in tries):
             return None                       # 這一版目標已執行或已被拒：等下一份目標

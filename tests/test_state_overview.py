@@ -340,3 +340,13 @@ button.click(); await new Promise(setImmediate);
 assert.equal(reads, 2); assert.ok(root.textContent.includes("上次讀取")); assert.ok(root.textContent.includes("1234"));
 assert.equal(button.disabled, false);
 """)
+
+
+def test_intentional_pull_pause_is_visible_without_claiming_current_tip_or_masking_alarm(root):
+    base = root / "edge" / HOST
+    put(base / "pull_status.json", {"state": "drill_paused", "remote_last_seq": 30, "last_contact": AT})
+    view = station(root)["pull"]
+    assert view["status"] == "lagging" and "斷網演練" in view["reason"]
+    assert view["lag"] is None and view["remote_last_seq"] is None
+    put(base / "alarm.json", {"seq": 29})
+    assert station(root)["pull"]["status"] == "error"

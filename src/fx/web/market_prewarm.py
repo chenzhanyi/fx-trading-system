@@ -4,15 +4,16 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import json
-import os
-import tempfile
 import threading
 import time
 import uuid
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 
 from ..data import config
+from ..edge.outbox import atomic_write_json
+from ..operations.admission import AdmissionClosed
 from ..shadow.hosts import load_hosts
 from . import market_cache, optimize_remote as transport
 from .api import ApiError
@@ -114,13 +115,15 @@ def sync_host(host, objects, stop, *, progress=None):
 
 
 class MarketPrewarm:
-    def __init__(self, data_dir: Path, *, state_dir: Path):
+    def __init__(self, data_dir: Path, *, state_dir: Path, owner_fd=None, admission=None):
         self.data_dir = Path(data_dir)
         self.state_file = Path(state_dir) / "jobs.json"
         self._lock = threading.RLock()
         self._stop = threading.Event()
         self._threads = {}
         self._jobs = []
+        self.owner_fd = owner_fd
+        self.admission = admission
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
         self._owner = self.state_file.with_suffix(".lock").open("a")
         try:
@@ -132,8 +135,27 @@ class MarketPrewarm:
                 self._jobs = raw["jobs"]
                 for job in self._jobs:
                     if job["state"] in _ACTIVE:
-                        job.update(state="interrupted", message="平台重啟，同步已中斷，可重新提交", updated=_now())
+                        if self.owner_fd is None:
+                            job.update(state="interrupted", message="平台重啟，同步已中斷，可重新提交", updated=_now())
+                        else:
+                            if job["state"] == "syncing":
+                                job["interruptions"] = job.get("interruptions", 0) + 1
+                            if job.get("interruptions", 0) >= 3:
+                                job.update(state="interrupted", message="歷史資料同步已連續中斷三次，請先核對工作站")
+                            else:
+                                job.update(state="queued", message="等待核對已同步的檔案", updated=_now())
                 self._save()
+                pending = [job for job in self._jobs if job["state"] == "queued"]
+                if pending:
+                    settings = config.settings()
+                    hosts, windows = load_hosts(settings), _windows(settings)
+                    with self._lock:
+                        for job in pending:
+                            host = hosts.get(job["worker"])
+                            if host is None or not host.enabled or not host.research_enabled:
+                                self._changed(job, state="error", message="原工作站已停用或不再接收研究工作")
+                                continue
+                            self._start(host, windows, job)
         except BlockingIOError:
             self._owner.close()
             raise RuntimeError("工作站歷史資料同步已由另一個平台管理") from None
@@ -142,15 +164,7 @@ class MarketPrewarm:
             raise
 
     def _save(self):
-        parent = self.state_file.parent
-        parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=parent, suffix=".tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                json.dump({"schema": 1, "jobs": self._jobs}, stream, ensure_ascii=False)
-            os.replace(tmp, self.state_file)
-        finally:
-            Path(tmp).unlink(missing_ok=True)
+        atomic_write_json(self.state_file, {"schema": 1, "jobs": self._jobs})
 
     def _changed(self, job, **values):
         with self._lock:
@@ -171,6 +185,11 @@ class MarketPrewarm:
         except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
             value["config_error"] = f"無法讀取工作站歷史資料設定（{type(exc).__name__}）"
         return value
+
+    def active_jobs(self):
+        """Quiescence only needs job states; never hash the market inventory here."""
+        with self._lock:
+            return [dict(job) for job in self._jobs if job["state"] in _ACTIVE]
 
     def submit(self, body):
         if not isinstance(body, dict) or set(body) != {"workers", "symbols"}:
@@ -211,15 +230,18 @@ class MarketPrewarm:
                 self._jobs = previous
                 raise ApiError(503, "歷史資料同步記錄無法寫入") from None
             for job in jobs:
-                thread = threading.Thread(target=self._run, args=(hosts[job["worker"]], windows, job),
-                                          name=f"prewarm-{job['worker']}", daemon=True)
-                self._threads[job["id"]] = thread
-                try:
-                    thread.start()
-                except RuntimeError:
-                    self._threads.pop(job["id"], None)
-                    self._changed(job, state="error", message="無法啟動工作站歷史資料同步")
+                self._start(hosts[job["worker"]], windows, job)
             return {"jobs": [dict(job) for job in jobs]}
+
+    def _start(self, host, windows, job):
+        thread = threading.Thread(target=self._run, args=(host, windows, job),
+                                  name=f"prewarm-{job['worker']}", daemon=True)
+        self._threads[job["id"]] = thread
+        try:
+            thread.start()
+        except RuntimeError:
+            self._threads.pop(job["id"], None)
+            self._changed(job, state="error", message="無法啟動工作站歷史資料同步")
 
     def _run(self, host, windows, job):
         def count(item, hit):
@@ -234,7 +256,16 @@ class MarketPrewarm:
                           cache_hits=job["cache_hits"] + int(hit))
 
         try:
-            self._changed(job, state="syncing", message="正在建立行情清單")
+            while not self._stop.is_set():
+                try:
+                    with self.admission.work_lease("research-prewarm:" + job["id"]) if self.admission else nullcontext():
+                        self._changed(job, state="syncing", files_completed=0, bytes_completed=0, bytes_uploaded=0,
+                                      cache_hits=0, message="正在建立行情清單")
+                        break
+                except AdmissionClosed:
+                    self._stop.wait(0.5)
+            else:
+                return
             objects, revisions = _objects(self.data_dir, job["symbols"], windows, self._stop)
             self._changed(job, files_total=len(objects), bytes_total=sum(item.size for item in objects),
                           message="正在核對與同步工作站行情")
@@ -249,6 +280,8 @@ class MarketPrewarm:
             state = "interrupted" if self._stop.is_set() else "error"
             message = "平台停止，同步已中斷，可重新提交" if self._stop.is_set() else (
                 transport._diagnostic_text(str(exc), 500))
+            if self._stop.is_set() and self.owner_fd is not None:
+                state, message = "queued", "服務停止，重新啟動後核對已同步的檔案"
             self._changed(job, state=state, message=message)
         finally:
             with self._lock:

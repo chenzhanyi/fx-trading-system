@@ -250,7 +250,15 @@ def test_demo_real_arm_disarm_and_back_to_demo(rig):
     assert [e["data"]["to"] for e in rig.gw(DEMO).journal.events(kind="account_left")] == [REAL]
 
     rig.packages.armed.add(REAL)                      # 總台簽名開啟（包管理器記下；另有測試）
+    rig.run(10)
+    assert rig.real.sends == [] and not rig.real.orders
+    assert all("尚未綁定" in v["entry_hold"] for v in rig.host.account_summary(REAL)["strategies"].values())
+    for e in rig.packages.entries.values():
+        e["account_binding"] = {"server": REAL_SRV, "logins": [REAL]}
+    rig.host.tick()
+    assert rig.wait_ready(REAL)
     assert rig.settle(REAL)
+    real_gw = rig.gw(REAL)
     assert len(rig.mine(rig.real, MAGIC_A)) == 1 and len(rig.mine(rig.real, MAGIC_B)) == 1
     assert all(c.get("acct", REAL) == REAL for c in rig.gw(REAL).commands.values())
     assert list(real_gw.journal.events(kind="real_arm_state"))[-1]["data"]["armed"] is True

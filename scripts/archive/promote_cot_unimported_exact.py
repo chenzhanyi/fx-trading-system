@@ -29,7 +29,7 @@ from fx.inbox.ingest import SourceArchive
 from fx.strategies.loader import load_class
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 FORMAL_ROOT = Path("/Users/mac/Projects/外匯交易系統")
 REPORT = ROOT / "docs/cot-187-contract-grouping-2026-11-20.json"
 REGISTRY = ROOT / "config/cot/eligibility-registry.json"

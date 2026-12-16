@@ -115,11 +115,12 @@
     const invBox = h("div", null, FX.loading());
     const qBox = h("div", null, FX.loading());
     const spreadReportBox = h("div", null, FX.loading());
+    const feedBox = h("div");
     const qHead = h("div.toolbar");
     const msg = h("div");
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "數據"),
       h("div.sub", null, "查看 M1 原始數據與合成週期的覆蓋情況和數據質量。補到最近：按「更新行情與 COT」（OANDA 續傳並重算合成週期，與菜單欄同一操作）。"))),
-    h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, "補到最近"), pullBox()),
+    feedBox, h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, "補到最近"), pullBox()),
     h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, "文件與根數"), invBox),
     h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, "數據質量"), qHead, msg, qBox),
     h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, "跨來源點差報告"), spreadReportBox),
@@ -163,6 +164,7 @@
 
     FX.load(invBox, "/api/data", (d) => {
       meta = d;
+      if (d.market_feed && FX.marketFeed) FX.fill(feedBox, FX.marketFeed(d.market_feed));
       const segLine = h("p.small.muted", { style: { marginTop: 0 } }, "三段分界（左閉右開，UTC）：",
         ...Object.entries(d.segments).map(([k, [a, b]]) => h("span", { style: { marginRight: "12px" } }, h("span.badge.seg-" + k, null, SEG[k]), " ", h("span.mono", null, `${a} 至 ${b || "今"}`))));
       invBox.appendChild(segLine);

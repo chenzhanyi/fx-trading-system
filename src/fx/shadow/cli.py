@@ -128,7 +128,7 @@ def _advance_served_master(live) -> list[str]:
 
 def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broker_empty=None, routes=None,
          gap_release_gate=None, incremental_bars=False, incremental_bars_audit_every=0, targets=None,
-         edge_apply=None, package_mirror=None):
+         edge_apply=None, package_mirror=None, enrollment=None):
     if not math.isfinite(poll_seconds) or poll_seconds <= 0:
         raise ValueError("輪詢間隔須為正數")
     root.mkdir(parents=True, exist_ok=True)
@@ -156,6 +156,8 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
         previous_int = signal.signal(signal.SIGINT, lambda *_: stop_requested.set())
         try:
             while not stop_requested.is_set():
+                if enrollment is not None:
+                    enrollment.tick()
                 failed = False
                 profile_pending = False
                 replay_pending = False
@@ -389,10 +391,8 @@ def _run(root, live, *, once, poll_seconds, closures, delay_s, hosts=None, broke
 
 def _edge_owned_now(root, name):
     """拿到推進鎖後再讀一次登記；讀不懂 ⟹ 當作歸工作站（寧可不推）。"""
-    try:
-        return edge_owned(read_edge_registry(root).get(name))
-    except EdgeRegistryError:
-        return True
+    from .handoff import blocks_mac
+    return blocks_mac(root, name)
 
 
 def _release_edge_worker(workers, name):
@@ -486,19 +486,14 @@ def _record_shadow_pass(root, *, complete, pending_reasons):
 
 
 def _auto_enroll(root, settings):
-    from ..bridge.status import load_view
-    from ..strategies.loader import STRATEGIES_DIR
-    from .enroll import scan
-    from .workstations import Workstations
+    from ..web.research_service import snapshot
+    from .enrollment_service import scan_once
 
-    hosts = load_hosts(settings)
-    symbols = config.symbols()
-    _, state_file = paths_from_settings(settings, config.ROOT)
-    inventory = lambda: [dict(row, state="paused") if row["state"] == "ready"
-                         and (row.get("client") or {}).get("accepting") is False else row
-                         for row in Workstations().dispatch_inventory(hosts)]
-    return scan(root, STRATEGIES_DIR, settings, symbols, inventory=inventory, hosts=hosts,
-                bridge_view=lambda: load_view(state_file, symbols))
+    view = snapshot(config.path("runs_dir"))
+    if not view["available"] or view["bursts"] is None:
+        raise ValueError("請先確認研究派工已就緒，並完成工作站負載核對")
+    with _shadow_write_lease("shadow-manual-scan", root):
+        return scan_once(root, settings, view)
 
 
 def command(args):
@@ -506,8 +501,11 @@ def command(args):
     root = journal_root(settings)
     try:
         if args.shadow_action == "add":
-            _add(args, root, settings)
+            from .enroll import _scan_lock
+            with _shadow_write_lease("shadow-manual-add", root), _scan_lock(root):
+                _add(args, root, settings)
         elif args.shadow_action == "run":
+            from .enrollment_service import Enrollment
             from .compose import build_feed
             from .feed import GapSpreadReleaseGate
             live, state_file = paths_from_settings(settings, config.ROOT)
@@ -538,7 +536,8 @@ def command(args):
                                              verify=verify_enabled(settings), incremental_bars=incremental_bars,
                                              incremental_bars_audit_every=incremental_bars_audit_every,
                                              observer=mirror.observe),
-                      package_mirror=mirror)
+                      package_mirror=mirror,
+                      enrollment=None if args.once else Enrollment(root, config.path("runs_dir")))
             if rc:
                 sys.exit(rc)
         elif args.shadow_action == "edge":

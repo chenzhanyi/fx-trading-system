@@ -217,3 +217,28 @@ def test_platform_calc_runner_cleans_forked_process_group(tmp_path, body, cancel
         time.sleep(.02)
     else:
         pytest.fail(f"runner process group {pid[0]} still exists")
+
+
+@pytest.mark.parametrize("still_present", [False, True])
+def test_cleanup_signal_denied_requires_process_group_exit(monkeypatch, still_present):
+    from types import SimpleNamespace
+
+    signals = []
+
+    def killpg(group, sig):
+        assert group == 401
+        if sig:
+            signals.append(sig)
+            raise PermissionError
+        if signals and not still_present:
+            raise ProcessLookupError
+        raise PermissionError
+
+    clock = iter(range(0, 100, 2))
+    monkeypatch.setattr(review_calc, "os", SimpleNamespace(killpg=killpg))
+    monkeypatch.setattr(review_calc, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    assert review_calc._terminate_group(401) is still_present
+    expected = [review_calc.signal.SIGTERM]
+    if still_present:
+        expected.append(review_calc.signal.SIGKILL)
+    assert signals == expected

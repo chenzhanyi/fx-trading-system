@@ -6,6 +6,7 @@ from dataclasses import asdict
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import re
 import signal
@@ -230,7 +231,7 @@ def _cancel_compute(host: Host, tag: str, remote: str) -> bool:
                                          host.worker_path("runtime/python.exe"), prevent_start=True)
     try:
         if confirmed:
-            transport._clear_cancel_uncertain(tag)
+            transport._clear_cancel_uncertain(tag, remote)
         else:
             transport._record_cancel_uncertain(host, tag, remote, "cancel_confirmed_failed")
     except OSError:
@@ -500,12 +501,15 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
             telemetry["approval_id"] = decision.get("approval_id")
             proof["launched"] = True
             # The long computation keeps its own, unmultiplexed connection.
-            response = transport._ps(host, start, timeout=decision["timeout_seconds"], check=False, cancel_event=cancel_event,
-                                     on_cancel=stop_compute)
+            reservation_id = os.environ.get("FX_RESEARCH_SCREEN_JOB")
+            response = transport.run_owned_compute(host, tag, remote, reservation_id, lambda stop: transport._ps(
+                host, start, timeout=decision["timeout_seconds"], check=False, cancel_event=cancel_event,
+                on_cancel=stop), stop_compute)
             remote_call = laps.lap("remote_launch")
             payload = transport._parsed_payload(response.stdout)
             if payload is None:
-                stop_compute()
+                if reservation_id is None:
+                    stop_compute()
                 payload = transport._worker_payload(response, tag=tag, attempt=attempt, host_id=host.id)
             refused = admission_refusal(payload)
             if refused:

@@ -814,6 +814,8 @@ def test_optional_chromium_hud_overlay_geometry_and_navigation():
         except playwright.Error as exc:
             pytest.skip(f"Chromium 無法在此環境啟動：{exc}")
         page = browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+        errors = []
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.route("**/*", serve)
         page.goto("http://hud.test/#/system")
         page.goto("http://hud.test/#/core")
@@ -866,7 +868,7 @@ def test_optional_chromium_hud_overlay_geometry_and_navigation():
         page.locator("dialog.core-review[open]").wait_for()
         page.go_back()
         page.wait_for_function("location.hash === '#/system' && !document.querySelector('dialog.core-review, .core-hud')")
-        assert not writes
+        assert not writes and not errors
         browser.close()
 
 

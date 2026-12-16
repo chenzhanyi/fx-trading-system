@@ -696,6 +696,7 @@ FX.setTitle = FX.load = () => {};
 FX.mountProjection = () => () => {};
 FX.get = async () => ({services:[
   {id:"genflow", name:"策略生成與收件", state:"ready", detail:"執行中 1 項，排隊中 2 項"},
+  {id:"research", name:"研究派工", state:"ready", detail:"執行中 2 項，篩選排隊 3 項"},
   {id:"stopped-service", name:"已停止服務", state:"stopped"},
   {id:"disabled-service", name:"未啟用服務", state:"disabled"},
   {id:"failed-service", name:"失敗服務", state:"failed"},
@@ -720,6 +721,7 @@ const main=document.createElement("main"), dispose=FX.views.system(main);
    return walk(row).find(n=>String(n.attrs?.class||"").includes("badge"));
  };
  assert.ok(walk(main).some(n=>n.attrs?.class==="plate" && text(n)==="受控服務"));
+ assert.ok(rows.some(n=>text(n).includes("研究派工") && text(n).includes("篩選排隊 3 項")));
  const genflow=rows.find(n=>text(n).includes("策略生成與收件"));
  assert.ok(genflow); assert.match(text(genflow),/執行中 1 項，排隊中 2 項/);
  assert.match(badgeFor("策略生成與收件").attrs.class,/ok/);

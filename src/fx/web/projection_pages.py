@@ -299,12 +299,17 @@ def _screen_jobs(server, now):
 
 
 def _scheduler(server, now):
-    scheduler = getattr(server, "batch_scheduler", None) if server is not None else None
-    if scheduler is None:
+    research = getattr(server, "research", None)
+    if research is not None:
+        snapshot = research.snapshot()
+        raw = snapshot.get("batches") if snapshot["available"] else None
+    else:
+        scheduler = getattr(server, "batch_scheduler", None)
+        raw = scheduler.status() if scheduler is not None else None
+    if not isinstance(raw, dict) or type(raw.get("running")) is not bool:
         return {"cards": [status_card("scheduler", state="unknown", reason_code="SCHEDULER_UNAVAILABLE",
-                    next_action="確認控制台排程器是否已啟用。", now=now)], "running": False,
+                    next_action="請確認研究派工是否已啟動。", now=now)], "running": False,
                 "heartbeat_alive": False, "last_tick": None, "last_error": None}
-    raw = scheduler.status()
     tick = _iso(raw.get("last_tick"))
     thread_alive = bool(raw.get("running"))
     tick_valid = timestamp(tick) is not None

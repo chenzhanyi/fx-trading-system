@@ -8,6 +8,7 @@ import fcntl
 import json
 from pathlib import Path
 
+from main_batch_reporting import second_round_pending
 import main_batch_screening as screening
 from fx.operations.batches import FIRST_ROUND_HOLD, batch_control_lock, legacy_stop_keys
 from fx.screen.v2_correlation import CODE_RE, _atomic_json
@@ -227,8 +228,7 @@ def run(co, batch_number, review_id=None):
         report.update(first_round_halt_review=receipt, screen=screen, source_validation=source, stopped_at=None,
             screen_category_counts=dict(Counter(row.get("category", row["state"]) for row in screen.values())),
             old_ledgers_after=current, old_ledger_integrity=integrity, shadow_evidence=shadow,
-            second_round_pending={key: {"state": "waiting_for_shadow_qualification"}
-                for key, row in screen.items() if row.get("first_round_passed") is True})
+            second_round_pending=second_round_pending(screen))
         report.pop("screen_items_requiring_review", None)
         with batch_control_lock(co.FORMAL_ROOT, wait=False):
             require_controls_clear(co, controls)

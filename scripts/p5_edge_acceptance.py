@@ -15,7 +15,7 @@
 
 只碰演練 magic；人手單、TrendJudgeEA3、eur-ma／eur-cz1 的票據網關本來就不動。
 
-驗收步驟（每步有時限，任一不過 ⟹ 立即清倉並退役演練條目，以非零碼結束）：
+驗收步驟（失敗即清倉退役。唯獨第 3 步行情未觸及時接著驗第 4、5 步，整體未完整，回 3）：
   0. 預檢：執行器在跑、網關開著且總開關開、MT4 當下登入的是模擬帳戶（真倉一律中止）、可送、沒有待生效的包、
      總台記錄的生效版本 = 工作站的、演練 magic 名下沒有票據、持倉上限還留得出 2 個位子。
   1. 推演練包 v(N+1)；等兩條演練條目生效、網關重建後就緒。
@@ -31,6 +31,7 @@
 用法（Mac；先 ``scripts/deploy_edge.py --host windows-office push`` 把本版程式送上工作站並讓執行器重啟一次）：
   .venv/bin/python scripts/p5_edge_acceptance.py --plan              # 只連線讀狀態、印計劃，不推包不下單
   .venv/bin/python scripts/p5_edge_acceptance.py --login 52158008    # 真的跑（行情不動時最長約 60 分鐘）
+  .venv/bin/python scripts/p5_edge_acceptance.py --steps 3          # 只補第 3 步，仍做預檢、建包及清倉退役
   .venv/bin/python scripts/p5_edge_acceptance.py --cleanup           # 中斷後補做第 5 步（清倉＋退役演練條目）
 """
 from __future__ import annotations
@@ -161,12 +162,30 @@ class RemoteOps:
 
 
 # ── 驗收 ─────────────────────────────────────────────────
+class WaitExpired(Fail):
+    """Local business deadline. SSH failures and invalid evidence never take this path."""
+
+
+def selected_steps(raw):
+    parts = raw.split(",")
+    if not parts or any(n not in {"2", "3", "4"} for n in parts) or len(set(parts)) != len(parts):
+        raise argparse.ArgumentTypeError("請用逗號列出要補驗的步驟 2、3 或 4，不可重複")
+    return frozenset(map(int, parts))
+
+
 class Acceptance:
     def __init__(self, ops, desk, *, out=print, expect_login: int | None = None, restart: bool = True,
-                 tag: str | None = None, outage_timeout=600.0):
+                 tag: str | None = None, outage_timeout=600.0, steps=(2, 3, 4)):
+        self.selected = frozenset(steps)
+        if not self.selected or not self.selected <= {2, 3, 4}:
+            raise ValueError("補驗步驟只可選 2、3、4")
+        self.step_results = {n: "尚未執行" if n in self.selected or n in (0, 1, 5) else "未選"
+                             for n in range(6)}
+        self.current_step = 0
         self.outage_timeout = outage_timeout
         self.ops, self.desk, self.out = ops, desk, out
         self.expect_login = expect_login
+        self.expect_server = None
         self.restart = restart
         self.tag = tag or time.strftime("%m%d%H%M", time.gmtime(ops.now()))
         self.pend = "P" + self.tag
@@ -196,10 +215,12 @@ class Acceptance:
 
     def _verify_account(self, st):
         account = (st.get("gateway") or {}).get("account") or {}
-        if account.get("trade_mode") != "demo" or (self.expect_login is not None
-                                                   and account.get("login") != self.expect_login):
+        login, server = account.get("login"), account.get("server")
+        if (account.get("trade_mode") != "demo" or type(login) is not int or login <= 0
+                or not isinstance(server, str) or not server.strip()
+                or self.expect_login not in (None, login) or self.expect_server not in (None, server)):
             raise Fail("演練帳戶已切換或無法核實，拒絕繼續操作")
-        self.expect_login = account.get("login")
+        self.expect_login, self.expect_server = login, server
 
     def poll(self, replay=False, *, window=None) -> dict:
         return (window or self.window()).read(lambda: self._observe(replay))
@@ -268,7 +289,7 @@ class Acceptance:
             if v:
                 return v
             if window.now() >= end + window.lost:
-                raise Fail(f"逾時：{desc}" + self._hint())
+                raise WaitExpired(f"逾時：{desc}" + self._hint())
             self.ops.sleep(every)
 
     def _hint(self) -> str:
@@ -292,7 +313,7 @@ class Acceptance:
                 return True
             el = window.now() - t0
             if el >= timeout + window.lost:
-                raise Fail(f"逾時：{desc}" + self._hint())
+                raise WaitExpired(f"逾時：{desc}" + self._hint())
             if next_move is not None and el >= next_move:
                 next_move = None if repeat is None else el + repeat
                 move()
@@ -476,6 +497,9 @@ class Acceptance:
             problems.append(f"MT4 當下登入的不是模擬帳戶（{acc.get('trade_mode')}，帳號 {acc.get('login')}）：一律中止")
         if self.expect_login is not None and acc.get("login") != self.expect_login:
             problems.append(f"MT4 當下登入帳號 {acc.get('login')} 不是指定的 {self.expect_login}")
+        if (type(acc.get("login")) is not int or acc["login"] <= 0
+                or not isinstance(acc.get("server"), str) or not acc["server"].strip()):
+            problems.append("無法核實模擬帳號與伺服器")
         if pkgs.get("staged"):
             problems.append(f"工作站還有待生效的 v{pkgs['staged'].get('version')}，等它生效後再跑")
         if not info["expected_version"] or pkgs.get("active_version") != info["expected_version"]:
@@ -509,12 +533,14 @@ class Acceptance:
                 for p in info["problems"]:
                     self.out(f"  ✗ {p}")
                 self.out("預檢未過：沒有推包、沒有下單。")
+                self.step_results[0] = "失敗"
                 return 2
             self.out(f"  ✓ 帳號 {info['account'].get('login')}（{info['account'].get('server')}，模擬帳戶）；生效 "
                      f"v{info['active_version']}；系統票據 {info['orders']['system']}、他人票據 {info['orders']['other']}")
-            self.expect_login = info["account"]["login"]
+            self._verify_account(self.st)
+            self.step_results[0] = "通過"
             self.steps()
-            rc = 0
+            rc = 0 if all(self.step_results[n] == "通過" for n in self.selected) else 3
         except Fail as e:
             self.out(f"驗收失敗：{e}")
         except KeyboardInterrupt:
@@ -522,17 +548,30 @@ class Acceptance:
         except Exception as e:  # noqa: BLE001 - 任何意外照樣清倉
             self.out(f"驗收出錯：{type(e).__name__}：{e}")
         finally:
+            if rc == 1:
+                self.step_results[self.current_step] = "失敗"
             if self.started or self.held:
-                if not self.cleanup():
+                self.step_results[5] = "失敗"
+                try:
+                    if self.cleanup():
+                        self.step_results[5] = "通過"
+                    else:
+                        rc = 1
+                except (Exception, KeyboardInterrupt) as exc:
+                    self.out(f"收尾尚未核實（{type(exc).__name__}），請執行 {CLEANUP}")
                     rc = 1
-        self.out("E4 P5 驗收" + ("通過" if rc == 0 else "未通過") + "。")
+            self.out("分步結果 " + json.dumps(self.step_results, ensure_ascii=False))
+        label = "驗收" if self.selected == {2, 3, 4} else "補驗所選步驟"
+        self.out("E4 P5 " + label + {0: "通過", 1: "未通過", 3: "未完整"}[rc] + "。")
         return rc
 
     def steps(self):
+        self.current_step = 1
         # ── 1. 推演練包 ──
         self.out("1. 推演練包（以目前生效版為底，只加兩條演練條目）")
         self.started = True
-        res = self._package([drill_entry(A), drill_entry(B)], NOTE)
+        binding = {"server": self.expect_server, "logins": [self.expect_login]}
+        res = self._package([{**drill_entry(p), "account_binding": binding} for p in PIPES], NOTE)
         self.drill_version = res["version"]
         self.out(f"    已推 v{res['version']}（prev v{res['prev_version']}，sha256 {res['package_sha256'][:12]}…）")
 
@@ -549,6 +588,20 @@ class Acceptance:
         self.check("演練條目已生效、網關可送", True, f"帳本事件從 id {self.base_id} 之後算")
         self.check("演練 magic 名下沒有票據", not self.orders(A) and not self.orders(B))
 
+        self.step_results[1] = "通過"
+        if 2 in self.selected:
+            self.current_step = 2
+            self._pending_check()
+            self.step_results[2] = "通過"
+        if self.selected & {3, 4}:
+            self.current_step = 3 if 3 in self.selected else 4
+            ask, tp = self._tranches()
+            if 4 in self.selected:
+                self.current_step = 4
+                self._restart_check(ask, tp)
+                self.step_results[4] = "通過" if self.restart else "只驗重發"
+
+    def _pending_check(self):
         # ── 2. 掛單成交重錨 ──
         self.out("2. 掛單成交重錨（a：買入停損，止損／止盈相對成交價）")
         bid, ask = self.quote()
@@ -595,8 +648,10 @@ class Acceptance:
         self.issue(A, [])
         self.wait("a 平倉", lambda: not self.orders(A) and self.idle(), timeout=120)
 
+    def _tranches(self):
         # ── 3. 兩段分批止盈 ──
-        self.out("3. 兩段分批止盈（b：x0 自己的止盈、r 不設止盈）")
+        self.out(("3. 兩段分批止盈" if 3 in self.selected else "第 4 步準備兩段持倉，不驗止盈")
+                 + "（b：x0 自己的止盈、r 不設止盈）")
         bid, ask = self.quote()
         self.issue(B, self.tranche_legs(ask, X0_TP_PIPS))
         self.wait("兩段開出", lambda: self.leg(B, self.x0) is not None and self.leg(B, self.r) is not None
@@ -621,9 +676,7 @@ class Acceptance:
         try:
             self.wait("r 止損已按成交價重錨", lambda: (o := self.order(lr["ticket"])) is not None
                       and abs(o["sl"] - round(fr - SL_PIPS * PIP, 5)) < 5e-6 and self.idle(), timeout=60)
-        except Disconnected:
-            raise
-        except Fail:
+        except WaitExpired:
             pass
         orr = self.order(lr["ticket"])
         r_before = (lr["ticket"], round(orr["sl"], 5), orr["tp"])
@@ -640,9 +693,43 @@ class Acceptance:
             x0_tp.update(v=new_tp, abs=new_tp)
             self.issue(B, self.tranche_legs(ask, X0_TP_PIPS, x0_abs_tp=new_tp))
 
-        self.wait_with_move("x0 觸及止盈平倉",
-                            lambda: self.order(lx["ticket"]) is None and self.retired(B, self.x0),
-                            X0_MOVE_AFTER, X0_TIMEOUT, move_x0, repeat=X0_MOVE_EVERY)
+        if 3 not in self.selected:
+            return ask, x0_tp
+        touched = False
+
+        def closed_at_tp():
+            nonlocal touched
+            order = self.order(lx["ticket"])
+            if order is not None:
+                bid, _ = self.quote()
+                if order.get("tp") and bid >= order["tp"]:
+                    touched = True
+            return order is None and self.retired(B, self.x0)
+
+        try:
+            self.wait_with_move("x0 觸及止盈平倉", closed_at_tp,
+                                X0_MOVE_AFTER, X0_TIMEOUT, move_x0, repeat=X0_MOVE_EVERY)
+        except WaitExpired:
+            ox, orr = self.order(lx["ticket"]), self.order(lr["ticket"])
+            # A missing acknowledgement, stale book, unexpected close or failed
+            # modify is a failure. Only a verified, still-open pair may continue.
+            stamp = _iso_to_ts((self.gw().get("ea") or {}).get("last_book_at"))
+            bid, ask_now = self.quote()
+            if (touched or not self.sendable() or not self.idle() or not ox or not orr
+                    or stamp is None or abs(self.ops.now() - stamp) > FRESH_S
+                    or not 0 < bid <= ask_now < math.inf
+                    or not all(math.isfinite(o[k]) for o in (ox, orr) for k in ("sl", "tp", "lots"))
+                    or self.retired(B, self.x0) or self.leg(B, self.x0) is None or self.leg(B, self.r) is None
+                    or self.n_commands(B, self.x0) != 1 or self.n_commands(B, self.r) != 1
+                    or abs(ox["tp"] - x0_tp["v"]) > TOL or bid >= ox["tp"]
+                    or abs(ox["sl"] - (fx - SL_PIPS * PIP)) > TOL
+                    or (orr["ticket"], round(orr["sl"], 5), orr["tp"]) != r_before
+                    or any(abs(o["lots"] - .01) > 1e-9 for o in (ox, orr))
+                    or len(self.orders(B)) != 2):
+                raise
+            self.step_results[3] = "未觸及"
+            self.out("  第 3 步未觸及止盈，仍須補驗，繼續其餘步驟")
+            return ask, x0_tp
         gone = [e["data"] for e in self.events("leg_gone", B, self.x0)]
         h = gone[-1] if gone else {}
         cp = h.get("close_price")
@@ -668,8 +755,16 @@ class Acceptance:
         grp = closed[0].get("group")
         self.check("trade_closed 帶 group", bool(grp) and str(grp).endswith("/" + self.grp), str(grp))
 
+        self.step_results[3] = "通過"
+        return ask, x0_tp
+
+    def _restart_check(self, ask, x0_tp):
         # ── 4. 重啟冪等 ──
         self.out("4. 重啟冪等（hold／release 重啟工作站執行器，同一本帳）")
+        # A step-four-only rerun skips the wait for take profit. Do not
+        # carry an earlier account observation across that shortcut.
+        self.poll()
+        self._verify_account(self.st)
         tickets_before = sorted(o["ticket"] for p in PIPES for o in self.orders(p))
         n_cmd = self.n_commands_all()
         if self.restart:
@@ -835,10 +930,14 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--plan", action="store_true", help="只讀工作站狀態並印計劃（不推包、不下單）")
     ap.add_argument("--cleanup", action="store_true", help="只做第 5 步：清倉並退役演練條目")
+    ap.add_argument("--steps", type=selected_steps,
+                    help="只補驗指定步驟，例如 3 或 3,4。仍會預檢、推演練包、建立必要持倉並清倉退役")
     ap.add_argument("--login", type=int, help="要求 MT4 當下登入的就是這個模擬帳號（例如 52158008）")
     ap.add_argument("--no-restart", action="store_true", help="第 4 步不重啟執行器（只驗重發冪等）")
     ap.add_argument("--outage-timeout", type=float, default=600.0, help="每步可等待 SSH 恢復的總秒數（預設 600）")
     args = ap.parse_args(argv)
+    if args.steps is not None and (args.plan or args.cleanup):
+        ap.error("--steps 不可與 --plan 或 --cleanup 合用")
     if not math.isfinite(args.outage_timeout) or args.outage_timeout <= 0:
         ap.error("--outage-timeout 必須是正數")
     from fx.data import config
@@ -854,7 +953,7 @@ def main(argv=None) -> int:
     ops.remote = TimedRemote(ops, remote_root)
     desk = Desk(context_from_settings(st, remote_factory=lambda _: ops.remote), HOST)
     acc = Acceptance(ops, desk, out=lambda s: print(s, flush=True), expect_login=args.login,
-                     restart=not args.no_restart, outage_timeout=args.outage_timeout)
+                     restart=not args.no_restart, outage_timeout=args.outage_timeout, steps=args.steps or (2, 3, 4))
     if args.plan:
         return print_plan(acc)
     if args.cleanup:

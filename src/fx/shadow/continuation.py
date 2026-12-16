@@ -339,44 +339,49 @@ class GapReplayRelease:
                 return state
             if progress.get("state") == "caught_up":
                 continue
-            expected_hash = progress.get("last_sha256", progress.get("pre_sha256"))
-            progress.update(state="in_flight", started_at_utc=attempt_minute,
-                            replay_cutoff_utc=cutoff, tick_horizon_utc=tick_horizon)
-            self._write(state)
-            worker = workers.get(name)
-            try:
-                if worker is None:
-                    worker = Pipeline(journal, live, closures=closures, delay_s=delay_s,
-                                      broker_empty=broker_empty, incremental_bars=incremental_bars,
-                                      incremental_bars_audit_every=incremental_bars_audit_every)
-                    workers[name] = worker
-                old_status = encode(worker.status)
-                worker.tick(now=attempt_time, market_end=tick_horizon)
-            except Exception as exc:
-                failed_worker = workers.pop(name, None)
-                if failed_worker is not None and hasattr(failed_worker, "close"):
-                    failed_worker.close()
-                from .execution import IncrementalAuditError
-                if isinstance(exc, IncrementalAuditError):
-                    _, committed_status = journal.info()
-                    detail = committed_status.get("error")
-                    if not isinstance(detail, str) or not detail.startswith(IncrementalAuditError.PREFIX):
-                        detail = str(exc)
-                    progress.update(state="halted", error=detail)
-                    state.update(state="halted", error=f"{name}: {detail}")
-                else:
-                    progress.update(state="retry_error", error=f"{type(exc).__name__}: {exc}")
-                progress["last_sha256"] = self._logical_hash(journal)
+            from .edge_apply import tick_lock
+            from .handoff import blocks_mac
+            with tick_lock(root, name) as held:
+                if not held or blocks_mac(root, name):
+                    continue
+                expected_hash = progress.get("last_sha256", progress.get("pre_sha256"))
+                progress.update(state="in_flight", started_at_utc=attempt_minute,
+                                replay_cutoff_utc=cutoff, tick_horizon_utc=tick_horizon)
                 self._write(state)
-                return state
-            status = journal.info()[1]
-            as_of = status.get("as_of")
-            caught_up = bool(as_of and pd.Timestamp(as_of) >= pd.Timestamp(cutoff))
-            status_changed = encode(worker.status) != old_status
-            progress.update(state="caught_up" if caught_up else "pending",
-                            last_sha256=self._logical_hash(journal) if status_changed else expected_hash,
-                            as_of=as_of, gap=status.get("gap"), error=None)
-            self._write(state)
+                worker = workers.get(name)
+                try:
+                    if worker is None:
+                        worker = Pipeline(journal, live, closures=closures, delay_s=delay_s,
+                                          broker_empty=broker_empty, incremental_bars=incremental_bars,
+                                          incremental_bars_audit_every=incremental_bars_audit_every)
+                        workers[name] = worker
+                    old_status = encode(worker.status)
+                    worker.tick(now=attempt_time, market_end=tick_horizon)
+                except Exception as exc:
+                    failed_worker = workers.pop(name, None)
+                    if failed_worker is not None and hasattr(failed_worker, "close"):
+                        failed_worker.close()
+                    from .execution import IncrementalAuditError
+                    if isinstance(exc, IncrementalAuditError):
+                        _, committed_status = journal.info()
+                        detail = committed_status.get("error")
+                        if not isinstance(detail, str) or not detail.startswith(IncrementalAuditError.PREFIX):
+                            detail = str(exc)
+                        progress.update(state="halted", error=detail)
+                        state.update(state="halted", error=f"{name}: {detail}")
+                    else:
+                        progress.update(state="retry_error", error=f"{type(exc).__name__}: {exc}")
+                    progress["last_sha256"] = self._logical_hash(journal)
+                    self._write(state)
+                    return state
+                status = journal.info()[1]
+                as_of = status.get("as_of")
+                caught_up = bool(as_of and pd.Timestamp(as_of) >= pd.Timestamp(cutoff))
+                status_changed = encode(worker.status) != old_status
+                progress.update(state="caught_up" if caught_up else "pending",
+                                last_sha256=self._logical_hash(journal) if status_changed else expected_hash,
+                                as_of=as_of, gap=status.get("gap"), error=None)
+                self._write(state)
 
         if any(item["state"] != "caught_up" for item in state["pipelines"].values()):
             return state

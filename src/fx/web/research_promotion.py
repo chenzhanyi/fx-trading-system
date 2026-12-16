@@ -612,8 +612,10 @@ class ResearchPromotions:
                 return
             yield True
 
-    def _receipt(self, p):
+    def _receipt(self, p, *, committed_only=False):
         committed = tune_batch._git_head_blob(self.root, p.relative_to(self.root).as_posix())
+        if committed_only and committed is None:
+            return None, False
         _check(not p.is_symlink(), "提名收據不能是符號連結")
         raw = p.read_bytes() if p.is_file() else None
         _check(
@@ -869,7 +871,7 @@ class ResearchPromotions:
 
         def existing(nomination):
             _check(
-                nomination["batch_id"] == batch_id
+                nomination["code"] == code and nomination["batch_id"] == batch_id
                 and nomination["case_id"] == body["case_id"]
                 and nomination["source"] == _identity(body),
                 "同一來源版本已提名另一組參數，請沿用原提名",
@@ -946,12 +948,14 @@ class ResearchPromotions:
             return result
         for path in self.docs.glob("*.json"):
             if match := re.fullmatch(r"([a-z][a-z0-9_]{0,47})-v[1-9][0-9]*\.json", path.name):
-                if tune_batch._git_head_blob(self.root, path.relative_to(self.root).as_posix()) is None:
-                    continue
                 state = self.work / path.name
                 try:
-                    complete = state.is_file() and _load(state).get("state") in FINAL
-                except ApiError:
+                    nomination, committed = self._receipt(path, committed_only=True)
+                    if not committed:
+                        continue
+                    complete = (nomination.get("code") == match[1] and state.is_file()
+                                and self._status(nomination, state)["state"] in FINAL)
+                except (*RETRY, *INVALID):
                     complete = False
                 if not complete:
                     result.add(match[1])

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import fcntl
 from datetime import datetime
 import hashlib
@@ -29,17 +30,18 @@ sys.path.insert(0, str(ROOT / "src"))
 from fx.data import config  # noqa: E402
 
 ALL_IDS = ("console", "bridge", "shadow", "relay-demo", "relay-office", "edge-pull-office", "cot-poll", "cot-sync",
-           "genflow", "portfolio-risk", "fxnext-live", "order-gateway", "mt4-order-demo")
+           "genflow", "research", "portfolio-risk", "fxnext-live", "order-gateway", "mt4-order-demo")
 # fxnext-live：實盤並軌 P2 的 fx-next lane（只記不送），與其他常駐服務一樣由選單列 App 統一管理。
 # order-gateway：實盤並軌 P3 的下單網關（總開關預設關、只許 Demo 帳戶）。
 # mt4-order-demo：只在 live_gateway.order_mt4.mode = headless 時納管（經 SSH 保持 Windows 上無介面下單 MT4）。
 # 倉庫預設 attached：下單 EA 掛在 Administer 桌面原有的 MT4 上，不由本機管理 ⟹ 不出現在服務清單、啟停順序、健康檢查。
 # edge-pull-office 轉送本機接收端 ⟹ 排在 bridge 之後；與 relay-office 互斥（工作站 80 埠只能有一個主人）。
-_ALL_START_ORDER = ("bridge", "relay-demo", "relay-office", "edge-pull-office", "cot-poll", "cot-sync", "shadow",
-                    "genflow", "portfolio-risk", "fxnext-live", "order-gateway", "mt4-order-demo", "console")
+# 批次排程先交給研究服務，影子主程序接著接管自動納入，控制台最後開放。
+_ALL_START_ORDER = ("bridge", "relay-demo", "relay-office", "edge-pull-office", "cot-poll", "cot-sync",
+                    "genflow", "research", "shadow", "portfolio-risk", "fxnext-live", "order-gateway", "mt4-order-demo", "console")
 # Quiescence closes new submissions first; stop workers and reverse tunnels while
 # the console is still available to report/rollback, and stop the console last.
-_ALL_STOP_ORDER = ("shadow", "mt4-order-demo", "order-gateway", "fxnext-live", "portfolio-risk", "genflow", "cot-sync", "cot-poll",
+_ALL_STOP_ORDER = ("shadow", "mt4-order-demo", "order-gateway", "fxnext-live", "portfolio-risk", "research", "genflow", "cot-sync", "cot-poll",
                    "edge-pull-office", "relay-office", "relay-demo", "bridge", "console")
 MAC_ORDER_SERVICES = ("order-gateway", "mt4-order-demo")
 OPTIONAL_IDS = (*MAC_ORDER_SERVICES, "portfolio-risk")
@@ -168,6 +170,7 @@ def service_specs(root=ROOT):
     settings = config.settings()
     specs = {
         "console": ("分析控制台", [str(python), "-u", "-m", "fx", "serve"], int((settings.get("console") or {}).get("port", 8801))),
+        "research": ("研究派工", [str(python), "-u", "-m", "fx", "research", "serve"], None),
         "genflow": ("策略生成與收件", [str(python), "-u", "-m", "fx", "genflow", "serve"], None),
         "bridge": ("MT4 橋接接收端", [str(python), "-u", "-m", "fx", "bridge"], int(settings.get("bridge", {}).get("port", 8790))),
         "shadow": ("影子賬本", [str(python), "-u", "-m", "fx", "shadow", "run"], None),
@@ -265,7 +268,11 @@ def _edge_pull_health(root=ROOT, now=None):
     latest = None
     for name, key in (("pull_status.json", "last_contact"), ("cursor.json", "updated_at")):
         try:
-            value = json.loads((base / name).read_text(encoding="utf-8")).get(key)
+            report = json.loads((base / name).read_text(encoding="utf-8"))
+            if (name == "pull_status.json" and report.get("host") == EDGE_PULL_HOST
+                    and report.get("state") == "drill_paused"):
+                return "waiting", "斷網演練中，總台已暫停拉取，工作站仍可獨立執行"
+            value = report.get(key)
             stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
             latest = stamp if latest is None else max(latest, stamp)
         except (OSError, ValueError, TypeError, AttributeError, OverflowError):
@@ -274,6 +281,21 @@ def _edge_pull_health(root=ROOT, now=None):
     if latest is not None and 0 <= current - latest <= EDGE_PULL_FRESH_S:
         return "ready", "與工作站連線正常"
     return "waiting", "工作站暫時連不上，交易不受影響"
+
+
+def _research_health(root, pid, unowned):
+    from fx.web.research_service import snapshot
+
+    if unowned:
+        return "unmanaged", unowned
+    view = snapshot(_operations_root(root).parent)
+    if view["available"]:
+        if not pid or pid != view.get("manager_pid"):
+            return "unmanaged", "研究派工程序身分不符"
+        return "ready", f"執行中 {len(view['active'])} 項，篩選排隊 {view['listing']['summary']['queued']} 項"
+    if pid and view["state"] in ("missing", "stopped"):
+        return "starting", "等待研究派工就緒"
+    return ("stopped" if view["state"] == "missing" else view["state"]), view["detail"]
 
 
 def _genflow_health(root, pid, unowned):
@@ -297,8 +319,9 @@ def _describe(service, specs, root=ROOT, assume_ready=()):
     name, _, port = specs.get(service, (service, [], None))
     pid = _pid(service, root)
     unowned = _unmanaged_process(service, root, managed_pid=pid)
-    if service == "genflow":
-        state, detail = _genflow_health(root, pid, unowned)
+    if service in ("genflow", "research"):
+        check = _research_health if service == "research" else _genflow_health
+        state, detail = check(root, pid, unowned)
         return {"id": service, "name": name, "state": state, "detail": detail, "pid": pid,
                 "unmanaged_process": unowned}
     if pid and service in assume_ready:
@@ -383,7 +406,7 @@ def _unmanaged_process(service, root=ROOT, *, managed_pid=None):
     return None
 
 
-_PYTHON_SERVICE_IDS = frozenset(("console", "bridge", "shadow", "genflow", "cot-poll", "cot-sync", "relay-demo", "fxnext-live",
+_PYTHON_SERVICE_IDS = frozenset(("console", "bridge", "shadow", "genflow", "research", "cot-poll", "cot-sync", "relay-demo", "fxnext-live",
                                   "portfolio-risk", "order-gateway", "mt4-order-demo", "edge-pull-office"))
 
 
@@ -426,6 +449,7 @@ def _is_unmanaged_service_entry(service, executable, command, root_text, pid):
                 "bridge": ("fx", ("bridge",)),
                 "shadow": ("fx", ("shadow", "run")),
                 "genflow": ("fx", ("genflow", "serve")),
+                "research": ("fx", ("research", "serve")),
                 "portfolio-risk": ("fx", ("risk", "monitor")),
                 "fxnext-live": ("fx", ("live", "fxnext", "run")),
                 "order-gateway": ("fx", ("live", "gateway", "run")),
@@ -682,7 +706,7 @@ def _start_one(service, specs, root=ROOT, *, office_prepared=None):
         return False, f"與 {other} 互斥（工作站 80 埠只能有一個主人）：{EXCLUSIVE_HINT[service]}"
     if state["pid"] and state["state"] == "ready": return True, "已在運行並就緒"
     if state["pid"] and state["state"] == "running": return True, "轉接監控運行中；遠端尚未確認"
-    if service == "genflow" and state["pid"] and state["state"] in ("stale", "unavailable"):
+    if service in ("genflow", "research") and state["pid"] and state["state"] in ("stale", "unavailable"):
         # A stale snapshot cannot authorize a start request to boot out the live job.
         return False, state["detail"]
     if state["pid"] and state["state"] == "starting":
@@ -733,7 +757,81 @@ def _prepare_office_start(root):
     return cfg, from_receipt
 
 
-def _stop_one(service, specs, root=ROOT, *, force_bootout=False):
+def _research_admission(root):
+    """Return an interrupted research intent only when the active gate agrees."""
+    from fx.operations.admission import ResearchAdmissionGate
+    gate = ResearchAdmissionGate(_operations_root(root)).local
+    receipt = _managed_admission_receipt(root, scope="research")
+    token = receipt["token"] if receipt else None
+    if not gate.is_open() and (token is None or gate.owner_token() != token):
+        raise RuntimeError("另一項維護操作仍持有受理權")
+    return gate, token
+
+
+def _release_research_admission(root, gate, token):
+    if not gate.is_open():
+        gate.release(token)
+    _forget_admission_token(root, token, scope="research")
+
+
+@contextmanager
+def _research_stop_admission(root, running, quiesce_token):
+    from fx.operations.admission import AdmissionGate
+    shared = AdmissionGate(_operations_root(root))
+    if quiesce_token is None and not shared.is_open():
+        raise RuntimeError("另一項維護操作仍持有全域受理權")
+    gate, saved = _research_admission(root)
+    if quiesce_token is not None:
+        if _managed_admission_token(root) != quiesce_token:
+            raise RuntimeError("無法核對管理器的全域維護收條")
+        shared.close(quiesce_token, timeout=_quiesce_drain_seconds())
+        if saved is not None:
+            _release_research_admission(root, gate, saved)
+        # The enclosing operation keeps the global gate closed through its remaining stops.
+        yield
+        return
+    if not running and saved is None:
+        yield
+        return
+    token = saved or secrets.token_urlsafe(32)
+    if saved is None:
+        _remember_admission_token(root, token, "research")
+    try:
+        gate.close(token, timeout=_quiesce_drain_seconds())
+        yield
+    finally:
+        _release_research_admission(root, gate, token)
+
+
+def _stop_one(service, specs, root=ROOT, *, force_bootout=False, quiesce_token=None):
+    if service != "research":
+        return _stop_process(service, specs, root, force_bootout=force_bootout)
+    from fx.web.research_service import snapshot
+    pid = _pid(service, root)
+    try:
+        with _research_stop_admission(root, bool(pid), quiesce_token):
+            if pid:
+                deadline = time.monotonic() + _quiesce_drain_seconds()
+                since = time.time()
+                while True:
+                    view = snapshot(_operations_root(root).parent)
+                    if not view["available"] or view.get("manager_pid") != pid or _pid(service, root) != pid:
+                        return False, "尚未核實研究派工已排空，未停止服務"
+                    if view["updated_at"] > since:
+                        if quiesce_token is None and "research_paused" not in view:
+                            return False, "這版研究派工尚未支援單獨排空，請使用全部服務的安全停止"
+                        paused = quiesce_token is not None or view.get("research_paused") is True
+                        if paused and not view["active"] and not _remote_pending(root):
+                            break
+                    if time.monotonic() >= deadline:
+                        return False, "研究工作尚未排空，未停止服務"
+                    time.sleep(0.2)
+            return _stop_process(service, specs, root, force_bootout=force_bootout)
+    except (ValueError, OSError, RuntimeError):
+        return False, "無法完成研究派工維護，請確認受理狀態後重試"
+
+
+def _stop_process(service, specs, root, *, force_bootout=False):
     pid, loaded = _pid(service, root), _loaded(service, root)
     if loaded is False and not pid and not force_bootout:
         if _describe(service, specs, root)["state"] == "unmanaged":
@@ -827,11 +925,34 @@ def _tailscale_state():
             "summary": "本機 Tailscale 未連線（家裡、辦公室都連不上），請打開 Tailscale 連線"}
 
 
+def _remote_in_flight(directory, entry):
+    # A remote dispatch is journalled *before* transmission. It only becomes
+    # uncertain if the caller loses the lease without getting a terminal reply.
+    if not isinstance(entry, dict) or entry.get("reason") != "worker_running":
+        return False
+    remote = entry.get("job_dir")
+    if not isinstance(remote, str) or not remote:
+        return False
+    lease = directory / "remote-workloads" / (hashlib.sha256(remote.encode()).hexdigest() + ".lock")
+    try:
+        with lease.open("r") as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+    except OSError:
+        pass
+    return False
+
+
 def _remote_pending(root):
     path = Path(root) / ".cache" / "service-manager" / "remote-cancel-uncertain.json"
     try:
         body = json.loads(path.read_text(encoding="utf-8"))
-        return body.get("pending") or []
+        pending = body.get("pending")
+        if not isinstance(pending, list):
+            raise ValueError("取消確認紀錄無法讀取")
+        return [entry for entry in pending if not _remote_in_flight(path.parent, entry)]
     except FileNotFoundError:
         return []
     except (OSError, ValueError, AttributeError):
@@ -1042,6 +1163,13 @@ def manage(action, target="all", root=ROOT):
         current_gate_token = None
         owned_gate_token = None
         office_prepared = None
+
+        def stop_selected(service, *, force_bootout=False):
+            options = {"force_bootout": True} if force_bootout else {}
+            if service == "research" and (quiesce_token or local_token):
+                options["quiesce_token"] = quiesce_token or local_token
+            return _stop_one(service, specs, root, **options)
+
         if action in ("start", "restart") and "relay-office" in selected:
             try:
                 office_prepared = _prepare_office_start(root)
@@ -1064,8 +1192,17 @@ def manage(action, target="all", root=ROOT):
                             "全局 stop admission 仍關閉；請先執行 start all/console 恢復，不單獨啟動 shadow")
             except Exception as exc:
                 return _status_with_failure(specs, root, f"無法核實 admission owner：{exc}")
+        # New console-only maintenance cannot pause the independent owner.
+        # Retain the complete old drain path on first upgrade or ambiguous ownership.
+        isolated_console = False
+        if target == "console":
+            from fx.web.research_service import snapshot
+            research = snapshot(_operations_root(root).parent)
+            isolated_console = bool(research["available"] and (research.get("batches") or {}).get("running")
+                                    and research.get("manager_pid") == _pid("research", root))
+        drain_all = target == "all" or ("console" in selected and not isolated_console)
         pending = _remote_pending(root)
-        if action == "stop" and pending and (target == "all" or "console" in selected):
+        if action == "stop" and pending and drain_all:
             services = _action_services(specs, root)
             return {"ok": False, "message": "遠端取消未確認，先確認工作站", "overall": "degraded",
                     "services": services, "busy": {"action": action, "services": selected, "state": "blocked"},
@@ -1073,7 +1210,7 @@ def manage(action, target="all", root=ROOT):
                                                   "state": "uncertain", "detail": f"尚有 {len(pending)} 項遠端取消未確認"}]}
         if action in ("start", "restart"):
             pending = _remote_pending(root)
-            if pending and (target == "all" or "console" in selected):
+            if pending and drain_all:
                 ok, message = False, "遠端取消未確認，先確認工作站"
                 services = _action_services(specs, root)
                 dependencies = _deps() + [{"id": "remote-cancel", "name": "遠端工作取消確認", "state": "uncertain",
@@ -1081,8 +1218,17 @@ def manage(action, target="all", root=ROOT):
                 busy["state"] = "blocked"
                 return {"ok": ok, "message": message, "overall": "degraded", "services": services,
                         "busy": busy, "dependencies": dependencies}
+            if action == "start" and "research" in selected:
+                try:
+                    if target == "research" and _gate_owner_token(root) is not None:
+                        return _status_with_failure(specs, root, "另一項維護操作仍持有全域受理權")
+                    gate, saved = _research_admission(root)
+                    if saved is not None:
+                        _release_research_admission(root, gate, saved)
+                except (OSError, ValueError, RuntimeError):
+                    return _status_with_failure(specs, root, "無法核對或解除研究維護收條，請確認受理狀態後重試")
             if action == "restart":
-                if target == "all" or "console" in selected:
+                if drain_all:
                     if _pid("console", root):
                         if owned_gate_token:
                             quiesce_token = owned_gate_token
@@ -1101,13 +1247,13 @@ def manage(action, target="all", root=ROOT):
                 for svc in _ALL_STOP_ORDER:
                     if svc in selected:
                         was_active = bool(_pid(svc, root) or _loaded(svc, root))
-                        good, msg = _stop_one(svc, specs, root)
+                        good, msg = stop_selected(svc)
                         if not good:
                             failures.append({"service": svc, "message": msg})
                             ok = False; message = f"{svc} 停止失敗：{msg}"; break
                         stop_messages[svc] = msg
                         if was_active: stopped_services.append(svc)
-                if _remote_pending(root):
+                if not isolated_console and _remote_pending(root):
                     ok = False
                     message = "遠端取消未確認，先確認工作站"
             if action != "restart" or ok:
@@ -1158,7 +1304,7 @@ def manage(action, target="all", root=ROOT):
                 except Exception as exc:
                     ok, message = False, f"服務已啟動但 lifecycle armed 收條失敗：{exc}"
         elif action == "stop":
-            if target == "all" or "console" in selected:
+            if drain_all:
                 if _pid("console", root):
                     try: quiesce_token = _request_quiesce(selected, root)
                     except Exception as exc:
@@ -1174,10 +1320,7 @@ def manage(action, target="all", root=ROOT):
             for svc in _ALL_STOP_ORDER:
                 if svc in selected:
                     was_active = bool(_pid(svc, root) or _loaded(svc, root))
-                    if svc in unknown_loads:
-                        good, msg = _stop_one(svc, specs, root, force_bootout=True)
-                    else:
-                        good, msg = _stop_one(svc, specs, root)
+                    good, msg = stop_selected(svc, force_bootout=svc in unknown_loads)
                     if not good:
                         failures.append({"service": svc, "message": msg})
                         ok = False; message = f"{svc} 停止失敗：{msg}"; break
@@ -1194,7 +1337,7 @@ def manage(action, target="all", root=ROOT):
                             message += f"；回復 {svc} 失敗：{exc}"
         services = _action_services(specs, root)
         pending = _remote_pending(root)
-        if action == "stop" and (target == "all" or "console" in selected) and pending:
+        if action == "stop" and drain_all and pending:
             local_stopped = ok
             ok = False
             if local_stopped:
@@ -1452,8 +1595,9 @@ def _operations_root(root):
     return root / "runs" / "_operations"
 
 
-def _admission_owner_path(root):
-    return manager_dir(root) / "services" / "admission-owner.json"
+def _admission_owner_path(root, *, scope=None):
+    name = "research-admission-owner.json" if scope == "research" else "admission-owner.json"
+    return manager_dir(root) / "services" / name
 
 
 def _gate_owner_token(root):
@@ -1471,12 +1615,13 @@ def _managed_admission_token(root):
         return None
 
 
-def _managed_admission_receipt(root):
-    path = _admission_owner_path(root)
+def _managed_admission_receipt(root, *, scope=None):
+    path = _admission_owner_path(root, scope=scope)
     try:
         if path.is_symlink(): return None
         receipt = json.loads(path.read_text(encoding="utf-8"))
         if receipt.get("schema") != "fx-manager-admission-owner-v1": return None
+        if scope is not None and receipt.get("scope") != scope: return None
         token = receipt.get("token")
         if not isinstance(token, str) or len(token) < 16: return None
         return receipt
@@ -1485,7 +1630,7 @@ def _managed_admission_receipt(root):
 
 
 def _remember_admission_token(root, token, scope):
-    path = _admission_owner_path(root)
+    path = _admission_owner_path(root, scope=scope)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -1496,8 +1641,8 @@ def _remember_admission_token(root, token, scope):
     os.replace(tmp, path)
 
 
-def _forget_admission_token(root, token):
-    path = _admission_owner_path(root)
+def _forget_admission_token(root, token, *, scope=None):
+    path = _admission_owner_path(root, scope=scope)
     try:
         if not path.is_symlink():
             current = json.loads(path.read_text(encoding="utf-8"))

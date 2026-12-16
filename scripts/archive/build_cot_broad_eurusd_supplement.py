@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 PARENT_SHA = "5007e315b3c48d696d85c6b2def256d022bb49eb547f7ef26be7cb841a817d42"
 SIGNOFF = ROOT / "docs/cot-broad-eurusd-source-signoff-2026-11-20.json"
 PROBE = ROOT / ".cache/cot-broad-source-probes/eurusd-base-role-candidates.json"
@@ -33,7 +33,7 @@ def canonical(value: object) -> bytes:
 
 
 def load_promotion_helper():
-    helper_path = ROOT / "scripts/promote_cot_unimported_exact.py"
+    helper_path = ROOT / "scripts/archive/promote_cot_unimported_exact.py"
     spec = importlib.util.spec_from_file_location("cot_promotion_helper", helper_path)
     if spec is None or spec.loader is None:
         raise RuntimeError("cannot load the shared isolated promotion helper")
