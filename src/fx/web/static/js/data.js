@@ -1,5 +1,4 @@
-/* 數據頁：每個品種 × 週期的文件覆蓋與根數、三段分界；數據質量統計（後台計算、可重算）；按年點差中位數小圖。
-   這頁只讀：導入、抓取、合成都在終端機運行。保留段只給根數、缺口、點差這類統計，不給 K 線。 */
+/* 首屏顯示各品種的行情、補齊進度和完整性。底層文件及質量統計僅供展開檢查。 */
 (function () {
   "use strict";
   const FX = window.FX, h = FX.h;
@@ -89,7 +88,7 @@
       { key: "longest_gap_min", label: "最長缺口", num: true, fmt: (v) => FX.durationText(v * 60), optional: true },
       { key: "spread_median_pips", label: "點差中位", num: true, fmt: (v) => FX.num(v, 2) },
       { key: "spread_p95_pips", label: "點差 P95", num: true, fmt: (v) => FX.num(v, 2), optional: true },
-      { key: "anomalies", label: "異常根數", num: true, fmt: (v) => h("span", { class: v ? "neg" : "" }, fmtInt(v)), title: "重複時刻、時間不遞增、最高價低於最低價、賣價低於買價" },
+      { key: "anomalies", label: "異常根數", num: true, fmt: (v) => h("span", { class: v ? "neg" : "" }, fmtInt(v)), title: "重複時刻、時間不遞增、價格缺失或無效、高低價或買賣價倒置" },
       { key: "sources", label: "來源", sortable: false, fmt: (v) => h("span.small", null, srcText(v)), optional: true },
     ], rows, { tableClass: "small" });
   }
@@ -109,22 +108,144 @@
     ], rows, { sortKey: "y", tableClass: "small" });
   }
 
+  const reading = (tone, label, note, issues) => ({ tone, label, note, issues });
+
+  // 每個結論只採用目前的證據。曾經供應的來源不能當成目前來源。
+  function quote(route, partial) {
+    if (route?.state === "closed") return reading("idle", "休市");
+    if (route?.state === "conflict") return reading("warn", "待確認", "來源紀錄不一致");
+    if (route?.current_source && ["primary", "backup"].includes(route.state)) {
+      const source = ({ "fxcm-usddemo02": "FXCM Demo02", "fxcm-usdreal03": "FXCM Real03" })[route.current_source] || route.current_source;
+      if (route.state === "backup") return reading("warn", "降級", source + " 接手");
+      return partial ? reading("idle", "待確認", "來源紀錄不全") : reading("ok", "正常", source);
+    }
+    if (route?.reason === "broker_disconnected") return reading("fault", "斷線", "券商已斷線");
+    if (route?.reason === "receiver_stopped") return reading("fault", "斷線", "接收已停止");
+    if (route?.reason === "other_account") return reading("warn", "待確認", "登入帳戶不符");
+    return reading("idle", "待確認", route?.state === "stale" ? "未收到近期行情" : "暫無來源紀錄");
+  }
+
+  function coverage(info) {
+    switch (info?.state) {
+      case "latest": return reading("ok", "已補齊至最新", FX.fmtTime(info.last_closed));
+      case "lagging": {
+        const m = info.lag_minutes;
+        const lag = m >= 1440 ? Math.floor(m / 1440) + " 天" : m >= 60 ? Math.floor(m / 60) + " 小時" : m + " 分鐘";
+        return reading("warn", "落後 " + lag, "建議補齊");
+      }
+      case "incomplete": return reading("warn", "尚未補齊", "部分週期未更新");
+      case "missing": return reading("warn", "尚無歷史數據", "建議補齊");
+      case "invalid": return reading("fault", "時間異常", "請檢查記錄時間");
+      case "unreadable": return reading("fault", "讀取失敗", "請檢查歷史文件");
+      default: return reading("idle", "待確認");
+    }
+  }
+
+  function integrity(d, q, sym) {
+    if (Object.values(d.inventory?.[sym] || {}).some((tf) => tf.bad_files)) return reading("fault", "文件無法讀取");
+    if (d.coverage?.[sym]?.state === "invalid") return reading("fault", "時間異常");
+    if (d.coverage?.[sym]?.state === "missing") return reading("idle", "待補齊後檢查");
+    if (q === undefined || q?.state === "running") return reading("run", "檢查中");
+    if (q === null) return reading("idle", "檢查結果讀取失敗");
+    if (q.state === "failed") return reading("warn", "檢查失敗");
+    if (q.stale) return reading("idle", "待確認", "檢查已過期");
+    if (q.state !== "idle" || q.stale !== false) return reading("idle", "待確認");
+    const result = q.result?.symbols?.[sym];
+    if (!Array.isArray(result?.issues) || !Object.keys(result.years || {}).length) return reading("idle", "尚未檢查");
+    if (!result.issues.length) return reading("ok", "未發現缺漏");
+    const error = result.issues.some((i) => i.kind !== "gap");
+    const gaps = result.issues.some((i) => i.kind === "gap");
+    return reading(error ? "fault" : "warn", error ? (gaps ? "有缺口及異常" : "數據異常") : "有報價缺口", null, result.issues);
+  }
+
+  function intervals(sym, issues) {
+    const onlyGaps = issues.every((i) => i.kind === "gap");
+    function span(item) {
+      const a = FX.fmtTime(item.start), b = FX.fmtTime(item.end);
+      const end = a.slice(0, 10) === b.slice(0, 10) ? b.slice(11) : b;
+      const why = { price: "價格異常", time: "時間重複或錯序", gap: "缺報價" }[item.kind];
+      return h("div.history-range", null, onlyGaps ? null : why + " ", h("span", null, a === b ? a : a + " – " + end));
+    }
+    const more = issues.length - 1;
+    return h("div.history-issues", null, span(issues[0]),
+      more ? h("details", { "data-refresh-key": "issues-" + sym },
+        h("summary", null, "其餘 " + more + " 段"),
+        h("div.history-ranges", { tabindex: "0", "aria-label": sym + " 其他異常區間" }, issues.slice(1).map(span))) : null);
+  }
+
+  const columns = ["行情獲取", "歷史數據", "數據完整性"];
+  function instrument({ sym, feed, history, check }) {
+    return h("article.history-row", { "aria-label": sym }, h("h3", null, sym),
+      h("dl", null, [feed, history, check].map(({tone, label, note, issues}, i) => [
+        h("dt", null, columns[i]),
+        h("dd", null, h("div.history-reading", null, FX.dot(tone), h("strong." + tone, null, label),
+          note ? h("span.history-note", null, note) : null), issues ? intervals(sym, issues) : null)
+      ])));
+  }
+
+  function conclusion(rows) {
+    const gaps = rows.some((r) => r.check.issues?.some((i) => i.kind === "gap"));
+    if (rows.some((r) => r.feed.tone === "fault")) return ["fault", "行情斷線", "請檢查行情連線。"];
+    if (rows.some((r) => r.history.tone === "fault")) return ["fault", "歷史數據異常", "請檢查歷史文件。"];
+    if (rows.some((r) => r.check.tone === "fault")) return ["fault", "數據異常", "請核對下方的異常記錄。"];
+    if (rows.some((r) => r.history.tone === "warn")) {
+      return ["warn", "建議更新", gaps ? "近期數據落後，舊缺口可能是假日休市。" : "歷史數據尚未補齊。"];
+    }
+    if (gaps) return ["warn", "有報價缺口", "請核對下方時段是否遇上假日休市。"];
+    if (rows.some((r) => r.feed.tone === "warn")) return ["warn", "行情需留意", "請檢查行情來源。"];
+    if (rows.some((r) => r.check.tone === "warn")) return ["warn", "檢查失敗", "請重新檢查完整性。"];
+    if (rows.some((r) => r.check.tone === "run")) return ["run", "檢查中", "正在核對歷史數據。"];
+    if (!rows.length || rows.some((r) => r.history.tone === "idle" || r.check.tone === "idle" ||
+        (r.feed.tone === "idle" && r.feed.label !== "休市"))) return ["idle", "待確認", "尚有資料待核對。"];
+    return ["ok", "正常", "各品種已補齊，無需操作。"];
+  }
+
   FX.views.data = function (main) {
-    FX.setTitle("數據");
-    let meta = null, timer = null, dead = false, pullCleanup = null;
-    const invBox = h("div", null, FX.loading());
-    const qBox = h("div", null, FX.loading());
+    FX.setTitle("歷史數據");
+    let meta, quality, dead = false, qualityTimer, pullTimer, refreshTimer;
+    let qualityRequest = 0, updating = false, loading = false, requestedCycle = null;
+    const invBox = h("div", null, FX.loading()), qBox = h("div", null, FX.loading());
     const spreadReportBox = h("div", null, FX.loading());
-    const feedBox = h("div");
-    const qHead = h("div.toolbar");
-    const msg = h("div");
-    main.append(h("div.page-head", null, h("div", null, h("h2", null, "數據"),
-      h("div.sub", null, "查看 M1 原始數據與合成週期的覆蓋情況和數據質量。補到最近：按「更新行情與 COT」（OANDA 續傳並重算合成週期，與菜單欄同一操作）。"))),
-    feedBox, h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, "補到最近"), pullBox()),
-    h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, "文件與根數"), invBox),
-    h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, "數據質量"), qHead, msg, qBox),
-    h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, "跨來源點差報告"), spreadReportBox),
-    h("section.panel", null, h("details", null, h("summary.plate", null, "進階：終端機命令（首次導入等）"), h("div.cmds#data-cmds"))));
+    const feedBox = h("div"), qHead = h("div.toolbar"), msg = h("div");
+    const steps = h("div.small.muted", {tabindex: "-1"}), commands = h("div.cmds#data-cmds");
+    const pullStatus = h("div.history-progress", { role: "status" });
+    const pull = h("button.btn.primary", { type: "button", disabled: true, onclick: startPull, title: "補齊近期行情與 COT，數據變動時自動檢查完整性" },
+      svg("svg", { width: 17, height: 17, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+        "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": true },
+        svg("path", { d: "M20 11a8 8 0 0 0-14-5L3 9m0-5v5h5M4 13a8 8 0 0 0 14 5l3-3m0 5v-5h-5" })),
+      "更新行情與 COT");
+    const result = h("div.history-result", { role: "status" }, FX.loading("正在檢查數據…"));
+    const ledger = h("div.history-ledger");
+    const diagnostics = h("details.history-details", null, h("summary", null, "查看底層文件與根數明細"),
+      h("section.panel", null, h("div.plate", null, "數據質量"), qHead, msg, qBox),
+      h("section.panel", null, h("div.plate", null, "文件與根數"), invBox),
+      feedBox, h("section.panel", null, h("div.plate", null, "更新進度"), steps),
+      h("section.panel", null, h("div.plate", null, "跨來源點差報告"), spreadReportBox),
+      h("section.panel", null, h("div.plate", null, "終端機命令"), commands));
+    main.append(h("div.history-page", null,
+      h("div.page-head", null, h("h2", null, "歷史數據"), pull),
+      pullStatus, h("section.panel.history-health", { "aria-label": "數據健康度" }, result, ledger), diagnostics));
+
+    function renderHealth() {
+      if (!meta || dead) return;
+      const routes = meta.market_feed?.routes || [];
+      const symbols = Object.keys(meta.symbols || {});
+      const rows = symbols.map((sym) => ({
+        sym, feed: quote(routes.find((r) => r.symbol === sym), meta.market_feed?.partial),
+        history: coverage(meta.coverage?.[sym]), check: integrity(meta, quality, sym),
+      }));
+      const [tone, label, advice] = conclusion(rows);
+      const check = rows.some((r) => ["idle", "warn"].includes(r.check.tone) && !r.check.issues && meta.coverage?.[r.sym]?.state !== "missing");
+      FX.fill(result, h("span.badge." + tone, null, FX.dot(tone), label), h("span.history-advice", null, advice),
+        check && quality ? h("button.history-link", { type: "button", onclick: () => {
+          diagnostics.open = true;
+          qHead.querySelector("button")?.focus();
+        } }, "前往完整性檢查") : null,
+        quality === null ? h("button.history-link", { type: "button", onclick: () => loadQuality() }, "重試完整性檢查") : null,
+        h("span.history-zone", null, FX.tzLabel()));
+      FX.refreshDetails(ledger, h("div.history-columns", { "aria-hidden": "true" }, h("span", null, "品種"),
+        columns.map((label) => h("span", null, label))), rows.map(instrument));
+    }
 
     function reportTable(records, columns) {
       if (!records.length) return h("p.muted.small", null, "無可用樣本。");
@@ -162,96 +283,198 @@
     }
     loadSpreadReports();
 
-    FX.load(invBox, "/api/data", (d) => {
-      meta = d;
+    function renderInventory(d) {
+      FX.clear(invBox);
+      FX.clear(feedBox);
       if (d.market_feed && FX.marketFeed) FX.fill(feedBox, FX.marketFeed(d.market_feed));
       const segLine = h("p.small.muted", { style: { marginTop: 0 } }, "三段分界（左閉右開，UTC）：",
-        ...Object.entries(d.segments).map(([k, [a, b]]) => h("span", { style: { marginRight: "12px" } }, h("span.badge.seg-" + k, null, SEG[k]), " ", h("span.mono", null, `${a} 至 ${b || "今"}`))));
+        ...Object.entries(d.segments || {}).map(([k, [a, b]]) => h("span", { style: { marginRight: "12px" } }, h("span.badge.seg-" + k, null, SEG[k]), " ", h("span.mono", null, `${a} 至 ${b || "今"}`))));
       invBox.appendChild(segLine);
-      for (const [sym, tfs] of Object.entries(d.inventory)) {
+      for (const [sym, tfs] of Object.entries(d.inventory || {})) {
         invBox.append(h("h4", null, sym, h("span.muted.small", null, `　一點 = ${d.symbols[sym].pip_size}`)), h("div.table-wrap", null, inventoryTable(sym, tfs, d.timeframes)));
       }
       invBox.appendChild(h("p.small.muted", null, "保留段（2024 年起）在這裡只有根數和質量統計；平台不提供保留段的 K 線。歷史包的 volume 是成交量、OANDA 的是報價次數，不能跨來源比較。"));
-      const cmds = document.getElementById("data-cmds");
-      if (cmds) FX.clear(cmds).append(...d.commands.map((c) => h("div", null, h("code", null, ".venv/bin/" + c.cmd), h("span", null, c.what))));
-      loadQuality(true);
-    });
+      FX.fill(commands, (d.commands || []).map((c) => h("div", null, h("code", null, ".venv/bin/" + c.cmd), h("span", null, c.what))));
+    }
 
-    // 一鍵拉取（控制台計劃 P0-3）：與菜單欄「更新行情與 COT」同一個後台操作
-    function pullBox() {
-      const status = h("span.small.muted", null, "");
-      let pullTimer = null;
-      const LABEL = { completed: "已完成，重新整理本頁即可看到新的「止」。", completed_with_errors: "已結束，但部分步驟有問題，請到總覽查看。",
-        interrupted: "中途中斷，可重新更新。", quiesced: "已暫停，未完成。", failed: "未成功，可重新更新。", idle: "已結束。" };
-      const stop = () => { clearTimeout(pullTimer); pullTimer = null; };
-      const poll = async () => {
-        if (dead || !btn.isConnected) return stop();
-        try {
-          const snap = await FX.get("/api/operations");
-          const st = (snap.pull || {}).state;
-          if (st === "running" || st === "queued") {
-            const steps = (snap.pull.steps || []);
-            const done = steps.filter((x) => !["queued", "running"].includes(x.state)).length;
-            status.textContent = steps.length ? `更新中（${done}/${steps.length} 步）…` : "更新中…";
-            pullTimer = setTimeout(poll, 3000); return;
-          }
-          status.textContent = LABEL[st] || "已結束。";
-        } catch (e) { status.textContent = "查詢進度失敗：" + (e.message || e); }
-        btn.disabled = false;
-      };
-      const btn = h("button.btn", { type: "button", onclick: async () => {
-        btn.disabled = true; status.textContent = "已送出，更新中…";
-        try { await FX.post("/api/operations/pull", {}); }
-        catch (e) { status.textContent = "送出失敗：" + (e.message || e); btn.disabled = false; return; }
-        stop(); pullTimer = setTimeout(poll, 1500);
-      } }, "更新行情與 COT");
-      pullCleanup = stop;
-      return h("div", null, btn, " ", status);
+    const busy = (state) => ["running", "queued", "already_running"].includes(state);
+    const stepLabels = { fxcm_demo02: "FXCM Demo02", fxcm_real03: "FXCM Real03", cot_poll: "COT",
+      home_sync: "同步", oanda_history: "歷史數據" };
+    const stepStates = { queued: "等候中", running: "更新中", success: "完成", completed: "完成",
+      closed: "休市", fresh: "已是最新", partial: "部分完成", error: "失敗", failed: "失敗" };
+    function renderSteps(snapshot) {
+      const list = snapshot?.steps || [];
+      FX.fill(steps, list.length ? list.map((s) => h("div", null, stepLabels[s.id] || s.id, " · ", stepStates[s.state] || s.state)) : "暫無更新紀錄。");
+    }
+    function schedulePoll(delay) {
+      updating = pull.disabled = true;
+      FX.fill(pullStatus, FX.dot("run"), "正在更新行情與 COT…");
+      clearTimeout(pullTimer);
+      pullTimer = setTimeout(poll, delay);
+    }
+    async function startPull() {
+      if (dead || updating || loading) return;
+      updating = pull.disabled = true;
+      FX.fill(pullStatus, FX.dot("run"), "正在送出更新…");
+      try {
+        const reply = await FX.post("/api/operations/pull", {});
+        if (dead) return;
+        if (reply.accepted === false) throw new Error();
+        if (reply.state !== "already_running") requestedCycle = reply.cycle_id;
+        renderSteps(reply.status);
+        schedulePoll(1500);
+      } catch {
+        if (dead) return;
+        updating = pull.disabled = false;
+        FX.fill(pullStatus, FX.dot("fault"), "更新未能送出，請稍後重試。");
+      }
+    }
+    async function poll() {
+      if (dead) return;
+      try {
+        const { pull: snapshot } = await FX.get("/api/operations");
+        if (dead) return;
+        if (!snapshot?.state) throw new Error();
+        renderSteps(snapshot);
+        if (busy(snapshot.state)) return schedulePoll(3000);
+        const historyDone = snapshot.state === "completed" || (snapshot.state === "completed_with_errors" &&
+          snapshot.steps?.some((step) => step.id === "oanda_history" && ["completed", "success"].includes(step.state)));
+        const recheck = historyDone && requestedCycle && snapshot.cycle_id === requestedCycle;
+        requestedCycle = null;
+        const labels = { completed: "更新完成。", completed_with_errors: "部分更新失敗。",
+          interrupted: "更新中斷，請重試。", failed: "更新失敗，請重試。", quiesced: "更新已暫停。" };
+        const done = snapshot.state === "completed";
+        FX.fill(pullStatus, FX.dot(done ? "ok" : "warn"), labels[snapshot.state] || "無法確認更新結果。",
+          done ? null : h("button.history-link", { type: "button", onclick: () => {
+            diagnostics.open = true;
+            steps.focus();
+          } }, "查看更新進度"));
+        updating = false;
+        refresh(recheck);
+      } catch {
+        if (dead) return;
+        FX.fill(pullStatus, FX.dot("warn"), "暫時查不到進度，正在重試…");
+        pullTimer = setTimeout(poll, 5000);
+      }
+    }
+
+    async function refresh(recheck = false) {
+      if (dead || loading || updating) return;
+      clearTimeout(refreshTimer);
+      loading = true;
+      pull.disabled = true;
+      try {
+        const request = FX.get("/api/data");
+        quality = undefined;
+        loadQuality(recheck === true);
+        const d = await request;
+        if (dead) return;
+        meta = d;
+        renderHealth();
+        renderSteps(d.pull);
+        if (busy(d.pull?.state)) schedulePoll(1500);
+        renderInventory(d);
+        if (quality) renderQuality(quality);
+      } catch (e) {
+        if (dead) return;
+        meta = null;
+        FX.clear(ledger);
+        FX.fill(result, FX.dot("idle"), "暫時無法讀取數據狀態。",
+          h("button.history-link", { type: "button", onclick: refresh }, "重試"));
+        FX.fill(invBox, FX.errorBox(e.message, refresh));
+      } finally {
+        loading = false;
+        pull.disabled = updating;
+        if (!dead && !updating) refreshTimer = setTimeout(refreshVisible, 60000);
+      }
+    }
+    function refreshVisible() {
+      if (dead || document.hidden) return;
+      if (!diagnostics.open) refresh();
+      else {
+        clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(refreshVisible, 60000);
+      }
     }
 
     function recalc(btn) {
+      if (btn.disabled) return;
       btn.disabled = true;
       FX.clear(msg);
-      FX.post("/api/data/quality", {}).then(() => { FX.refreshStatus(); loadQuality(false); })
-        .catch((e) => { msg.appendChild(FX.errorBox(e.message)); btn.disabled = false; });
+      FX.post("/api/data/quality", {}).then(() => {
+        if (dead) return;
+        FX.refreshStatus();
+        loadQuality();
+      }).catch((e) => { msg.appendChild(FX.errorBox(e.message)); btn.disabled = false; });
     }
-    function loadQuality(first) {
+    async function loadQuality(recheck = false) {
       if (dead) return;
-      clearTimeout(timer);
-      FX.get("/api/data/quality").then((q) => renderQuality(q)).catch((e) => FX.clear(qBox).appendChild(FX.errorBox(e.message, () => loadQuality(true))));
+      const request = ++qualityRequest;
+      clearTimeout(qualityTimer);
+      try {
+        const q = await FX.get("/api/data/quality");
+        if (dead || request !== qualityRequest) return;
+        // 只在本頁發起的更新成功後補跑已失效的檢查。首次載入與旁觀其他更新均只讀。
+        if (recheck === true && q.state !== "running" && (q.stale || !q.result)) {
+          await FX.post("/api/data/quality", {});
+          if (dead || request !== qualityRequest) return;
+          return loadQuality();
+        }
+        quality = q;
+        if (meta && !loading) renderQuality(q);
+        if (q.state === "running") qualityTimer = setTimeout(loadQuality, 1500);
+      } catch (e) {
+        if (dead || request !== qualityRequest) return;
+        quality = null;
+        FX.clear(qHead);
+        FX.fill(qBox, FX.errorBox(e.message, loadQuality));
+      }
+      if (!loading) renderHealth();
     }
     function renderQuality(q) {
       const running = q.state === "running";
-      const btn = h("button.btn" + (q.result ? "" : ".primary"), { disabled: running, onclick: () => recalc(btn), title: "只讀數據文件做統計，不改任何數據；保留段也只算根數、缺口、點差" }, running ? "計算中…" : "重新計算");
+      const btn = h("button.btn" + (q.result ? "" : ".primary"), { type: "button", disabled: running, onclick: () => recalc(btn), title: "只讀數據文件做統計，不改任何數據；保留段也只算根數、缺口、點差" }, running ? "計算中…" : "重新計算");
       FX.fill(qHead,
         running ? h("span.badge.run", null, FX.dot("run"), "正在計算 " + (q.progress || "")) :
           q.computed_at ? h("span", null, "上次計算 ", h("b.mono", null, FX.fmtTime(q.computed_at)), h("span.muted", null, `（${FX.ago(q.computed_at)}）`)) : h("span.muted", null, "還沒有算過。"),
         q.stale && !running ? h("span.badge.warn", { title: "數據文件在上次計算之後改過" }, "數據已變，結果是舊的") : null,
         q.state === "failed" ? h("span.badge.fault", { title: q.error || "" }, "上次計算失敗") : null,
         h("span.grow"), btn);
-      if (q.state === "failed" && q.error) FX.clear(msg).appendChild(FX.errorBox("計算失敗：" + q.error));
-      if (running) timer = setTimeout(() => loadQuality(false), 1500);
+      FX.clear(msg);
+      if (q.state === "failed" && q.error) msg.appendChild(FX.errorBox("計算失敗：" + q.error));
       if (running && !q.result) { FX.clear(qBox).appendChild(FX.loading("正在計算，通常幾秒到一分鐘…")); return; }
       FX.clear(qBox);
       if (!q.result) { qBox.appendChild(FX.empty("還沒有質量統計", "點右上角「重新計算」：逐年統計缺口、點差、異常根數。只讀數據，不改數據。")); return; }
-      const res = q.result, segs = meta ? meta.segments : {};
+      const res = q.result, segs = meta?.segments || {};
       qBox.appendChild(h("p.small.muted", { style: { marginTop: "4px" } },
-        `缺口口徑：交易時段內連續缺失超過 ${res.gap_minutes} 分鐘算一個（週末、日內休市按品種設定排除，節假日未排除）。點差 = 收盤賣價 − 收盤買價，以點計。`));
+        `缺口口徑：交易時段內連續缺失超過 ${res.gap_minutes} 分鐘算一個（排除週末和日內休市，未排除節假日）。下表按年內統計，頁首另計跨年缺口。點差 = 收盤賣價 − 收盤買價，以點計。`));
       const charts = h("div.grid-2", { style: { margin: "8px 0 4px" } });
       for (const [sym, r] of Object.entries(res.symbols)) {
         charts.appendChild(h("div", null, h("h4", { style: { marginTop: 0 } }, sym + " 每年點差中位數",
           h("span.muted.small", null, r.pip_size === 0.01 ? "　（點；1 點 = 0.01 美元）" : "　（點）")),
         spreadChart(sym, r.years, segs, r.pip_size)));
       }
-      qBox.append(charts, h("div.legend-row", null, ["tune", "validate", "holdout"].map((k) => h("span", null, h("span.swatch", { style: { background: `var(--seg-${k})` } }), SEG[k]))),
-        h("p.small", null, "2024 年起改用 OANDA 報價，點差明顯變大：同一個策略放到保留段，成本是前兩段的兩到五倍。"));
+      qBox.append(charts, h("div.legend-row", null, ["tune", "validate", "holdout"].map((k) => h("span", null, h("span.swatch", { style: { background: `var(--seg-${k})` } }), SEG[k]))));
       for (const [sym, r] of Object.entries(res.symbols)) {
         qBox.append(h("h4", null, sym + " 按段"), h("div.table-wrap", null, segTable(r.segments, r.pip_size)),
           h("details", null, h("summary.small", { style: { cursor: "pointer", margin: "6px 0" } }, sym + " 按年明細"), h("div.table-wrap", null, yearTable(r.years, segs))));
       }
     }
-    const onTz = () => loadQuality(false);
+    function onTz() {
+      renderHealth();
+      if (meta) renderInventory(meta);
+      if (quality) renderQuality(quality);
+    }
+    refresh();
     document.addEventListener("fx-tz", onTz);
-    return { destroy() { dead = true; clearTimeout(timer); if (pullCleanup) pullCleanup(); document.removeEventListener("fx-tz", onTz); } };
+    document.addEventListener("visibilitychange", refreshVisible);
+    return { destroy() {
+      dead = true;
+      clearTimeout(qualityTimer);
+      clearTimeout(pullTimer);
+      clearTimeout(refreshTimer);
+      document.removeEventListener("fx-tz", onTz);
+      document.removeEventListener("visibilitychange", refreshVisible);
+    } };
   };
 })();

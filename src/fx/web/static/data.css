@@ -1,0 +1,79 @@
+/* 歷史數據以實際可用寬度切換橫排和單品種清單，包含側欄開合的情況。 */
+.history-page { container: history / inline-size; }
+.history-page .page-head { align-items: center; gap: 10px; }
+.history-page .page-head .btn { min-height: 44px; padding-inline: 18px; gap: 9px; }
+.history-page .page-head h2 { margin: 0; }
+.history-health.panel { --inset: 24px; --columns: minmax(94px, .7fr) 1.4fr 1.5fr 1.8fr; padding: 0; }
+.history-progress:not(:empty), .history-result { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.history-progress:not(:empty) { margin: 0 0 var(--sp-3) 4px; color: var(--text-2); }
+.history-result { padding: 16px var(--inset); font-size: var(--fs-lg); font-weight: 550; }
+.history-result .badge { gap: 9px; border: 0; min-height: 28px; padding-inline: 12px; font-weight: 650; font-size: var(--fs-md); }
+.history-zone { margin-left: auto; color: var(--muted); font-size: var(--fs-sm); font-weight: 400; }
+.history-link { color: var(--accent); background: none; border: 0; cursor: pointer; font: inherit; font-size: var(--fs-md); padding: 4px; }
+.history-link:hover, .history-issues summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+.history-columns, .history-row { display: grid; grid-template-columns: var(--columns); gap: 18px; border-top: 1px solid var(--line); }
+.history-columns { padding: 10px var(--inset); color: var(--muted); background: var(--panel-2); font-size: var(--fs-sm); font-weight: 550; }
+.history-row { padding: 22px var(--inset); align-items: start; overflow-wrap: anywhere; }
+.history-row h3 { margin: 0; font: 650 16px/23px var(--font-mono); letter-spacing: .02em; }
+.history-row dl { display: contents; }
+.history-row dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.history-row dd { margin: 0; min-width: 0; }
+.history-reading { display: flex; flex-wrap: wrap; position: relative; padding-left: 17px; gap: 3px 9px; align-items: baseline; line-height: 23px; }
+.history-reading .dot { position: absolute; top: 7px; left: 0; }
+.history-reading strong { font-size: var(--fs-lg); font-weight: 650; }
+.history-reading strong.ok { color: var(--ok); }
+.history-reading strong.warn { color: var(--warn); }
+.history-reading strong.fault { color: var(--fault); }
+.history-reading strong.run { color: var(--run); }
+.history-reading strong.idle { color: var(--text-2); }
+.history-note { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.history-issues { margin: 4px 0 0 17px; font-size: var(--fs-sm); }
+.history-range { color: var(--text-2); margin-block: 3px; text-wrap: pretty; }
+.history-range span { font-variant-numeric: tabular-nums; }
+.history-issues summary { cursor: pointer; color: var(--accent); width: fit-content; padding-block: 4px; }
+.history-ranges { max-height: 14rem; overflow: auto; overscroll-behavior: contain; padding-right: 6px; }
+.history-details { margin-top: var(--sp-3); }
+.history-details > summary { padding: 13px 4px; width: fit-content; max-width: 100%; color: var(--text-2); cursor: pointer; }
+.history-details > summary::marker { color: var(--muted); }
+.history-details > summary:hover { color: var(--accent); }
+.history-details .panel { margin-bottom: var(--sp-4); overflow-wrap: anywhere; }
+.history-details .toolbar { flex-wrap: wrap; }
+.history-details .cmds > div > * { min-width: 0; }
+.history-page :is(button, summary, .history-ranges):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: var(--r-sm); }
+
+/* 技術明細中，長狀態標籤要有自己的欄寬，不得蓋住來源文字。 */
+.market-feed-status { container: feed / inline-size; }
+.market-feed-status .datarow { grid-template-columns: 174px minmax(0, 1fr); gap: 16px; overflow-wrap: anywhere; }
+.market-feed-status .sym { display: flex; flex-direction: column; align-items: start; gap: 5px; min-width: 0; }
+.market-feed-status .sym .badge { height: auto; min-height: 22px; white-space: normal; line-height: 1.5; max-width: 100%; }
+@container feed (max-width: 510px) {
+  .market-feed-status .datarow { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .market-feed-status .sym { flex-flow: row wrap; align-items: center; gap: 6px 10px; }
+}
+@container history (max-width: 980px) {
+  .history-health.panel { --inset: 18px; --columns: minmax(84px, .65fr) 1fr 1.1fr 1.45fr; }
+  .history-note { width: 100%; font-size: var(--fs-sm); line-height: 1.45; }
+}
+@container history (max-width: 690px) {
+  .history-columns { display: none; }
+  .history-result { gap: 8px; font-size: var(--fs-md); }
+  .history-result .history-zone { font-size: var(--fs-xs); }
+  .history-row { grid-template-columns: 78px minmax(0, 1fr); gap: 12px 6px; padding-block: 18px; }
+  .history-row h3 { grid-column: 1 / -1; }
+  .history-row dt { position: static; clip-path: none; width: auto; height: auto; font-size: var(--fs-sm); line-height: 23px; color: var(--muted); }
+  .history-note { width: auto; }
+  .history-details .cmds > div, .history-details .grid-2 { grid-template-columns: minmax(0, 1fr); }
+  .history-issues summary { padding-block: 8px; }
+  .history-details .btn, .history-link { min-height: 44px; }
+}
+@container history (max-width: 425px) {
+  .history-health.panel { --inset: 14px; }
+  .history-result .badge { order: -2; }
+  .history-result .history-zone { order: -1; }
+  .history-result .history-advice { width: 100%; text-wrap: pretty; }
+  .history-row h3 { font-size: var(--fs-lg); }
+  .history-reading { gap: 2px 8px; }
+  .history-page .page-head .btn { padding-inline: 12px; }
+  .history-row { gap: 10px 4px; padding-block: 14px; }
+  .history-result { padding-block: 13px; }
+}

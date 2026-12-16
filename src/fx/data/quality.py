@@ -42,7 +42,7 @@ def open_mask(times: pd.DatetimeIndex, session: dict) -> np.ndarray:
 
 
 def count_gaps(times: pd.Series, session: dict, gap_minutes: int,
-               start=None, end=None) -> tuple[int, int]:
+               start=None, end=None, *, issues: list | None = None) -> tuple[int, int]:
     """交易時段內連續缺失超過 gap_minutes 分鐘的段數，以及最長一段的分鐘數。"""
     if len(times) == 0:
         return 0, 0
@@ -57,27 +57,54 @@ def count_gaps(times: pd.Series, session: dict, gap_minutes: int,
     edges = np.diff(np.concatenate([[0], m, [0]]))
     starts, ends = np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)
     lengths = ends - starts
-    return int((lengths > gap_minutes).sum()), int(lengths.max())
+    significant = lengths > gap_minutes
+    if issues is not None:
+        for a, b in zip(starts[significant], ends[significant]):
+            issues.append({"kind": "gap", "start": grid[a].isoformat(), "end": grid[b - 1].isoformat()})
+    return int(significant.sum()), int(lengths.max())
 
 
-def year_stats(df: pd.DataFrame, spec: dict, gap_minutes: int, start=None, end=None) -> dict:
+def _record_ranges(issues: list, kind: str, times: pd.Series) -> None:
+    """只記錄異常的首末分鐘（含端點），連續分鐘合併，不輸出價格。"""
+    if times.empty:
+        return
+    t = pd.DatetimeIndex(times).floor("min").unique().sort_values()
+    cuts = np.flatnonzero(t[1:] - t[:-1] > pd.Timedelta(minutes=1)) + 1
+    for a, b in zip(np.r_[0, cuts], np.r_[cuts, len(t)]):
+        issues.append({"kind": kind, "start": t[a].isoformat(), "end": t[b - 1].isoformat()})
+
+
+def year_stats(df: pd.DataFrame, spec: dict, gap_minutes: int, start=None, end=None,
+               *, issues: list | None = None) -> dict:
     """start/end：缺口網格的範圍（含端點）。不給就退回當年首根到末根（舊口徑）。"""
     t = df["time"]
     pip = spec["pip_size"]
     spread = (df["ask_close"] - df["bid_close"]) / pip
-    gaps, longest = count_gaps(t, spec["session"], gap_minutes, start=start, end=end)
+    gaps, longest = count_gaps(t, spec["session"], gap_minutes, start=start, end=end, issues=issues)
     hl_bad = ((df["bid_high"] < df["bid_low"]) | (df["ask_high"] < df["ask_low"]))
     ask_lt_bid = np.zeros(len(df), bool)
+    invalid = np.zeros(len(df), bool)
     for f in ("open", "high", "low", "close"):
-        ask_lt_bid |= (df[f"ask_{f}"] < df[f"bid_{f}"]).to_numpy()
+        ask = df[f"ask_{f}"].to_numpy(dtype=float, na_value=np.nan)
+        bid = df[f"bid_{f}"].to_numpy(dtype=float, na_value=np.nan)
+        ask_lt_bid |= ask < bid
+        invalid |= ~np.isfinite(ask) | ~np.isfinite(bid)
+    duplicates = t.duplicated()
+    non_increasing = t.diff() <= pd.Timedelta(0)
+    time_error = duplicates | non_increasing
+    price_error = hl_bad | ask_lt_bid | invalid
+    if issues is not None:
+        _record_ranges(issues, "time", t[time_error])
+        _record_ranges(issues, "price", t[price_error])
     return {
         "rows": int(len(df)),
         "first": str(t.min()), "last": str(t.max()),
         "sources": {k: int(v) for k, v in df["source"].value_counts().items()},
-        "duplicates": int(t.duplicated().sum()),
-        "non_increasing": int((t.diff() <= pd.Timedelta(0)).sum()),
+        "duplicates": int(duplicates.sum()),
+        "non_increasing": int(non_increasing.sum()),
         "high_lt_low": int(hl_bad.sum()),
         "ask_lt_bid": int(ask_lt_bid.sum()),
+        "anomaly_rows": int((time_error | price_error).sum()),
         "gaps": gaps, "longest_gap_min": longest,
         "spread_median_pips": round(float(spread.median()), 2),
         "spread_p95_pips": round(float(spread.quantile(0.95)), 2),

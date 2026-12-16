@@ -186,11 +186,13 @@ class DataInventory:
             import pyarrow.parquet as pq
             names = pq.read_schema(f).names
             df = pd.read_parquet(f, columns=[tcol] + (["source"] if "source" in names else []))
+            t = pd.to_datetime(df[tcol], utc=True).sort_values()
+            if t.isna().any():
+                raise ValueError("缺少時間戳")
         except Exception:                              # 壞文件也照樣列出
             out = {"rows": None, "first": None, "last": None, "sources": {}, "seg_rows": {}, "error": True,
                    "mtime": st.st_mtime}
         else:
-            t = pd.to_datetime(df[tcol], utc=True).sort_values()
             v = t.to_numpy("datetime64[ns]").view("int64")
             seg = {}
             for name, a, b in self.bounds:
@@ -263,11 +265,13 @@ class QualityJob:
 
     def fingerprint(self) -> list:
         from ..data import store
-        out = []
-        for sym in self.symbols:
+        # 舊版只存總數，缺少異常區間，不能作為完整性結論。
+        out = [["intervals-v1", self.gap_minutes]]
+        for sym, spec in self.symbols.items():
+            out.append([sym, spec.get("session"), spec.get("pip_size")])
             for f in sorted(store.m1_dir(self.data_dir, sym).glob("[0-9][0-9][0-9][0-9].parquet")):
                 st = f.stat()
-                out.append([f"{sym}/{f.name}", st.st_size, int(st.st_mtime)])
+                out.append([f"{sym}/{f.name}", st.st_size, st.st_mtime_ns])
         return out
 
     def cached(self) -> dict | None:
@@ -321,7 +325,8 @@ class QualityJob:
         bounds = [(n, *segment_range(self.segments, n)) for n in SEG_NAMES if n in self.segments]
         out = {"computed_at": None, "gap_minutes": self.gap_minutes, "fingerprint": fp, "symbols": {}}
         for sym, spec in self.symbols.items():
-            years, seg_acc = {}, {}
+            years, seg_acc, issues = {}, {}, []
+            previous = None
             pip = spec["pip_size"]
             for y in store.years_available(self.data_dir, sym):
                 with self._lock:
@@ -329,8 +334,14 @@ class QualityJob:
                 df = store.read_m1(self.data_dir, sym, years=[y])
                 if not len(df):
                     continue
-                ys = quality.year_stats(df, spec, self.gap_minutes)
-                ys["anomalies"] = ys["duplicates"] + ys["non_increasing"] + ys["high_lt_low"] + ys["ask_lt_bid"]
+                ys = quality.year_stats(df, spec, self.gap_minutes, issues=issues)
+                # 兩個文件間也可能缺報價，包含整年缺檔和橫跨元旦的連續缺口。
+                first = df["time"].min()
+                if previous is not None and first > previous:
+                    quality.count_gaps(pd.Series([previous, first]), spec["session"],
+                                       self.gap_minutes, issues=issues)
+                previous = df["time"].max()
+                ys["anomalies"] = ys["anomaly_rows"]
                 years[str(y)] = ys
                 t = pd.to_datetime(df["time"], utc=True)
                 for name, a, b in bounds:
@@ -344,7 +355,7 @@ class QualityJob:
                                                     "spreads": [], "sources": {}})
                     acc["rows"] += n
                     acc["gaps"] += ps["gaps"]
-                    acc["anomalies"] += ps["duplicates"] + ps["non_increasing"] + ps["high_lt_low"] + ps["ask_lt_bid"]
+                    acc["anomalies"] += ps["anomaly_rows"]
                     acc["longest_gap_min"] = max(acc["longest_gap_min"], ps["longest_gap_min"])
                     acc["spreads"].append(((part["ask_close"] - part["bid_close"]) / pip).to_numpy("float32"))
                     for k, v in ps["sources"].items():
@@ -355,7 +366,8 @@ class QualityJob:
                 acc["spread_median_pips"] = round(float(np.median(s)), 2)
                 acc["spread_p95_pips"] = round(float(np.quantile(s, 0.95)), 2)
                 segs[name] = acc
-            out["symbols"][sym] = {"pip_size": pip, "years": years, "segments": segs}
+            issues.sort(key=lambda item: item["start"], reverse=True)
+            out["symbols"][sym] = {"pip_size": pip, "years": years, "segments": segs, "issues": issues}
         out["computed_at"] = _now().isoformat(timespec="seconds")
         return out
 
@@ -812,8 +824,19 @@ class Console:
                 for n, a, b in ((n, *segment_range(self.app.segments, n)) for n in SEG_NAMES if n in self.app.segments)}
 
     def data(self) -> tuple[int, dict]:
+        from ..operations.cot_pull import read_pull_status
+        from .data_health import freshness
+
+        inventory = self.inventory.summary()
+        now = _now()
+        coverage = {sym: freshness(tfs, self.app.symbols[sym].get("session"), now)
+                    for sym, tfs in inventory.items()}
+        pull = read_pull_status(self.git_root)
+        steps = [{"id": step.get("id"), "state": step.get("state")}
+                 for step in pull.get("steps") or () if isinstance(step, dict)]
         return 200, {"symbols": {s: {"pip_size": v.get("pip_size"), "digits": v.get("digits")} for s, v in self.app.symbols.items()},
-                     "segments": self._segment_dates(), "timeframes": TIMEFRAMES, "inventory": self.inventory.summary(),
+                     "segments": self._segment_dates(), "timeframes": TIMEFRAMES, "inventory": inventory,
+                     "coverage": coverage, "pull": {"state": pull.get("state"), "steps": steps},
                      "commands": [
                          {"cmd": "python -m fx import-archive", "what": "從歷史包 zip 導入 2015–2023 的 M1"},
                          {"cmd": "python -m fx fetch-oanda", "what": "用 OANDA 補 2024-01-01 至今（續傳、可重跑）"},
