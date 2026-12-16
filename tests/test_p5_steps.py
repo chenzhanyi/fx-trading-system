@@ -53,6 +53,42 @@ def test_skip_restart_cannot_pass_step_four(world):
     assert rc == 3 and status[4] == "只驗重發" and world.pid == 4000, log
 
 
+@pytest.mark.parametrize("phase", ["reanchor", "before_restart"])
+@pytest.mark.parametrize("restart", [True, False])
+def test_step_four_cannot_reuse_demo_state_after_an_account_change(world, phase, restart):
+    class Changed(p5.Acceptance):
+        switch = False
+
+        def wait(self, desc, *args, **kwargs):
+            if desc.startswith("r 止損") and phase == "reanchor":
+                self.switch = True
+            return super().wait(desc, *args, **kwargs)
+
+        def _restart_check(self, *args):
+            if phase == "before_restart":
+                self.switch = True
+            return super()._restart_check(*args)
+
+        def _observe(self, replay=False):
+            if self.switch:
+                self.switch = False
+                original = self.ops.status
+                def changed(**kwargs):
+                    st = original(**kwargs)
+                    st["gateway"]["account"]["login"] = DEMO + 1
+                    return st
+                self.ops.status = changed
+                try:
+                    return super()._observe(replay)
+                finally:
+                    self.ops.status = original
+            return super()._observe(replay)
+
+    rc, status, log = run_case(world, Changed, steps={4}, restart=restart)
+    assert rc == 1 and status[4] == "失敗" and "演練帳戶已切換" in log, log
+    assert world.pid == 4000 and "重發同一份目標：" not in log
+
+
 @pytest.mark.parametrize("damage", ["missing", "stale", "touched"])
 def test_unverified_order_evidence_is_failure_and_still_retires(world, monkeypatch, damage):
     class Missing(p5.Acceptance):

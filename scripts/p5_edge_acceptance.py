@@ -286,7 +286,7 @@ class Acceptance:
             if v:
                 return v
             if window.now() >= end + window.lost:
-                raise Fail(f"逾時：{desc}" + self._hint())
+                raise WaitExpired(f"逾時：{desc}" + self._hint())
             self.ops.sleep(every)
 
     def _hint(self) -> str:
@@ -669,9 +669,7 @@ class Acceptance:
         try:
             self.wait("r 止損已按成交價重錨", lambda: (o := self.order(lr["ticket"])) is not None
                       and abs(o["sl"] - round(fr - SL_PIPS * PIP, 5)) < 5e-6 and self.idle(), timeout=60)
-        except Disconnected:
-            raise
-        except Fail:
+        except WaitExpired:
             pass
         orr = self.order(lr["ticket"])
         r_before = (lr["ticket"], round(orr["sl"], 5), orr["tp"])
@@ -756,6 +754,10 @@ class Acceptance:
     def _restart_check(self, ask, x0_tp):
         # ── 4. 重啟冪等 ──
         self.out("4. 重啟冪等（hold／release 重啟工作站執行器，同一本帳）")
+        # A step-four-only rerun skips the wait for take profit. Do not
+        # carry an earlier account observation across that shortcut.
+        self.poll()
+        self._verify_account(self.st)
         tickets_before = sorted(o["ticket"] for p in PIPES for o in self.orders(p))
         n_cmd = self.n_commands_all()
         if self.restart:
