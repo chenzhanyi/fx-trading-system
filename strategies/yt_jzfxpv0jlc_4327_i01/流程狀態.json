@@ -6,10 +6,59 @@
  "auto_freeze": true,
  "source_file": "yt_jzfxpv0jlc_4327_i01.md",
  "created": "2026-12-18T12:16:31+00:00",
- "state": "imported",
- "state_note": "",
- "last_step": null,
- "steps": [],
+ "state": "cancelled",
+ "state_note": "已取消",
+ "last_step": "sheet",
+ "steps": [
+  {
+   "n": 1,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-18T12:16:32+00:00",
+   "finished": "2026-12-18T12:17:05+00:00",
+   "seconds": 33.0,
+   "outcome": "cancelled",
+   "message": "已取消",
+   "log": "01-sheet-20261218-121632",
+   "provider": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "agent": "codex-sol",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 44835,
+     "staged_sha256": "52b9609e4c992360f05e3c348617c4a39ac0fe0306c647ffa6696375a12aa028",
+     "archive_sha256": "1a2433f7652c7bda4d8369a81867246438e4eaa03f84d5c5bb53545ca4278362",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-sol",
+     "model": "gpt-6.2-sol",
+     "outcome": "cancelled",
+     "usage": {},
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 32.4,
+     "denials": 0
+    }
+   ],
+   "usage": {},
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 32.4,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": null,
+    "code_sha256": null,
+    "params_sha256": null,
+    "verify_record_sha256": null
+   }
+  }
+ ],
  "lint": null,
  "verify": null,
  "blocked_issues": [],
@@ -52,5 +101,14 @@
   "prepared_sha256": "52b9609e4c992360f05e3c348617c4a39ac0fe0306c647ffa6696375a12aa028",
   "prepared_size_bytes": 44835
  },
- "updated": "2026-12-18T12:16:31+00:00"
+ "updated": "2026-12-18T12:17:05+00:00",
+ "queued_step": null,
+ "queued_at": null,
+ "running_step": null,
+ "handoff_step": null,
+ "resume_state": "imported",
+ "resume_note": "",
+ "retry_plan_id": "p20261218-121630-776821",
+ "recovery_hold": false,
+ "active_attempt": null
 }
