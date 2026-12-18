@@ -1012,7 +1012,7 @@ class PackageManager:
 
     def routing_entries(self) -> dict:
         """網關的策略登記（pipeline → 條目 + role）：閘門狀態裡的每條（生效中與退役中；退役已完畢、仍未被
-        打包端移除的也在，讓網關把倉管到最後）。條目參數優先取待生效的包，再取生效中的包，再取保存的舊包。"""
+        打包端移除的也在，讓網關把倉管到最後）。已生效的待生效包條目優先，未到 effective_at 者沿用目前生效中的包或舊包。"""
         st = self.state
         if self.fatal:
             return {}
@@ -1027,13 +1027,12 @@ class PackageManager:
             transition = ((st["staged"] or {}).get("entries") or {}).get(p)
             e = candidates[0] if candidates else self._entry_from_store(p)
             if transition and not transition["effective"]:
-                # A future package must not grant permissions or relax a cap
+                # A future package must not change mode, sizing, permissions, or caps
                 # before this pipeline's bar, including when reviving a route.
                 current = next((x for m in books[1:] for x in m["entries"] if x["pipeline"] == p), None)
                 if current is None and es["role"] == "retiring":
                     current = self._entry_from_store(p, exclude=st["staged"]["version"])
-                if any(pk.ENTRY_LIMIT_KEYS.intersection(item) for item in (e, current) if item):
-                    e = current
+                e = current
             if e is None:
                 continue
             out[p] = {**e, "role": es["role"],

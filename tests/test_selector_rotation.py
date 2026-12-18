@@ -161,3 +161,44 @@ def test_sqlite_cli_and_console_agree_without_writing_even_with_wal(tmp_path, mo
         server.shutdown()
         server.jobs.shutdown()
         server.server_close()
+
+
+@pytest.mark.parametrize("via", ["env", "settings"])
+def test_selector_rotation_respects_custom_shadow_dir(tmp_path, monkeypatch, capsys, via):
+    from fx.data import config
+
+    custom = tmp_path / "custom_shadow"
+    empty_data = tmp_path / "empty_data"
+    empty_data.mkdir()
+    for p in pool():
+        journal(custom, p)
+
+    base_settings = config.settings()
+    if via == "env":
+        monkeypatch.setenv("FX_SHADOW_DIR", str(custom))
+        console_opts = None
+    else:
+        monkeypatch.delenv("FX_SHADOW_DIR", raising=False)
+        patched = {**base_settings, "shadow": {**(base_settings.get("shadow") or {}), "directory": str(custom)}}
+        monkeypatch.setattr(config, "settings", lambda: patched)
+        console_opts = {"settings": patched}
+
+    server = make_server(0, runs_dir=tmp_path / "runs", data_dir=empty_data, segments={}, symbols=[],
+                         registry={}, strategies_dir=tmp_path / "strategies", token="T",
+                         console_opts=console_opts)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with closing(http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=10)) as c:
+            c.request("GET", "/api/diag/selector-rotation?pipelines=a,b&window=1&min_trades=1&hold_days=0&buffer_pips=0",
+                      headers={"X-FX-Token": "T"})
+            r = c.getresponse()
+            assert r.status == 200
+            web_result = json.loads(r.read())
+        main(["selector", "rotation", "a", "b", "--window", "1", "--min-trades", "1",
+              "--hold-days", "0", "--buffer-pips", "0", "--json"])
+        cli_result = json.loads(capsys.readouterr().out)
+        assert web_result["ok"] and cli_result == web_result
+    finally:
+        server.shutdown()
+        server.jobs.shutdown()
+        server.server_close()

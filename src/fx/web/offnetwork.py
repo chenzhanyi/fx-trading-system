@@ -10,14 +10,15 @@ from threading import Lock, Thread
 
 HOME_WORKER = "windows-mt4"
 DEMO_SOURCE = "fxcm-usddemo02"
+HOME_SOURCES = frozenset({DEMO_SOURCE, HOME_WORKER})
 PROBE_FRESH_S = 60
 
 
 def pipeline_is_offline(config: dict, visibility: dict) -> bool:
     """Annotate a Demo ledger offline unless a selected non-Demo feed is still current."""
     status = visibility.get("pipeline_status") or {}
-    if (visibility.get("offnetwork") and config.get("source") == DEMO_SOURCE
-            and status.get("last_bar_source") not in (None, DEMO_SOURCE)
+    if (visibility.get("offnetwork") and config.get("source") in HOME_SOURCES
+            and status.get("last_bar_source") not in (None, *HOME_SOURCES)
             and status.get("last_bar_backfill") is False):
         try:
             stamp = datetime.fromisoformat(status["last_bar_time"].replace("Z", "+00:00")).timestamp()
@@ -27,7 +28,7 @@ def pipeline_is_offline(config: dict, visibility: dict) -> bool:
                 return False
         except (KeyError, AttributeError, TypeError, ValueError):
             pass
-    return bool(visibility.get("offnetwork") and config.get("source") == DEMO_SOURCE)
+    return bool(visibility.get("offnetwork") and config.get("source") in HOME_SOURCES)
 
 
 def _read_default_route_ipv4() -> str | None:

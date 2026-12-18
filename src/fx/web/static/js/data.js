@@ -115,7 +115,8 @@
     if (route?.state === "closed") return reading("idle", "休市");
     if (route?.state === "conflict") return reading("warn", "待確認", "來源紀錄不一致");
     if (route?.current_source && ["primary", "backup"].includes(route.state)) {
-      const source = ({ "fxcm-usddemo02": "FXCM Demo02", "fxcm-usdreal03": "FXCM Real03" })[route.current_source] || route.current_source;
+      const source = ({ "windows-office": "辦公室工作站", "windows-mt4": "家用工作站",
+        "fxcm-usddemo02": "FXCM Demo02", "fxcm-usdreal03": "FXCM Real03" })[route.current_source] || route.current_source;
       if (route.state === "backup") return reading("warn", "降級", source + " 接手");
       return partial ? reading("idle", "待確認", "來源紀錄不全") : reading("ok", "正常", source);
     }
@@ -250,9 +251,10 @@
       rows.map(row));
   }
 
-  function instrument({ sym, feed, history, check, action }) {
+  function instrument({ sym, feed, history, check, action, liveCollecting }) {
     const items = action ? [history, check] : [feed, history, check];
-    return h("article.history-row", { "aria-label": sym }, h("h3", null, sym),
+    return h("article.history-row", { "aria-label": sym },
+      h("h3", null, sym, liveCollecting ? h("span.history-live-tag", { title: "已開啟 MT4 實時採集" }, "實時採集中") : null),
       h("dl", null, items.map(({tone, label, note, issues}, i) => [
         h("dt", null, columns[i + (action ? 1 : 0)]),
         h("dd", null, h("div.history-reading", null, FX.dot(tone), h("strong." + tone, null, label),
@@ -315,9 +317,11 @@
       feedBox, h("section.panel", null, h("div.plate", null, "更新進度"), steps),
       h("section.panel", null, h("div.plate", null, "跨來源點差報告"), spreadReportBox),
       h("section.panel", null, h("div.plate", null, "終端機命令"), commands));
+    const liveManageBar = h("div.history-live-nav", null,
+      h("a.history-link.history-live-manage", { href: "#/live" }, "管理實時採集品種 →"));
     main.append(h("div.history-page", null,
       h("div.page-head", null, h("h2", null, "歷史數據"), pull),
-      pullStatus, modeStatus, h("section.panel.history-health", { "aria-label": "數據健康度" }, result, ledger), diagnostics));
+      pullStatus, modeStatus, h("section.panel.history-health", { "aria-label": "數據健康度" }, result, ledger), liveManageBar, diagnostics));
 
     const switching = new Set();
     let switchTimer;
@@ -375,7 +379,8 @@
           check.label = "正在回補缺口";
           check.tone = "run";
         }
-        return { sym, history, check, state, action: modes?.[sym]?.can_update ? switchButton(sym, active(sym)) : null };
+        const liveCollecting = Boolean(meta.live_collection?.by_symbol?.[sym]?.enabled);
+        return { sym, history, check, state, liveCollecting, action: modes?.[sym]?.can_update ? switchButton(sym, active(sym)) : null };
       };
       const rows = symbols.filter(active).map((sym) => ({
         ...health(sym), feed: quote(routes.find((r) => r.symbol === sym), meta.market_feed?.partial),
@@ -455,7 +460,7 @@
     }
 
     const busy = (state) => ["running", "queued", "already_running"].includes(state);
-    const stepLabels = { fxcm_demo02: "FXCM Demo02", fxcm_real03: "FXCM Real03", cot_poll: "COT",
+    const stepLabels = { fxcm_demo02: "家用工作站", fxcm_real03: "辦公室工作站", cot_poll: "COT",
       home_sync: "同步", oanda_history: "歷史數據" };
     const stepStates = { queued: "等候中", running: "更新中", success: "完成", completed: "完成",
       closed: "休市", fresh: "已是最新", partial: "部分完成", error: "失敗", failed: "失敗" };

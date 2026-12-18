@@ -18,8 +18,8 @@ import pandas as pd
 
 from ..data.quality import open_mask
 from ..data.resample import trading_day_bounds
-from . import protocol
-from .livestore import LiveStore, dedup, empty_frame, normalize, source_id
+from . import collection, protocol
+from .livestore import LiveStore, dedup, empty_frame, normalize, source_id, workstation_id
 from .spread import DEFAULT_LOOKBACK_DAYS, reconstruct_backfill_asks
 from .timeconv import DEFAULT_DST_ZONES, OffsetHistory, fmt_offset, round_offset
 
@@ -81,14 +81,24 @@ class Receiver:
 
     def __init__(self, cfg: BridgeConfig, symbols: dict, live_dir: Path, state_path: Path, *,
                  hist_data_dir: Path | None = None, log_path: Path | None = None, now=time.time,
-                 listen: str = ""):
+                 listen: str = "", workstation: str | None = None, collection_path: Path | None = None):
         self.cfg = cfg
         self.symbols = symbols
         self.store = LiveStore(live_dir)
         self.state_path = Path(state_path)
         self.log_path = Path(log_path) if log_path else self.state_path.with_name("bridge.log")
         self.hist_data_dir = Path(hist_data_dir) if hist_data_dir else None
+        if collection_path is not None:
+            self.collection_path = Path(collection_path)
+        elif self.hist_data_dir is not None:
+            self.collection_path = collection.mac_collection_path(self.hist_data_dir)
+        else:
+            self.collection_path = self.state_path.parent / "live_collection.json"
+        self._collection_cache = collection.CollectionCache(
+            self.collection_path, base_symbol_map=cfg.symbol_map, base_symbols=symbols,
+        )
         self.now = now
+        self.workstation = workstation_id(workstation) if workstation is not None else None
         self.lock = threading.RLock()
         self._win: dict = {}
         self._hist_cache: dict = {}
@@ -105,6 +115,17 @@ class Receiver:
             "sources": st.get("sources") or {},
         }
 
+    def _active_collection(self) -> tuple[dict[str, str], dict[str, dict], list[str], str]:
+        smap, specs, wanted, rev = self._collection_cache.get()
+        state = getattr(self, "state", None)
+        if isinstance(state, dict):
+            cfg = state.get("config")
+            if isinstance(cfg, dict) and (cfg.get("symbols_rev") != rev or cfg.get("symbol_map") != smap):
+                cfg["symbol_map"] = dict(smap)
+                cfg["wanted_symbols"] = list(wanted)
+                cfg["symbols_rev"] = rev
+        return smap, specs, wanted, rev
+
     # ── 狀態文件 ─────────────────────────────────────────
     def _load_state(self) -> dict:
         try:
@@ -115,8 +136,10 @@ class Receiver:
 
     def _config_summary(self) -> dict:
         c = self.cfg
+        smap, _, wanted, rev = self._active_collection()
         return {"bind": c.bind, "port": c.port, "token": bool(c.token), "allow_ips": len(c.allow_ips),
-                "symbol_map": c.symbol_map, "heartbeat_s": c.heartbeat_s, "backfill_days": c.backfill_days,
+                "symbol_map": dict(smap), "wanted_symbols": list(wanted), "symbols_rev": rev,
+                "heartbeat_s": c.heartbeat_s, "backfill_days": c.backfill_days,
                 "live_max_delay_s": c.live_max_delay_s, "stale_after_s": 3 * c.heartbeat_s,
                 "clock_skew_warn_s": c.clock_skew_warn_s, "gap_min_minutes": c.gap_min_minutes}
 
@@ -157,25 +180,27 @@ class Receiver:
         self.write_state()
 
     # ── 入口 ─────────────────────────────────────────────
-    def handle(self, path: str, body: bytes, ip: str = "", now_override: float | None = None) -> tuple[int, dict]:
+    def handle(self, path: str, body: bytes, ip: str = "", now_override: float | None = None,
+               *, workstation: str | None = None) -> tuple[int, dict]:
         """now_override：補送的請求（工作站寄件匣轉來）以工作站的原始接收時刻計算。
         不給時與原行為逐位元相同；給了就在鎖內暫時把時鐘換成那個時刻，處理完再換回並按真時鐘寫狀態。"""
+        ws = workstation_id(workstation) if workstation else self.workstation
         if now_override is None:
-            return self._handle(path, body, ip)
+            return self._handle(path, body, ip, workstation=ws)
         t = float(now_override)
         with self.lock:
             real = self.now
             self.now = lambda: t
             self._replaying = True
             try:
-                out = self._handle(path, body, ip)
+                out = self._handle(path, body, ip, workstation=ws)
             finally:
                 self.now = real
                 self._replaying = False
             self.write_state()
             return out
 
-    def _handle(self, path: str, body: bytes, ip: str = "") -> tuple[int, dict]:
+    def _handle(self, path: str, body: bytes, ip: str = "", *, workstation: str | None = None) -> tuple[int, dict]:
         kind = protocol.PATHS.get(path)
         if kind is None:
             return 404, {"ok": False, "error": "沒有這個路徑"}
@@ -184,13 +209,19 @@ class Receiver:
             obj = protocol.parse_json(body)
             if isinstance(obj.get("sym"), str):
                 sym = obj["sym"][:32]
-            if isinstance(obj.get("source"), dict) and isinstance(obj["source"].get("server"), str) \
-                    and obj["source"]["server"].strip():
-                src = source_id(obj["source"]["server"], obj["source"].get("instance"))
+            src_obj = obj.get("source")
+            if isinstance(src_obj, dict):
+                inst = src_obj.get("instance")
+                if workstation:
+                    src = source_id(workstation, inst)
+                elif isinstance(src_obj.get("server"), str) and src_obj["server"].strip():
+                    src = source_id(src_obj["server"], inst)
+            elif workstation:
+                src = workstation
             protocol.validate(kind, obj, max_bars=self.cfg.max_bars)
-            src = source_id(obj["source"]["server"], obj["source"].get("instance"))
+            src = source_id(workstation or obj["source"]["server"], obj["source"].get("instance"))
             with self.lock:
-                out = getattr(self, "_on_" + kind)(obj, src, ip)
+                out = getattr(self, "_on_" + kind)(obj, src, ip, workstation=workstation)
         except protocol.ProtocolError as e:
             self.reject(e.reason, ip=ip, path=path, source=src, sym=sym)
             return e.status, {"ok": False, "error": e.reason}
@@ -223,9 +254,27 @@ class Receiver:
         s.setdefault("jumps", {"count": 0, "recent": []})
         return s
 
-    def _touch_source(self, obj: dict, src: str, now: float, kind: str):
+    def _touch_source(self, obj: dict, src: str, now: float, kind: str, *, workstation: str | None = None):
         s = self._src(src)
-        s["server"] = obj["source"]["server"]
+        if workstation:
+            s["workstation"] = workstation
+        prev_server = s.get("server")
+        new_server = obj["source"]["server"]
+        if prev_server is not None and prev_server != new_server:
+            entry = {
+                "at": _iso(now),
+                "from_server": prev_server,
+                "to_server": new_server,
+                "company": obj["source"]["company"],
+            }
+            s["server_switches"] = ([entry] + list(s.get("server_switches") or []))[:RECENT_REJECTS]
+            # 切換到不同券商伺服器時清空舊時差分段與待確認狀態，避免用舊時區換算新券商補發根
+            off_state = s["offset"]
+            off_state["segments"] = []
+            off_state["pending"] = None
+            off_state.pop("current", None)
+            off_state.pop("current_label", None)
+        s["server"] = new_server
         s["company"] = obj["source"]["company"]
         if obj["source"].get("instance"):
             s["instance"] = obj["source"]["instance"]
@@ -241,24 +290,43 @@ class Receiver:
                                       "label": fmt_offset(r) if r is not None else "不可靠"}
         return r
 
+    def _server_switch_floor(self, src: str) -> pd.Timestamp | None:
+        switches = self._src(src).get("server_switches") or ()
+        if not switches:
+            return None
+        first = switches[0]
+        raw = first.get("at") if isinstance(first, dict) else None
+        if not raw:
+            return None
+        try:
+            ts = pd.Timestamp(raw)
+        except (TypeError, ValueError):
+            return None
+        if pd.isna(ts):
+            return None
+        return ts.tz_localize("UTC") if ts.tzinfo is None else ts.tz_convert("UTC")
+
     def _packet_anchor(self, r: int | None, obj: dict) -> list:
         """包頭時差當單點觀測：只在取整可靠時用（週末 TimeCurrent 停住時殘差大，自然被排除）。"""
         return [] if r is None else [(r, obj["times"]["gmt"])]
 
     def _map(self, brk: str) -> str | None:
-        sym = self.cfg.symbol_map.get(brk)
-        return sym if sym in self.symbols else None
+        smap, specs, _, _ = self._active_collection()
+        sym = smap.get(brk)
+        return sym if sym in specs else None
 
     def _check_digits(self, src: str, sym: str, digits: int, point: float, brk: str):
+        _, specs, _, _ = self._active_collection()
         s = self._sym(src, sym)
-        want = self.symbols[sym].get("digits")
+        want = (specs.get(sym) or {}).get("digits")
         s["broker_symbol"], s["digits_ea"], s["point"], s["digits_cfg"] = brk, digits, point, want
         s["digits_mismatch"] = want is not None and int(want) != digits
 
     # ── hello ───────────────────────────────────────────
-    def _on_hello(self, obj: dict, src: str, ip: str) -> dict:
+    def _on_hello(self, obj: dict, src: str, ip: str, *, workstation: str | None = None) -> dict:
         now = self.now()
-        r = self._touch_source(obj, src, now, "hello")
+        _, _, wanted, rev = self._active_collection()
+        r = self._touch_source(obj, src, now, "hello", workstation=workstation)
         need, reject = {}, {}
         ea_days = obj["backfill_days"]
         for it in obj["symbols"]:
@@ -274,12 +342,13 @@ class Receiver:
             n = self._need_from(src, sym, now, r, days=min(ea_days, self.cfg.backfill_days), include_tail=True)
             need[brk] = n
         return {"ok": True, "source": src, "need": need, "reject": reject, "heartbeat_s": self.cfg.heartbeat_s,
-                "max_bars": self.cfg.max_bars}
+                "max_bars": self.cfg.max_bars, "wanted_symbols": list(wanted), "symbols_rev": rev}
 
     # ── heartbeat ───────────────────────────────────────
-    def _on_heartbeat(self, obj: dict, src: str, ip: str) -> dict:
+    def _on_heartbeat(self, obj: dict, src: str, ip: str, *, workstation: str | None = None) -> dict:
         now = self.now()
-        r = self._touch_source(obj, src, now, "heartbeat")
+        _, _, wanted, rev = self._active_collection()
+        r = self._touch_source(obj, src, now, "heartbeat", workstation=workstation)
         s = self._src(src)
         s["connected"] = obj["connected"]
         s["queue"], s["dropped"] = obj["queue"], obj["dropped"]
@@ -304,10 +373,10 @@ class Receiver:
             n = self._need_from(src, sym, now, r, days=self.cfg.backfill_days, include_tail=False)
             if n:
                 need[it["sym"]] = n
-        return {"ok": True, "need": need}
+        return {"ok": True, "need": need, "wanted_symbols": list(wanted), "symbols_rev": rev}
 
     # ── bars ────────────────────────────────────────────
-    def _on_bars(self, obj: dict, src: str, ip: str) -> dict:
+    def _on_bars(self, obj: dict, src: str, ip: str, *, workstation: str | None = None) -> dict:
         now = self.now()
         brk = obj["sym"]
         sym = self._map(brk)
@@ -316,7 +385,7 @@ class Receiver:
             u["count"] += 1
             u["last_at"], u["source"] = _iso(now), src
             raise protocol.ProtocolError(f"品種 {brk} 未映射（config/settings.yaml 的 bridge.symbol_map），整包拒收", 422)
-        r = self._touch_source(obj, src, now, "bars")
+        r = self._touch_source(obj, src, now, "bars", workstation=workstation)
         self._check_digits(src, sym, obj["digits"], obj["point"], brk)
         ss = self._sym(src, sym)
         backfill_before = int(ss["counts"].get("backfill", 0))
@@ -389,11 +458,24 @@ class Receiver:
             df = normalize(pd.DataFrame(rows))
             if bool(df["backfill"].any()):
                 first_backfill = df.loc[df["backfill"], "time"].min()
-                context = self.store.read(src, sym, start=first_backfill - pd.Timedelta(days=DEFAULT_LOOKBACK_DAYS))
+                lookback_start = first_backfill - pd.Timedelta(days=DEFAULT_LOOKBACK_DAYS)
+                switch_floor = self._server_switch_floor(src)
+                read_start = (
+                    max(lookback_start, switch_floor - pd.Timedelta(days=1))
+                    if switch_floor is not None
+                    else lookback_start
+                )
+                context = self.store.read(src, sym, start=read_start)
                 # Only observed live rows can serve as prior-session spread
                 # samples; never spend time recalculating older backfills.
                 context = context.loc[~context["backfill"]]
-                session = (self.symbols.get(sym) or {}).get("session")
+                if switch_floor is not None and len(context):
+                    recv_ts = pd.to_datetime(context["recv_time"], utc=True, errors="coerce")
+                    context = context.loc[(context["time"] >= switch_floor) & (recv_ts.isna() | (recv_ts >= switch_floor))]
+                if len(context) and "digits" in context.columns:
+                    context = context.loc[context["digits"] == digits]
+                _, specs, _, _ = self._active_collection()
+                session = (specs.get(sym) or self.symbols.get(sym) or {}).get("session")
                 combined = pd.concat([context, df], ignore_index=True)
                 rebuilt = reconstruct_backfill_asks(combined, session or {})
                 df = normalize(rebuilt.iloc[len(context):].reset_index(drop=True))
@@ -462,7 +544,9 @@ class Receiver:
         if t1 <= t0:
             return []
         grid = pd.date_range(t0, t1, freq="1min")
-        missing = open_mask(grid, self.symbols[sym]["session"]) & ~grid.isin(w["time"])
+        _, specs, _, _ = self._active_collection()
+        spec = specs.get(sym) or self.symbols.get(sym) or {}
+        missing = open_mask(grid, spec["session"]) & ~grid.isin(w["time"])
         if not missing.any():
             return []
         m = missing.astype(np.int8)
@@ -566,6 +650,7 @@ class Receiver:
     def periodic(self):
         """合併舊分片、對照歷史檔案、寫狀態。由 httpd 的後台線程每隔幾秒調一次。"""
         with self.lock:
+            self._active_collection()
             now = self.now()
             today = pd.Timestamp(now, unit="s", tz="UTC").strftime("%Y-%m-%d")
             for src, s in self.state["sources"].items():
@@ -592,7 +677,9 @@ class Receiver:
             return
         mid_l = ((lv["bid_close"] + lv["ask_close"]) / 2).to_numpy()
         hs = hist.set_index("time")["mid"]
-        pip = float(self.symbols[sym]["pip_size"])
+        _, specs, _, _ = self._active_collection()
+        spec = specs.get(sym) or self.symbols.get(sym) or {}
+        pip = float(spec["pip_size"])
         res = {}
         for shift in (-60, 0, 60):
             idx = lv["time"] + pd.Timedelta(minutes=shift)

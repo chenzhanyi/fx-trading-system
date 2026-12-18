@@ -466,10 +466,19 @@ class Console:
             self.settings = config.settings()
         q = (self.settings or {}).get("quality") or {}
         self.inventory = DataInventory(self.app.data_dir, self.app.symbols, self.app.segments)
+        from ..bridge import collection
         from ..data.history_catalog import catalog
         from ..operations.history_updates import HistoryUpdates
 
         self.history_symbols = catalog(self.app.data_dir, self.app.symbols)
+        col_path = collection.mac_collection_path(self.app.data_dir)
+        if col_path.is_file():
+            try:
+                for sym in collection.enabled_symbols(col_path):
+                    if sym not in self.history_symbols and sym in collection.CATALOG_SPECS:
+                        self.history_symbols[sym] = {**collection.CATALOG_SPECS[sym], "history_only": True}
+            except (OSError, ValueError):
+                pass
         self.quality = QualityJob(self.app.data_dir, self.history_symbols, self.app.segments,
                                   int(q.get("gap_minutes") or 30), self.cache_dir / "data_quality.json")
         self.history_updates = HistoryUpdates(self)
@@ -891,11 +900,16 @@ class Console:
         pull = read_pull_status(self.git_root)
         steps = [{"id": step.get("id"), "state": step.get("state")}
                  for step in pull.get("steps") or () if isinstance(step, dict)]
+        try:
+            live_collection = self.live_collection()
+        except Exception:  # noqa: BLE001 - 採集快照失敗不拖垮 /api/data
+            live_collection = None
         return 200, {"symbols": {s: {"pip_size": v.get("pip_size"), "digits": v.get("digits"),
                                       "history_only": bool(v.get("history_only"))}
                                   for s, v in self.history_symbols.items()},
                      "segments": self._segment_dates(), "timeframes": TIMEFRAMES, "inventory": inventory,
-                     "coverage": coverage, "tracking": tracking, "pull": {"state": pull.get("state"), "steps": steps},
+                     "coverage": coverage, "tracking": tracking, "live_collection": live_collection,
+                     "pull": {"state": pull.get("state"), "steps": steps},
                      "commands": [
                          {"cmd": "python -m fx import-archive", "what": "只從離線包新增整份缺失的年度檔，已有檔案不動"},
                          {"cmd": "python -m fx fetch-oanda", "what": "用 OANDA 補 2024-01-01 至今（續傳、可重跑）"},
@@ -1037,14 +1051,67 @@ class Console:
                      "bridge": self.bridge_lamp()}
 
     # ── 實時數據（MT4 接收端）：只讀狀態文件和 data/live，不碰回測用的 K 線接口 ──────────
+    def _collection_symbols(self) -> dict:
+        from ..bridge.collection import merged_symbols
+        return merged_symbols({**self.history_symbols, **self.app.symbols})
+
+    def live_collection(self) -> dict:
+        from ..bridge import collection
+        from ..operations.history_updates import selection as history_selection
+        base_map = ((self.settings or {}).get("bridge") or {}).get("symbol_map") or None
+        hist_specs = {
+            **{s: {**spec, "history_only": True} for s, spec in collection.CATALOG_SPECS.items()},
+            **self.history_symbols,
+        }
+        try:
+            hsel = history_selection(self.app.data_dir, hist_specs)
+        except ValueError:
+            hsel = {}
+        return collection.snapshot(self.app.data_dir, base_symbol_map=base_map, history_selection=hsel)
+
+    def set_live_collection(self, symbol: str, *, enabled: bool | None = None,
+                            broker_symbol: str | None = None, disable_history: bool = False) -> dict:
+        from ..bridge import collection
+        base_map = ((self.settings or {}).get("bridge") or {}).get("symbol_map") or None
+        updated = collection.set_symbol(
+            self.app.data_dir,
+            symbol,
+            enabled=enabled,
+            broker_symbol=broker_symbol,
+            base_symbol_map=base_map,
+        )
+        history_linked = False
+        if updated["enabled"]:
+            if symbol not in self.history_symbols and symbol in collection.CATALOG_SPECS:
+                self.history_symbols[symbol] = {**collection.CATALOG_SPECS[symbol], "history_only": True}
+            if symbol in self.history_symbols and self.history_symbols[symbol].get("oanda_instrument"):
+                self.history_updates.toggle(symbol, True)
+                history_linked = True
+        elif disable_history:
+            if symbol not in self.history_symbols and symbol in collection.CATALOG_SPECS:
+                self.history_symbols[symbol] = {**collection.CATALOG_SPECS[symbol], "history_only": True}
+            if symbol in self.history_symbols and self.history_symbols[symbol].get("oanda_instrument"):
+                self.history_updates.toggle(symbol, False)
+                history_linked = True
+        snap = self.live_collection()
+        return {
+            **snap,
+            "symbol": updated["symbol"],
+            "enabled": updated["enabled"],
+            "broker_symbol": updated["broker_symbol"],
+            "history_linked": history_linked,
+        }
+
     def bridge_view(self) -> dict:
         from ..bridge.status import load_view
-        return load_view(self.bridge_state, self.app.symbols)
+        ws_map = ((self.settings or {}).get("bridge") or {}).get("source_workstations")
+        return load_view(self.bridge_state, self._collection_symbols(), source_workstations=ws_map)
 
     def bridge_lamp(self) -> dict:
         v = self.bridge_view()
         return {"level": v["level"], "running": v["running"],
-                "sources": [{"id": s["id"], "server": s["server"], "instance": s.get("instance"), "state": s["state"],
+                "sources": [{"id": s["id"], "workstation": s.get("workstation"), "server": s["server"],
+                             "instance": s.get("instance"), "state": s["state"],
                              "state_label": s["state_label"], "session_status": s["session_status"]}
                             for s in v["sources"]]}
 
@@ -1062,13 +1129,15 @@ class Console:
             {"cmd": "python -m fx bridge status", "what": "在終端機看接收端狀態"},
             {"cmd": "python -m fx bridge sim --hours 3 --speed 60", "what": "沒有 MT4 時用模擬 EA 測通（只讀 2023 年及以前的歷史數據）"},
         ]
-        v["pip"] = {k: (s or {}).get("pip_size") for k, s in self.app.symbols.items()}
+        v["pip"] = {k: (s or {}).get("pip_size") for k, s in self._collection_symbols().items()}
+        v["collection"] = self.live_collection()
         return 200, v
 
     def live_bars(self, q: dict) -> tuple[int, dict]:
         from ..bridge.livestore import SOURCE_RE, LiveStore
+        syms = self._collection_symbols()
         src, sym = q.get("source") or "", q.get("symbol") or ""
-        if not SOURCE_RE.fullmatch(src) or sym not in self.app.symbols:
+        if not SOURCE_RE.fullmatch(src) or sym not in syms:
             raise ApiError(400, "來源或品種不對")
         try:
             minutes = int(q.get("minutes") or 120)
@@ -1087,7 +1156,7 @@ class Console:
                 for t, o, h, lo, c, sp, bf in zip(df["time"], df["bid_open"], df["bid_high"], df["bid_low"], df["bid_close"],
                                                   df["spread_close"], df["backfill"])]
         return 200, {"source": src, "symbol": sym, "minutes": minutes, "price": "bid", "bars": bars,
-                     "digits": int(df["digits"].iloc[-1]) if len(df) else (self.app.symbols[sym].get("digits") or 5)}
+                     "digits": int(df["digits"].iloc[-1]) if len(df) else (syms[sym].get("digits") or 5)}
 
     # ── 總覽 ─────────────────────────────────────────────
     def overview(self) -> tuple[int, dict]:
@@ -1126,7 +1195,8 @@ class Console:
         qs = self.quality.status(with_result=False)
         bv = self.bridge_view()
         live = {"running": bv["running"], "level": bv["level"], "start_cmd": bv["start_cmd"],
-                "sources": [{"id": s["id"], "server": s["server"], "instance": s.get("instance"),
+                "sources": [{"id": s["id"], "workstation": s.get("workstation"), "server": s["server"],
+                             "instance": s.get("instance"),
                              "state": s["state"], "state_label": s["state_label"],
                              "session_status": s["session_status"],
                              "offset": s["offset"].get("label"), "age_s": s["age_s"],

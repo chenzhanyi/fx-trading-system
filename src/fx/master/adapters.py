@@ -8,16 +8,24 @@
 """
 from __future__ import annotations
 
+import os
 import sys
+from pathlib import Path
 
 import pandas as pd
 
+from ..bridge.collection import merged_symbols
 from .builder import MasterBuilder, receiver_heartbeats
-from .policy import load_policy, master_dir
+from .policy import apply_live_collection, load_policy, master_dir
 from .store import MasterStore
 
 READER_CATCHUP = pd.Timedelta(days=4)   # 須跨過週末（週五收盤→週日開盤 > 2 天）與長假；補 4 天約 3 秒
 EMPTY_WINDOW = pd.Timedelta(days=14)
+
+
+def served_sources(policy: dict) -> set[str]:
+    """回傳可用主 K 線替代讀取的來源代號集合（舊單數 serve_as_source ＋ 可選別名清單 serve_as_sources）。"""
+    return {policy["serve_as_source"], *(policy.get("serve_as_sources") or ())}
 
 
 class MasterLiveStore:
@@ -28,7 +36,7 @@ class MasterLiveStore:
         self.builder = builder
 
     def served(self, source: str, symbol: str) -> bool:
-        return bool(self.policy.get("serve", {}).get(symbol)) and source == self.policy["serve_as_source"]
+        return bool(self.policy.get("serve", {}).get(symbol)) and source in served_sources(self.policy)
 
     def _build(self, symbol: str):
         if self.builder is None or symbol not in self.policy["symbols"]:
@@ -69,7 +77,7 @@ class MasterBrokerEmpty:
         self.policy = policy
 
     def _served(self, source, symbol):
-        return bool(self.policy.get("serve", {}).get(symbol)) and source == self.policy["serve_as_source"]
+        return bool(self.policy.get("serve", {}).get(symbol)) and source in served_sources(self.policy)
 
     def ranges(self, source: str, symbol: str):
         if self._served(source, symbol):
@@ -89,12 +97,17 @@ class MasterBrokerEmpty:
         return getattr(self.inner, name)
 
 
-def wrap(live_store, broker_empty, raw_live, symbols, *, settings=None, policy_path=None):
+def wrap(live_store, broker_empty, raw_live, symbols, *, settings=None, policy_path=None, data_dir=None):
     """影子／fx-next 建構處呼叫。設定檔不存在或讀不了 ⟹ 原樣返回（不影響舊路徑）。"""
     try:
         policy = load_policy(policy_path)
     except FileNotFoundError:
         return live_store, broker_empty
+    if policy_path is None and not os.environ.get("FX_MASTER_POLICY"):
+        state_file = getattr(broker_empty, "path", None)
+        policy = apply_live_collection(policy, data_dir, state_file=state_file, settings=settings)
+        if set(policy.get("symbols") or ()) - set(symbols):
+            symbols = merged_symbols(symbols)
     if not policy.get("build_in_readers") and not any(policy.get("serve", {}).values()):
         return live_store, broker_empty
     store = MasterStore(master_dir(settings))

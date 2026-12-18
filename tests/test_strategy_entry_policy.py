@@ -514,3 +514,45 @@ def test_ambiguous_journal_is_quarantined_without_affecting_other_accounts(rig):
     rig.run(8)
     assert rig.host.accounts[REAL]["server"] == REAL_SRV
     assert not rig.demo.sends and not rig.real.sends
+
+
+def test_plain_strategy_mode_and_sizing_wait_for_effective_bar(tmp_path):
+    s = Station(tmp_path)
+    s.tick("10:05")
+    base = s.entry("pa", 20270001, mode="paper", base_lots=0.01, max_lots=0.02, sizing="fixed")
+    s.push(s.manifest(1, 0, [base]))
+    s.run("10:05:30")
+    assert s.pm.routing_entries() == {}
+    s.run("10:06:02")
+    assert s.pm.routing_entries()["pa"]["mode"] == "paper"
+
+    upgraded = s.entry("pa", 20270001, mode="exec", base_lots=0.05, max_lots=0.1, sizing="risk")
+    s.push(s.manifest(2, 1, [upgraded]))
+    s.run("10:06:20")
+    before = s.pm.routing_entries()["pa"]
+    assert (before["mode"], before["base_lots"], before["max_lots"], before["sizing"]) == ("paper", 0.01, 0.02, "fixed")
+    s.pm = s.manager()
+    reloaded = s.pm.routing_entries()["pa"]
+    assert (reloaded["mode"], reloaded["base_lots"], reloaded["max_lots"], reloaded["sizing"]) == ("paper", 0.01, 0.02, "fixed")
+    s.run("10:07:02")
+    after = s.pm.routing_entries()["pa"]
+    assert (after["mode"], after["base_lots"], after["max_lots"], after["sizing"]) == ("exec", 0.05, 0.1, "risk")
+
+    # 切回 paper 後退役，再以 exec 復活：到 effective_at 前不許提前變成 exec
+    s.push(s.manifest(3, 2, [s.entry("pa", 20270001, mode="paper", base_lots=0.02, max_lots=0.03)]))
+    s.run("10:07:20")
+    s.run("10:08:02")
+    s.push(s.manifest(4, 3, [], retiring=[s.retiring("pa", 20270001, 4)]))
+    s.run("10:08:20")
+    s.run("10:09:02")
+    assert s.pm.routing_entries()["pa"]["role"] == "retiring"
+    assert s.pm.routing_entries()["pa"]["mode"] == "paper"
+
+    s.push(s.manifest(5, 4, [s.entry("pa", 20270001, mode="exec", base_lots=0.08, max_lots=0.12)]))
+    s.run("10:09:20")
+    s.pm = s.manager()
+    reviving = s.pm.routing_entries()["pa"]
+    assert reviving["role"] == "retiring" and reviving["mode"] == "paper" and reviving["base_lots"] == 0.02
+    s.run("10:10:02")
+    revived = s.pm.routing_entries()["pa"]
+    assert revived["role"] == "active" and revived["mode"] == "exec" and revived["base_lots"] == 0.08

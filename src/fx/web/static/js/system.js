@@ -363,11 +363,11 @@
       renderSingleStatus();
     } }, pullBusy ? "補齊進行中" : "執行補齊");
     const pullPanel = section("資料補齊", h("p.small.muted", { style: { marginTop: 0 } },
-      "依序處理 FXCM Demo02、Real03、COT 更新、COT 回家同步與 OANDA 歷史庫；每步顯示實際結果。"), pullButton,
+      "依序處理家用工作站、辦公室工作站、COT 更新、COT 回家同步與 OANDA 歷史庫；每步顯示實際結果。"), pullButton,
       h("div.operation-grid", null, ["fxcm_demo02", "fxcm_real03", "cot_poll", "home_sync", "oanda_history"].map((key) => {
         const step = steps[key] || {};
         const judged = (operations.pull_judged || {})[key];   // 與菜單欄同一判讀
-        return operationCard(({ fxcm_demo02: "FXCM Demo02", fxcm_real03: "FXCM Real03", cot_poll: "COT 更新", home_sync: "COT 回家同步", oanda_history: "OANDA 歷史庫" })[key],
+        return operationCard(({ fxcm_demo02: "家用工作站", fxcm_real03: "辦公室工作站", cot_poll: "COT 更新", home_sync: "COT 回家同步", oanda_history: "OANDA 歷史庫" })[key],
           judged ? judged.outcome : (step.state || "not_started"),
           judged ? (judged.detail || "") : (step.error_summary || step.error || step.message || step.result_summary || ""),
           when(step.finished_at_utc || step.finished_at || step.updated_at, "完成於 "));

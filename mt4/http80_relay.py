@@ -12,6 +12,7 @@ import base64
 import http.client
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+import os
 import queue
 import socket
 import sys
@@ -149,7 +150,12 @@ class BoundedHeaderReader:
 
 
 class LoopbackHTTPServer(HTTPServer):
-    allow_reuse_address = True
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, getattr(socket, "SO_EXCLUSIVEADDRUSE", -5), 1)
+        super().server_bind()
 
     def __init__(self, channel, address=("127.0.0.1", 80)):
         self.channel = channel

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -143,12 +144,14 @@ def seed_master(remote: Remote, *, master_root: Path | None = None, policy_path:
     主 K 線服務中的品種（EURUSD）管道會一直等。帶過去之後由工作站本機行情接著建。
     複製時拿該品種的主 K 線鎖，確保快照一致；.lock 檔不帶。"""
     import zipfile
-    from ..master.policy import load_policy, master_dir
+    from ..master.policy import apply_live_collection, load_policy, master_dir
     from ..master.store import MasterStore
     try:
         policy = load_policy(policy_path)
     except FileNotFoundError:
         return []
+    if policy_path is None and not os.environ.get("FX_MASTER_POLICY"):
+        policy = apply_live_collection(policy)
     if not policy.get("build_in_readers") and not any((policy.get("serve") or {}).values()):
         return []
     root = Path(master_root) if master_root is not None else master_dir(None)

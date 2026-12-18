@@ -10,6 +10,41 @@ from pathlib import Path
 import pandas as pd
 
 SHADOW_STALE_SECONDS = 300
+_DEFAULT_SOURCE_WORKSTATIONS = {
+    "fxcm-usdreal03": "windows-office",
+    "fxcm-usddemo02": "windows-mt4",
+}
+
+
+def _source_aliases(source: str | None, *, include_served: bool = False) -> set[str]:
+    if not isinstance(source, str) or not source:
+        return set()
+    aliases = {source}
+    ws_map = dict(_DEFAULT_SOURCE_WORKSTATIONS)
+    try:
+        from ..data import config as data_config
+        configured = (data_config.settings().get("bridge") or {}).get("source_workstations") or {}
+        if isinstance(configured, dict):
+            for src, ws in configured.items():
+                if isinstance(src, str) and isinstance(ws, str):
+                    ws_map[src] = ws
+    except Exception:
+        pass
+    if source in ws_map:
+        aliases.add(ws_map[source])
+    for src, ws in ws_map.items():
+        if ws == source:
+            aliases.add(src)
+    if include_served:
+        try:
+            from ..master.adapters import served_sources
+            from ..master.policy import load_policy
+            served = served_sources(load_policy())
+        except Exception:
+            served = set()
+        if source in served:
+            aliases.update(served)
+    return aliases
 
 
 def _root(app) -> Path:
@@ -111,7 +146,9 @@ def _pipeline(journal, routes, now, *, admission_closed=False, route_error=None)
         history_error = "SHADOW_HISTORY_READ_ERROR"
         history_exception_class = type(exc).__name__
     route = _route(config.get("symbol"), routes)
-    if route and config.get("source") != route.get("primary"):
+    primary_aliases = _source_aliases(route.get("primary"), include_served=True) if route else set()
+    backup_aliases = _source_aliases(route.get("backup")) if route else set()
+    if route and config.get("source") not in primary_aliases:
         route["enabled"] = False
     state = str(status.get("state") or "unknown")
     # status.last_bar_time is the last bar actually admitted to strategy execution;
@@ -164,9 +201,9 @@ def _pipeline(journal, routes, now, *, admission_closed=False, route_error=None)
             failover_state = "waiting"
         elif card["state"] == "unknown" or not last_source:
             failover_state = "unknown"
-        elif last_source == route["primary"]:
+        elif last_source in primary_aliases:
             failover_state = "primary"
-        elif last_source == route["backup"]:
+        elif last_source in backup_aliases:
             failover_state = "backup"
         else:
             failover_state = "unknown"

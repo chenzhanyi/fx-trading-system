@@ -12,7 +12,8 @@ import yaml
 
 from ..bridge.livestore import SOURCE_RE, SYMBOL_RE, source_id
 from ..data import config
-from ..master.policy import load_policy
+from ..master.adapters import served_sources
+from ..master.policy import apply_live_collection, load_policy
 from ..shadow.feed import load_routes
 from ..shadow.readonly import LedgerReadError, pipeline_ids
 from ..shadow.runner import ID_RE
@@ -122,12 +123,60 @@ def _account_server(root, host, now, age):
     return None
 
 
-def _market_row(symbol, primary, observations, raw, account, now, age):
+def _align_ws_newest(newest, primary, known_ws, ws_online, ws_server_id, workstations):
+    """過渡期來源對齊：當主來源為工作站時，將同一分鐘的舊券商代號觀測對齊到所屬工作站。"""
+    if not newest:
+        return newest
+    ws_server_id = ws_server_id or {}
+    workstations = workstations or {}
+    pub_ws = {obs.get("last_source") for obs in newest
+              if obs.get("basis") == "published" and obs.get("last_source") in known_ws}
+    if len(pub_ws) == 1:
+        ws = next(iter(pub_ws))
+        aligned = []
+        for obs in newest:
+            src = obs.get("last_source")
+            if (obs.get("basis") == "shadow" and src and src not in known_ws
+                    and (ws_server_id.get(ws) == src or workstation_of(src, workstations) == ws)):
+                obs = {**obs, "last_source": ws,
+                       "takeover_at": None if ws == primary else obs.get("takeover_at")}
+            aligned.append(obs)
+        return aligned
+    if any(obs.get("last_source") in known_ws for obs in newest):
+        return newest
+    aligned = []
+    for obs in newest:
+        src = obs.get("last_source")
+        if not src:
+            aligned.append(obs)
+            continue
+        target = None
+        if primary in ws_online and (ws_server_id.get(primary) == src or workstation_of(src, workstations) == primary):
+            target = primary
+        else:
+            online_matches = [w for w in ws_online if ws_server_id.get(w) == src]
+            if len(online_matches) == 1:
+                target = online_matches[0]
+            else:
+                mapped = workstation_of(src, workstations)
+                if mapped and mapped in known_ws and (mapped in ws_online or not ws_online):
+                    target = mapped
+        if target:
+            obs = {**obs, "last_source": target,
+                   "takeover_at": None if target == primary else obs.get("takeover_at")}
+        aligned.append(obs)
+    return aligned
+
+
+def _market_row(symbol, primary, observations, raw, account, now, age, *,
+                is_ws_primary=False, known_ws=(), ws_online=(), ws_server_id=None, workstations=None):
     # Prefer the newest observed market minute. A tie with differing actual sources is ambiguous.
     dated = [(at, obs) for obs in observations if (at := _stamp(obs.get("last_bar_at"))) is not None
              and at + MINUTE <= now]
     at = max((t for t, _ in dated), default=None)
     newest = [obs for t, obs in dated if t == at]
+    if is_ws_primary:
+        newest = _align_ws_newest(newest, primary, known_ws, ws_online, ws_server_id, workstations)
     selected = {obs.get("last_source") for obs in newest}
     source = next(iter(selected)) if len(selected) == 1 else None
     takeover = min((t for obs in newest if (t := _stamp(obs.get("takeover_at"))) is not None), default=None)
@@ -147,7 +196,7 @@ def _market_row(symbol, primary, observations, raw, account, now, age):
         state = "closed"
     # A valid primary quote for the same minute can lose selection for quality reasons.
     primary_supplied = last_primary is not None and at is not None and last_primary >= at
-    other_account = account and primary != account and not primary.startswith(account + "-i-")
+    other_account = False if is_ws_primary else (account and primary != account and not primary.startswith(account + "-i-"))
     if state != "primary" and not is_closed:
         if state == "backup" and primary_supplied:
             reason = "primary_not_selected"
@@ -187,6 +236,14 @@ def market_report(server, bridge=None, *, now=None):
         return {"routes": [], "partial": True}
 
 
+def _effective_policy(server):
+    policy = load_policy()
+    data_dir = getattr(getattr(server, "app", None), "data_dir", None)
+    if data_dir is not None:
+        return apply_live_collection(policy, data_dir)
+    return policy
+
+
 def _report(server, bridge, now):
     settings = getattr(server.console, "settings", None) or {}
     partial = False
@@ -195,11 +252,14 @@ def _report(server, bridge, now):
             bridge = server.console.bridge_view()
         except (AttributeError, KeyError, OSError, TypeError, ValueError):
             bridge, partial = {}, True
+    policy = {}
     try:
-        policy = load_policy()
+        policy = _effective_policy(server)
         served = {s: policy["priority"][0] for s in policy["symbols"] if (policy.get("serve") or {}).get(s)}
     except (OSError, KeyError, TypeError, ValueError, yaml.YAMLError):
         served, partial = {}, True
+    policy_served_sources = (served_sources(policy) if policy.get("serve_as_source")
+                             else set(policy.get("serve_as_sources") or ()))
     try:
         routes = {s: r["primary"] for s, r in load_routes().items() if r.get("enabled") and r["mode"] == "failover"}
     except (OSError, KeyError, TypeError, ValueError, yaml.YAMLError):
@@ -218,7 +278,9 @@ def _report(server, bridge, now):
             partial = True
             continue
         symbol = history["symbol"]
-        if (history["simulated"] or symbol not in routes or history["configured_source"] != routes[symbol]
+        allowed_cfg_sources = (({routes[symbol]} | policy_served_sources) if symbol in served
+                               else ({routes[symbol]} if symbol in routes else set()))
+        if (history["simulated"] or symbol not in routes or history["configured_source"] not in allowed_cfg_sources
                 or history["pipeline_state"] not in {"current", "running", "active", "ok"}):
             continue
         observed[symbol].append({**history, "basis": "shadow"})
@@ -234,16 +296,43 @@ def _report(server, bridge, now):
     sources = {s["id"]: s for s in bridge.get("sources", []) if s.get("id")}
     bridge_settings = settings.get("bridge") or {}
     workstations = bridge_settings.get("source_workstations") or {}
+    pull_hosts = (((settings.get("edge") or {}).get("pull") or {}).get("hosts") or {})
+    known_ws = set(workstations.values()) | set(pull_hosts) | {"windows-office", "windows-mt4"}
     edge = _directory(server, "edge", "FX_EDGE_PULL_DIR",
                       ((settings.get("edge") or {}).get("pull") or {}).get("data_dir"))
     age = max(SHADOW_STALE_SECONDS, float(bridge_settings.get("live_max_delay_s") or 180))
     accounts = {}
+
+    def account_for(host):
+        if host not in accounts:
+            accounts[host] = _account_server(edge, host, now, age)
+        return accounts[host]
+
+    ws_server_id = {}
+    ws_online = set()
+    for ws in known_ws:
+        entry = sources.get(ws) or next(
+            (s for sid, s in sources.items() if s.get("workstation") == ws or sid.startswith(ws + "-i-")), None)
+        if entry:
+            if entry.get("state") == "online":
+                ws_online.add(ws)
+            if entry.get("server"):
+                ws_server_id[ws] = source_id(entry["server"])
+        if ws not in ws_server_id:
+            acc_srv = account_for(ws)
+            if acc_srv:
+                ws_server_id[ws] = acc_srv
     result = []
     for symbol, primary in sorted(routes.items()):
         host = workstation_of(primary, workstations)
-        if host not in accounts:
-            accounts[host] = _account_server(edge, host, now, age)
-        result.append(_market_row(symbol, primary, observed[symbol], sources.get(primary, {}), accounts[host], now, age))
+        is_ws_primary = primary in known_ws
+        raw_primary = sources.get(primary)
+        if raw_primary is None and is_ws_primary:
+            raw_primary = next((s for sid, s in sources.items()
+                                if s.get("workstation") == primary or sid.startswith(primary + "-i-")), {})
+        result.append(_market_row(symbol, primary, observed[symbol], raw_primary or {}, account_for(host), now, age,
+                                  is_ws_primary=is_ws_primary, known_ws=known_ws, ws_online=ws_online,
+                                  ws_server_id=ws_server_id, workstations=workstations))
     return {"routes": result, "partial": partial}
 
 
@@ -281,7 +370,7 @@ def data_report(server, *, now=None):
                           ((settings.get("edge") or {}).get("pull") or {}).get("data_dir"))
         from .device_links import device_view
         connections = device_view(server, settings, edge, bridge, now, _drill_paused)
-        policy = load_policy()
+        policy = _effective_policy(server)
         for route in feed["routes"]:
             symbol, primary = route["symbol"], route["primary"]
             allowed = policy["priority"] if symbol in policy["symbols"] else [primary]

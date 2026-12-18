@@ -71,7 +71,11 @@ def public_fxcm(symbol, grid):
     if symbol not in FX_PAIRS or not len(grid):
         return pd.DataFrame(columns=store.M1_COLS)
     parts = []
-    for year, week in sorted({(t.year, int(t.strftime("%U"))) for t in grid}):
+    grouped: dict[tuple[int, int], list[pd.Timestamp]] = {}
+    for t in grid:
+        grouped.setdefault((t.year, int(t.strftime("%U"))), []).append(t)
+    for (year, week), times in sorted(grouped.items()):
+        week_grid = pd.DatetimeIndex(sorted(times))
         for number in dict.fromkeys([max(week, 1), week + 1]):
             if number > 53:
                 continue
@@ -83,15 +87,16 @@ def public_fxcm(symbol, grid):
             with gzip.GzipFile(fileobj=io.BytesIO(r.content)) as gz:
                 raw = pd.read_csv(io.BytesIO(gz.read(4_000_000)))
             raw["time"] = pd.to_datetime(raw["DateTime"], format="%m/%d/%Y %H:%M:%S.%f", utc=True)
-            if raw.empty or raw.time.max() < grid[0]:
+            if raw.empty or raw.time.max() < week_grid[0] or raw.time.min() > week_grid[-1]:
                 continue
-            part = raw[raw.time.isin(grid)].copy()
+            part = raw[raw.time.isin(week_grid)].copy()
             if not part.empty:
                 part.rename(columns={"".join(x.title() for x in c.split("_")): c for c in store.PRICE_COLS},
                             inplace=True)
                 part["volume"], part["source"] = np.nan, "fxcm-public"
                 parts.append(store.normalize(part))
-            break
+            if raw.time.max() >= week_grid[-1]:
+                break
     if not parts:
         return pd.DataFrame(columns=store.M1_COLS)
     return _validated(pd.concat(parts, ignore_index=True).drop_duplicates("time"))

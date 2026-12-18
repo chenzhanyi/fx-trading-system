@@ -147,3 +147,55 @@ def test_replayed_heartbeat_does_not_consume_operator_requests(tmp_path, monkeyp
     assert calls == []
     assert rec.handle("/bridge/v1/heartbeat", hb(NOW))[0] == 200
     assert calls == ["broker-demo01"]
+
+
+def test_edge_host_override_guards_and_two_workstations_same_broker(tmp_path, servers):
+    # 兩台工作站同時登入相同券商 FXCM-USDDemo02，經回環＋令牌＋X-FX-Edge-Host 分開歸檔
+    srv = start(tmp_path)
+    servers.append(srv)
+
+    def pkt(server="FXCM-USDDemo02", t=NOW):
+        return json.dumps({
+            "proto": 1, "ea": "1.0",
+            "source": {"server": server, "company": "FXCM"},
+            "times": {"server": t + OFF, "gmt": t, "local": t + 28800},
+            "connected": True, "queue": 0, "dropped": 0,
+            "symbols": [{"sym": "EURUSD", "tick": t + OFF, "bid": 1.1, "spread": 9}],
+        }).encode()
+
+    for ws in ("windows-office", "windows-mt4"):
+        st, out = post(srv, "/bridge/v1/heartbeat", pkt(), {httpd.EDGE_HOST_HEADER: ws})
+        assert st == 200 and out["ok"]
+    assert set(srv.receiver.state["sources"]) == {"windows-office", "windows-mt4"}
+    for ws in ("windows-office", "windows-mt4"):
+        src = srv.receiver.state["sources"][ws]
+        assert src["server"] == "FXCM-USDDemo02"
+        assert src["workstation"] == ws
+
+    # 去空白與合法大寫/底線正規化
+    st, out = post(srv, "/bridge/v1/heartbeat", pkt(), {httpd.EDGE_HOST_HEADER: "  Win_Box01  "})
+    assert st == 200 and out["ok"]
+    assert srv.receiver.state["sources"]["win-box01"]["workstation"] == "win-box01"
+
+    # 非法格式（空格、路徑跳脫、空字串、過長、前導連字號、特殊字元）均 400 拒收
+    for bad in ("", "   ", "bad host", "../etc", "a/b", "-lead", "_lead", "x" * 49, "!@#"):
+        st, out = post(srv, "/bridge/v1/heartbeat", pkt(), {httpd.EDGE_HOST_HEADER: bad})
+        assert st == 400 and "格式不合法" in out["error"], (bad, out)
+
+    # 非回環來源 400 拒收
+    lan_srv = start(tmp_path, server_cls=FakeIpServer, name="lan")
+    servers.append(lan_srv)
+    st, out = post(lan_srv, "/bridge/v1/heartbeat", pkt(), {httpd.EDGE_HOST_HEADER: "windows-office"})
+    assert st == 400 and "回環" in out["error"]
+
+    # 未配置共享令牌 400 拒收
+    no_tok_srv = start(tmp_path, token=None, name="notok")
+    servers.append(no_tok_srv)
+    st, out = post(no_tok_srv, "/bridge/v1/heartbeat", pkt(), {httpd.EDGE_HOST_HEADER: "windows-office"}, token=None)
+    assert st == 400 and "令牌" in out["error"]
+    assert no_tok_srv.receiver.state["sources"] == {}
+
+    # 令牌錯先 401
+    st, _ = post(srv, "/bridge/v1/heartbeat", pkt(), {httpd.EDGE_HOST_HEADER: "windows-office"}, token=TOKEN + "x")
+    assert st == 401
+

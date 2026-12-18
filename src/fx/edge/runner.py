@@ -114,7 +114,8 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
         outbox = Outbox(ecfg.outbox_dir, writer=True, retention_days=ecfg.retention_days, now=now)
         try:
             edge_srv = make_edge_server(bcfg, symbols if symbols is not None else config.symbols(), ecfg.live_dir,
-                                        ecfg.bridge_state, outbox, bind=ecfg.bind, port=ecfg.mt4_port, now=now)
+                                        ecfg.bridge_state, outbox, bind=ecfg.bind, port=ecfg.mt4_port, now=now,
+                                        workstation=ecfg.workstation)
             status_srv = StatusServer((ecfg.bind, ecfg.status_port), lambda: status())
         except OSError as e:
             if e.errno in _PORT_BUSY_ERRNOS:
@@ -124,7 +125,8 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
         started = now()
         listen = {"mt4": f"{ecfg.bind}:{edge_srv.server_address[1]}",
                   "status": f"{ecfg.bind}:{status_srv.server_address[1]}"}
-        notes: list[str] = []
+        startup_notes: list[str] = []
+        prune_notes: list[str] = []
 
         if ecfg.shadow_enabled:
             from .publisher import Publisher
@@ -139,11 +141,11 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
                 from .package_manager import from_config as _packages_from_config
                 packages = _packages_from_config(ecfg, outbox, project_root=project_root, now=now)
             except Exception as e:      # noqa: BLE001 - 包管理器起不來不許拖垮執行器（收行情照常）
-                notes.append(f"包管理器沒有啟動：{type(e).__name__}: {e}")
+                startup_notes.append(f"包管理器沒有啟動：{type(e).__name__}: {e}")
 
         if ecfg.gateway_enabled:
             if packages is None:
-                notes.append("本機下單網關沒有啟動：包管理器沒有啟動")
+                startup_notes.append("本機下單網關沒有啟動：包管理器沒有啟動")
             else:
                 try:
                     from .gateway_host import from_config as _gateway_from_config
@@ -151,13 +153,13 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
                                                    symbols=symbols, token_ok=bool(token), now=now)
                     edge_srv.gateway = gateway
                     if ecfg.gateway_send_enabled and not token:
-                        notes.append("下單總開關已開但沒有配置令牌：只算不送")
+                        startup_notes.append("下單總開關已開但沒有配置令牌：只算不送")
                 except Exception as e:      # noqa: BLE001 - 網關起不來不許拖垮執行器（收行情照常，v2 回 503）
-                    notes.append(f"本機下單網關沒有啟動：{type(e).__name__}: {e}")
+                    startup_notes.append(f"本機下單網關沒有啟動：{type(e).__name__}: {e}")
         gateway_notes: list[str] = []
 
         def status() -> dict:
-            extra = list(notes) + gateway_notes
+            extra = list(startup_notes) + prune_notes + gateway_notes
             if publisher is not None:
                 extra += publisher.warnings()
             if packages is not None:
@@ -236,9 +238,9 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
                     sys.stderr.write(f"接收端定期工作出錯：{type(e).__name__}: {e}\n")
                 try:
                     res = outbox.prune()
-                    notes[:] = [f"已刪除過期且已確認的寄件匣分段 {', '.join(res['deleted'])}"] if res["deleted"] else []
+                    prune_notes[:] = [f"已刪除過期且已確認的寄件匣分段 {', '.join(res['deleted'])}"] if res["deleted"] else []
                 except (OutboxError, OSError) as e:
-                    notes[:] = [f"寄件匣清理失敗：{e}"]
+                    prune_notes[:] = [f"寄件匣清理失敗：{e}"]
             if t - last_ea >= EA_INSTALL_EVERY_S:
                 last_ea = t
                 try:

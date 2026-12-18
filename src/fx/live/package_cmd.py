@@ -442,8 +442,22 @@ class Desk:
         if len(accounts) > 1:
             raise PackageCmdError(f"這個工作站上掛了不只一個帳戶 {sorted(accounts)}，請指定帳戶", 409)
         cands = sorted(k for k, v in self.ctx.source_workstations.items() if v == self.ws)
+        gv = self.gateway_view()
+        live_acct = None
+        if isinstance(gv, dict) and gv.get("current") is True and isinstance(gv.get("server"), str) and gv["server"].strip():
+            from ..bridge.livestore import source_id
+            live_acct = source_id(gv["server"])
+        if len(cands) > 1:
+            raise PackageCmdError("找不到這個工作站對應的真倉帳戶，請指定帳戶", 409)
         if len(cands) == 1:
+            if live_acct and cands[0] != live_acct and not cands[0].startswith(live_acct + "-"):
+                raise PackageCmdError(
+                    f"工作站當下登入的帳戶（{live_acct}）與靜態設定（{cands[0]}）不同，請明確指定帳戶",
+                    409,
+                )
             return cands[0]
+        if live_acct and pk.ACCOUNT_RE.fullmatch(live_acct):
+            return live_acct
         raise PackageCmdError("找不到這個工作站對應的真倉帳戶，請指定帳戶", 409)
 
     def draft(self, pipelines=(), *, account: str | None = None, mode: str = "paper",

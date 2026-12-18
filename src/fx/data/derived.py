@@ -80,11 +80,12 @@ def read_year(data_dir, symbol, tf, year, columns=None):
     if tf in ("H4", "D1"):
         # 讀到下一年第一日即可，禁止把後續資料帶入本年。
         stop = pd.Timestamp(year=year + 1, month=1, day=2, tz="UTC")
-        extra = [pd.read_parquet(p, columns=cols, filters=[("time", "<", stop)])
-                 for p in store.m1_files(data_dir, symbol, [year + 1])
-                 if "-" not in p.stem or p.stem.endswith("-01")]
-        if extra:
-            m1 = pd.concat([m1, *extra], ignore_index=True).sort_values("time")
+        next_files = [p for p in store.m1_files(data_dir, symbol, [year + 1])
+                      if "-" not in p.stem or p.stem.endswith("-01")]
+        if next_files:
+            extra = store.merge_parts(next_files, cols, filters=[("time", "<", stop)])
+            if not extra.empty:
+                m1 = extra if m1.empty else pd.concat([m1, extra], ignore_index=True).sort_values("time", kind="stable")
     if metadata:
         opened = bucket_bounds(m1.time, tf)[0]
         if columns == ["open_time"]:

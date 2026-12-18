@@ -424,3 +424,131 @@ def test_bridge_reconcile_weekend_offline_source_is_closed_not_offline(tmp_path,
     assert closed["state"] == "closed" and closed["closed_symbols"] == ["EURUSD"]
     monkeypatch.setattr(quality, "open_mask", lambda times, session: [True] * len(times))
     assert request_for_source(state_path, "fxcm-usddemo02", expected_server="FXCM-USDDemo02")["state"] == "offline"
+
+
+def test_bridge_reconcile_workstation_accepts_any_server_and_locks_snapshot_until_consume(tmp_path, monkeypatch):
+    from fx.data import quality
+    from fx.operations.bridge_reconcile import consume_pending, reconcile_root, request_for_source
+
+    monkeypatch.setattr(quality, "open_mask", lambda times, session: [True] * len(times))
+
+    # 1. windows-office 登入 FXCM-USDDemo02（非 Real03），無缺口 ⟹ fresh
+    state_path, _ = _bridge_status(tmp_path / "fresh", source_id="windows-office", server="FXCM-USDDemo02")
+    fresh = request_for_source(state_path, "windows-office", expected_server=None)
+    assert fresh["state"] == "fresh" and fresh["source_id"] == "windows-office"
+
+    # 2. 有缺口 ⟹ requested，簽名請求快照當下 server（FXCM-USDDemo02），consume_pending 驗簽通過
+    t0, t1 = "2026-11-20T00:00:00Z", "2026-11-20T00:02:00Z"
+    gap = {"g": {"start": t0, "end": t1, "status": "open", "asked": 2}}
+    state_path, saved = _bridge_status(tmp_path / "gap", source_id="windows-office",
+                                       server="FXCM-USDDemo02", gaps=gap)
+    req = request_for_source(state_path, "windows-office", expected_server=None)
+    assert req["state"] == "requested" and req["source_id"] == "windows-office"
+    req_file = reconcile_root(state_path) / "requests" / f"{req['request_id']}.json"
+    assert json.loads(req_file.read_text(encoding="utf-8"))["expected_server"] == "FXCM-USDDemo02"
+
+    class Receiver:
+        symbols = {"EURUSD": {"session": {}}}
+        cfg = type("Cfg", (), {"heartbeat_s": 10})()
+        now = staticmethod(time.time)
+
+        def __init__(self, path, state):
+            self.state_path = path
+            self.state = state
+
+        def _sym(self, src, sym):
+            return self.state["sources"][src]["symbols"][sym]
+
+        def _refresh_symbol(self, src, sym, now):
+            pass
+
+    ok_receipt = consume_pending(Receiver(state_path, saved), only_source="windows-office")[0]
+    assert ok_receipt["state"] == "awaiting_ea_bars"
+    assert len(ok_receipt["targets_accepted"]) == 1
+
+    # 3. 消費前工作站中途換成別的 server ⟹ consume_pending 拒絕
+    state_path2, saved2 = _bridge_status(tmp_path / "switched", source_id="windows-office",
+                                         server="FXCM-USDDemo02", gaps=gap)
+    req2 = request_for_source(state_path2, "windows-office", expected_server=None)
+    assert req2["state"] == "requested"
+    saved2["sources"]["windows-office"]["server"] = "FXCM-USDReal03"
+    rejected = consume_pending(Receiver(state_path2, saved2), only_source="windows-office")[0]
+    assert rejected["state"] == "rejected"
+    assert "source identity changed" in rejected["error_summary"]
+
+
+def test_cot_pull_bridge_step_prefers_workstation_and_falls_back_to_legacy(tmp_path, monkeypatch):
+    from fx.data import quality
+    from fx.operations import cot_pull
+    from fx.operations.bridge_reconcile import consume_pending, observe_backfill
+
+    monkeypatch.setattr(quality, "open_mask", lambda times, session: [True] * len(times))
+
+    # 1. windows-office 登入 FXCM-USDDemo02：fxcm_real03 步驟優先對 windows-office 對帳成功
+    state_path, _ = _bridge_status(tmp_path / "ws_only", source_id="windows-office", server="FXCM-USDDemo02")
+    monkeypatch.setattr(cot_pull, "_bridge_settings", lambda _root: state_path)
+    res_ws = cot_pull._bridge_step(tmp_path, "fxcm_real03")
+    assert res_ws["step_id"] == "fxcm_real03"
+    assert res_ws["source_id"] == "windows-office"
+    assert res_ws["state"] == "fresh"
+
+    # 2. 同時存在 windows-office 與舊源 fxcm-usdreal03：優先工作站
+    state_path_both, state_both = _bridge_status(tmp_path / "both", source_id="windows-office",
+                                                 server="FXCM-USDDemo02")
+    state_both["sources"]["fxcm-usdreal03"] = {
+        **state_both["sources"]["windows-office"], "server": "FXCM-USDReal03"}
+    state_path_both.write_text(json.dumps(state_both), encoding="utf-8")
+    monkeypatch.setattr(cot_pull, "_bridge_settings", lambda _root: state_path_both)
+    res_both = cot_pull._bridge_step(tmp_path, "fxcm_real03")
+    assert res_both["source_id"] == "windows-office" and res_both["state"] == "fresh"
+
+    # 3. 舊環境只有 fxcm-usdreal03：正常回退舊來源與舊 server 驗證
+    state_path_legacy, _ = _bridge_status(tmp_path / "legacy", source_id="fxcm-usdreal03",
+                                          server="FXCM-USDReal03")
+    monkeypatch.setattr(cot_pull, "_bridge_settings", lambda _root: state_path_legacy)
+    res_legacy = cot_pull._bridge_step(tmp_path, "fxcm_real03")
+    assert res_legacy["step_id"] == "fxcm_real03"
+    assert res_legacy["source_id"] == "fxcm-usdreal03"
+    assert res_legacy["state"] == "fresh"
+
+    # 4. 工作站有缺口：_bridge_step 建單 -> receiver consume_pending -> observe_backfill 完成
+    t0, t1 = "2026-11-20T00:00:00Z", "2026-11-20T00:02:00Z"
+    gap = {"g": {"start": t0, "end": t1, "status": "open", "asked": 1}}
+    state_path_gap, saved_gap = _bridge_status(tmp_path / "ws_gap", source_id="windows-office",
+                                               server="FXCM-USDDemo02", gaps=gap)
+    monkeypatch.setattr(cot_pull, "_bridge_settings", lambda _root: state_path_gap)
+
+    class Store:
+        def read(self, source, symbol, start=None, end=None):
+            return pd.DataFrame({"time": pd.date_range(start, end, freq="min", inclusive="left")})
+
+    class Receiver:
+        symbols = {"EURUSD": {"session": {}}}
+        cfg = type("Cfg", (), {"heartbeat_s": 10})()
+        now = staticmethod(time.time)
+        store = Store()
+        state_path = state_path_gap
+        state = saved_gap
+
+        def _sym(self, src, sym):
+            return self.state["sources"][src]["symbols"][sym]
+
+        def _refresh_symbol(self, src, sym, now):
+            pass
+
+    receiver = Receiver()
+    step = {"n": 0}
+
+    def fake_sleep(_s):
+        step["n"] += 1
+        if step["n"] == 1:
+            consume_pending(receiver, only_source="windows-office")
+        elif step["n"] == 2:
+            observe_backfill(receiver, "windows-office", "EURUSD", 0, 1, [])
+
+    monkeypatch.setattr(cot_pull.time, "sleep", fake_sleep)
+    res_gap = cot_pull._bridge_step(tmp_path, "fxcm_real03")
+    assert res_gap["step_id"] == "fxcm_real03"
+    assert res_gap["source_id"] == "windows-office"
+    assert res_gap["state"] == "completed"
+    assert res_gap["receiver_receipt"]["state"] == "completed"

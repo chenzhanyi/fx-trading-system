@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import time
@@ -46,12 +47,13 @@ def add_args(p):
 
 
 def _context(args):
+    from ..bridge.collection import CATALOG_SPECS, merged_symbols
     from ..bridge.httpd import paths_from_settings
     from ..bridge.livestore import LiveStore
     from ..data import config
     from ..shadow.runner import BrokerEmpty
     from .builder import MasterBuilder, receiver_heartbeats
-    from .policy import load_policy, master_dir
+    from .policy import apply_live_collection, expand_policy_symbols, load_policy, master_dir
     from .store import MasterStore
 
     settings = config.settings()
@@ -59,8 +61,18 @@ def _context(args):
     live_dir = Path(args.live_dir) if getattr(args, "live_dir", None) else live_dir
     state_file = Path(args.state_file) if getattr(args, "state_file", None) else state_file
     root = Path(args.master_dir) if getattr(args, "master_dir", None) else master_dir(settings)
-    policy = load_policy(Path(args.policy) if getattr(args, "policy", None) else None)
+    explicit_policy = getattr(args, "policy", None)
+    policy = load_policy(Path(explicit_policy) if explicit_policy else None)
+    if not explicit_policy and not os.environ.get("FX_MASTER_POLICY"):
+        policy = apply_live_collection(policy, settings=settings, state_file=state_file)
+    requested = getattr(args, "symbol", None)
+    if requested and not explicit_policy:
+        extra_catalog = [s for s in requested if s in CATALOG_SPECS and s not in policy["symbols"]]
+        if extra_catalog:
+            policy = expand_policy_symbols(policy, [*policy["symbols"], *extra_catalog])
     live, symbols, store = LiveStore(live_dir), config.symbols(), MasterStore(root)
+    if set(policy["symbols"]) - set(symbols):
+        symbols = merged_symbols(symbols)
     broker_empty = BrokerEmpty(state_file)
     builder = MasterBuilder(live, store, symbols, policy, empty_ranges=broker_empty.ranges,
                             heartbeats=receiver_heartbeats(state_file))

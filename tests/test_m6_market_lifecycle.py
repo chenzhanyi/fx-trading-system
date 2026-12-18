@@ -87,8 +87,18 @@ pending[1].reject(new Error("read failed")); await flush();
 assert.ok(text(main).includes("實時狀態讀取失敗"));
 assert.ok(text(main).includes("最後成功載入"));
 assert.ok(text(main).includes("接收端未啟動"));
+document.hidden = true;
+document.dispatchEvent(new Event("visibilitychange"));
+await advance(30000);
+assert.equal(pending.length, 2, "hidden tab pauses status polling");
+document.hidden = false;
+document.dispatchEvent(new Event("visibilitychange"));
+assert.equal(pending.length, 3, "visible tab resumes status polling immediately");
+pending[2].resolve({ running: false, exists: true, stopped_at: "2026-11-27T23:50:00Z",
+  updated_at: "2026-11-27T23:50:00Z", commands: [], settings: { bind_active: false, bind: "127.0.0.1", port: 0, symbol_map: {} }, sources: [] });
+await flush();
 view.destroy(); await advance(30000);
-assert.equal(pending.length, 2, "destroy cancels later status requests");
+assert.equal(pending.length, 3, "destroy cancels later status requests");
 ''');
 
 
@@ -116,7 +126,15 @@ const source = (id, sym) => ({ id, server: "Demo", state: "online", state_label:
 pending[0].resolve({ running: true, sources: [source("s1", "EURUSD"), source("s2", "GBPUSD")], rejects: { count: 0, recent: [] }, unmapped: {}, listen: "127.0.0.1",
   started_at: "2026-11-27T23:00:00Z", pip: { EURUSD: 0.0001, GBPUSD: 0.0001 }, config: { clock_skew_warn_s: 120 } });
 await flush();
-assert.equal(pending.length, 2, "initial selection starts one bars request");
+assert.equal(pending.length, 1, "collapsed chart does not fetch bars before expansion");
+const chartDetails = main.querySelector('details[data-refresh-key="live-chart"]');
+const diagDetails = main.querySelector('details[data-refresh-key="live-diagnostics"]');
+assert.equal(chartDetails.open, false);
+assert.equal(diagDetails.open, false);
+chartDetails.open = true;
+chartDetails.dispatchEvent(new Event("toggle"));
+await flush();
+assert.equal(pending.length, 2, "expanding chart starts one bars request");
 assert.ok(pending[1].url.includes("symbol=EURUSD"));
 const buttons = main.querySelectorAll(".seg-btns button");
 assert.equal(buttons.length, 2);
@@ -147,5 +165,10 @@ assert.ok(barCalls[2].url.includes("source=s2&symbol=GBPUSD"));
 barCalls[2].reject(new Error("bars unavailable")); await flush();
 assert.ok(text(main).includes("圖表保留"));
 assert.equal(chartInstances[0]._series[0].data[0].time, 2, "bars failure retains the successful chart");
+chartDetails.open = false;
+chartDetails.dispatchEvent(new Event("toggle"));
+const barCallsBeforeHide = pending.filter((item) => item.url.includes("/api/live/bars")).length;
+await advance(35000);
+assert.equal(pending.filter((item) => item.url.includes("/api/live/bars")).length, barCallsBeforeHide, "collapsing chart stops further bar polling");
 view.destroy();
 ''');

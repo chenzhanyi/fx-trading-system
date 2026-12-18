@@ -52,6 +52,35 @@ def _factor(own: pd.DataFrame, other: pd.DataFrame, t_min: int, params: dict) ->
     return max(1.0, own_med / other_med), len(both)
 
 
+def _own_same_digits_regime(own_obs: pd.DataFrame, target_digits: int) -> pd.DataFrame:
+    """若同源歷史中出現過與目標不同的報價位數，只保留最後一次不同位數之後的新體制樣本。"""
+    if own_obs.empty:
+        return own_obs
+    obs_digits = pd.to_numeric(own_obs["digits"], errors="coerce")
+    mismatch = obs_digits.isna() | (obs_digits != target_digits)
+    if not mismatch.any():
+        return own_obs
+    times = pd.to_datetime(own_obs["time"], utc=True)
+    last_mismatch_time = times.loc[mismatch].max()
+    keep = (~mismatch) & (times > last_mismatch_time)
+    return own_obs.loc[keep].copy()
+
+
+def _align_spread_unit(frame: pd.DataFrame, target_point: float) -> pd.DataFrame:
+    """將其他來源的 spread_avg 按 point 比率換算到目標行的 point 點數單位。"""
+    if frame.empty or not (np.isfinite(target_point) and target_point > 0):
+        return frame.iloc[0:0].copy()
+    pts = pd.to_numeric(frame["point"], errors="coerce").to_numpy(dtype=float)
+    valid = np.isfinite(pts) & (pts > 0)
+    if not valid.any():
+        return frame.iloc[0:0].copy()
+    aligned = frame.loc[valid].copy()
+    ratios = pts[valid] / float(target_point)
+    if not np.all(ratios == 1.0):
+        aligned["spread_avg"] = pd.to_numeric(aligned["spread_avg"], errors="coerce").to_numpy(dtype=float) * ratios
+    return aligned
+
+
 def estimate_asks(targets: list[dict], obs_frames: dict, symbol: str, session: dict, policy: dict,
                   pip_size: float) -> list[dict]:
     """targets: [{t, tau, source, row(dict 原始行)}]；回傳與 targets 同序的 ask 欄位補丁。"""
@@ -59,21 +88,24 @@ def estimate_asks(targets: list[dict], obs_frames: dict, symbol: str, session: d
     out: list[dict | None] = [None] * len(targets)
     groups: dict[tuple, list[int]] = {}
     for k, target in enumerate(targets):
-        groups.setdefault((target["source"], target["tau"]), []).append(k)
-    for (source, tau), ks in groups.items():
+        row = target["row"]
+        groups.setdefault((target["source"], target["tau"], int(row["digits"]), float(row["point"])), []).append(k)
+    for (source, tau, target_digits, target_point), ks in groups.items():
         rows = pd.DataFrame([targets[k]["row"] for k in ks])
         rows = rows.assign(time=pd.to_datetime(rows["time"], utc=True))
         target_frame = rows.loc[:, [c for c in OBS_COLS if c in rows.columns]]
-        own_obs = _observations(obs_frames.get(source), tau)
+        own_obs = _own_same_digits_regime(_observations(obs_frames.get(source), tau), target_digits)
         own = _median_spread(own_obs, target_frame, session, params) if len(own_obs) else [None] * len(ks)
-        others = [_observations(obs_frames.get(s), tau) for s in policy["priority"] if s != source]
-        others = [frame for frame in others if len(frame)]
         pooled = [None] * len(ks)
         factor, n_common = 1.0, 0
-        if others and any(value is None for value in own):
-            other_obs = pd.concat(others, ignore_index=True)
-            pooled = _median_spread(other_obs, target_frame, session, params)
-            factor, n_common = _factor(own_obs, other_obs, int(rows["time"].min().value), params)
+        if any(value is None for value in own):
+            others = [_align_spread_unit(_observations(obs_frames.get(s), tau), target_point)
+                      for s in policy["priority"] if s != source]
+            others = [frame for frame in others if len(frame)]
+            if others:
+                other_obs = pd.concat(others, ignore_index=True)
+                pooled = _median_spread(other_obs, target_frame, session, params)
+                factor, n_common = _factor(own_obs, other_obs, int(rows["time"].min().value), params)
         for pos, k in enumerate(ks):
             row = targets[k]["row"]
             point, digits = float(row["point"]), int(row["digits"])

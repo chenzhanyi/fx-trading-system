@@ -3,6 +3,24 @@
   "use strict";
   const FX = (window.FX = window.FX || {});
 
+  const WORKSTATION_LABELS = { "windows-office": "辦公室工作站", "windows-mt4": "家用工作站" };
+  FX.workstationLabel = function (id) {
+    if (!id) return null;
+    const key = String(id);
+    if (Object.hasOwn(WORKSTATION_LABELS, key)) return WORKSTATION_LABELS[key];
+    for (const [ws, label] of Object.entries(WORKSTATION_LABELS)) {
+      if (key.startsWith(ws + "-i-")) return label;
+    }
+    return null;
+  };
+  FX.sourceLabel = function (srcOrId, withServer = false) {
+    if (!srcOrId) return "";
+    if (typeof srcOrId === "string") return FX.workstationLabel(srcOrId) || srcOrId;
+    const wsLabel = FX.workstationLabel(srcOrId.workstation || srcOrId.id);
+    if (wsLabel) return withServer && srcOrId.server ? `${wsLabel}（${srcOrId.server}）` : wsLabel;
+    return srcOrId.server || srcOrId.id || "";
+  };
+
   FX.isBatchControlAction = (action) => ["pause", "resume", "cancel"].includes(action);
   const batchSteps = { control_marker: "批次旗標", native_pause: "暫停原生計劃",
     native_resume: "續跑原生計劃", native_cancel: "取消原生計劃", save_generation: "保存控制世代" };
@@ -1415,12 +1433,12 @@
       if (s.quality && s.quality.state === "running") kids.push(lamp("run", "統計中", null, "#/data", "正在重新計算數據質量統計"));
       const b = s.bridge;
       if (b) {
-        const off = (b.sources || []).filter((x) => x.state !== "online").map((x) => `${x.server || x.id}：${x.state_label}`);
+        const off = (b.sources || []).filter((x) => x.state !== "online").map((x) => `${FX.sourceLabel(x, true)}：${x.state_label}`);
         const L = {
           off: ["idle", "接收端未啟動", "MT4 接收端沒在運行（python -m fx bridge 啟動）；沒有實時數據流時這是正常狀態"],
           wait: ["idle", "等 EA", "接收端運行中，還沒有 EA 連上"],
           closed: ["idle", "市場休市", off.join("\n") || "已登記品種均在休市時段"],
-          ok: ["ok", "MT4 已連上", "實時數據正常：" + (b.sources || []).map((x) => x.server || x.id).join("、")],
+          ok: ["ok", "MT4 已連上", "實時數據正常：" + (b.sources || []).map((x) => FX.sourceLabel(x, true)).join("、")],
           warn: ["warn", "MT4 行情異常", off.join("\n") || "交易時段未收到預期行情"],
         }[b.level] || ["idle", "接收端", ""];
         kids.unshift(lamp(L[0], L[1], null, "#/live", L[2]));

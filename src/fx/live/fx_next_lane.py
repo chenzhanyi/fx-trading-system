@@ -203,6 +203,7 @@ class MarketFeed:
 
     @classmethod
     def from_settings(cls, settings: dict):
+        from ..bridge.collection import merged_symbols
         from ..bridge.httpd import paths_from_settings
         from ..bridge.livestore import LiveStore
         from ..shadow.feed import ContinuousLiveStore, load_routes
@@ -216,6 +217,10 @@ class MarketFeed:
         raw_live = LiveStore(live_dir)
         live, broker_empty = wrap_master(ContinuousLiveStore(raw_live, symbols, load_routes()),
                                          BrokerEmpty(state_file), raw_live, symbols, settings=settings)
+        if hasattr(live, "policy") and (set(live.policy.get("symbols") or ()) - set(symbols)):
+            symbols = merged_symbols(symbols)
+            if hasattr(live, "inner") and hasattr(live.inner, "symbols"):
+                live.inner.symbols = symbols
         return cls(live, symbols=symbols,
                    history_dir=config.data_dir(), closures=load_closures((settings.get("shadow") or {}).get("closures", [])),
                    broker_empty=broker_empty, delay_s=delay)

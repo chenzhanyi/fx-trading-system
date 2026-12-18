@@ -38,10 +38,10 @@ def m1_files(data_dir: Path, symbol: str, years=None) -> list[Path]:
                   key=lambda p: p.stem)
 
 
-def merge_parts(files, columns=None) -> pd.DataFrame:
+def merge_parts(files, columns=None, *, filters=None) -> pd.DataFrame:
     """底檔優先，保留底檔內原有的異常供品質檢查。"""
     cols = None if columns is None else list(dict.fromkeys(["time", *columns]))
-    parts = [pd.read_parquet(p, columns=cols) for p in files]
+    parts = [pd.read_parquet(p, columns=cols, filters=filters) for p in files]
     if not parts:
         return pd.DataFrame(columns=columns or M1_COLS)
     if len(parts) == 1:
@@ -49,7 +49,12 @@ def merge_parts(files, columns=None) -> pd.DataFrame:
     else:
         base, extra = parts[0], pd.concat(parts[1:], ignore_index=True)
         extra = extra[~extra.time.isin(base.time)].drop_duplicates("time")
-        result = pd.concat([base, extra], ignore_index=True)
+        if base.empty:
+            result = extra
+        elif extra.empty:
+            result = base
+        else:
+            result = pd.concat([base, extra], ignore_index=True)
         if not result.time.is_monotonic_increasing:
             result = result.sort_values("time", kind="stable").reset_index(drop=True)
     return result if columns is None else result[columns]

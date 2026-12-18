@@ -29,9 +29,9 @@ from collections import OrderedDict
 from pathlib import Path
 
 from ..bridge import protocol
-from ..bridge.httpd import RECEIVED_AT_HEADER
+from ..bridge.httpd import EDGE_HOST_HEADER, RECEIVED_AT_HEADER
 from .filelock import FileLock, LockHeld
-from .follow import MAX_WIRE, PROTO, wire
+from .follow import COLLECTION_CAP, MAX_IN, MAX_WIRE, PROTO, wire
 from .pull_drill import PullDrill
 from .shadow_protocol import KINDS as SHADOW_KINDS
 from .outbox import (GENESIS, SEG_RE, ChainBroken, _last_newline, atomic_write_json, check_record, decode_body,
@@ -99,13 +99,16 @@ class Mirror:
 
 
 # ── 轉送 ─────────────────────────────────────────────────
-def make_forwarder(port: int, token: str | None, *, host: str = "127.0.0.1", timeout: float = 15.0, now=time.time):
+def make_forwarder(port: int, token: str | None, *, host: str = "127.0.0.1", timeout: float = 15.0,
+                   now=time.time, edge_host: str | None = None):
     """回傳 forward(path, body, received_at_epoch) → (狀態碼, 回應體)；連不上 ⟹ Transient。"""
     def forward(path: str, body: bytes, received_at: float):
         headers = {"Content-Type": "application/json",
                    RECEIVED_AT_HEADER: iso(min(received_at, now()))}
         if token:
             headers[protocol.TOKEN_HEADER] = token
+        if edge_host:
+            headers[EDGE_HOST_HEADER] = edge_host
         c = http.client.HTTPConnection(host, port, timeout=timeout)
         try:
             c.request("POST", path, body=body, headers=headers)
@@ -165,6 +168,13 @@ class Session:
         except (OSError, ValueError) as e:
             raise Transient(f"回 ack 失敗：{type(e).__name__}") from None
 
+    def send_collection(self, payload: dict):
+        try:
+            self.wfile.write(wire({"type": "collection", "v": PROTO, "payload": payload}, limit=MAX_IN))
+            self.wfile.flush()
+        except (OSError, ValueError) as e:
+            raise Transient(f"同步採集設定失敗：{type(e).__name__}") from None
+
     def close(self):
         for f in (self.wfile,):
             try:
@@ -202,6 +212,10 @@ def ssh_transport(host, remote_root: str):
                         child.kill()
                     except ProcessLookupError:
                         pass
+                    try:
+                        child.wait(timeout=5)
+                    except (ProcessLookupError, subprocess.TimeoutExpired):
+                        pass
             for f in (child.stdout,):
                 try:
                     f.close()
@@ -226,13 +240,15 @@ def _last_seq(path: Path) -> int:
 
 # ── 拉取者 ───────────────────────────────────────────────
 class Puller:
-    def __init__(self, host_id: str, data_dir: Path, forward, *, now=time.time):
+    def __init__(self, host_id: str, data_dir: Path, forward, *, now=time.time,
+                 collection_path: Path | None = None):
         self.host_id = host_id
         self.dir = Path(data_dir) / host_id
         self.dir.mkdir(parents=True, exist_ok=True)
         self.forward = forward
         self.receiver = None
         self.now = now
+        self.collection_path = Path(collection_path) if collection_path is not None else None
         self._lock = FileLock(self.dir / ".pull.lock")
         try:
             self._lock.acquire(note=str(os.getpid()))
@@ -380,6 +396,20 @@ class Puller:
             self.status.pop("market", None)
             self.status.pop("market_at", None)
 
+    def _sync_collection_if_needed(self, sess: Session, sent_sig):
+        if self.collection_path is None:
+            return sent_sig
+        from ..bridge import collection
+        sig = collection.stat_sig(self.collection_path)
+        if sig is None or sig == sent_sig:
+            return sent_sig
+        try:
+            payload = collection.load_payload(self.collection_path)
+        except (OSError, ValueError):
+            return sent_sig
+        sess.send_collection(payload)
+        return sig
+
     def run_session(self, sess: Session, *, silence_s: float = SESSION_SILENCE_S,
                     stop: threading.Event | None = None) -> int:
         """跑一個會話直到斷線（Transient）或停止；回傳本會話前進了幾筆。"""
@@ -392,11 +422,16 @@ class Puller:
                 raise Transient(f"工作站回報錯誤：{hello.get('error')}")
             if hello.get("type") != "hello" or hello.get("from") != self.cursor["seq"] + 1:
                 raise Transient("工作站握手不符")
+            raw_caps = hello.get("caps")
+            supports_collection = isinstance(raw_caps, list) and COLLECTION_CAP in raw_caps
+            sent_col_sig = None
             self._remote_last(hello.get("last_seq"))
             self._market_status(hello)
             self.drill.connected(self.status["remote_last_seq"], self.cursor)
             self.status.update(state="connected", last_contact=iso(self.now()), last_error=None)
             self.write_status(force=True)
+            if supports_collection:
+                sent_col_sig = self._sync_collection_if_needed(sess, sent_col_sig)
             while not stop.is_set() and not self.drill.pausing():
                 msg = sess.recv(silence_s)
                 t = msg.get("type")
@@ -406,10 +441,14 @@ class Puller:
                         n += 1
                         self.drill.advanced(self.cursor)
                         sess.ack(self.cursor["seq"])
+                    if supports_collection:
+                        sent_col_sig = self._sync_collection_if_needed(sess, sent_col_sig)
                 elif t == "hb":
                     self._remote_last(msg.get("last_seq"))
                     self._market_status(msg)
                     sess.ack(self.cursor["seq"])
+                    if supports_collection:
+                        sent_col_sig = self._sync_collection_if_needed(sess, sent_col_sig)
                 elif t == "error":
                     raise Transient(f"工作站回報錯誤：{msg.get('error')}")
                 else:
@@ -487,6 +526,7 @@ def main(host_id: str, *, max_sessions: int | None = None) -> int:
     """CLI 入口：讀設定、建 SSH 傳輸與 Mac 接收端轉送，長駐拉取。"""
     import signal
 
+    from ..bridge.collection import mac_collection_path
     from ..bridge.httpd import ConfigError, load_token
     from ..data import config
     from ..shadow.hosts import load_hosts
@@ -508,12 +548,13 @@ def main(host_id: str, *, max_sessions: int | None = None) -> int:
     except ConfigError as e:
         sys.stderr.write(f"讀不到接收端令牌：{e}\n")
         return 3
-    fwd = make_forwarder(int(bst.get("port", 8790)), token)
+    fwd = make_forwarder(int(bst.get("port", 8790)), token, edge_host=host_id)
     try:
         p = Puller(host_id, d, fwd)
     except PullError as e:
         sys.stderr.write(f"{e}\n")
         return 3
+    p.collection_path = mac_collection_path(config.data_dir())
     stop = threading.Event()
 
     def _term(*_):

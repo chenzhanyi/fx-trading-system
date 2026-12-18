@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import math
+import os
 import time
 
+from ..bridge.collection import merged_symbols
 from ..compute_pool import MIB, pool_settings, probe_total_bytes, station
 from ..edge.server import code_sha
 from ..edge.shadow_retirement import read_optional
-from ..master.policy import load_policy, policy_sha256
+from ..master.adapters import served_sources
+from ..master.policy import apply_live_collection, load_policy, policy_sha256
 from ..strategies.loader import CODE_RE
 from ..stratgen.freeze import deps_sha256
 from . import assignments, edge_apply as ea, enroll, handoff, placement, placement_store
@@ -16,11 +19,16 @@ from .runner import check_registrable, journal_root, journals, load_closures
 
 def _candidate(info, cfg, symbols, master, closures, ps, engine):
     source, symbol = info.get("source"), info.get("symbol")
-    is_master = bool(source == master.get("serve_as_source") and (master.get("serve") or {}).get(symbol))
-    return {**info, "engine": engine, "session": (symbols.get(symbol) or {}).get("session"),
-            "closures": [[a.isoformat(), b.isoformat()] for a, b in closures.get((source, symbol), ())],
-            "quote_kind": "master" if is_master else "source", "policy_sha256": policy_sha256(master) if is_master else None,
-            "unit_mib": ps["cost_mib"]["shadow_pipeline"]}
+    served = served_sources(master) if master.get("serve_as_source") else set()
+    is_master = bool(source in served and (master.get("serve") or {}).get(symbol))
+    row = {**info, "engine": engine, "session": (symbols.get(symbol) or {}).get("session"),
+           "closures": [[a.isoformat(), b.isoformat()] for a, b in closures.get((source, symbol), ())],
+           "quote_kind": "master" if is_master else "source",
+           "policy_sha256": policy_sha256(master, symbol=symbol) if is_master else None,
+           "unit_mib": ps["cost_mib"]["shadow_pipeline"]}
+    if is_master:
+        row["served_sources"] = sorted(served)
+    return row
 
 
 def candidates(root, strategies, cfg, symbols, hosts):
@@ -32,6 +40,10 @@ def candidates(root, strategies, cfg, symbols, hosts):
     registry = ea.read_registry(root)
     assigned, assign_rev = assignments.snapshot(root)
     master = load_policy()
+    if not os.environ.get("FX_MASTER_POLICY"):
+        master = apply_live_collection(master, settings=cfg)
+    if set(master.get("symbols") or ()) - set(symbols):
+        symbols = merged_symbols(symbols)
     closures = load_closures((cfg.get("shadow") or {}).get("closures", []))
     engine = code_sha()
     pending = {}

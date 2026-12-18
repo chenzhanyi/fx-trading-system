@@ -20,6 +20,7 @@ import time
 from ..data import config
 from ..shadow.hosts import _remote_arg, load_hosts
 from . import protocol, protocol_v2
+from .httpd import EDGE_HOST_HEADER
 
 VERSION = 1
 MAX_BODY = 512 * 1024
@@ -78,11 +79,13 @@ def _decode_request(message: dict, max_bars: int) -> tuple[int, str, str | None,
     return request_id, kind, token, body
 
 
-def _post_local(kind: str, token: str | None, body: bytes) -> tuple[int, bytes]:
+def _post_local(kind: str, token: str | None, body: bytes, *, edge_host: str | None = None) -> tuple[int, bytes]:
     """Call only the fixed loopback bridge receiver, forwarding the original token."""
     headers = {"Content-Type": "application/json"}
     if token is not None:
         headers[protocol.TOKEN_HEADER] = token
+    if edge_host and token and kind in PATHS:
+        headers[EDGE_HOST_HEADER] = edge_host
     port = GATEWAY_PORT if kind in V2_PATHS else UPSTREAM_PORT
     connection = http.client.HTTPConnection(UPSTREAM_HOST, port, timeout=UPSTREAM_TIMEOUT_S)
     try:
@@ -98,7 +101,7 @@ def _post_local(kind: str, token: str | None, body: bytes) -> tuple[int, bytes]:
         connection.close()
 
 
-def dispatch_request(message: dict, *, max_bars: int = 1000) -> dict:
+def dispatch_request(message: dict, *, max_bars: int = 1000, edge_host: str | None = None) -> dict:
     """Validate one fixed market message and return a bounded wire response."""
     try:
         request_id, kind, token, body = _decode_request(message, max_bars)
@@ -109,7 +112,7 @@ def dispatch_request(message: dict, *, max_bars: int = 1000) -> dict:
         return {"v": VERSION, "type": "response", "phase": "response",
                 "id": message.get("id") if type(message.get("id")) is int else 0,
                 "status": status, "body": base64.b64encode(payload).decode("ascii")}
-    status, payload = _post_local(kind, token, body)
+    status, payload = _post_local(kind, token, body, edge_host=edge_host)
     return {"v": VERSION, "type": "response", "phase": "response", "id": request_id,
             "status": status, "body": base64.b64encode(payload).decode("ascii")}
 
@@ -217,7 +220,7 @@ def run_once(host_id: str = "windows-mt4") -> int:
                 kind = message.get("type")
                 if kind not in ALL_KINDS:
                     raise ValueError("unsupported market message")
-                reply = dispatch_request(message, max_bars=max_bars)
+                reply = dispatch_request(message, max_bars=max_bars, edge_host=getattr(host, "id", None) or host_id)
                 _send(child.stdin, write_lock, reply)
                 if kind == "heartbeat" and reply["status"] == 200:
                     try:

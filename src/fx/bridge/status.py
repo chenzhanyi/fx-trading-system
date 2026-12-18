@@ -15,6 +15,19 @@ from ..data.quality import open_mask
 
 RUNNING_FRESH_S = 20
 START_CMD = "python -m fx bridge"
+WS_LABELS = {"windows-office": "辦公室工作站", "windows-mt4": "家用工作站"}
+
+
+def _workstation_of_entry(sid: str, s: dict, known_ws: set[str]) -> str | None:
+    ws = s.get("workstation")
+    if isinstance(ws, str) and ws:
+        return ws
+    if sid in known_ws:
+        return sid
+    for candidate in sorted(known_ws, key=len, reverse=True):
+        if sid.startswith(candidate + "-i-"):
+            return candidate
+    return None
 
 
 def _ts(x) -> float | None:
@@ -39,7 +52,8 @@ def session_status(session: dict | None, now: float) -> str:
     return "open" if market_open(session, now) else "closed"
 
 
-def load_view(state_path: Path, symbols: dict, now: float | None = None) -> dict:
+def load_view(state_path: Path, symbols: dict, now: float | None = None, *,
+              source_workstations: dict | None = None) -> dict:
     now = time.time() if now is None else now
     p = Path(state_path)
     try:
@@ -55,14 +69,38 @@ def load_view(state_path: Path, symbols: dict, now: float | None = None) -> dict
     stale_after = float(cfg.get("stale_after_s") or 30)
     skew_warn = float(cfg.get("clock_skew_warn_s") or 120)
     max_delay = float(cfg.get("live_max_delay_s") or 180)
+    raw_sources = st.get("sources") or {}
+    known_ws = set((source_workstations or {}).values()) | set(WS_LABELS)
+    active_ws: set[str] = set()
+    active_ws_servers: set[str] = set()
+    for sid, s in raw_sources.items():
+        if not isinstance(s, dict):
+            continue
+        ws = _workstation_of_entry(sid, s, known_ws)
+        if ws:
+            active_ws.add(ws)
+            if s.get("server"):
+                active_ws_servers.add(str(s["server"]))
     sources, att = [], []
 
     def add(level, text, detail=""):
         att.append({"level": level, "text": text, "detail": detail, "href": "#/live"})
-    for sid, s in sorted((st.get("sources") or {}).items()):
+    for sid, s in sorted(raw_sources.items()):
         seen = _ts(s.get("last_seen"))
         age = None if seen is None else now - seen
         online = running and age is not None and age <= stale_after
+        ws = _workstation_of_entry(sid, s, known_ws)
+        if not ws and active_ws and not online:
+            from ..web.live_mounts import workstation_of
+            mapped_ws = workstation_of(sid, source_workstations)
+            if ((mapped_ws and mapped_ws in active_ws)
+                    or (s.get("server") and str(s["server"]) in active_ws_servers)):
+                continue
+        ws_label = WS_LABELS.get(ws) if ws else None
+        if ws_label:
+            display_name = f"{ws_label}（{s['server']}）" if s.get("server") else ws_label
+        else:
+            display_name = s.get("server") or sid
         state = ("broker_down" if s.get("connected") is False else "online") if online else ("offline" if running else "stopped")
         label = {"online": "EA 在線", "broker_down": "EA 在線，但 MT4 沒連上券商", "offline": "EA 心跳逾時",
                  "stopped": "接收端未啟動（下面是上次的狀態）"}[state]
@@ -103,7 +141,7 @@ def load_view(state_path: Path, symbols: dict, now: float | None = None) -> dict
         streak = int(s.get("bars_reject_streak") or 0)
         if running and streak >= 3:
             last = s.get("last_bars_reject") or {}
-            add("warn", f"行情包連續被拒收 {streak} 次：{s.get('server') or sid}",
+            add("warn", f"行情包連續被拒收 {streak} 次：{display_name}",
                 f"EA 心跳正常但 K 線沒寫入；最後原因：{last.get('reason') or '未知'}")
         source_session = ("open" if any(x["session_status"] == "open" for x in syms)
                           else "closed" if syms and all(x["session_status"] == "closed" for x in syms)
@@ -111,21 +149,23 @@ def load_view(state_path: Path, symbols: dict, now: float | None = None) -> dict
         if running and state == "offline" and age is not None and age < 7 * 86400:
             ago = f"{int(age)} 秒" if age < 120 else (f"{int(age // 60)} 分鐘" if age < 7200 else f"{age / 3600:.1f} 小時")
             if source_session == "closed":
-                add("info", f"休市期間的 EA 心跳逾時：{s.get('server') or sid}",
+                add("info", f"休市期間的 EA 心跳逾時：{display_name}",
                     f"最後一次聯繫在 {ago}前")
             else:
-                add("warn", f"EA 心跳逾時：{s.get('server') or sid}", f"最後一次聯繫在 {ago}前")
+                add("warn", f"EA 心跳逾時：{display_name}", f"最後一次聯繫在 {ago}前")
         elif running and state == "broker_down":
             if source_session == "closed":
-                add("info", f"券商連線狀態：{s.get('server') or sid}",
+                add("info", f"券商連線狀態：{display_name}",
                     "目前所有已配置品種都在排定休市時段；EA 仍有聯繫，但 MT4 報告未連上券商")
             else:
-                add("warn", f"MT4 沒連上券商：{s.get('server') or sid}", "EA 在線，但終端報告與券商斷開")
+                add("warn", f"MT4 沒連上券商：{display_name}", "EA 在線，但終端報告與券商斷開")
         if running and online and skew is not None and abs(skew) > skew_warn:
             add("info", f"EA 電腦時鐘與本機差 {int(skew)} 秒", "K 線時間按券商時差換算，不受影響；延遲數字會偏")
         off = s.get("offset") or {}
-        sources.append({"id": sid, "server": s.get("server"), "company": s.get("company"),
+        sources.append({"id": sid, "workstation": s.get("workstation") or ws,
+                        "server": s.get("server"), "company": s.get("company"),
                         "instance": s.get("instance"), "ea": s.get("ea"),
+                        "server_switches": s.get("server_switches") or [],
                         "state": state, "state_label": label, "online": online, "age_s": age,
                         "last_heartbeat": s.get("last_heartbeat"), "last_hello": s.get("last_hello"),
                         "first_seen": s.get("first_seen"), "connected": s.get("connected"),

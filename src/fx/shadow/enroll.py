@@ -112,8 +112,43 @@ def register_default(root: Path, name: str, code_dir: Path, source: str, cfg: di
 
 def live_symbol_ok(view: dict, source: str, symbol: str) -> bool:
     """The manual add check: the chosen source has delivered live bars for this symbol."""
-    src = next((s for s in (view or {}).get("sources", []) if s.get("id") == source), None)
-    return src is not None and any(s.get("symbol") == symbol and s.get("last_bar") for s in src.get("symbols", []))
+    sources = [s for s in ((view or {}).get("sources") or ()) if isinstance(s, dict)]
+    if not sources:
+        return False
+
+    def _has_bar(src_row: dict) -> bool:
+        return any(s.get("symbol") == symbol and s.get("last_bar") for s in (src_row.get("symbols") or ()))
+
+    # 1) Direct match on source ID.
+    if any(s.get("id") == source and _has_bar(s) for s in sources):
+        return True
+
+    # 2) Legacy account → workstation mapping compatibility.
+    try:
+        from ..data import config
+        ws_map = (config.settings().get("bridge") or {}).get("source_workstations") or {}
+    except Exception:
+        ws_map = {}
+    if isinstance(ws_map, dict) and source in ws_map:
+        ws = ws_map[source]
+        if any((s.get("id") == ws or s.get("workstation") == ws) and _has_bar(s) for s in sources):
+            return True
+
+    # 3) Master-bar served source priority chain match.
+    try:
+        from ..master.adapters import served_sources
+        from ..master.policy import apply_live_collection, load_policy
+        policy = load_policy()
+        if not os.environ.get("FX_MASTER_POLICY"):
+            policy = apply_live_collection(policy)
+    except Exception:
+        policy = None
+    if policy is not None and source in served_sources(policy) and (policy.get("serve") or {}).get(symbol):
+        priority = set(policy.get("priority") or ())
+        if any(s.get("id") in priority and _has_bar(s) for s in sources):
+            return True
+
+    return False
 
 
 def pipeline_id(code: str, version: int, symbol: str) -> str:

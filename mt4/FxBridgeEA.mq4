@@ -8,11 +8,11 @@
 //| 首次連接時請按安裝說明的「第一次運行時檢查」核對行情與補發。                |
 //+------------------------------------------------------------------+
 #property copyright "外匯交易系統"
-#property version   "1.02"
+#property version   "1.03"
 #property strict
 #property description "只讀 EA：推送 M1 與點差到接收端。不下單、不讀賬號餘額持倉。"
 
-#define EA_VERSION   "1.02"
+#define EA_VERSION   "1.03"
 #define MAX_SYMS     32
 
 //--- 輸入參數
@@ -20,6 +20,8 @@ input string InpUrl          = "http://192.168.1.20:8790"; // 接收端地址（
 input string InpToken        = "";                         // 共享令牌（與接收端相同）
 input string InpSourceInstance = "";                       // 可選發送端標識；備用終端可填 office-rf65f5l
 input string InpSymbols      = "EURUSD,XAUUSD";            // 品種（券商品種名，逗號分隔，可帶後綴）
+input bool   InpAutoSyncSymbols = true;                    // 自動從接收端同步採集品種清單
+input string InpSymbolSuffix    = "";                      // 可選券商品種後綴（服務端名找不到時嘗試補後綴，如 .m）
 input int    InpBackfillDays = 7;                          // 回補上限（天，0–60）
 input int    InpBatchBars    = 300;                        // 每包最多根數（≤ 接收端上限 1000）
 input int    InpQueueMax     = 1440;                       // 每品種實時點差記錄隊列上限（溢出丟最舊）
@@ -34,6 +36,7 @@ double   g_point[];
 bool     g_active[];      // 接收端接受了這個品種
 datetime g_cursor[];      // 下一根要發的 K 線開盤時刻（服務器時間）；0 = 還沒定
 int      g_n = 0;
+string   g_symbolsRev = "";
 
 //--- 當前正在形成的那一分鐘的點差採樣
 datetime g_formT[];
@@ -97,53 +100,31 @@ int OnInit()
    // 修改輸入參數會重新 OnInit，但全域變數可能保留上一輪的值。
    g_n = 0;
    ArrayResize(g_sym, 0);
-   for(int j = 0; j < k && g_n < MAX_SYMS; j++)
+   g_Q = InpQueueMax;
+   g_symbolsRev = "";
+
+   string initSyms[];
+   int initN = 0;
+   for(int j = 0; j < k && initN < MAX_SYMS; j++)
      {
       string s = StringTrimRight(StringTrimLeft(parts[j]));
       if(s == "")
          continue;
-      if(!SymbolSelect(s, true))
+      string resolved = ResolveBrokerSymbol(s);
+      if(resolved == "")
         {
          Print("FxBridgeEA：券商沒有品種 ", s, "（或無法加入市場報價），跳過");
          continue;
         }
-      ArrayResize(g_sym, g_n + 1);
-      g_sym[g_n] = s;
-      g_n++;
+      ArrayResize(initSyms, initN + 1);
+      initSyms[initN] = resolved;
+      initN++;
      }
-   if(g_n == 0)
+   bool dummyAdded = false;
+   if(initN == 0 || !ApplySymbolList(initSyms, initN, dummyAdded))
      {
       Print("FxBridgeEA：沒有可用的品種，請檢查參數 InpSymbols");
       return(INIT_PARAMETERS_INCORRECT);
-     }
-   ArrayResize(g_digits, g_n);
-   ArrayResize(g_point, g_n);
-   ArrayResize(g_active, g_n);
-   ArrayResize(g_cursor, g_n);
-   ArrayResize(g_formT, g_n);
-   ArrayResize(g_sCnt, g_n);
-   ArrayResize(g_sMax, g_n);
-   ArrayResize(g_sSum, g_n);
-   ArrayResize(g_sLast, g_n);
-   ArrayResize(g_qHead, g_n);
-   ArrayResize(g_qCnt, g_n);
-   g_Q = InpQueueMax;
-   ArrayResize(g_qT, g_n * g_Q);
-   ArrayResize(g_qC, g_n * g_Q);
-   ArrayResize(g_qMx, g_n * g_Q);
-   ArrayResize(g_qAvg, g_n * g_Q);
-   ArrayResize(g_qN, g_n * g_Q);
-   ArrayResize(g_qOff, g_n * g_Q);
-   for(int i = 0; i < g_n; i++)
-     {
-      g_digits[i] = (int)MarketInfo(g_sym[i], MODE_DIGITS);
-      g_point[i]  = MarketInfo(g_sym[i], MODE_POINT);
-      g_active[i] = false;
-      g_cursor[i] = 0;
-      g_formT[i]  = 0;
-      ResetSamples(i);
-      g_qHead[i] = 0;
-      g_qCnt[i]  = 0;
      }
    g_needHello = true;
    g_backoffUntil = 0;
@@ -159,6 +140,213 @@ int OnInit()
      }
    Print("FxBridgeEA ", EA_VERSION, " 已啟動（只讀，不下單）：", g_n, " 個品種 → ", g_url);
    return(INIT_SUCCEEDED);
+  }
+
+bool StringEndsWith(const string s, const string suffix)
+  {
+   int ls = StringLen(s);
+   int lf = StringLen(suffix);
+   if(lf == 0 || ls < lf)
+      return(false);
+   return(StringSubstr(s, ls - lf, lf) == suffix);
+  }
+
+string ResolveBrokerSymbol(const string raw)
+  {
+   if(raw == "")
+      return("");
+   if(SymbolSelect(raw, true))
+      return(raw);
+   if(InpSymbolSuffix != "" && !StringEndsWith(raw, InpSymbolSuffix))
+     {
+      string alt = raw + InpSymbolSuffix;
+      if(SymbolSelect(alt, true))
+         return(alt);
+     }
+   return("");
+  }
+
+int FindSymbolIndex(const string sym)
+  {
+   for(int i = 0; i < g_n; i++)
+     {
+      if(g_sym[i] == sym)
+         return(i);
+     }
+   return(-1);
+  }
+
+bool SameSymbolList(string &a[], int aN)
+  {
+   if(aN != g_n)
+      return(false);
+   for(int i = 0; i < g_n; i++)
+     {
+      if(a[i] != g_sym[i])
+         return(false);
+     }
+   return(true);
+  }
+
+// 切換品種清單並無損遷移既有品種的游標、當前採樣與環形點差隊列
+bool ApplySymbolList(string &nextSyms[], int nextN, bool &addedNew)
+  {
+   addedNew = false;
+   if(g_Q <= 0)
+      return(false);
+   string dedup[];
+   int newN = 0;
+   for(int j = 0; j < nextN && newN < MAX_SYMS; j++)
+     {
+      string s = StringTrimRight(StringTrimLeft(nextSyms[j]));
+      if(s == "")
+         continue;
+      bool dup = false;
+      for(int d = 0; d < newN; d++)
+        {
+         if(dedup[d] == s)
+           {
+            dup = true;
+            break;
+           }
+        }
+      if(dup)
+         continue;
+      ArrayResize(dedup, newN + 1);
+      dedup[newN] = s;
+      newN++;
+     }
+   if(newN == 0)
+      return(false);
+
+   int      nDigits[];
+   double   nPoint[];
+   bool     nActive[];
+   datetime nCursor[];
+   datetime nFormT[];
+   int      nSCnt[];
+   int      nSMax[];
+   double   nSSum[];
+   int      nSLast[];
+   int      nQHead[];
+   int      nQCnt[];
+   ArrayResize(nDigits, newN);
+   ArrayResize(nPoint, newN);
+   ArrayResize(nActive, newN);
+   ArrayResize(nCursor, newN);
+   ArrayResize(nFormT, newN);
+   ArrayResize(nSCnt, newN);
+   ArrayResize(nSMax, newN);
+   ArrayResize(nSSum, newN);
+   ArrayResize(nSLast, newN);
+   ArrayResize(nQHead, newN);
+   ArrayResize(nQCnt, newN);
+
+   int totalQ = newN * g_Q;
+   datetime nQT[];
+   int      nQC[];
+   int      nQMx[];
+   double   nQAvg[];
+   int      nQN[];
+   long     nQOff[];
+   ArrayResize(nQT, totalQ);
+   ArrayResize(nQC, totalQ);
+   ArrayResize(nQMx, totalQ);
+   ArrayResize(nQAvg, totalQ);
+   ArrayResize(nQN, totalQ);
+   ArrayResize(nQOff, totalQ);
+
+   for(int i = 0; i < newN; i++)
+     {
+      string sym = dedup[i];
+      int oldIdx = FindSymbolIndex(sym);
+      if(oldIdx >= 0)
+        {
+         nDigits[i] = g_digits[oldIdx];
+         nPoint[i]  = g_point[oldIdx];
+         nActive[i] = g_active[oldIdx];
+         nCursor[i] = g_cursor[oldIdx];
+         nFormT[i]  = g_formT[oldIdx];
+         nSCnt[i]   = g_sCnt[oldIdx];
+         nSMax[i]   = g_sMax[oldIdx];
+         nSSum[i]   = g_sSum[oldIdx];
+         nSLast[i]  = g_sLast[oldIdx];
+         nQHead[i]  = g_qHead[oldIdx];
+         nQCnt[i]   = g_qCnt[oldIdx];
+         int oldBase = oldIdx * g_Q;
+         int newBase = i * g_Q;
+         for(int q = 0; q < g_Q; q++)
+           {
+            nQT[newBase + q]   = g_qT[oldBase + q];
+            nQC[newBase + q]   = g_qC[oldBase + q];
+            nQMx[newBase + q]  = g_qMx[oldBase + q];
+            nQAvg[newBase + q] = g_qAvg[oldBase + q];
+            nQN[newBase + q]   = g_qN[oldBase + q];
+            nQOff[newBase + q] = g_qOff[oldBase + q];
+           }
+        }
+      else
+        {
+         nDigits[i] = (int)MarketInfo(sym, MODE_DIGITS);
+         nPoint[i]  = MarketInfo(sym, MODE_POINT);
+         nActive[i] = false;
+         nCursor[i] = 0;
+         nFormT[i]  = 0;
+         nSCnt[i]   = 0;
+         nSMax[i]   = 0;
+         nSSum[i]   = 0.0;
+         nSLast[i]  = 0;
+         nQHead[i]  = 0;
+         nQCnt[i]   = 0;
+         addedNew   = true;
+        }
+     }
+
+   ArrayResize(g_sym, newN);
+   ArrayResize(g_digits, newN);
+   ArrayResize(g_point, newN);
+   ArrayResize(g_active, newN);
+   ArrayResize(g_cursor, newN);
+   ArrayResize(g_formT, newN);
+   ArrayResize(g_sCnt, newN);
+   ArrayResize(g_sMax, newN);
+   ArrayResize(g_sSum, newN);
+   ArrayResize(g_sLast, newN);
+   ArrayResize(g_qHead, newN);
+   ArrayResize(g_qCnt, newN);
+   ArrayResize(g_qT, totalQ);
+   ArrayResize(g_qC, totalQ);
+   ArrayResize(g_qMx, totalQ);
+   ArrayResize(g_qAvg, totalQ);
+   ArrayResize(g_qN, totalQ);
+   ArrayResize(g_qOff, totalQ);
+
+   for(int i = 0; i < newN; i++)
+     {
+      g_sym[i]    = dedup[i];
+      g_digits[i] = nDigits[i];
+      g_point[i]  = nPoint[i];
+      g_active[i] = nActive[i];
+      g_cursor[i] = nCursor[i];
+      g_formT[i]  = nFormT[i];
+      g_sCnt[i]   = nSCnt[i];
+      g_sMax[i]   = nSMax[i];
+      g_sSum[i]   = nSSum[i];
+      g_sLast[i]  = nSLast[i];
+      g_qHead[i]  = nQHead[i];
+      g_qCnt[i]   = nQCnt[i];
+     }
+   for(int q = 0; q < totalQ; q++)
+     {
+      g_qT[q]   = nQT[q];
+      g_qC[q]   = nQC[q];
+      g_qMx[q]  = nQMx[q];
+      g_qAvg[q] = nQAvg[q];
+      g_qN[q]   = nQN[q];
+      g_qOff[q] = nQOff[q];
+     }
+   g_n = newN;
+   return(true);
   }
 
 bool ValidSourceInstance(const string value)
@@ -392,6 +580,114 @@ long JsonNeed(const string js, const string sym)
    return(StringToInteger(num));
   }
 
+int JsonSkipWs(const string js, int pos)
+  {
+   int len = StringLen(js);
+   while(pos < len)
+     {
+      ushort ch = StringGetCharacter(js, pos);
+      if(ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n')
+         pos++;
+      else
+         break;
+     }
+   return(pos);
+  }
+
+bool JsonReadString(const string js, int &pos, string &out)
+  {
+   out = "";
+   int len = StringLen(js);
+   pos = JsonSkipWs(js, pos);
+   if(pos >= len || StringGetCharacter(js, pos) != '"')
+      return(false);
+   pos++;
+   while(pos < len)
+     {
+      ushort ch = StringGetCharacter(js, pos);
+      pos++;
+      if(ch == '"')
+         return(true);
+      if(ch == '\\')
+        {
+         if(pos >= len)
+            return(false);
+         ushort esc = StringGetCharacter(js, pos);
+         pos++;
+         if(esc == '"' || esc == '\\' || esc == '/')
+            out += ShortToString(esc);
+         else if(esc == 't')
+            out += "\t";
+         else if(esc == 'n')
+            out += "\n";
+         else if(esc == 'r')
+            out += "\r";
+         else
+            out += ShortToString(esc);
+        }
+      else
+         out += ShortToString(ch);
+     }
+   return(false);
+  }
+
+// 讀取回應裡的字串字段值（找不到返回空字串）
+string JsonStrField(const string js, const string keyLit)
+  {
+   int p = StringFind(js, keyLit);
+   if(p < 0)
+      return("");
+   int pos = p + StringLen(keyLit);
+   string val = "";
+   if(!JsonReadString(js, pos, val))
+      return("");
+   return(val);
+  }
+
+// 解析回應裡的 wanted_symbols 字串數組（鍵不存在或格式錯誤返回 -1）
+int JsonWantedSymbols(const string js, string &outSyms[])
+  {
+   ArrayResize(outSyms, 0);
+   string key = "\"wanted_symbols\":";
+   int p = StringFind(js, key);
+   if(p < 0)
+      return(-1);
+   int len = StringLen(js);
+   int pos = JsonSkipWs(js, p + StringLen(key));
+   if(pos >= len || StringGetCharacter(js, pos) != '[')
+      return(-1);
+   pos++;
+   int cnt = 0;
+   while(pos < len)
+     {
+      pos = JsonSkipWs(js, pos);
+      if(pos >= len)
+         return(-1);
+      ushort ch = StringGetCharacter(js, pos);
+      if(ch == ']')
+         return(cnt);
+      if(cnt > 0)
+        {
+         if(ch != ',')
+            return(-1);
+         pos++;
+         pos = JsonSkipWs(js, pos);
+         if(pos >= len)
+            return(-1);
+        }
+      string elem = "";
+      if(!JsonReadString(js, pos, elem))
+         return(-1);
+      if(cnt < MAX_SYMS)
+        {
+         ArrayResize(outSyms, cnt + 1);
+         outSyms[cnt] = elem;
+         cnt++;
+        }
+     }
+   return(-1);
+  }
+
 //+------------------------------------------------------------------+
 //| HTTP：返回狀態碼；連不上 / 超時 / 未允許返回 -1                       |
 //+------------------------------------------------------------------+
@@ -468,6 +764,69 @@ void ApplyNeed(const string resp)
      }
   }
 
+// 依接收端回應的 wanted_symbols / symbols_rev 自動同步品種清單
+void SyncWantedSymbols(const string resp, bool fromHello)
+  {
+   if(!InpAutoSyncSymbols)
+      return;
+   string rev = JsonStrField(resp, "\"symbols_rev\":");
+   if(rev == "" || rev == g_symbolsRev)
+      return;
+   string rawWanted[];
+   int rawN = JsonWantedSymbols(resp, rawWanted);
+   if(rawN < 0)
+      return;
+
+   string validSyms[];
+   int validN = 0;
+   for(int j = 0; j < rawN && validN < MAX_SYMS; j++)
+     {
+      string w = StringTrimRight(StringTrimLeft(rawWanted[j]));
+      if(w == "")
+         continue;
+      string resolved = ResolveBrokerSymbol(w);
+      if(resolved == "")
+        {
+         Print("FxBridgeEA：券商沒有品種 ", w, "，跳過");
+         continue;
+        }
+      bool dup = false;
+      for(int d = 0; d < validN; d++)
+        {
+         if(validSyms[d] == resolved)
+           {
+            dup = true;
+            break;
+           }
+        }
+      if(dup)
+         continue;
+      ArrayResize(validSyms, validN + 1);
+      validSyms[validN] = resolved;
+      validN++;
+     }
+
+   // 成功解析該版回應即記下版本號，避免券商缺某品種時反覆重發 hello
+   g_symbolsRev = rev;
+
+   if(validN == 0)
+     {
+      Print("FxBridgeEA：服務端品種清單（版本 ", rev, "）在當前券商皆不可用，保留現有 ", g_n, " 個品種");
+      return;
+     }
+   if(SameSymbolList(validSyms, validN))
+      return;
+
+   bool addedNew = false;
+   if(!ApplySymbolList(validSyms, validN, addedNew))
+      return;
+
+   Print("FxBridgeEA：已透過 ", (fromHello ? "hello" : "heartbeat"),
+         " 同步服務端品種清單（版本 ", rev, "）：", g_n, " 個品種");
+   if(addedNew)
+      g_needHello = true;
+  }
+
 //+------------------------------------------------------------------+
 //| hello：問接收端每個品種收到哪一根了                                  |
 //+------------------------------------------------------------------+
@@ -476,6 +835,11 @@ bool SendHello()
    string syms = "";
    for(int i = 0; i < g_n; i++)
      {
+      if(g_point[i] <= 0)
+        {
+         g_digits[i] = (int)MarketInfo(g_sym[i], MODE_DIGITS);
+         g_point[i]  = MarketInfo(g_sym[i], MODE_POINT);
+        }
       if(i > 0)
          syms += ",";
       syms += "{\"sym\":" + JStr(g_sym[i]) + ",\"digits\":" + JInt(g_digits[i]) +
@@ -511,6 +875,7 @@ bool SendHello()
    g_needHello = false;
    Ok();
    Print("FxBridgeEA：hello 成功，", n_ok, "/", g_n, " 個品種被接收端接受");
+   SyncWantedSymbols(resp, true);
    return(true);
   }
 
@@ -640,5 +1005,6 @@ void SendHeartbeat()
      }
    Ok();
    ApplyNeed(resp);
+   SyncWantedSymbols(resp, false);
   }
 //+------------------------------------------------------------------+

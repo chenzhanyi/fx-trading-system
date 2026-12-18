@@ -163,3 +163,92 @@ def test_owner_heartbeat_is_cross_process_and_old_settings_cannot_mask_toggle(tm
     owner.stop.set()
     owner._heartbeat()
     assert not other.snapshot()["running"] and other.snapshot()["oanda"] == "unknown"
+
+
+def test_public_fxcm_cross_week_and_split_week_files(monkeypatch):
+    import gzip
+    from fx.operations import history_updates as hu
+
+    def gz_csv(timestamps):
+        lines = ["DateTime,BidOpen,BidHigh,BidLow,BidClose,AskOpen,AskHigh,AskLow,AskClose"]
+        for ts in timestamps:
+            dt = ts.strftime("%m/%d/%Y %H:%M:%S.000")
+            lines.append(f"{dt},1.1000,1.1005,1.0995,1.1002,1.1001,1.1006,1.0996,1.1003")
+        return gzip.compress(("\n".join(lines) + "\n").encode("utf-8"))
+
+    # 2023-07-07 (週五 %U=27) 與 2023-07-10 (週一 %U=28)，FXCM 週號為 %U + 1（28 與 29）
+    prev_w = pd.date_range("2023-06-30 10:00", periods=2, freq="min", tz="UTC")
+    fri = pd.date_range("2023-07-07 10:00", periods=3, freq="min", tz="UTC")
+    mon = pd.date_range("2023-07-10 10:00", periods=3, freq="min", tz="UTC")
+    payloads = {
+        "https://candledata.fxcorporate.com/m1/EURUSD/2023/27.csv.gz": gz_csv(prev_w),
+        "https://candledata.fxcorporate.com/m1/EURUSD/2023/28.csv.gz": gz_csv(fri),
+        "https://candledata.fxcorporate.com/m1/EURUSD/2023/29.csv.gz": gz_csv(mon),
+    }
+
+    class FakeResp:
+        def __init__(self, content):
+            self.status_code = 404 if content is None else 200
+            self.content = content or b""
+
+        def raise_for_status(self):
+            assert self.status_code == 200
+
+    monkeypatch.setattr(hu.requests, "get", lambda url, timeout=10: FakeResp(payloads.get(url)))
+    grid = fri.append(mon)
+    out = hu.public_fxcm("EURUSD", grid)
+    assert list(out["time"]) == list(grid)
+    assert set(out["source"]) == {"fxcm-public"}
+
+    # 同一 %U 內的分鐘分散在兩個連續編號檔時也不得提前 break 漏補後半段
+    split_a = pd.date_range("2023-07-17 08:00", periods=2, freq="min", tz="UTC")
+    split_b = pd.date_range("2023-07-18 08:00", periods=2, freq="min", tz="UTC")
+    week_num = int(split_a[0].strftime("%U"))
+    payloads[f"https://candledata.fxcorporate.com/m1/EURUSD/2023/{week_num}.csv.gz"] = gz_csv(split_a)
+    payloads[f"https://candledata.fxcorporate.com/m1/EURUSD/2023/{week_num + 1}.csv.gz"] = gz_csv(split_b)
+    split_grid = split_a.append(split_b)
+    split_out = hu.public_fxcm("EURUSD", split_grid)
+    assert list(split_out["time"]) == list(split_grid)
+
+
+def test_derived_read_year_deduplicates_next_year_january_overlap(tmp_path):
+    sym = "EURUSD"
+    t23 = pd.date_range("2023-12-31 22:00", periods=120, freq="min", tz="UTC")
+    t24_base = pd.date_range("2024-01-01 00:00", periods=4, freq="min", tz="UTC")
+    t24_extra = pd.date_range("2024-01-01 00:04", periods=2, freq="min", tz="UTC")
+
+    base_df = make_m1(t23.append(t24_base))
+    base_df["volume"] = 10.0
+    base_df["source"] = "fxcm"
+    store.merge_write(tmp_path, sym, base_df)
+    derived.build(tmp_path, sym)
+
+    # 模擬歷史增量檔與更新後的年度底檔在 1 月 1 日有重疊分鐘
+    delta_df = make_m1(t24_base[:2].append(t24_extra))
+    delta_df["volume"] = 99.0
+    delta_df["source"] = "oanda"
+    delta_path = store.delta_dir(tmp_path, sym) / "2024-01.parquet"
+    delta_path.parent.mkdir(parents=True, exist_ok=True)
+    store.normalize(delta_df).to_parquet(delta_path, index=False)
+
+    merged = store.read_m1(tmp_path, sym)
+    for tf in ("H4", "D1"):
+        expected = resample(merged, tf)
+        expected = expected[expected.open_time.dt.year == 2023].reset_index(drop=True)
+        got = derived.read_year(tmp_path, sym, tf, 2023)
+        pd.testing.assert_frame_equal(got, expected)
+        # 沒有未重疊增量分鐘時（純重疊）來源也不應被誤標為 mixed
+        meta = derived.read_year(tmp_path, sym, tf, 2023, columns=["open_time", "source"])
+        pd.testing.assert_frame_equal(meta, expected[["open_time", "source"]])
+
+    # 換成完全重疊的 2024-01 增量檔：所有分鐘都應以底檔 fxcm 為準，不可出現 mixed 或雙倍量
+    overlap_only = make_m1(t24_base[:2])
+    overlap_only["volume"] = 99.0
+    overlap_only["source"] = "oanda"
+    store.normalize(overlap_only).to_parquet(delta_path, index=False)
+    for tf in ("H4", "D1"):
+        got = derived.read_year(tmp_path, sym, tf, 2023)
+        assert list(got["source"]) == ["fxcm"]
+        assert got["volume"].sum() == pytest.approx(len(t23) * 10.0 + len(t24_base) * 10.0)
+        meta = derived.read_year(tmp_path, sym, tf, 2023, columns=["open_time", "source"])
+        assert list(meta["source"]) == ["fxcm"]

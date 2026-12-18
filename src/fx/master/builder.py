@@ -60,6 +60,9 @@ class MasterBuilder:
         self.heartbeats = heartbeats or (lambda: {})
         self._last_advance: dict[str, float] = {}
 
+    def policy_sha_for(self, symbol: str) -> str:
+        return policy_sha256(self.policy, symbol=symbol)
+
     # ── 狀態檔 ──
     def _state_path(self, symbol):
         return self.store.sym_dir(symbol) / "status.json"
@@ -151,12 +154,13 @@ class MasterBuilder:
         spec = self.symbols.get(symbol, {})
         xc = self.policy.get("cross_check") or {}
         out = []
+        drop = set(self.policy.get("_dynamic_symbols") or ()) - {symbol}
         for source in self.policy["priority"]:
             frame = self._read(source, symbol, load_start)
             # 這個來源的任何動靜：其他品種的分鐘線 recv_time + 心跳日誌 ⟹ 分辨本機斷網與來源只是沒送這個品種
             activity = [np.asarray((heartbeat_log or {}).get(source, []), dtype=np.int64)]
             for other in self.policy["symbols"]:
-                if other != symbol:
+                if other != symbol and other not in drop:
                     o = self._read(source, other, load_start)
                     if len(o):
                         r = pd.to_datetime(o["recv_time"], utc=True, errors="coerce").dropna()
@@ -214,6 +218,7 @@ class MasterBuilder:
         published = self.store.append(symbol, frame) if len(frame) else 0
         front = self.store.frontier(symbol)
         late = self._scan_late(symbol, tapes, status, front)
+        status.pop("note", None)
         status.update({
             "symbol": symbol, "behind": False, "checked_at": now.isoformat(),
             "frontier": None if front is None else front[0].isoformat(),
@@ -221,7 +226,7 @@ class MasterBuilder:
             "published_last_pass": published,
             "waiting": None if waiting is None else {
                 "minute": iso(waiting.t), "reason": waiting.reason, "evidence": waiting.evidence},
-            "policy_sha256": self.policy_sha,
+            "policy_sha256": self.policy_sha_for(symbol),
             "elapsed_ms": round((time.perf_counter() - started) * 1000, 1),
         })
         # The frontier may be a closed or confirmed-empty minute. Placement needs the
@@ -238,12 +243,13 @@ class MasterBuilder:
 
     def _rows(self, symbol, tapes, decisions):
         rows, targets = [], []
+        policy_sha = self.policy_sha_for(symbol)
         for d in decisions:
             evidence = dict(d.evidence)
             row = {"time": pd.Timestamp(d.t, unit="ns", tz="UTC"), "kind": d.kind, "master_basis": d.basis,
                    "master_decided_at": pd.Timestamp(d.tau, unit="ns", tz="UTC"),
                    "master_flags": ",".join(sorted(set(d.flags))),
-                   "master_policy_sha256": self.policy_sha}
+                   "master_policy_sha256": policy_sha}
             if d.kind == "bar":
                 tape = tapes[d.source_rank]
                 raw = tape.frame.iloc[d.index]

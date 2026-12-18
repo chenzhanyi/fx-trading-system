@@ -388,8 +388,10 @@ def _describe(service, specs, root=ROOT, assume_ready=(), diagnostics=False):
                 return {"id": service, "name": name, "state": "unmanaged", "detail": "端口被非本管理器程序佔用", "pid": None}
         except OSError:
             pass
-    if service == "edge-pull-office" and (diagnostics or _loaded(service, root)):
-        state_name, detail = _edge_pull_health(root, diagnostics=diagnostics)
+    pull_host = (EDGE_PULL_HOST if service == "edge-pull-office" else
+                 "windows-mt4" if service == "relay-demo" and _home_market_path(config.settings()) else None)
+    if pull_host and (diagnostics or _loaded(service, root)):
+        state_name, detail = _edge_pull_health(root, diagnostics=diagnostics, host=pull_host)
         if diagnostics and state_name in ("drill_paused", "degraded", "uncertain"):
             return {"id": service, "name": name, "state": "uncertain", "detail": f"拉取程序已停止，{detail}", "pid": None}
         if state_name == "error":

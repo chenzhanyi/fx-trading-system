@@ -56,7 +56,7 @@ FORMAL_TUNING_PATH = re.compile(r"/api/screen/" + GEN_CODE_RE + r"/tuning")
 RESEARCH_PROMOTION_PATH = re.compile(r"/api/optimize/" + GEN_CODE_RE + r"/([0-9a-f]{12})/promotion")
 CONSOLE_PATHS = {"/api/status", "/api/overview", "/api/data", "/api/data/quality", "/api/data/tracking", "/api/system", "/api/strategies",
                  "/api/regime/status", "/api/selector/stability",
-                 "/api/live", "/api/live/bars", "/api/operations", "/api/batches"}
+                 "/api/live", "/api/live/bars", "/api/live/collection", "/api/operations", "/api/batches"}
 
 
 def render_index(token: str = "") -> bytes:
@@ -313,11 +313,11 @@ class Server(ThreadingHTTPServer):
         """Read cached workstation/bridge signals; never wait for an SSH request."""
         from ..data.config import settings
         from ..shadow.hosts import load_hosts
-        from .offnetwork import DEMO_SOURCE, HOME_WORKER, default_route_ipv4, evaluate
+        from .offnetwork import DEMO_SOURCE, HOME_SOURCES, HOME_WORKER, default_route_ipv4, evaluate
 
         cfg = settings()
         home = ((cfg.get("shadow") or {}).get("home_network") or {})
-        if not isinstance(home, dict) or home.get("worker_id") != HOME_WORKER or home.get("source") != DEMO_SOURCE:
+        if not isinstance(home, dict) or home.get("worker_id") != HOME_WORKER or home.get("source") not in HOME_SOURCES:
             home_network = None
         else:
             home_network = home.get("network")
@@ -329,7 +329,12 @@ class Server(ThreadingHTTPServer):
         worker_host = hosts.get(HOME_WORKER).host if HOME_WORKER in hosts else None
         demo = None
         if self.console is not None:
-            demo = next((s for s in self.console.bridge_view().get("sources", []) if s.get("id") == DEMO_SOURCE), None)
+            bridge_sources = self.console.bridge_view().get("sources", [])
+            demo = next((s for s in bridge_sources
+                         if s.get("id") == HOME_WORKER or s.get("workstation") == HOME_WORKER), None)
+            if demo is None:
+                fallback_ids = {s for s in ((home.get("source") if isinstance(home, dict) else None), DEMO_SOURCE) if s}
+                demo = next((s for s in bridge_sources if s.get("id") in fallback_ids), None)
             if demo is not None:
                 demo = {**demo, "timeout_s": 3 * int(((cfg.get("bridge") or {}).get("heartbeat_s") or 10))}
         result = evaluate(home_network=home_network, worker_host=worker_host, worker_probe=worker_probe, demo_source=demo,
@@ -964,6 +969,28 @@ class Handler(BaseHTTPRequestHandler):
                     return 200, con.history_updates.toggle(body["symbol"], body["enabled"])
                 except ValueError as exc:
                     raise ApiError(400, "無效品種或更新設定") from exc
+            if path == "/api/live/collection":
+                self._check_token()
+                body = self._read_json(2048)
+                if not isinstance(body, dict):
+                    raise ApiError(400, "請求格式不對")
+                allowed = {"symbol", "enabled", "broker_symbol", "disable_history"}
+                if not body or set(body) - allowed or "symbol" not in body:
+                    raise ApiError(400, "請提供品種和採集設定")
+                if "enabled" not in body and "broker_symbol" not in body:
+                    raise ApiError(400, "請提供 enabled 或 broker_symbol")
+                disable_history = body.get("disable_history", False)
+                if type(disable_history) is not bool:
+                    raise ApiError(400, "disable_history 須為布林值")
+                try:
+                    return 200, con.set_live_collection(
+                        body["symbol"],
+                        enabled=body.get("enabled"),
+                        broker_symbol=body.get("broker_symbol"),
+                        disable_history=disable_history,
+                    )
+                except ValueError as exc:
+                    raise ApiError(400, str(exc)) from exc
             if path != "/api/data/quality":
                 raise ApiError(405, "不支持的請求")
             self._check_token()
@@ -1004,6 +1031,8 @@ class Handler(BaseHTTPRequestHandler):
             return status, {**result, "market_feed": market_report(self.server, result)}
         if path == "/api/live/bars":
             return con.live_bars(q or {})
+        if path == "/api/live/collection":
+            return 200, con.live_collection()
         if path == "/api/strategies":
             if (q or {}).get("view") == "preview":
                 return con.strategies(lint_mode="cached")
@@ -1116,8 +1145,9 @@ class Handler(BaseHTTPRequestHandler):
             self._check_token()
             from ..selector.rotation import query
             from ..shadow.readonly import LedgerReadError
+            from .feed_provenance import shadow_directory
             try:
-                return 200, query(Path(self.server.app.data_dir) / "shadow", q)
+                return 200, query(shadow_directory(self.server), q)
             except LedgerReadError as exc:
                 raise ApiError(503, str(exc)) from exc
             except ValueError as exc:

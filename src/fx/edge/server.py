@@ -38,7 +38,7 @@ class EdgeHandler(Handler):
     ALLOW_RECEIVED_AT = False
     server: "EdgeServer"
 
-    def _dispatch(self, body: bytes, ip: str, now_override):
+    def _dispatch(self, body: bytes, ip: str, now_override, edge_host: str | None = None):
         if self.path in protocol_v2.PATHS:
             gw = self.server.gateway
             if gw is None:
@@ -95,9 +95,12 @@ def _check_loopback(bind: str):
 
 
 def make_edge_server(bcfg: BridgeConfig, symbols: dict, live_dir: Path, state_path: Path, outbox: Outbox, *,
-                     bind: str = "127.0.0.1", port: int = 80, now=None, hist_data_dir=None) -> EdgeServer:
+                     bind: str = "127.0.0.1", port: int = 80, now=None, hist_data_dir=None,
+                     workstation: str | None = None) -> EdgeServer:
     _check_loopback(bind)
     kw = {} if now is None else {"now": now}
+    if workstation is not None:
+        kw["workstation"] = workstation
     rec = Receiver(bcfg, symbols, live_dir, state_path, hist_data_dir=hist_data_dir, **kw)
     rec.operator_reconcile = False        # Mac 端功能，依賴 fcntl（12-13 實戰：工作站每次心跳都 500）
     try:

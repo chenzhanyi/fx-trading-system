@@ -46,6 +46,7 @@ def build_feed(settings: dict, live_dir: Path, state_file: Path, *, symbols: dic
                routes: dict | None = None, master_root: Path | None = None,
                policy_path: Path | None = None) -> Feed:
     """逐項照搬 fx.shadow.cli `run` 分支的組裝（順序與驗證相同）。"""
+    from ..bridge.collection import merged_symbols
     from ..bridge.livestore import LiveStore
     from ..data import config
     from ..master.adapters import wrap as wrap_master
@@ -68,6 +69,10 @@ def build_feed(settings: dict, live_dir: Path, state_file: Path, *, symbols: dic
     live_store, broker_empty = wrap_master(live_store, BrokerEmpty(Path(state_file)), raw_live, symbols,
                                            settings=with_master_dir(settings, master_root),
                                            policy_path=policy_path)
+    if hasattr(live_store, "policy") and (set(live_store.policy.get("symbols") or ()) - set(symbols)):
+        symbols = merged_symbols(symbols)
+        if hasattr(live_store, "inner") and hasattr(live_store.inner, "symbols"):
+            live_store.inner.symbols = symbols
     return Feed(live=live_store, broker_empty=broker_empty, raw_live=raw_live, symbols=symbols, routes=routes,
                 closures=closures, delay_s=delay_s, incremental_bars=incremental_bars,
                 incremental_bars_audit_every=incremental_bars_audit_every)

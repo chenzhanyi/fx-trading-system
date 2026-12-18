@@ -4,6 +4,7 @@ from __future__ import annotations
 import ctypes
 import json
 import math
+import os
 import re
 import shutil
 
@@ -67,7 +68,7 @@ def volume_usage(paths):
 
 def observation():
     """Send selected fields only. In particular do not export accounts, commands or host paths."""
-    from ..master.policy import load_policy
+    from ..master.policy import apply_live_collection, load_policy
     from .settings import EdgeConfig, merged_settings
     try:
         from ..data.config import ROOT
@@ -80,6 +81,8 @@ def observation():
                                "gaps": sym.get("gaps_open"), "kind": "source", "at": st.get("now")})
         try:
             policy = load_policy()
+            if not os.environ.get("FX_MASTER_POLICY"):
+                policy = apply_live_collection(policy, state_file=cfg.bridge_state)
         except (FileNotFoundError, ValueError):
             policy = {"serve": {}}
         for symbol, served in policy["serve"].items():

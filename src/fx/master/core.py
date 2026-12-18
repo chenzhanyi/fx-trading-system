@@ -137,7 +137,11 @@ class SourceTape:
         digits = limits.get("digits")
         if digits is not None and "digits" in f:
             got = pd.to_numeric(f["digits"], errors="coerce").to_numpy(dtype=float)
-            out[(self.kind > 0) & np.isfinite(got) & (got != float(digits)) & (out == "")] = "precision_mismatch"
+            if isinstance(digits, (list, tuple, set, frozenset)):
+                mismatch = ~np.isin(got, [float(d) for d in digits])
+            else:
+                mismatch = got != float(digits)
+            out[(self.kind > 0) & np.isfinite(got) & mismatch & (out == "")] = "precision_mismatch"
         return out
 
     def active_between(self, a: int, b: int) -> bool:

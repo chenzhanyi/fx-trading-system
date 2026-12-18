@@ -139,16 +139,25 @@ def device_view(server, settings, edge, bridge, now, paused):
                 current = _edge_terminals(directory) if (directory / "cursor.json").is_file() else {}
             else:
                 current = _relay_terminals(getattr(server.console, "git_root", None), host)
-            # 可選的固定終端登記可跨伺服器沿用，舊版僅登記帳戶的設定只用於列出設備。
+            # 工作站來源直接依 workstation/sid 合併；舊版固定終端登記維持跨伺服器沿用，僅登記帳戶的設定只用於列出設備。
             for sid, src in raw.items():
+                hb_at = src.get("last_heartbeat")
+                if not hb_at:
+                    continue
                 instance = src.get("instance")
-                if not instance or not src.get("server") or sid != source_id(src["server"], instance):
-                    continue
-                if terminals.get(instance, mapping.get(sid)) != host or not src.get("last_heartbeat"):
-                    continue
-                prev = current.get(instance)
-                if not prev or parse_iso(prev["at"]) < parse_iso(src["last_heartbeat"]):
-                    current[instance] = {"at": src["last_heartbeat"], "source": sid, "connected": src.get("connected")}
+                is_ws_match = (src.get("workstation") == host or sid == host or sid.startswith(host + "-i-"))
+                if is_ws_match:
+                    terminal = instance or ""
+                else:
+                    if not instance or not src.get("server") or sid != source_id(src["server"], instance):
+                        continue
+                    if terminals.get(instance, mapping.get(sid)) != host:
+                        continue
+                    terminal = instance
+                prev = current.get(terminal)
+                if (not prev or parse_iso(prev["at"]) < parse_iso(hb_at)
+                        or (is_ws_match and parse_iso(prev["at"]) == parse_iso(hb_at))):
+                    current[terminal] = {"at": hb_at, "source": sid, "connected": src.get("connected")}
             for terminal, hb in current.items():
                 age = stamp - parse_iso(hb["at"])
                 state, reason = "unknown", "unverified"

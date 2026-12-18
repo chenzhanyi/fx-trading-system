@@ -364,3 +364,161 @@ def test_full_chain_fake_ea_to_mac_receiver_with_original_times(tmp_path):
             s.shutdown()
             s.server_close()
         ob.close()
+
+
+def test_ssh_transport_reaps_child_after_kill(monkeypatch):
+    import io
+    import subprocess
+    from fx.edge import pull as pull_mod
+
+    events = []
+
+    class StubChild:
+        def __init__(self):
+            self.stdin = io.BytesIO()
+            self.stdout = io.BytesIO()
+            self._alive = True
+
+        def poll(self):
+            return None if self._alive else -9
+
+        def terminate(self):
+            events.append("terminate")
+
+        def kill(self):
+            events.append("kill")
+
+        def wait(self, timeout=None):
+            events.append(("wait", timeout))
+            if len([e for e in events if e[0] == "wait"]) == 1:
+                raise subprocess.TimeoutExpired(cmd="ssh", timeout=timeout)
+            self._alive = False
+            return -9
+
+    stub = StubChild()
+    monkeypatch.setattr(pull_mod, "build_follow_command", lambda *_a, **_k: ["ssh", "dummy"])
+    monkeypatch.setattr(pull_mod.subprocess, "Popen", lambda *_a, **_k: stub)
+
+    session = pull_mod.ssh_transport(object(), ".fx-shadow-worker")(1)
+    session.close()
+    assert events == ["terminate", ("wait", 5), "kill", ("wait", 5)]
+    assert stub.poll() == -9
+
+
+def test_forwarder_edge_host_end_to_end_separates_two_workstations_on_same_broker(tmp_path):
+    """兩台工作站（同券商 FXCM-USDDemo02）各自經 EdgeServer(workstation) → follow ↔ Puller →
+    make_forwarder(..., edge_host=...) 送往同一台 Mac 接收端，Mac 端按工作站分開歸檔。"""
+    import http.client
+    from fx.bridge import protocol
+
+    class Clock:
+        def __init__(self, t):
+            self.t = float(t)
+
+        def __call__(self):
+            return self.t
+
+    t0 = 1765274400
+    ws_clock, mac_clock = Clock(t0), Clock(t0 + 600)
+    mac = httpd.make(BridgeConfig(symbol_map={"EURUSD": "EURUSD"}, token=TOKEN, port=0, history_check=False),
+                     SYMS, tmp_path / "mac" / "live", tmp_path / "mac" / "state.json", now=mac_clock)
+    threading.Thread(target=mac.serve_forever, daemon=True).start()
+    edges, outboxes = {}, {}
+    try:
+        for ws, price in (("windows-office", 1.101), ("windows-mt4", 1.102)):
+            ob = Outbox(tmp_path / ws / "outbox", writer=True, now=ws_clock)
+            outboxes[ws] = ob
+            cfg = BridgeConfig(symbol_map={"EURUSD": "EURUSD"}, token=TOKEN, history_check=False)
+            srv = make_edge_server(cfg, SYMS, tmp_path / ws / "live", tmp_path / ws / "state.json", ob,
+                                   port=0, now=ws_clock, workstation=ws)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            edges[ws] = srv
+
+            def post_ws(obj, path, port=srv.server_address[1]):
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+                c.request("POST", path, body=json.dumps(obj).encode(),
+                          headers={"Content-Type": "application/json", protocol.TOKEN_HEADER: TOKEN})
+                r = c.getresponse()
+                out = json.loads(r.read())
+                c.close()
+                assert r.status == 200, out
+
+            envl = {"proto": 1, "ea": "1.0", "source": {"server": "FXCM-USDDemo02", "company": "FXCM"},
+                    "times": {"server": t0 + 60 + OFF, "gmt": t0 + 60, "local": t0 + 60}}
+            post_ws({**envl, "symbols": [{"sym": "EURUSD", "digits": 5, "point": 1e-05}], "backfill_days": 7},
+                    "/bridge/v1/hello")
+            post_ws({**envl, "sym": "EURUSD", "digits": 5, "point": 1e-05, "spread_now": 9,
+                     "range": {"from": t0 + OFF, "to": t0 + OFF},
+                     "bars": [{"t": t0 + OFF, "o": price, "h": price + 0.0002, "l": price - 0.0001,
+                               "c": price, "v": 10, "bf": 0, "off": OFF,
+                               "sp": {"c": 8, "max": 12, "avg": 9.0, "n": 60}}]},
+                    "/bridge/v1/bars")
+            fwd = make_forwarder(mac.server_address[1], TOKEN, now=mac_clock, edge_host=ws)
+            p = Puller(ws, tmp_path / "mac" / "edge", fwd)
+            try:
+                assert pull_once(p, pipe_transport(tmp_path / ws / "outbox")) == 0
+                assert p.stats["forwarded"] == 2 and p.stats["rejected"] == 0
+            finally:
+                p.close()
+
+        assert set(mac.receiver.state["sources"]) == {"windows-office", "windows-mt4"}
+        assert mac.receiver.store.read("windows-office", "EURUSD").iloc[0]["bid_close"] == pytest.approx(1.101)
+        assert mac.receiver.store.read("windows-mt4", "EURUSD").iloc[0]["bid_close"] == pytest.approx(1.102)
+        for ws in ("windows-office", "windows-mt4"):
+            assert mac.receiver.state["sources"][ws]["workstation"] == ws
+            assert mac.receiver.state["sources"][ws]["server"] == "FXCM-USDDemo02"
+    finally:
+        for s in list(edges.values()) + [mac]:
+            s.shutdown()
+            s.server_close()
+        for ob in outboxes.values():
+            ob.close()
+
+
+def test_pull_main_passes_host_id_as_edge_host(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from fx.data import config
+    from fx.edge import pull as pull_mod
+    from fx.edge import settings as edge_settings
+    from fx.shadow import hosts as hosts_mod
+
+    seen = {}
+    monkeypatch.setattr(edge_settings, "merged_settings", lambda: {
+        "bridge": {"port": 8790},
+        "edge": {"pull": {"data_dir": str(tmp_path / "edge")}},
+    })
+    monkeypatch.setattr(hosts_mod, "load_hosts", lambda _st: {
+        "windows-office": SimpleNamespace(id="windows-office", enabled=True, remote_root=".fx")
+    })
+    monkeypatch.setattr(httpd, "load_token", lambda *_a, **_k: TOKEN)
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+
+    def fake_make_forwarder(port, token, **kw):
+        seen["port"] = port
+        seen["token"] = token
+        seen["kw"] = kw
+        return FakeForward()
+
+    class StubPuller:
+        def __init__(self, host_id, data_dir, fwd):
+            seen["puller"] = (host_id, data_dir)
+            self.cursor = {"seq": 0}
+            self.dir = data_dir / host_id
+            self.receiver = None
+
+        def run_forever(self, transport, *, stop, max_sessions):
+            seen["max_sessions"] = max_sessions
+            return 0
+
+        def close(self):
+            seen["closed"] = True
+
+    monkeypatch.setattr(pull_mod, "make_forwarder", fake_make_forwarder)
+    monkeypatch.setattr(pull_mod, "Puller", StubPuller)
+    monkeypatch.setattr(pull_mod, "ssh_transport", lambda *_a: "transport")
+
+    assert pull_mod.main("windows-office", max_sessions=1) == 0
+    assert seen["port"] == 8790 and seen["token"] == TOKEN
+    assert seen["kw"] == {"edge_host": "windows-office"}
+    assert seen["closed"] is True
+

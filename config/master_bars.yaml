@@ -3,7 +3,7 @@
 schema_version: 1
 start_utc: "2026-11-23T00:00:00Z"   # 主 K 線從這一分鐘開始建（之前的分鐘不發布）
 symbols: [EURUSD, XAUUSD]
-priority: [fxcm-usdreal03, fxcm-usddemo02]   # 整根取用的來源優先序；加來源只要加進清單
+priority: [windows-office, windows-mt4, fxcm-usdreal03, fxcm-usddemo02]   # 整根取用的來源優先序（工作站優先，保留舊目錄在後）；加來源只要加進清單
 grace_seconds: 120        # 分鐘收盤後等較優先來源（或任何活著的來源）的上限
 stale_seconds: 180        # 某來源超過這麼久沒收到該品種任何分鐘線 ⟹ 視為死掉：確認無報價時棄權
 long_dead_seconds: 600    # 選根時：較優先來源靜默不到這麼久仍等滿寬限（偶爾整批遲到）；超過才不等
@@ -30,12 +30,15 @@ cross_check:              # 跨來源核對（每根合併前）；只有一個�
   health_window_minutes: 60   # 長期偏離：最近這麼多分鐘內與多數不一致的比例
   health_min_compared: 10     # 至少比過這麼多分鐘才判
   degrade_ratio: 0.2          # 偏離比例超過 ⟹ 降級：排到最後、不等它、不讓它確認無報價
-source_digits:            # 報價精度（MT4 digits）；不符 ⟹ 當根拒用（可能接到別的報價或品種錯位）。未列 ⟹ 不查
+source_digits:            # 報價精度（MT4 digits）；不符 ⟹ 當根拒用（可能接到別的報價或品種錯位）。可給單值或允許清單，未列 ⟹ 不查
+  windows-office: {EURUSD: [4, 5], XAUUSD: [2, 3]}
+  windows-mt4: {EURUSD: [4, 5], XAUUSD: [2, 3]}
   fxcm-usdreal03: {EURUSD: 5, XAUUSD: 2}
   fxcm-usddemo02: {EURUSD: 5, XAUUSD: 2}
 
 # ── 下游切換（運行設定，不進政策指紋）──
 serve_as_source: fxcm-usdreal03   # 管道登記的來源 ID；讀這個來源的服務中品種 ⟹ 回傳主 K 線
+serve_as_sources: [windows-office]
 serve:                            # 改 true 前先跑 fx master compare / shadow-parity，並經用戶同意
   EURUSD: true    # 2026-12-13 用戶同意先切 EURUSD
   XAUUSD: true     # 2026-12-14 用戶「切過去」；切前 compare 11-30～12-14：共同 14652 分鐘、同來源價格不一致 0、單邊獨有 0

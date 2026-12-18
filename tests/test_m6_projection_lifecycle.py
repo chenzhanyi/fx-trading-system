@@ -123,7 +123,12 @@ const series = () => ({setData(){},applyOptions(){},priceScale(){return {applyOp
 globalThis.LightweightCharts = {createChart:() => ({addCandlestickSeries:series,addHistogramSeries:series,priceScale(){return {applyOptions(){}}},timeScale(){return {fitContent(){}}},applyOptions(){},remove(){}})};
 const dispose = FX.views.live(main);
 await flush(); await flush();
-assert.equal(statusReads, 1); assert.equal(barsReads, 1);
+assert.equal(statusReads, 1); assert.equal(barsReads, 0);
+const chartDetails = main.querySelector('details[data-refresh-key="live-chart"]');
+chartDetails.open = true;
+chartDetails.dispatchEvent(new Event("toggle"));
+await flush(); await flush();
+assert.equal(barsReads, 1);
 const heartbeat = [...main.querySelectorAll(".readout")].find(node => node.textContent.includes("最後聯繫")); assert.ok(heartbeat);
 assert.match(heartbeat.getAttribute("title"), /07:59/);
 const gap = [...main.querySelectorAll("span[title]")].find(node => node.getAttribute("title").includes("待 EA 補發")); assert.ok(gap);

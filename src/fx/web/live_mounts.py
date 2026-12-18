@@ -51,7 +51,15 @@ def source_workstations() -> dict[str, str]:
 
 
 def workstation_of(source_id: str, table: dict[str, str] | None = None) -> str | None:
+    if not isinstance(source_id, str) or not source_id:
+        return None
     table = source_workstations() if table is None else table
+    known_ws = set(WORKSTATION_LABELS) | set(table.values())
+    if source_id in known_ws:
+        return source_id
+    for ws in sorted(known_ws, key=len, reverse=True):
+        if source_id.startswith(ws + "-i-"):
+            return ws
     for prefix in sorted(table, key=len, reverse=True):     # 長前綴優先
         if source_id == prefix or source_id.startswith(prefix + "-"):
             return table[prefix]
@@ -171,35 +179,46 @@ class LiveMounts:
         self._workstations = workstations_fn
 
     # ── 帳戶 ────────────────────────────────────────────
-    def accounts(self) -> list[dict]:
+    def _accounts_with_aliases(self) -> tuple[list[dict], dict[str, str]]:
+        from ..bridge.livestore import source_id as make_source_id
         try:
             sources = self.console.bridge_view().get("sources") or []
         except Exception:
             sources = []
-        out, seen = [], set()
+        out, seen, aliases = [], set(), {}
         table = self._workstations()
         for s in sources:
             sid, server = s.get("id"), s.get("server")
             if not sid or not is_real_server(server) or sid in seen:
                 continue
             seen.add(sid)
-            ws = workstation_of(sid, table)
+            ws = s.get("workstation") or workstation_of(sid, table)
             out.append({"id": sid, "server": server, "workstation": ws,
                         "workstation_label": WORKSTATION_LABELS.get(ws, "未登記的工作站"),
                         "state": s.get("state"), "state_label": s.get("state_label"), "known": True})
-        for m in self.store.list():                         # 已有掛載但行情來源目前不在名單上的帳戶也要能看到
-            if m["account"] not in seen:
-                seen.add(m["account"])
+            if ws and (sid == ws or sid.startswith(ws + "-i-")) and server:
+                legacy_id = make_source_id(server)
+                if legacy_id != sid:
+                    aliases.setdefault(legacy_id, sid)
+        mounts = self.store.list()
+        for m in mounts:                         # 已有掛載但行情來源目前不在名單上的帳戶也要能看到
+            acc_id = m["account"]
+            if acc_id not in seen and acc_id not in aliases:
+                seen.add(acc_id)
                 ws = m.get("workstation")
-                out.append({"id": m["account"], "server": m.get("server"), "workstation": ws,
+                out.append({"id": acc_id, "server": m.get("server"), "workstation": ws,
                             "workstation_label": WORKSTATION_LABELS.get(ws, "未登記的工作站"),
                             "state": "unknown", "state_label": "目前沒有這個帳戶的行情", "known": False})
         counts = {}
-        for m in self.store.list():
-            counts[m["account"]] = counts.get(m["account"], 0) + 1
+        for m in mounts:
+            target = aliases.get(m["account"], m["account"])
+            counts[target] = counts.get(target, 0) + 1
         for a in out:
             a["n_mounts"] = counts.get(a["id"], 0)
-        return out
+        return out, aliases
+
+    def accounts(self) -> list[dict]:
+        return self._accounts_with_aliases()[0]
 
     def _account(self, account_id) -> dict:
         if not isinstance(account_id, str):
@@ -231,9 +250,12 @@ class LiveMounts:
 
     def overview(self, account: str | None = None) -> tuple[int, dict]:
         pipelines, tradable = self._pipelines(), self._tradable()
-        accounts = self.accounts()
+        accounts, aliases = self._accounts_with_aliases()
+        match_accounts = None if account is None else ({account} | {k for k, v in aliases.items() if v == account})
+        all_mounts = self.store.list()
+        selected_mounts = all_mounts if match_accounts is None else [m for m in all_mounts if m["account"] in match_accounts]
         mounts = []
-        for m in self.store.list(account):
+        for m in selected_mounts:
             try:
                 now = judge(self._row(m["strategy"]), pipelines, tradable, **self._judge_kw)
             except ApiError as e:
@@ -242,7 +264,7 @@ class LiveMounts:
             mounts.append({**m, "eligible_now": now["eligible"] and not drift,
                            "issues": ([f"策略已升到 v{now.get('version')}，掛載的是 v{m['version']}"] if drift
                                       and now.get("version") else []) + now["reasons"]})
-        mounted = {(m["account"], m["strategy"]) for m in self.store.list()}
+        mounted = {(aliases.get(m["account"], m["account"]), m["strategy"]) for m in all_mounts}
         candidates = []
         for code in sorted({p["strategy"] for p in pipelines if p.get("strategy")}):
             try:
@@ -252,8 +274,12 @@ class LiveMounts:
             if j["eligible"]:
                 j["mounted"] = account is not None and (account, code) in mounted
                 candidates.append(j)
+        if match_accounts is None or len(match_accounts) == 1:
+            history = self.store.history(account, limit=30)
+        else:
+            history = [e for e in self.store.history(None, limit=300) if e.get("account") in match_accounts][:30]
         return 200, {"accounts": accounts, "account": account, "mounts": mounts, "candidates": candidates,
-                     "history": self.store.history(account, limit=30), "tradable": sorted(tradable)}
+                     "history": history, "tradable": sorted(tradable)}
 
     # ── 寫 ──────────────────────────────────────────────
     def mount(self, body) -> tuple[int, dict]:

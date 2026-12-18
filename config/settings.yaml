@@ -239,7 +239,7 @@ shadow:
   incremental_bars_audit_every: 0 # 每 N 輪全量稽核一次；0 = 關閉定期稽核。
   home_network:
     worker_id: windows-mt4
-    source: fxcm-usddemo02
+    source: windows-mt4
     network: 192.168.1.0/24  # 本輪明確設定的家庭網段；不可由目前網卡推算
     vpn_host: 100.83.90.53    # 已由 Tailscale peer 狀態核實；只作可達性顯示
   workers:
@@ -285,6 +285,12 @@ shadow:
       XAUUSD: 2
     fxcm-usddemo02:
       XAUUSD: 2              # 券商實際報價精度；只影響此來源新建的影子管道
+    windows-office:
+      EURUSD: 5
+      XAUUSD: 2
+    windows-mt4:
+      EURUSD: 5
+      XAUUSD: 2
   closures: []               # 券商特殊休市，填 source、symbol、start、end；時間帶時區，左閉右開
   # 自動加入：通過篩選（且相關性去重後保留）的已凍結策略，自動建立影子管道並分配到工作站。
   # 只建模擬管道，與手動「加入影子運行」同一路徑、同一套預設；已有管道不改不刪；上限只由這裡改。
@@ -295,8 +301,8 @@ shadow:
     # 各執行位置的條數上限已改由下方 compute_pool（算力池）按記憶體預算決定。
     # 仍可另加 max_per_worker: {local: 6, windows-mt4: 4} 這樣的硬上限（可選，兩者取嚴）。
     sources:                 # 品種 → 行情來源；沒列的品種不自動加入
-      EURUSD: fxcm-usddemo02
-      XAUUSD: fxcm-usddemo02
+      EURUSD: windows-office
+      XAUUSD: windows-office
 
 # 算力池：Mac 與各 Windows 工作站的統一記憶體賬本。影子管道自動加入／「自動委派」與篩選、調優派發都經它判斷。
 # 每台預算（MiB）= 總記憶體 − 保留量。總記憶體：Windows 優先用工作站回報的實體記憶體，沒有回報時用 hosts.<id>.memory_mib，

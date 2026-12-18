@@ -257,3 +257,128 @@ def test_run_once_reaps_an_ssh_child_that_ignores_stdin_close(tmp_path, monkeypa
     pid = int(pidfile.read_text())
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
+
+
+def test_loopback_http_server_uses_exclusive_bind_on_windows(monkeypatch):
+    import os
+    from http.server import HTTPServer
+    from types import SimpleNamespace
+
+    module = _remote_module()
+    assert module.LoopbackHTTPServer.allow_reuse_address is (os.name != "nt")
+
+    calls = []
+
+    class FakeSocket:
+        def setsockopt(self, level, optname, value):
+            calls.append((level, optname, value))
+
+    monkeypatch.setattr(module, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(HTTPServer, "server_bind", lambda self: calls.append(("super_bind",)))
+    fake = object.__new__(module.LoopbackHTTPServer)
+    fake.socket = FakeSocket()
+    module.LoopbackHTTPServer.server_bind(fake)
+    expected_opt = getattr(socket, "SO_EXCLUSIVEADDRUSE", -5)
+    assert calls == [(socket.SOL_SOCKET, expected_opt, 1), ("super_bind",)]
+
+
+def test_relay_attaches_edge_host_only_for_v1_with_token_and_archives_by_workstation(tmp_path, monkeypatch):
+    token = "market-relay-host-token-012345"
+    cfg = BridgeConfig(bind="127.0.0.1", symbol_map={"EURUSD": "EURUSD"}, token=token,
+                       port=0, max_body_kb=64, history_check=False)
+    server = httpd.make(cfg, {"EURUSD": config.symbol("EURUSD")}, tmp_path / "live", tmp_path / "state.json")
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    monkeypatch.setattr(sshrelay, "UPSTREAM_PORT", server.server_address[1])
+    try:
+        now = int(time.time())
+        hello = _hello(now)
+        hello["source"]["server"] = "FXCM-USDDemo02"
+        body = json.dumps(hello, separators=(",", ":")).encode()
+        wire = {"v": 1, "type": "hello", "phase": "request", "id": 1, "token": token,
+                "body": base64.b64encode(body).decode("ascii")}
+        resp = sshrelay.dispatch_request(wire, edge_host="windows-mt4")
+        assert resp["status"] == 200
+        out = json.loads(base64.b64decode(resp["body"]))
+        assert out["ok"] is True and out["source"] == "windows-mt4"
+        assert set(server.receiver.state["sources"]) == {"windows-mt4"}
+        assert server.receiver.state["sources"]["windows-mt4"]["server"] == "FXCM-USDDemo02"
+        assert server.receiver.state["sources"]["windows-mt4"]["workstation"] == "windows-mt4"
+    finally:
+        server.shutdown()
+        server.server_close()
+        server.receiver.close()
+        thread.join(timeout=2)
+
+    # 驗證 header 條件：無令牌不附帶；v2 下單網關不附帶；v1 有令牌才附帶
+    seen_headers = []
+
+    class FakeResponse:
+        status = 200
+
+        def read(self, _limit):
+            return b'{"ok":true}'
+
+    class FakeConnection:
+        def __init__(self, _host, _port, timeout):
+            pass
+
+        def request(self, _method, path, *, body, headers):
+            seen_headers.append((path, headers.copy()))
+
+        def getresponse(self):
+            return FakeResponse()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(sshrelay.http.client, "HTTPConnection", FakeConnection)
+    v1_body = json.dumps(_hello(int(time.time())), separators=(",", ":")).encode()
+    for tok in (None, ""):
+        wire = {"v": 1, "type": "hello", "phase": "request", "id": 1, "token": tok,
+                "body": base64.b64encode(v1_body).decode("ascii")}
+        assert sshrelay.dispatch_request(wire, edge_host="windows-mt4")["status"] == 200
+    assert httpd.EDGE_HOST_HEADER not in seen_headers[0][1]
+    assert httpd.EDGE_HOST_HEADER not in seen_headers[1][1]
+
+    now_v2 = int(time.time())
+    v2_body = json.dumps({
+        "proto": 2, "ea": "1.0",
+        "source": {"server": "FXCM-USDDemo02", "company": "FXCM"},
+        "times": {"server": now_v2, "gmt": now_v2, "local": now_v2},
+        "account": {"login": 12345, "trade_mode": "demo", "currency": "USD"},
+        "boot": "boot12345678",
+        "max": 1,
+    }, separators=(",", ":")).encode()
+    v2_wire = {"v": 1, "type": "v2_commands", "phase": "request", "id": 2, "token": "tok",
+               "body": base64.b64encode(v2_body).decode("ascii")}
+    assert sshrelay.dispatch_request(v2_wire, edge_host="windows-mt4")["status"] == 200
+    assert seen_headers[2][0] == "/bridge/v2/commands"
+    assert httpd.EDGE_HOST_HEADER not in seen_headers[2][1]
+
+
+def test_run_once_forwards_host_id_as_edge_host(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    seen = []
+    script = ("import json,sys\n"
+              "sys.stdout.write(json.dumps({'v':%d,'type':'hello','phase':'handshake','protocol':%d})+'\\n')\n"
+              "sys.stdout.flush()\n"
+              "sys.stdin.readline()\n"
+              "sys.stdout.write(json.dumps({'v':%d,'type':'hello','phase':'request','id':1,'token':'t','body':''})+'\\n')\n"
+              "sys.stdout.flush()\n"
+              "sys.stdin.readline()\n"
+              "sys.stdout.write('[]\\n')\n"
+              "sys.stdout.flush()\n") % (sshrelay.VERSION, sshrelay.VERSION, sshrelay.VERSION)
+    host = SimpleNamespace(id="windows-mt4", enabled=True, connect_timeout_s=1)
+    monkeypatch.setattr(sshrelay, "load_hosts", lambda _s: {"windows-mt4": host})
+    monkeypatch.setattr(sshrelay, "build_ssh_command", lambda _h: [sys.executable, "-c", script])
+    monkeypatch.setattr(sshrelay, "dispatch_request",
+                        lambda msg, *, max_bars=1000, edge_host=None: (
+                            seen.append((msg["id"], edge_host))
+                            or {"v": sshrelay.VERSION, "type": "response", "phase": "response",
+                                "id": msg["id"], "status": 200, "body": ""}))
+    assert sshrelay.run_once("windows-mt4") == 1
+    assert seen == [(1, "windows-mt4")]
+

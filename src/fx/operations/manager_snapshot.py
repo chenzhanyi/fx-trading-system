@@ -140,7 +140,8 @@ def _attach_success_receipts(root, rows, cot):
             host, server = (("windows-mt4", "FXCM-USDDemo02") if service == "relay-demo" else
                             ("windows-office", "FXCM-USDReal03"))
             source = _relay_source(sources, bindings, host, server)
-            _enrich_relay(row, source, host, server, now_epoch, stale_after, probe=probes.get(host))
+            actual_server = (source or {}).get("server") or server
+            _enrich_relay(row, source, host, actual_server, now_epoch, stale_after, probe=probes.get(host))
         elif service == "cot-poll":
             row["last_success_utc"] = poll.get("last_success_utc")
             row["error_summary"] = poll.get("error_summary")
@@ -186,22 +187,35 @@ def _master_stall_texts(root, sources) -> list[str]:
         return []
     raw = os.environ.get("FX_MASTER_DIR") or (system_settings().get("master") or {}).get("dir") or "data/master"
     mdir = Path(raw) if Path(raw).is_absolute() else Path(root) / raw
-    src = (sources or {}).get(policy.get("serve_as_source")) or {}
+    candidates = [c for c in dict.fromkeys([*(policy.get("priority") or ()), policy.get("serve_as_source")]) if c]
     out = []
     for symbol, on in sorted((policy.get("serve") or {}).items()):
         if not on:
             continue
-        last = ((src.get("symbols") or {}).get(symbol) or {}).get("last_bar")
+        last, best_dt = None, None
+        for sid in candidates:
+            src = (sources or {}).get(sid)
+            if not isinstance(src, dict):
+                continue
+            bar_str = ((src.get("symbols") or {}).get(symbol) or {}).get("last_bar")
+            if not bar_str:
+                continue
+            try:
+                bar_dt = datetime.fromisoformat(str(bar_str).replace("Z", "+00:00"))
+            except (ValueError, TypeError):
+                continue
+            if best_dt is None or bar_dt > best_dt:
+                best_dt = bar_dt
+                last = bar_str
         try:
             status = json.loads((mdir / symbol / "status.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             status = {}
         front = status.get("frontier")
-        if not last or not front:
+        if not last or not front or best_dt is None:
             continue
         try:
-            lag = (datetime.fromisoformat(str(last).replace("Z", "+00:00"))
-                   - datetime.fromisoformat(str(front).replace("Z", "+00:00"))).total_seconds()
+            lag = (best_dt - datetime.fromisoformat(str(front).replace("Z", "+00:00"))).total_seconds()
         except (ValueError, TypeError):
             continue
         if lag <= MASTER_STALL_S:
@@ -406,9 +420,18 @@ BARS_REJECT_ATTENTION = 3  # 連續拒收這麼多包就不算就緒（審計 A4
 
 
 def _relay_source(sources, bindings, host, server):
-    """Only an explicitly bound terminal instance identifies the workstation on a shared broker feed."""
+    """Only an explicitly bound terminal instance or workstation-keyed entry identifies the workstation."""
     from ..bridge.livestore import source_id
 
+    if isinstance(sources, dict):
+        direct = sources.get(host)
+        if isinstance(direct, dict):
+            return direct
+        ws_candidates = [source for sid, source in sources.items()
+                         if isinstance(source, dict)
+                         and (source.get("workstation") == host or sid.startswith(host + "-i-"))]
+        if len(ws_candidates) == 1:
+            return ws_candidates[0]
     if not isinstance(bindings, dict):
         return None
     candidates = [source for sid, source in sources.items()
@@ -605,8 +628,17 @@ def _pull_steps(pull):
         if step.get("id") in {"fxcm_demo02", "fxcm_real03"} and state == "offline":
             level = "failure"
         detail_parts = []
-        source_name = names.get(step.get("id"), step.get("id", "來源"))
-        source_name = {"FXCM Demo": "Demo02", "FXCM Real": "Real03"}.get(source_name, source_name)
+        ws_names = {"windows-office": "辦公室工作站", "windows-mt4": "家用工作站"}
+        res_sid = result.get("source_id")
+        ws_label = None
+        if isinstance(res_sid, str):
+            ws_label = ws_names.get(res_sid) or next(
+                (label for ws_key, label in ws_names.items() if res_sid.startswith(ws_key + "-i-")), None)
+        if ws_label:
+            source_name = ws_label
+        else:
+            source_name = names.get(step.get("id"), step.get("id", "來源"))
+            source_name = {"FXCM Demo": "Demo02", "FXCM Real": "Real03"}.get(source_name, source_name)
         if confirmed_empty:
             detail_parts.append(f"{source_name}：{minutes} 分鐘券商無報價，已記錄")
         elif minutes:

@@ -36,6 +36,7 @@ LIVE_COLS = ["time", *PRICE_COLS, "ticks", "spread_close", "spread_max", "spread
 UNCERTAIN_COLS = ["time_server", "bid_open", "bid_high", "bid_low", "bid_close", "ticks", "point", "digits",
                   "recv_time", "offset_now_s", "reason"]
 SOURCE_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
+WORKSTATION_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,47}")
 SYMBOL_RE = re.compile(r"[A-Z0-9]{3,12}")
 DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -50,6 +51,16 @@ def source_id(server_name: str, instance: str | None = None) -> str:
     identity = (server_name or "") + "\0" + instance
     digest = hashlib.sha256(identity.encode("utf-8", errors="surrogatepass")).hexdigest()[:12]
     return f"{s[:33].rstrip('-') or 'unknown'}-i-{digest}"
+
+
+def workstation_id(workstation: str) -> str:
+    """校驗工作站代號並正規化為安全的來源目錄標識。"""
+    if not isinstance(workstation, str) or not WORKSTATION_RE.fullmatch(workstation):
+        raise ValueError(f"工作站代號格式不合法：{workstation!r}")
+    sid = source_id(workstation)
+    if not SOURCE_RE.fullmatch(sid):
+        raise ValueError(f"工作站代號格式不合法：{workstation!r}")
+    return sid
 
 
 def _utc(x):
@@ -358,5 +369,5 @@ def empty_frame() -> pd.DataFrame:
     return _EMPTY_TEMPLATE.copy()
 
 
-__all__ = ["LiveStore", "LIVE_COLS", "dedup", "normalize", "source_id", "atomic_write_parquet", "read_parquet_once", "empty_frame",
-           "KEEP_DAYS"]
+__all__ = ["LiveStore", "LIVE_COLS", "SOURCE_RE", "WORKSTATION_RE", "dedup", "normalize", "source_id", "workstation_id",
+           "atomic_write_parquet", "read_parquet_once", "empty_frame", "KEEP_DAYS"]

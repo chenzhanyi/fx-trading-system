@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -228,14 +229,26 @@ def query(root: Path, params: dict) -> dict:
     return read_report(root, params["pipelines"].split(","), Trial(*numbers, gap))
 
 
+def shadow_root(settings: dict | None = None) -> Path:
+    from ..data import config
+    cfg = config.settings() if settings is None else settings
+    configured = (cfg.get("shadow") or {}).get("directory")
+    value = os.environ.get("FX_SHADOW_DIR") or configured or "data/shadow"
+    path = Path(value)
+    if path.is_absolute():
+        return path
+    if path.parts[:1] == ("data",):
+        return config.data_dir().joinpath(*path.parts[1:])
+    return config.ROOT / path
+
+
 def command(args):
-    from ..data.config import data_dir
     options = {k: getattr(args, k) for k in ("window", "min_trades", "hold_days", "buffer_pips")
                if getattr(args, k) is not None}
     if args.pipelines:
         options["pipelines"] = ",".join(args.pipelines)
     try:
-        report = query(data_dir() / "shadow", options)
+        report = query(shadow_root(), options)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
     if args.json:

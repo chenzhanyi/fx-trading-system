@@ -1643,6 +1643,33 @@ def test_home_pull_requires_a_fresh_connected_status_for_this_device(tmp_path, m
         assert sm._edge_pull_health(tmp_path, now, host=host)[0] == choice
 
 
+def test_home_market_relay_demo_stopped_with_alarm_reports_error(tmp_path, monkeypatch):
+    specs = {"relay-demo": ("家用工作站行情回傳", [], None)}
+    monkeypatch.setattr(sm, "_pid", lambda *a, **k: None)
+    monkeypatch.setattr(sm, "_unmanaged_process", lambda *a, **k: None)
+    monkeypatch.setattr(sm, "_loaded", lambda *a, **k: False)
+    monkeypatch.setattr(sm, "_home_market_path", lambda _s: True)
+    host_dir = tmp_path / "data" / "edge" / "windows-mt4"
+    host_dir.mkdir(parents=True)
+    alarm = host_dir / "alarm.json"
+    alarm.write_text(json.dumps({"reason": "鏈接不上：游標在 seq 5，收到 seq 9"}), encoding="utf-8")
+
+    row = sm._describe("relay-demo", specs, tmp_path, diagnostics=True)
+    assert row["state"] == "error" and row["pid"] is None and "鏈接不上：游標在 seq 5" in row["detail"]
+
+    monkeypatch.setattr(sm, "_loaded", lambda *a, **k: True)
+    row_loaded = sm._describe("relay-demo", specs, tmp_path, diagnostics=False)
+    assert row_loaded["state"] == "error" and "鏈接不上：游標在 seq 5" in row_loaded["detail"]
+
+    alarm.unlink()
+    assert sm._describe("relay-demo", specs, tmp_path, diagnostics=True)["state"] == "stopped"
+
+    # 非家用純行情模式不應讀 windows-mt4/alarm.json
+    alarm.write_text(json.dumps({"reason": "鏈接不上"}), encoding="utf-8")
+    monkeypatch.setattr(sm, "_home_market_path", lambda _s: False)
+    assert sm._describe("relay-demo", specs, tmp_path, diagnostics=True)["state"] == "stopped"
+
+
 def test_edge_pull_health_states(tmp_path):
     now = 1_800_000_000.0
     iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))

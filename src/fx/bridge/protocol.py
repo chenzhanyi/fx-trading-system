@@ -107,7 +107,7 @@ SCHEMA = {
     },
 }
 # 回應裡 EA 會讀的字段（其餘字段只供人看日誌）
-RESPONSE_KEYS_READ_BY_EA = {"need"}
+RESPONSE_KEYS_READ_BY_EA = {"need", "wanted_symbols", "symbols_rev"}
 
 
 def request_keys() -> set[str]:

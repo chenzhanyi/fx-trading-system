@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 
 from fx.bridge.livestore import LIVE_COLS, LiveStore
-from fx.master.adapters import MasterBrokerEmpty, MasterLiveStore, wrap
+from fx.master.adapters import MasterBrokerEmpty, MasterLiveStore, served_sources, wrap
 from fx.master.builder import MasterBuilder
 from fx.master.core import MIN_NS, NS, SourceTape, subtract_ranges
 from fx.master.policy import PolicyError, load_policy, policy_sha256, validate
@@ -51,11 +51,13 @@ def policy():
     pol = json.loads(json.dumps(pol))
     pol["start_utc"] = T0.isoformat()
     pol["symbols"] = [SYM]
+    pol["priority"] = [REAL, DEMO]
     pol["ask_estimate"]["fixed_spread_pips"] = {SYM: 1.6}
     pol["serve"] = {SYM: False}
     for key in ("max_dev_pips", "max_spread_pips"):
         pol["cross_check"][key] = {SYM: pol["cross_check"][key][SYM]}
-    pol["source_digits"] = {src: {SYM: table[SYM]} for src, table in pol["source_digits"].items()}
+    pol["source_digits"] = {src: {SYM: table[SYM]}
+                            for src, table in pol["source_digits"].items() if src in (REAL, DEMO)}
     return validate(pol)
 
 
@@ -655,3 +657,140 @@ def test_master_read_cache_is_bounded(tmp_path, policy, monkeypatch):
     env.advance(minute(5))
     env.store.read(SYM, kinds=None)
     assert len(env.store._cache) <= 1
+
+
+# ── T2：工作站優先序、source_digits 清單、無縫切換與多來源轉接 ──
+
+OFFICE, MT4 = "windows-office", "windows-mt4"
+
+
+def test_repo_master_policy_workstation_priority_and_runtime_fingerprint():
+    pol = load_policy()
+    assert pol["priority"] == [OFFICE, MT4, REAL, DEMO]
+    assert pol["serve_as_source"] == REAL
+    assert OFFICE in pol["serve_as_sources"]
+    assert pol["source_digits"][OFFICE] == {"EURUSD": [4, 5], "XAUUSD": [2, 3]}
+    assert pol["source_digits"][MT4] == {"EURUSD": [4, 5], "XAUUSD": [2, 3]}
+    base_sha = policy_sha256(pol)
+    for alt in ([], [OFFICE, MT4], [OFFICE]):
+        copy = json.loads(json.dumps(pol))
+        copy["serve_as_sources"] = alt
+        assert policy_sha256(validate(copy)) == base_sha
+    for bad_sas in ("windows-office", [123], ["bad source!"]):
+        bad = json.loads(json.dumps(pol))
+        bad["serve_as_sources"] = bad_sas
+        with pytest.raises(PolicyError):
+            validate(bad)
+
+
+def test_source_digits_list_accepts_allowed_and_rejects_mismatch_or_invalid_policy(tmp_path, policy):
+    xau = "XAUUSD"
+    xau_pol = json.loads(json.dumps(policy))
+    xau_pol["symbols"] = [xau]
+    xau_pol["priority"] = [OFFICE, MT4]
+    xau_pol["ask_estimate"]["fixed_spread_pips"] = {xau: 2.5}
+    xau_pol["cross_check"]["max_dev_pips"] = {xau: 30}
+    xau_pol["cross_check"]["max_spread_pips"] = {xau: 150}
+    xau_pol["serve"] = {xau: False}
+    xau_pol["source_digits"] = {OFFICE: {xau: [2, 3]}, MT4: {xau: [2, 3]}}
+    xau_pol = validate(xau_pol)
+
+    def xau_rows(minutes, *, digits_by_min=None, default_digits=2, recv=2.0):
+        out = []
+        for i in minutes:
+            bid = 2650.0 + 0.1 * i
+            d = (digits_by_min or {}).get(i, default_digits)
+            row = {c: np.nan for c in LIVE_COLS}
+            row.update(time=minute(i), bid_open=bid, bid_high=bid + 0.2, bid_low=bid - 0.2, bid_close=bid,
+                       ask_open=bid + 0.25, ask_high=bid + 0.45, ask_low=bid + 0.05, ask_close=bid + 0.25,
+                       ticks=10, spread_close=25.0, spread_max=25.0, spread_avg=25.0, spread_n=10,
+                       backfill=False, ask_rule="live_avg", point=0.01, digits=d, offset_s=0,
+                       offset_from="", time_server=0,
+                       recv_time=minute(i) + pd.Timedelta(seconds=60 + recv))
+            out.append(row)
+        return pd.DataFrame(out, columns=LIVE_COLS)
+
+    live = LiveStore(tmp_path / "live")
+    store = MasterStore(tmp_path / "master")
+    syms = {xau: {"session": SYMBOLS[SYM]["session"], "pip_size": 0.1}}
+    builder = MasterBuilder(live, store, syms, xau_pol)
+    live.write(OFFICE, xau, xau_rows(range(-5, 3), digits_by_min={0: 2, 1: 3, 2: 5}, recv=2))
+    live.write(MT4, xau, xau_rows(range(-5, 3), default_digits=2, recv=1))
+    builder.advance(xau, now=minute(4))
+    m = store.read(xau, kinds=None).set_index("time")
+    assert m.loc[minute(0), "source"] == OFFICE and m.loc[minute(0), "master_basis"] == "top_priority"
+    assert m.loc[minute(1), "source"] == OFFICE and m.loc[minute(1), "master_basis"] == "top_priority"
+    assert m.loc[minute(2), "source"] == MT4
+    assert evidence(m.loc[minute(2)])["sources"][OFFICE]["reject"] == "precision_mismatch"
+
+    for invalid in ([], [True, 2], [2, 2], [2, 11], [-1, 2], [2, "3"]):
+        bad = json.loads(json.dumps(xau_pol))
+        bad["source_digits"][OFFICE][xau] = invalid
+        with pytest.raises(PolicyError):
+            validate(bad)
+
+
+def test_seamless_switch_from_legacy_sources_to_workstation_sources(tmp_path):
+    pol = json.loads(json.dumps(load_policy()))
+    pol["start_utc"] = T0.isoformat()
+    pol["symbols"] = [SYM]
+    pol["ask_estimate"]["fixed_spread_pips"] = {SYM: 1.6}
+    pol["serve"] = {SYM: False}
+    for key in ("max_dev_pips", "max_spread_pips"):
+        pol["cross_check"][key] = {SYM: pol["cross_check"][key][SYM]}
+    pol["source_digits"] = {src: {SYM: table[SYM]} for src, table in pol["source_digits"].items()}
+    pol = validate(pol)
+    assert pol["priority"] == [OFFICE, MT4, REAL, DEMO]
+
+    env = Env(tmp_path, pol)
+    # 階段 1：只有舊來源（fxcm-usdreal03 / fxcm-usddemo02）供價
+    env.write(REAL, rows(range(-5, 5), recv=2, price=1.10))
+    env.write(DEMO, rows(range(-5, 5), recv=1, price=1.10))
+    env.advance(minute(5) + pd.Timedelta(seconds=10))
+    before = env.store.read(SYM, kinds=None).set_index("time")
+    assert list(before.loc[minute(0):minute(4), "source"]) == [REAL] * 5
+    old_chains = before.loc[minute(0):minute(4), "master_chain"].to_dict()
+
+    # 階段 2：切換分鐘起改由工作站來源供價，舊歷史鏈條完全不變，新分鐘以 windows-office 為 top_priority
+    env.write(OFFICE, rows(range(5, 10), recv=2, price=1.10))
+    env.write(MT4, rows(range(5, 10), recv=1, price=1.10))
+    env.advance(minute(10) + pd.Timedelta(seconds=10))
+    mid = env.store.read(SYM, kinds=None).set_index("time")
+    assert mid.loc[minute(0):minute(4), "master_chain"].to_dict() == old_chains
+    assert list(mid.loc[minute(5):minute(9), "source"]) == [OFFICE] * 5
+    assert list(mid.loc[minute(5):minute(9), "master_basis"]) == ["top_priority"] * 5
+
+    # 階段 3：windows-office 斷供，寬限後由 windows-mt4 接手
+    env.write(MT4, rows(range(10, 13), recv=1, price=1.10))
+    env.advance(minute(16))
+    after = env.store.read(SYM, kinds=None).set_index("time")
+    assert after.loc[minute(0):minute(4), "master_chain"].to_dict() == old_chains
+    assert list(after.loc[minute(10):minute(12), "source"]) == [MT4] * 3
+    assert list(after.loc[minute(10):minute(12), "master_basis"]) == ["fallback_after_grace"] * 3
+    assert env.store.verify_chain(SYM)["ok"]
+
+
+def test_adapter_serves_both_legacy_and_workstation_sources(tmp_path, policy, master_query_clock):
+    env = Env(tmp_path, policy)
+    _missing_minute_setup(env, demo_alive=False)
+    env.empties[REAL] = [(int(minute(-5).timestamp()), int(minute(1).timestamp()))]
+    env.advance(minute(6))
+    served = {**policy, "serve": {SYM: True}, "serve_as_source": REAL,
+              "serve_as_sources": [OFFICE], "build_in_readers": False}
+    assert served_sources(served) == {REAL, OFFICE}
+    old = FakeOld()
+    live = MasterLiveStore(old, env.store, served)
+    be = MasterBrokerEmpty(FakeEmpty(), env.store, served)
+    expected_empty = [(int(minute(0).timestamp()), int(minute(1).timestamp()))]
+    for src in (REAL, OFFICE):
+        assert live.served(src, SYM) is True
+        bars = live.read(src, SYM, start=minute(-5), end=minute(3), now=minute(6))
+        assert minute(0) not in set(bars["time"]) and minute(1) in set(bars["time"])
+        assert live.sources_for(src, SYM) == (src,)
+        assert be.ranges(src, SYM) == expected_empty
+        assert be.ranges_for_sources((src,), SYM) == expected_empty
+    assert old.calls == []
+    for other in (DEMO, MT4):
+        assert live.served(other, SYM) is False
+        assert live.read(other, SYM).columns.tolist() == ["time", "marker"]
+        assert be.ranges(other, SYM) == [("old", other)]

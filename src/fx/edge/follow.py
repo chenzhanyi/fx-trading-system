@@ -17,10 +17,12 @@ import queue
 import sys
 import threading
 import time
+from pathlib import Path
 
-from .outbox import MAX_LINE, ChainBroken, Outbox, OutboxError, iso
+from .outbox import MAX_LINE, ChainBroken, Outbox, OutboxError, atomic_write_json, iso
 
 PROTO = 1
+COLLECTION_CAP = "collection_v1"
 MAX_WIRE = MAX_LINE + 512
 MAX_IN = 4096
 HEARTBEAT_S = 5.0
@@ -35,16 +37,32 @@ def wire(obj: dict, limit: int = MAX_WIRE) -> bytes:
 
 def parse_in(line: bytes) -> int:
     """解析 Mac 送來的一行；回傳 ack 的 seq。格式不對 ⟹ ValueError。"""
+    msg = parse_client_msg(line)
+    if msg["type"] != "ack":
+        raise ValueError("只接受 {type:ack, v:1, seq:N}")
+    return msg["seq"]
+
+
+def parse_client_msg(line: bytes) -> dict:
+    """解析 Mac 送來的一行（ack 或 collection）。格式不對 ⟹ ValueError。"""
     if len(line) > MAX_IN or not line.endswith(b"\n"):
         raise ValueError("輸入行過長或不完整")
     try:
         msg = json.loads(line)
     except (UnicodeDecodeError, json.JSONDecodeError):
         raise ValueError("輸入行不是 JSON") from None
-    if not isinstance(msg, dict) or msg.get("v") != PROTO or msg.get("type") != "ack" \
-            or set(msg) != {"type", "v", "seq"} or type(msg["seq"]) is not int or msg["seq"] < 0:
-        raise ValueError("只接受 {type:ack, v:1, seq:N}")
-    return msg["seq"]
+    if not isinstance(msg, dict) or msg.get("v") != PROTO:
+        raise ValueError("只接受 v:1 協議訊息")
+    kind = msg.get("type")
+    if kind == "ack":
+        if set(msg) != {"type", "v", "seq"} or type(msg["seq"]) is not int or msg["seq"] < 0:
+            raise ValueError("只接受 {type:ack, v:1, seq:N}")
+        return msg
+    if kind == "collection":
+        if set(msg) != {"type", "v", "payload"} or not isinstance(msg.get("payload"), dict):
+            raise ValueError("只接受 {type:collection, v:1, payload:{...}}")
+        return msg
+    raise ValueError("只接受 {type:ack, v:1, seq:N}")
 
 
 def _market_diagnostic(ecfg):
@@ -76,7 +94,8 @@ def _market_diagnostic(ecfg):
 
 
 def follow(outbox: Outbox, from_seq: int, inp, out, *, heartbeat_s: float = HEARTBEAT_S, poll_s: float = 0.2,
-           max_batch: int = 200, stop: threading.Event | None = None, clock=time.monotonic, diagnostic=None) -> int:
+           max_batch: int = 200, stop: threading.Event | None = None, clock=time.monotonic, diagnostic=None,
+           collection_path: Path | None = None) -> int:
     """inp / out 是二進位串流。回傳碼：0 正常結束（stdin EOF、stop、對方關管道），2 協議或鏈錯誤。"""
     if type(from_seq) is not int or from_seq < 1:
         raise ValueError("--from 必須是 ≥ 1 的整數")
@@ -116,11 +135,14 @@ def follow(outbox: Outbox, from_seq: int, inp, out, *, heartbeat_s: float = HEAR
         except OutboxError:
             pass
         ack = outbox.acked()["acked_seq"]
-        emit({"type": "hello", "v": PROTO, "from": from_seq, "last_seq": outbox.tail_seq(),
-              "acked_seq": ack, "max_line": MAX_WIRE})
+        hello_msg = {"type": "hello", "v": PROTO, "from": from_seq, "last_seq": outbox.tail_seq(),
+                     "acked_seq": ack, "max_line": MAX_WIRE}
+        if collection_path is not None:
+            hello_msg["caps"] = [COLLECTION_CAP]
+        emit(hello_msg)
         nxt, last_out = from_seq, clock()
         while not stop.is_set():
-            # 先處理 Mac 的確認
+            # 先處理 Mac 的確認與熱同步訊息
             while True:
                 if pending:
                     item = pending.pop(0)
@@ -133,10 +155,25 @@ def follow(outbox: Outbox, from_seq: int, inp, out, *, heartbeat_s: float = HEAR
                     return 0
                 if isinstance(item, Exception):
                     raise ValueError(f"讀 stdin 失敗：{item}")
-                seq = parse_in(item)
-                if seq > sent_max:
-                    raise ValueError(f"ack {seq} 超過本次已送出的最後一筆 {sent_max}")
-                outbox.ack(seq)
+                if collection_path is None:
+                    seq = parse_in(item)
+                    if seq > sent_max:
+                        raise ValueError(f"ack {seq} 超過本次已送出的最後一筆 {sent_max}")
+                    outbox.ack(seq)
+                else:
+                    msg = parse_client_msg(item)
+                    if msg["type"] == "ack":
+                        seq = msg["seq"]
+                        if seq > sent_max:
+                            raise ValueError(f"ack {seq} 超過本次已送出的最後一筆 {sent_max}")
+                        outbox.ack(seq)
+                    elif msg["type"] == "collection":
+                        from ..bridge.collection import validate_payload
+                        validated = validate_payload(msg["payload"])
+                        try:
+                            atomic_write_json(Path(collection_path), validated)
+                        except OSError as exc:
+                            raise OutboxError(f"寫入採集設定失敗：{exc}") from None
             recs = outbox.read(nxt, max_batch)
             for r in recs:
                 if r["seq"] != nxt and nxt != from_seq:
@@ -171,4 +208,6 @@ def main(from_seq: int) -> int:
     ecfg, _ = load()
     ob = Outbox(ecfg.outbox_dir, writer=False, retention_days=ecfg.retention_days)
     diagnostic = (lambda: _market_diagnostic(ecfg)) if ecfg.workstation == "windows-mt4" else None
-    return follow(ob, from_seq, sys.stdin.buffer, sys.stdout.buffer, diagnostic=diagnostic)
+    collection_path = ecfg.bridge_state.parent / "live_collection.json"
+    return follow(ob, from_seq, sys.stdin.buffer, sys.stdout.buffer, diagnostic=diagnostic,
+                  collection_path=collection_path)

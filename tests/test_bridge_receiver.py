@@ -612,3 +612,131 @@ def test_bridge_status_reports_market_closure_separately(tmp_path):
     state["updated_at"] = pd.Timestamp(ts("2026-03-06 22:00"), unit="s", tz="UTC").isoformat()
     state_path.write_text(json.dumps(state), encoding="utf-8")
     assert load_view(state_path, SYMS, now=ts("2026-03-06 22:00"))["level"] == "off"
+
+
+def test_two_workstations_same_broker_and_instances_archive_separately(tmp_path):
+    now = ts("2026-03-04 10:30")
+    cfg = BridgeConfig(symbol_map={"EURUSD": "EURUSD"}, history_check=False)
+    rec = Receiver(cfg, SYMS, tmp_path / "live", tmp_path / "state.json", now=lambda: now)
+    utc = now - 120
+
+    for ws, price in (("windows-office", 1.11), ("windows-mt4", 1.12)):
+        pkt = bars_pkt([bar(utc, price=price)], now, server="FXCM-USDDemo02")
+        st, out = rec.handle("/bridge/v1/bars", json.dumps(pkt).encode(), workstation=ws)
+        assert st == 200 and out["added"] == 1
+
+    # 同工作站額外終端帶 instance 時仍分開落盤
+    pkt_inst = bars_pkt([bar(utc, price=1.13)], now, server="FXCM-USDDemo02")
+    pkt_inst["source"]["instance"] = "term2"
+    st, _ = rec.handle("/bridge/v1/bars", json.dumps(pkt_inst).encode(), workstation="windows-office")
+    assert st == 200
+
+    inst_sid = livestore.source_id("windows-office", "term2")
+    assert set(rec.state["sources"]) == {"windows-office", "windows-mt4", inst_sid}
+    assert (tmp_path / "live" / "windows-office" / "EURUSD").is_dir()
+    assert (tmp_path / "live" / "windows-mt4" / "EURUSD").is_dir()
+    assert rec.store.read("windows-office", "EURUSD").iloc[0]["bid_close"] == pytest.approx(1.11)
+    assert rec.store.read("windows-mt4", "EURUSD").iloc[0]["bid_close"] == pytest.approx(1.12)
+    assert rec.store.read(inst_sid, "EURUSD").iloc[0]["bid_close"] == pytest.approx(1.13)
+    assert rec.state["sources"]["windows-office"]["server"] == "FXCM-USDDemo02"
+    assert rec.state["sources"]["windows-office"]["workstation"] == "windows-office"
+    assert rec.state["sources"]["windows-mt4"]["server"] == "FXCM-USDDemo02"
+    assert rec.state["sources"]["windows-mt4"]["workstation"] == "windows-mt4"
+    assert rec.state["sources"][inst_sid]["instance"] == "term2"
+    assert rec.state["sources"][inst_sid]["workstation"] == "windows-office"
+
+    # ProtocolError（例如未映射品種）拒收計入對應工作站來源
+    bad_pkt = bars_pkt([bar(utc)], now, sym="GBPUSD", server="FXCM-USDDemo02")
+    st, _ = rec.handle("/bridge/v1/bars", json.dumps(bad_pkt).encode(), workstation="windows-office")
+    assert st == 422
+    assert rec.state["sources"]["windows-office"]["rejects"]["count"] == 1
+    assert rec.state["sources"]["windows-office"]["bars_reject_streak"] == 1
+    assert rec.state["sources"]["windows-mt4"]["rejects"]["count"] == 0
+
+
+def test_workstation_broker_switch_reanchors_offset_and_keeps_continuous_store(tmp_path):
+    t0 = ts("2026-03-04 10:00")
+    clock = Clock(t0 + 600)
+    cfg = BridgeConfig(symbol_map={"EURUSD": "EURUSD"}, history_check=False)
+    rec = Receiver(cfg, SYMS, tmp_path / "live", tmp_path / "state.json", now=clock)
+
+    # 先登入 FXCM-USDReal03（UTC+2 = 7200），累積實時段與時差變化歷史
+    st, out = rec.handle(
+        "/bridge/v1/bars",
+        json.dumps(bars_pkt([bar(t0 + 60 * i, off=7200, price=1.10) for i in range(5)],
+                            int(clock()), off=7200, server="FXCM-USDReal03")).encode(),
+        workstation="windows-office",
+    )
+    assert st == 200 and out["added"] == 5
+    # 模擬先前記錄過一次時差變化，切換後應保留 changes 歷史
+    rec.state["sources"]["windows-office"]["offset"]["changes"] = [
+        {"at": "2026-03-01T00:00:00+00:00", "to": 7200, "label": "UTC+2"}
+    ]
+    assert rec.state["sources"]["windows-office"]["offset"]["current"] == 7200
+
+    # 切換登入 OtherBroker-Live01（UTC+0 = 0）
+    clock.t = t0 + 1800
+    # 1) hello 觸發伺服器切換紀錄並重錨 offset，need 不沿用舊時差 7200
+    hello_other = {
+        "proto": 1, "ea": "1.0",
+        "source": {"server": "OtherBroker-Live01", "company": "Other Broker"},
+        "times": {"server": int(clock()), "gmt": int(clock()), "local": int(clock()) + 28800},
+        "symbols": [{"sym": "EURUSD", "digits": 5, "point": 1e-05}],
+        "backfill_days": 7,
+    }
+    st, out = rec.handle("/bridge/v1/hello", json.dumps(hello_other).encode(), workstation="windows-office")
+    assert st == 200 and out["source"] == "windows-office"
+    assert out["need"]["EURUSD"] == t0 + 300        # 用 UTC+0（不是 +7200）算 need！
+    src = rec.state["sources"]["windows-office"]
+    assert src["server"] == "OtherBroker-Live01"
+    assert src["offset"]["segments"] == []
+    assert src["offset"]["pending"] is None
+    assert "current" not in src["offset"] and "current_label" not in src["offset"]
+    assert len(src["offset"]["changes"]) == 1       # 原 changes 歷史保留
+    assert len(src["server_switches"]) == 1
+    assert src["server_switches"][0]["from_server"] == "FXCM-USDReal03"
+    assert src["server_switches"][0]["to_server"] == "OtherBroker-Live01"
+    assert src["server_switches"][0]["company"] == "Other Broker"
+
+    # 2) 新券商補發根（bf=1）直接按新包頭錨點 UTC+0 解算，不誤用舊的 UTC+2
+    bf_bars = [bar(t0 + 60 * i, off=0, live=False, price=1.20) for i in range(5, 8)]
+    bf_pkt = {**env(int(clock()), int(clock()), server="OtherBroker-Live01"),
+              "source": {"server": "OtherBroker-Live01", "company": "Other Broker"},
+              "sym": "EURUSD", "digits": 5, "point": 1e-05, "spread_now": 9,
+              "range": {"from": bf_bars[0]["t"], "to": bf_bars[-1]["t"]}, "bars": bf_bars}
+    st, out = rec.handle("/bridge/v1/bars", json.dumps(bf_pkt).encode(), workstation="windows-office")
+    assert st == 200 and out["added"] == 3 and out["uncertain"] == 0
+
+    # 3) 新券商第一根實時根（bf=0, off=0）立即建立 UTC+0 時差分段（無需等 3 根確認）
+    live_bar = bar(t0 + 600, off=0, live=True, price=1.21)
+    live_pkt = {**env(int(clock()), int(clock()), server="OtherBroker-Live01"),
+                "source": {"server": "OtherBroker-Live01", "company": "Other Broker"},
+                "sym": "EURUSD", "digits": 5, "point": 1e-05, "spread_now": 9,
+                "range": {"from": live_bar["t"], "to": live_bar["t"]}, "bars": [live_bar]}
+    st, out = rec.handle("/bridge/v1/bars", json.dumps(live_pkt).encode(), workstation="windows-office")
+    assert st == 200 and out["added"] == 1
+    assert src["offset"]["current"] == 0 and src["offset"]["current_label"] == "UTC+0"
+    assert [s["off"] for s in src["offset"]["segments"]] == [0]
+
+    # 兩家券商的 K 線連續寫在同一個 live_dir/windows-office/EURUSD 下，且 UTC 時間與補發時差全部正確
+    df = rec.store.read("windows-office", "EURUSD").sort_values("time").reset_index(drop=True)
+    assert len(df) == 9
+    assert list(df["offset_s"]) == [7200] * 5 + [0] * 4
+    assert df.loc[5:7, "time"].tolist() == [pd.Timestamp(t0 + 60 * i, unit="s", tz="UTC") for i in range(5, 8)]
+
+    # 4) 再切一次到無可靠錨點（週末 TimeCurrent 停住）的新券商時，補發根進 uncertain 而不是錯用 UTC+0
+    clock.t = t0 + 2400
+    wk_bf = [bar(t0 + 900, off=0, live=False)]
+    wk_pkt = {
+        "proto": 1, "ea": "1.0",
+        "source": {"server": "ThirdBroker-Live", "company": "Third"},
+        "times": {"server": int(clock()) - 450, "gmt": int(clock()), "local": int(clock())},
+        "sym": "EURUSD", "digits": 5, "point": 1e-05, "spread_now": 9,
+        "range": {"from": wk_bf[0]["t"], "to": wk_bf[0]["t"]}, "bars": wk_bf,
+    }
+    st, out = rec.handle("/bridge/v1/bars", json.dumps(wk_pkt).encode(), workstation="windows-office")
+    assert st == 200 and out["uncertain"] == 1 and out["added"] == 0
+    assert len(src["server_switches"]) == 2
+    assert src["server_switches"][0]["from_server"] == "OtherBroker-Live01"
+    assert src["server_switches"][0]["to_server"] == "ThirdBroker-Live"
+

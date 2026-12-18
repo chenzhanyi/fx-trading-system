@@ -93,7 +93,7 @@ def _all_closed(symbols: list[str]) -> list[str] | None:
     return sorted(symbols)
 
 
-def request_for_source(state_path: Path, source_id: str, *, expected_server: str,
+def request_for_source(state_path: Path, source_id: str, *, expected_server: str | None = None,
                        expected_instance: str | None = None, request_id: str | None = None) -> dict:
     """Create a signed, scoped intent only for current reported open gaps."""
     state_path = Path(state_path)
@@ -112,17 +112,21 @@ def request_for_source(state_path: Path, source_id: str, *, expected_server: str
     source = all_sources.get(source_id)
     if not isinstance(source, dict):
         candidates = [key for key, value in all_sources.items()
-                      if isinstance(value, dict) and value.get("server") == expected_server
+                      if isinstance(value, dict)
+                      and (expected_server is None or value.get("server") == expected_server)
                       and (key == source_id or key.startswith(source_id + "-i-"))]
         if len(candidates) > 1:
             return {"state": "ambiguous", "candidate_source_ids": sorted(candidates),
-                    "error_summary": "指定 broker server 對應多個有 instance 的來源；未代選來源"}
+                    "error_summary": ("指定來源對應多個有 instance 的來源；未代選來源" if expected_server is None
+                                      else "指定 broker server 對應多個有 instance 的來源；未代選來源")}
         if candidates:
-            return {"state": "identity_mismatch", "candidate_source_ids": candidates,
+            return {"state": "identity_mismatch", "candidate_source_ids": sorted(candidates),
                     "error_summary": "只有帶 instance 的來源；設定要求的精確來源 ID 不存在，未替代"}
         return {"state": "unknown", "error_summary": f"bridge 未見精確來源 {source_id}"}
-    if source.get("server") != expected_server or source.get("instance") != expected_instance:
+    if ((expected_server is not None and source.get("server") != expected_server)
+            or source.get("instance") != expected_instance):
         return {"state": "identity_mismatch", "error_summary": "實際 bridge source identity 與固定設定不符"}
+    resolved_server = source.get("server") if expected_server is None else expected_server
     # 先看時段：該來源的品種全部休市 ⟹ 本來就沒有可補的分鐘；週末 MT4 常自己斷線，不能因此記成故障。
     closed_all = _all_closed(list((source.get("symbols") or {}).keys()))
     if closed_all:
@@ -189,7 +193,7 @@ def request_for_source(state_path: Path, source_id: str, *, expected_server: str
                 "checked_at_utc": _now(), "receipt": "來源 heartbeat 與交易時段尾端新鮮，無 open gap"}
     rid = request_id or uuid.uuid4().hex
     body = {"schema": SCHEMA, "request_id": rid, "created_at_utc": _now(),
-            "source_id": source_id, "expected_server": expected_server,
+            "source_id": source_id, "expected_server": resolved_server,
             "expected_instance": expected_instance, "targets": targets,
             "state_snapshot_updated_at": updated}
     secret = _key(reconcile_root(state_path), create=True)

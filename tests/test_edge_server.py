@@ -221,3 +221,107 @@ def test_runner_single_instance_status_file_and_clean_stop(tmp_path, monkeypatch
     ob = Outbox(ecfg.outbox_dir, writer=True)                # 寫者鎖已釋放
     assert ob.last_seq == 1
     ob.close()
+
+
+def test_runner_startup_warnings_survive_periodic_outbox_prune(tmp_path, monkeypatch):
+    import fx.edge.package_manager as pm_mod
+
+    monkeypatch.setenv("FX_BRIDGE_TOKEN", TOKEN)
+    prune_calls = []
+    orig_prune = Outbox.prune
+
+    def tracked_prune(self):
+        res = orig_prune(self)
+        prune_calls.append(res)
+        return res
+
+    monkeypatch.setattr(Outbox, "prune", tracked_prune)
+    monkeypatch.setattr(pm_mod, "from_config", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("模擬包初始化失敗")))
+
+    ecfg = EdgeConfig(root=tmp_path / "ws", mt4_port=0, status_port=0, status_every_s=0.05, periodic_every_s=0.05,
+                      packages_enabled=True, gateway_enabled=True, workstation="windows-office")
+    st = {"bridge": {"symbol_map": {"EURUSD": "EURUSD"}}}
+    stop, ready = threading.Event(), {}
+    t = threading.Thread(target=lambda: ready.setdefault("rc", run(
+        ecfg, st, symbols=SYMS, project_root=tmp_path, stop=stop,
+        on_ready=lambda e, s: ready.update(mt4=e.server_address[1], status=s.server_address[1]))), daemon=True)
+    t.start()
+    deadline = time.time() + 10
+    while ("status" not in ready or len(prune_calls) < 2) and time.time() < deadline:
+        time.sleep(0.03)
+    assert "status" in ready and len(prune_calls) >= 2
+    try:
+        sc, d = get(ready["status"], "/edge/v1/status")
+        assert sc == 200
+        assert any("模擬包初始化失敗" in w for w in d["warnings"]), d["warnings"]
+        assert any("本機下單網關沒有啟動" in w for w in d["warnings"]), d["warnings"]
+        assert d["packages"]["error"] == "包管理器沒有啟動（見 warnings）"
+        assert d["gateway"]["error"] == "本機下單網關沒有啟動（見 warnings）"
+    finally:
+        stop.set()
+        t.join(10)
+    assert ready.get("rc") == 0
+
+
+def test_edge_handler_rejects_edge_host_override(edge):
+    srv, ob = edge
+    st, out, _ = post(srv.server_address[1], "/bridge/v1/heartbeat", heartbeat(NOW),
+                      {httpd.EDGE_HOST_HEADER: "windows-office"})
+    assert st == 400 and "不接受工作站來源覆寫" in out["error"]
+    assert ob.last_seq == 0 and ob.read(1, 10) == []
+
+
+def test_make_edge_server_workstation_and_runner_archive(tmp_path, monkeypatch):
+    # 1) make_edge_server(..., workstation="windows-office") 按工作站標識落盤並在狀態埠回報
+    ob = Outbox(tmp_path / "m" / "outbox", writer=True, now=Clock(NOW))
+    cfg = BridgeConfig(symbol_map={"EURUSD": "EURUSD"}, token=TOKEN, history_check=False)
+    srv = make_edge_server(cfg, SYMS, tmp_path / "m" / "live", tmp_path / "m" / "bridge.json", ob,
+                           port=0, now=Clock(NOW), workstation="windows-office")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    ss = StatusServer(("127.0.0.1", 0), lambda: build_status(
+        started_at=NOW - 10, now=NOW, listen={"mt4": "x", "status": "y"},
+        rec=srv.receiver, outbox=ob, disk_root=tmp_path, edge_srv=srv))
+    threading.Thread(target=ss.serve_forever, daemon=True).start()
+    try:
+        assert post(srv.server_address[1], "/bridge/v1/hello", hello(NOW))[0] == 200
+        assert post(srv.server_address[1], "/bridge/v1/bars", bars(NOW))[0] == 200
+        assert len(srv.receiver.store.read("windows-office", "EURUSD")) == 3
+        assert set(srv.receiver.state["sources"]) == {"windows-office"}
+        src_meta = srv.receiver.state["sources"]["windows-office"]
+        assert src_meta["workstation"] == "windows-office" and src_meta["server"] == "FXCM-USDReal03"
+        sc, status = get(ss.server_address[1], "/edge/v1/status")
+        assert sc == 200 and status["sources"][0]["source"] == "windows-office"
+        assert status["sources"][0]["server"] == "FXCM-USDReal03"
+    finally:
+        ss.shutdown()
+        ss.server_close()
+        srv.shutdown()
+        srv.server_close()
+        srv.receiver.close()
+        ob.close()
+
+    # 2) runner.run 將 ecfg.workstation 傳給 make_edge_server
+    monkeypatch.setenv("FX_BRIDGE_TOKEN", TOKEN)
+    ecfg = EdgeConfig(root=tmp_path / "ws", mt4_port=0, status_port=0, status_every_s=0.1,
+                      periodic_every_s=0.2, workstation="windows-office")
+    st_cfg = {"bridge": {"symbol_map": {"EURUSD": "EURUSD"}}}
+    stop, ready = threading.Event(), {}
+    t = threading.Thread(target=lambda: ready.setdefault("rc", run(
+        ecfg, st_cfg, symbols=SYMS, project_root=tmp_path, stop=stop,
+        on_ready=lambda e, s: ready.update(mt4=e.server_address[1], status=s.server_address[1]))), daemon=True)
+    t.start()
+    deadline = time.time() + 10
+    while "status" not in ready and time.time() < deadline:
+        time.sleep(0.02)
+    assert "status" in ready
+    try:
+        assert post(ready["mt4"], "/bridge/v1/hello", hello(int(time.time())))[0] == 200
+        sc, d = get(ready["status"], "/edge/v1/status")
+        assert sc == 200 and d["sources"][0]["source"] == "windows-office"
+    finally:
+        stop.set()
+        t.join(10)
+    assert ready.get("rc") == 0
+    bridge_state = json.loads(ecfg.bridge_state.read_text(encoding="utf-8"))
+    assert bridge_state["sources"]["windows-office"]["workstation"] == "windows-office"
+

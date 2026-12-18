@@ -79,9 +79,14 @@ def trading_history(candidate, now, cfg):
 
 
 def _market(sample, candidate, expected, cfg):
+    allowed_sources = (
+        {candidate["source"], *(candidate.get("served_sources") or ())}
+        if candidate["quote_kind"] == "master"
+        else {candidate["source"]}
+    )
     for q in (sample.get("placement") or {}).get("quotes", []):
-        if (q.get("source"), q.get("symbol"), q.get("kind")) != (
-                candidate["source"], candidate["symbol"], candidate["quote_kind"]):
+        if (q.get("source") not in allowed_sources
+                or (q.get("symbol"), q.get("kind")) != (candidate["symbol"], candidate["quote_kind"])):
             continue
         if candidate["quote_kind"] == "master" and q.get("policy") != candidate.get("policy_sha256"):
             continue

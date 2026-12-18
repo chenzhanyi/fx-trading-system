@@ -23,12 +23,13 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import protocol
+from . import livestore, protocol
 from .receiver import BridgeConfig, Receiver
 
 MIN_TOKEN_LEN = 16
-# 工作站寄件匣補送時帶的原始接收時刻（UTC ISO）。只在回環來源＋令牌正確時採用；見 Handler._received_at。
+# 工作站寄件匣補送時帶的原始接收時刻（UTC ISO）與工作站代號。只在回環來源＋令牌正確時採用；見 _received_at / _edge_host。
 RECEIVED_AT_HEADER = "X-FX-Edge-Received-At"
+EDGE_HOST_HEADER = "X-FX-Edge-Host"
 RECEIVED_AT_MAX_AHEAD_S = 5
 RESERVED_PORTS = {8770: "留給別的服務", 8801: "分析平台默認端口"}
 
@@ -190,10 +191,15 @@ class Handler(BaseHTTPRequestHandler):
                 now_override, why = self._received_at(ip)
                 if why:
                     return self._deny(400, why)
+            edge_host = None
+            if self.headers.get(EDGE_HOST_HEADER) is not None:
+                edge_host, why = self._edge_host(ip)
+                if why:
+                    return self._deny(400, why)
             body = self.rfile.read(n)
             if len(body) != n:
                 return self._deny(400, "請求體不完整")
-            status, out = self._dispatch(body, ip, now_override)
+            status, out = self._dispatch(body, ip, now_override, edge_host=edge_host)
             self._send(status, out)
         except (BrokenPipeError, ConnectionResetError, TimeoutError):
             self.close_connection = True
@@ -205,20 +211,26 @@ class Handler(BaseHTTPRequestHandler):
                 pass
 
 
-    def _received_at(self, ip: str) -> tuple[float | None, str | None]:
-        """X-FX-Edge-Received-At 的三條守衛：來源是回環、配置了令牌且已核對正確（走到這裡令牌已過）、
-        值是帶時區的 ISO 且不晚於本機時鐘 + 5 秒。任一條不過 ⟹ (None, 拒收原因)。"""
-        cfg = self.server.cfg
+    def _override_guard(self, ip: str, label: str) -> str | None:
+        """回環＋共享令牌守衛：拒絕外部或未認證請求覆寫橋接元資料。"""
         if not self.ALLOW_RECEIVED_AT:
-            return None, "這個服務不接受接收時刻覆寫"
+            return f"這個服務不接受{label}"
         try:
             loop = ipaddress.ip_address(ip).is_loopback
         except ValueError:
             loop = False
         if not loop:
-            return None, "接收時刻覆寫只接受本機回環來源"
-        if not cfg.token:
-            return None, "接收時刻覆寫需要配置共享令牌"
+            return f"{label}只接受本機回環來源"
+        if not self.server.cfg.token:
+            return f"{label}需要配置共享令牌"
+        return None
+
+    def _received_at(self, ip: str) -> tuple[float | None, str | None]:
+        """X-FX-Edge-Received-At 的三條守衛：來源是回環、配置了令牌且已核對正確（走到這裡令牌已過）、
+        值是帶時區的 ISO 且不晚於本機時鐘 + 5 秒。任一條不過 ⟹ (None, 拒收原因)。"""
+        why = self._override_guard(ip, "接收時刻覆寫")
+        if why:
+            return None, why
         raw = self.headers.get(RECEIVED_AT_HEADER) or ""
         try:
             d = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
@@ -231,10 +243,28 @@ class Handler(BaseHTTPRequestHandler):
             return None, "接收時刻覆寫晚於本機時鐘"
         return t, None
 
-    def _dispatch(self, body: bytes, ip: str, now_override: float | None) -> tuple[int, dict]:
-        if now_override is None:
-            return self.server.receiver.handle(self.path, body, ip)
-        return self.server.receiver.handle(self.path, body, ip, now_override=now_override)
+    def _edge_host(self, ip: str) -> tuple[str | None, str | None]:
+        """X-FX-Edge-Host 的守衛：服務允許、回環來源、已配置並驗證令牌，且值符合工作站代號格式。"""
+        why = self._override_guard(ip, "工作站來源覆寫")
+        if why:
+            return None, why
+        vals = self.headers.get_all(EDGE_HOST_HEADER) or []
+        if len(vals) != 1:
+            return None, "工作站來源覆寫格式不合法"
+        raw = vals[0].strip()
+        try:
+            return livestore.workstation_id(raw), None
+        except ValueError:
+            return None, "工作站來源覆寫格式不合法"
+
+    def _dispatch(self, body: bytes, ip: str, now_override: float | None,
+                  edge_host: str | None = None) -> tuple[int, dict]:
+        kw = {}
+        if now_override is not None:
+            kw["now_override"] = now_override
+        if edge_host is not None:
+            kw["workstation"] = edge_host
+        return self.server.receiver.handle(self.path, body, ip, **kw)
 
 
 def bind_loopback(srv: BridgeServer) -> BridgeServer | None:
@@ -258,9 +288,11 @@ def bind_loopback(srv: BridgeServer) -> BridgeServer | None:
 
 
 def make(cfg: BridgeConfig, symbols: dict, live_dir: Path, state_path: Path, *, hist_data_dir=None,
-         port: int | None = None, now=None) -> BridgeServer:
+         port: int | None = None, now=None, workstation: str | None = None) -> BridgeServer:
     """建服務（不檢查配置；serve() 會先 check_config）。測試用 127.0.0.1 + port=0。"""
     kw = {} if now is None else {"now": now}
+    if workstation is not None:
+        kw["workstation"] = workstation
     rec = Receiver(cfg, symbols, live_dir, state_path, hist_data_dir=hist_data_dir, **kw)
     try:
         srv = BridgeServer((cfg.bind, cfg.port if port is None else port), rec, cfg)

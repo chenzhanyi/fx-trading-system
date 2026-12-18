@@ -13,6 +13,7 @@ from pathlib import Path
 
 SCHEMA = "fx-operations-pull-v1"
 STEPS = ("fxcm_demo02", "fxcm_real03", "cot_poll", "home_sync", "oanda_history")
+_WORKSTATIONS = {"fxcm_demo02": "windows-mt4", "fxcm_real03": "windows-office"}
 _SERVERS = {"fxcm_demo02": ("fxcm-usddemo02", "FXCM-USDDemo02"),
             "fxcm_real03": ("fxcm-usdreal03", "FXCM-USDReal03")}
 _LOCAL_LOCK = threading.Lock()
@@ -109,9 +110,22 @@ def _admission_dir(root: Path) -> Path:
 
 def _bridge_step(root: Path, step_id: str) -> dict:
     from .bridge_reconcile import request_for_source, reconcile_root
-    source_id, expected_server = _SERVERS[step_id]
+    ws = _WORKSTATIONS[step_id]
+    legacy_source_id, legacy_server = _SERVERS[step_id]
     state_path = _bridge_settings(root)
-    result = request_for_source(state_path, source_id, expected_server=expected_server)
+    sources = {}
+    try:
+        state = json.loads(Path(state_path).read_text(encoding="utf-8"))
+        if isinstance(state, dict) and isinstance(state.get("sources"), dict):
+            sources = state["sources"]
+    except (OSError, ValueError):
+        pass
+    has_ws = any(k == ws or k.startswith(ws + "-i-") for k in sources)
+    has_legacy = any(k == legacy_source_id or k.startswith(legacy_source_id + "-i-") for k in sources)
+    if has_ws or (not has_legacy and bool(sources)):
+        result = request_for_source(state_path, ws, expected_server=None)
+    else:
+        result = request_for_source(state_path, legacy_source_id, expected_server=legacy_server)
     result["step_id"] = step_id
     if result.get("state") != "requested":
         return result
