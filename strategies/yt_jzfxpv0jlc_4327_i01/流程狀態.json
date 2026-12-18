@@ -1,0 +1,56 @@
+{
+ "code": "yt_jzfxpv0jlc_4327_i01",
+ "title": "【回调入场（日内波段\"纯 1-Hour (1H) / M30 顺 4H 50 EMA 斜率过滤之心理整数关口／结构位突破",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_jzfxpv0jlc_4327_i01.md",
+ "created": "2026-12-18T12:16:31+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "-jZFXPv0jlc:I01",
+  "path": "收件/視頻md/投遞-2026-12-18/-jZFXPv0jlc_v2.8.md.docx",
+  "fingerprint": "e15c8c42b81a174be38ca1c8e4017fe6e444cd2ffdac85d080fa159680b66ac1",
+  "plan": "p20261218-121630-776821",
+  "title": "【回调入场（日内波段\"纯 1-Hour (1H) / M30 顺 4H 50 EMA 斜率过滤之心理整数关口／结构位突破回踩确认 ＋ 伦敦／纽约活跃时段门控（07:00–17:00 UTC，永久剔除亚盘 -20R 陷阱！）＋ 固定 2.0R–2.5R 正赔率止盈与当日／24h 硬平仓轨 × 1-Hour (1H) / M30 伦敦／纽约时段 EMA 20/50 浅回调 ＋ RSI(14) 顺势回踩确认（2.0R 固定正赔率 ＋ 高影响新闻前 30 分钟锁死）轨之日内回调入场双轨主架构：Track 1 1H / M30 顺 4H 50 EMA 心理关口／结构位突破回踩确认轨［直承 -jZFXPv",
+  "source_archive": {
+   "sha256": "1a2433f7652c7bda4d8369a81867246438e4eaa03f84d5c5bb53545ca4278362",
+   "size_bytes": 910286,
+   "archive_ref": "1a/1a2433f7652c7bda4d8369a81867246438e4eaa03f84d5c5bb53545ca4278362.docx",
+   "filename": "-jZFXPv0jlc_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "-jZFXPv0jlc:I01",
+  "fingerprint": "e15c8c42b81a174be38ca1c8e4017fe6e444cd2ffdac85d080fa159680b66ac1",
+  "normalized_sha256": "d8ad5edd543dbe74405d06bc8fdb17785fcbc7137c9ced6354078ec21a7191f2",
+  "version": "2.8",
+  "raw_sha256": "1a2433f7652c7bda4d8369a81867246438e4eaa03f84d5c5bb53545ca4278362",
+  "archive": {
+   "sha256": "1a2433f7652c7bda4d8369a81867246438e4eaa03f84d5c5bb53545ca4278362",
+   "size_bytes": 910286,
+   "archive_ref": "1a/1a2433f7652c7bda4d8369a81867246438e4eaa03f84d5c5bb53545ca4278362.docx",
+   "filename": "-jZFXPv0jlc_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "52b9609e4c992360f05e3c348617c4a39ac0fe0306c647ffa6696375a12aa028",
+  "prepared_size_bytes": 44835
+ },
+ "updated": "2026-12-18T12:16:31+00:00"
+}
