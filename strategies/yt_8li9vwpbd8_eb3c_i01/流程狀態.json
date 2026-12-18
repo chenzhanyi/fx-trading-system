@@ -1,0 +1,56 @@
+{
+ "code": "yt_8li9vwpbd8_eb3c_i01",
+ "title": "15 分钟 EMA 9/21 趋势对齐 + 5 分钟 EMA 9/21 交叉与 VWAP 斜率一致后回踩 VWAP 阳线",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_8li9vwpbd8_eb3c_i01.md",
+ "created": "2026-12-18T12:16:30+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "-8li9vWpbD8:I01",
+  "path": "收件/視頻md/投遞-2026-12-18/-8li9vWpbD8_v2.8.md.docx",
+  "fingerprint": "bfc0baf7b46e14030108827b769af9a2d9f46e87dbc8e85b9f154e9e0ab736d0",
+  "plan": "p20261218-121630-776821",
+  "title": "15 分钟 EMA 9/21 趋势对齐 + 5 分钟 EMA 9/21 交叉与 VWAP 斜率一致后回踩 VWAP 阳线收盘入场日内回调策略",
+  "source_archive": {
+   "sha256": "47c099389d11ac47bea41bc074080b3a2b9703f349748c85ace7e7204473549d",
+   "size_bytes": 660890,
+   "archive_ref": "47/47c099389d11ac47bea41bc074080b3a2b9703f349748c85ace7e7204473549d.docx",
+   "filename": "-8li9vWpbD8_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "-8li9vWpbD8:I01",
+  "fingerprint": "bfc0baf7b46e14030108827b769af9a2d9f46e87dbc8e85b9f154e9e0ab736d0",
+  "normalized_sha256": "cb57a7592d59ddcfe3b87574721185bb01a3820350335397c92340332841d77a",
+  "version": "2.8",
+  "raw_sha256": "47c099389d11ac47bea41bc074080b3a2b9703f349748c85ace7e7204473549d",
+  "archive": {
+   "sha256": "47c099389d11ac47bea41bc074080b3a2b9703f349748c85ace7e7204473549d",
+   "size_bytes": 660890,
+   "archive_ref": "47/47c099389d11ac47bea41bc074080b3a2b9703f349748c85ace7e7204473549d.docx",
+   "filename": "-8li9vWpbD8_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "90ae1ce71379eeda5ff443ac1614fb32ace87ecf5a6fc2dacbcf082238630db7",
+  "prepared_size_bytes": 16893
+ },
+ "updated": "2026-12-18T12:16:30+00:00"
+}
