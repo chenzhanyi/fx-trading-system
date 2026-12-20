@@ -142,10 +142,9 @@
       let meta = {};
       try { meta = await FX.meta(); } catch (_) { /* 讀不到就用預設區間 */ }
       const tune = (meta.segments && meta.segments.tune) || ["2015-01-01", "2021-01-01"];
-      const tfs = meta.rerun_timeframes || ["M5", "M15", "H1", "H4", "D1"];
       const start = h("input", { type: "date", value: tune[0], min: tune[0], max: tune[1] });
       const end = h("input", { type: "date", value: tune[1], min: tune[0], max: tune[1] });
-      const tf = h("select", null, tfs.map((x) => h("option", { value: x, selected: x === d.timeframe }, x)));
+      const tf = FX.rerunTimeframe(d, meta, d.timeframe);
       // 品種可換：選策略本身以外的品種只是研究用試跑，照所選品種的規格執行，不寫篩選記錄、不改策略進度
       const symbols = Object.keys(meta.symbols || {});
       if (d.symbol && !symbols.includes(d.symbol)) symbols.unshift(d.symbol);
@@ -167,7 +166,7 @@
       const panel = h("section.panel.quick-run", { style: { marginBottom: "16px", padding: "12px 16px" } },
         h("div.plate", null, "跑一次回測"),
         h("p.small.muted", null, `只限調參段（${tune[0]} 至 ${tune[1]}，終點不含），不動用驗證段與保留段。成本用數據自帶點差、每筆風險 1%、初始資金 10,000 美元，參數全用策略預設。`),
-        tfs.includes(d.timeframe) ? null : h("p.small.warn", null, `策略判定週期 ${d.timeframe || "未知"} 不在可選週期內，請手動選一個。`),
+        tf.value ? null : h("p.small.warn", null, `策略判定週期 ${d.timeframe || "未知"} 不在可選週期內，請手動選一個。`),
         h("form.rerun", { onsubmit: async (e) => {
           e.preventDefault(); FX.clear(msg);
           if (!(start.value < end.value)) { msg.appendChild(FX.errorBox("起始日期須早於結束日期")); return; }

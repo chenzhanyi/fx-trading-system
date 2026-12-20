@@ -23,14 +23,13 @@ from typing import Callable
 
 import pandas as pd
 
-from .api import ApiError, App
+from .api import RERUN_TFS, ApiError, App
 from ..backtest.costs import backtest_overrides_mismatch, validate_cost_value
 from ..edge.outbox import atomic_write_json
 from ..genflow import worker_process
 from ..operations.admission import AdmissionClosed
 
-RERUN_TFS = ["M5", "M15", "H1", "H4", "D1"]
-OPTIMIZE_TFS = ["M1", *RERUN_TFS]
+OPTIMIZE_TFS = list(RERUN_TFS)
 DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 PARAM_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,40}")
 ROOT = Path(__file__).resolve().parents[3]
@@ -77,7 +76,7 @@ def reject_protected_segments(app: App, start: pd.Timestamp, end: pd.Timestamp) 
             raise ApiError(400, f"{label}（{span}）{who}，這裡不能跑；請把區間放在 {a.date()} 之前")
 
 
-def validate(app: App, form: dict, *, strategy_factory=None, allowed_timeframes=RERUN_TFS) -> dict:
+def validate(app: App, form: dict, *, strategy_factory=None, allowed_timeframes=None) -> dict:
     """校驗表單並返回規整後的請求；任何不合規都拋 ApiError(400)。"""
     if not isinstance(form, dict):
         raise ApiError(400, "請求格式不對")
@@ -92,6 +91,8 @@ def validate(app: App, form: dict, *, strategy_factory=None, allowed_timeframes=
         if blocked:
             raise ApiError(400, blocked)
     tf = form.get("tf")
+    if allowed_timeframes is None:
+        allowed_timeframes = app.rerun_timeframes(key)
     if tf not in allowed_timeframes:
         raise ApiError(400, f"判定週期只能是 {'、'.join(allowed_timeframes)}")
     dates = {}

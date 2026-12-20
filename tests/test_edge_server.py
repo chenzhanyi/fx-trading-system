@@ -7,9 +7,10 @@ import time
 import pytest
 
 from fx.bridge import httpd, protocol
-from fx.bridge.receiver import BridgeConfig
+from fx.bridge.livestore import source_id
+from fx.bridge.receiver import STATE_VERSION, BridgeConfig
 from fx.data import config
-from fx.edge.outbox import Outbox, decode_body
+from fx.edge.outbox import Outbox, decode_body, iso
 from fx.edge.runner import run
 from fx.edge.server import StatusServer, build_status, make_edge_server
 from fx.edge.settings import EdgeConfig, EdgeConfigError
@@ -172,6 +173,65 @@ def test_status_json_shape_and_no_secrets(edge, tmp_path):
         ss.server_close()
 
 
+def test_fxexec_filters_only_superseded_local_sources(edge, tmp_path):
+    srv, ob = edge
+    rec = srv.receiver
+    rec.workstation = "windows-mt4"
+    broker = "FXCM-USDDemo02"
+    old = source_id(broker)
+    other = source_id(broker, "other-terminal")
+    stale = {"server": broker, "last_seen": iso(NOW - 3600)}
+    sources = rec.state["sources"]
+    sources.update({
+        old: dict(stale), other: {**stale, "instance": "other-terminal"},
+        "windows-office": {**stale, "workstation": "windows-office"},
+        "other-broker": {**stale, "server": "Other-Broker"},
+    })
+
+    def view():
+        result = build_status(started_at=NOW - 5, now=NOW, listen={}, rec=rec, outbox=ob,
+                              disk_root=tmp_path, disk_warn_mib=0, extra_warnings=["獨立告警"])
+        assert "獨立告警" in result["warnings"]
+        return {s["source"] for s in result["sources"]}, result["warnings"]
+
+    assert view()[0] == set(sources)  # 只設定工作站、還沒有心跳，不算接替
+    packet = heartbeat(NOW)
+    packet["source"]["server"] = broker
+    assert post(srv.server_address[1], "/bridge/v1/heartbeat", packet)[0] == 200
+    before = json.dumps(rec.state, sort_keys=True)
+    visible, warnings = view()
+    assert visible == {"windows-mt4", other, "other-broker", "windows-office"}
+    assert f"來源 {old} 超過 30 秒沒有聯繫" not in warnings
+    for key in (other, "windows-office", "other-broker"):
+        assert f"來源 {key} 超過 30 秒沒有聯繫" in warnings
+    assert json.dumps(rec.state, sort_keys=True) == before
+
+    # 新舊來源仍同時送行情，或工作站本身斷線，都不能掩蓋。
+    sources[old]["last_seen"] = iso(NOW - 30)
+    assert view()[0] == set(sources)
+    sources[old]["last_seen"] = iso(NOW - 31)
+    sources["windows-mt4"]["last_seen"] = iso(NOW - 31)
+    visible, warnings = view()
+    assert visible == set(sources)
+    assert "來源 windows-mt4 超過 30 秒沒有聯繫" in warnings
+
+
+def test_fxexec_matches_terminal_across_broker_switch(edge, tmp_path):
+    srv, ob = edge
+    rec = srv.receiver
+    rec.workstation = "windows-mt4"
+    old = source_id("FXCM-USDDemo02", "A")
+    rec.state["sources"][old] = {"server": "FXCM-USDDemo02", "instance": "A", "last_seen": iso(NOW - 50)}
+    for broker in ("FXCM-USDDemo02", "FXCM-USDReal03"):
+        packet = heartbeat(NOW)
+        packet["source"].update(server=broker, instance="A")
+        assert post(srv.server_address[1], "/bridge/v1/heartbeat", packet)[0] == 200
+    result = build_status(started_at=NOW, now=NOW, listen={}, rec=rec, outbox=ob, disk_root=tmp_path)
+    assert [s["source"] for s in result["sources"]] == [source_id("windows-mt4", "A")]
+    assert not any(old in w for w in result["warnings"])
+    assert old in rec.state["sources"]
+
+
 def test_settings_only_loopback_and_local_override(tmp_path, monkeypatch):
     with pytest.raises(EdgeConfigError):
         EdgeConfig.from_settings({"edge": {"bind": "0.0.0.0"}}, tmp_path)
@@ -304,6 +364,12 @@ def test_make_edge_server_workstation_and_runner_archive(tmp_path, monkeypatch):
     monkeypatch.setenv("FX_BRIDGE_TOKEN", TOKEN)
     ecfg = EdgeConfig(root=tmp_path / "ws", mt4_port=0, status_port=0, status_every_s=0.1,
                       periodic_every_s=0.2, workstation="windows-office")
+    # 模擬從券商鍵升級到設備鍵。真實狀態保留舊來源，面板的兩個讀取入口均略過它。
+    old = "fxcm-usdreal03"
+    ecfg.bridge_state.parent.mkdir(parents=True)
+    ecfg.bridge_state.write_text(json.dumps({"version": STATE_VERSION, "sources": {
+        old: {"server": "FXCM-USDReal03", "last_seen": iso(time.time() - 3600), "symbols": {}},
+    }}), encoding="utf-8")
     st_cfg = {"bridge": {"symbol_map": {"EURUSD": "EURUSD"}}}
     stop, ready = threading.Event(), {}
     t = threading.Thread(target=lambda: ready.setdefault("rc", run(
@@ -315,13 +381,25 @@ def test_make_edge_server_workstation_and_runner_archive(tmp_path, monkeypatch):
         time.sleep(0.02)
     assert "status" in ready
     try:
+        assert get(ready["status"], "/edge/v1/status")[1]["sources"][0]["source"] == old
         assert post(ready["mt4"], "/bridge/v1/hello", hello(int(time.time())))[0] == 200
         sc, d = get(ready["status"], "/edge/v1/status")
-        assert sc == 200 and d["sources"][0]["source"] == "windows-office"
+        assert sc == 200 and [s["source"] for s in d["sources"]] == ["windows-office"]
+        assert not any(old in w for w in d["warnings"])
+        while time.time() < deadline:
+            if ecfg.status_file.exists():
+                disk = json.loads(ecfg.status_file.read_text(encoding="utf-8"))
+                if disk["sources"] == d["sources"]:
+                    assert not any(old in w for w in disk["warnings"])
+                    break
+            time.sleep(0.05)
+        else:
+            pytest.fail("edge_status.json 未更新為工作站來源")
     finally:
         stop.set()
         t.join(10)
     assert ready.get("rc") == 0
     bridge_state = json.loads(ecfg.bridge_state.read_text(encoding="utf-8"))
     assert bridge_state["sources"]["windows-office"]["workstation"] == "windows-office"
+    assert old in bridge_state["sources"]
 
