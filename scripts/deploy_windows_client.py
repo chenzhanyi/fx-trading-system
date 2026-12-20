@@ -23,6 +23,15 @@ from fx.shadow.hosts import load_hosts, probe
 from fx.stratgen.freeze import deps_sha256
 
 
+# 面板來源清單同時供 edge 部署與全站比對使用，不包含任何機器設定。
+PANEL_SOURCES = (
+    ("apps/EdgeExec/FxExec.cs", "FxExec.cs"),
+    ("apps/WindowsWorker/FxWorker.cs", "ResearchClient.cs"),
+    ("apps/EdgeExec/FxExec.manifest", "FxExec.manifest"),
+    ("apps/EdgeExec/build.ps1", "build.ps1"),
+)
+PANEL_BINARIES = ("FxExec.exe", "FxWorker.exe")
+
 
 # ── 傳輸層：ssh/scp 連線層失敗（返回 255 等）的有上限重試 ─────────────────────────
 # 手機熱點＋Tailscale 下連線常被重置；只有「冪等」的呼叫才重試（見每個呼叫點的 retry= 旗標與註解）。
@@ -215,6 +224,7 @@ exit $LASTEXITCODE
 def _launcher_script(host, sid, stage):
     return f"""
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 $root = {host.powershell_worker_root}
 foreach ($name in @('Install-Desktop.cmd', 'Install-Desktop.ps1', 'FxWorker.exe')) {{
     if (!(Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf)) {{ throw "Missing $name in $root" }}
@@ -297,7 +307,29 @@ foreach ($name in $files.Keys) {{
     $expected = [Convert]::ToBase64String($encoding.GetBytes($files[$name]))
     if ($actual -cne $expected) {{ throw "Unexpected launcher file contents: $name" }}
 }}
-[ordered]@{{launcher=(Join-Path $dir 'Start.cmd'); target=$target; created=(!$existing); operator_sid='{sid}'}} | ConvertTo-Json -Compress
+$panel = Join-Path $root 'FxExec.exe'
+$panelLink = $null
+if ((Test-Path -LiteralPath $panel -PathType Leaf) -and
+    (Test-Path -LiteralPath (Join-Path $root 'config/edge.local.yaml') -PathType Leaf) -and
+    (Get-Item -LiteralPath $panel).VersionInfo.ProductName -eq 'FX Integrated Workstation') {{
+    $panelLink = Join-Path $dir '外匯工作站.lnk'
+    $shell = New-Object -ComObject WScript.Shell
+    if (!(Test-Path -LiteralPath $panelLink)) {{
+        $shortcut = $shell.CreateShortcut($panelLink)
+        $shortcut.TargetPath = $panel
+        $shortcut.WorkingDirectory = $root
+        $shortcut.Description = '外匯工作站 · 行情總覽與研究任務'
+        $shortcut.IconLocation = $panel + ',0'
+        $shortcut.Save()
+    }}
+    $entry = Get-Item -LiteralPath $panelLink -Force
+    if ($entry.PSIsContainer -or ($entry.Attributes -band 'ReparsePoint')) {{ throw 'Invalid panel shortcut' }}
+    $shortcut = $shell.CreateShortcut($panelLink)
+    if ($shortcut.TargetPath -ne $panel -or $shortcut.WorkingDirectory -ne $root -or $shortcut.Arguments) {{
+        throw 'Unexpected panel shortcut, left unchanged'
+    }}
+}}
+[ordered]@{{launcher=(Join-Path $dir 'Start.cmd'); panel=$panelLink; target=$target; created=(!$existing); operator_sid='{sid}'}} | ConvertTo-Json -Compress
 """
 
 
@@ -315,6 +347,7 @@ def launcher(host, account):
             digest = _sha256(script)
         output = _remote_result(host, f"""
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 $root = {host.powershell_worker_root}
 $script = Join-Path $root '{stage}\\launcher.ps1'
 if ((Get-FileHash -LiteralPath $script -Algorithm SHA256).Hash -ine '{digest}') {{ throw 'Launcher script checksum mismatch' }}
@@ -337,6 +370,61 @@ def _remote_result(host, script, *, timeout=45, retry=True):
 
 def _sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def panel_inventory(host):
+    """核對磁碟上的共用程式。登入桌面可能仍持有換版前的視窗。"""
+    names = [name for _, name in PANEL_SOURCES] + list(PANEL_BINARIES)
+    files = ",".join(f"'{name}'" for name in names)
+    raw = _remote_result(host, rf"""
+$ErrorActionPreference = 'Stop'
+$root = {host.powershell_worker_root}
+$hashes = @{{}}
+foreach ($name in @({files})) {{
+    $path = Join-Path $root $name
+    if (Test-Path -LiteralPath $path -PathType Leaf) {{
+        $hashes[$name] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+    }}
+}}
+$exe = Join-Path $root 'FxExec.exe'
+$link = 'C:\FXWorkstation\外匯工作站.lnk'
+$shortcutOK = $false
+if (Test-Path -LiteralPath $link -PathType Leaf) {{
+    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+    $shortcutOK = ($shortcut.TargetPath -eq $exe -and $shortcut.WorkingDirectory -eq $root -and !$shortcut.Arguments)
+}}
+$integrated = ($hashes['FxExec.exe'] -and (Get-Item -LiteralPath $exe).VersionInfo.ProductName -eq 'FX Integrated Workstation' -and
+               (Test-Path -LiteralPath (Join-Path $root 'config\edge.local.yaml') -PathType Leaf))
+$desktop = @(Get-Process -Name FxExec,FxWorker -ErrorAction SilentlyContinue | Where-Object {{ $_.SessionId -gt 0 }} |
+             ForEach-Object {{ $_.Name }})
+@{{hashes=$hashes; shortcut=$shortcutOK; integrated=$integrated; desktop=$desktop}} | ConvertTo-Json -Compress -Depth 3
+""")
+    return json.loads(raw.splitlines()[-1])
+
+
+def check_panel_versions(hosts):
+    """所有指定站都要有可核實的面板、相同的兩個執行檔和目前的共用來源。"""
+    sources = {name: _sha256(ROOT / src) for src, name in PANEL_SOURCES}
+    reports, pairs = {}, set()
+    for host in hosts:
+        try:
+            data = panel_inventory(host)
+            hashes = data["hashes"]
+            if not isinstance(hashes, dict):
+                raise ValueError("工作站未回報檔案核對結果")
+            mismatch = [name for name, digest in sources.items() if hashes.get(name) != digest]
+            pair = tuple(hashes.get(name) for name in PANEL_BINARIES)
+            binaries_ok = all(isinstance(h, str) and re.fullmatch(r"[a-f0-9]{64}", h) for h in pair)
+            if binaries_ok:
+                pairs.add(pair)
+            reports[host.id] = {
+                "installed": binaries_ok and not mismatch and data["integrated"] is True and data["shortcut"] is True,
+                "source_mismatch": mismatch, "shortcut": data["shortcut"], "integrated": data["integrated"],
+                "binaries": dict(zip(PANEL_BINARIES, pair)), "desktop": data["desktop"],
+            }
+        except (KeyError, ValueError, TypeError, OSError, RuntimeError) as exc:
+            reports[host.id] = {"installed": False, "error": type(exc).__name__}
+    return {"same_installation": len(pairs) == 1 and all(r["installed"] for r in reports.values()), "hosts": reports}
 
 
 def _backend_sources():
@@ -937,24 +1025,31 @@ def _informational_probe(host):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["discover", "operator", "build", "install", "update-backend", "grant-operator", "launcher"])
+    parser.add_argument("action", choices=["discover", "operator", "build", "install", "update-backend", "grant-operator", "launcher", "check-ui"])
     parser.add_argument("host", nargs="+")
     parser.add_argument("--desktop-account")
     args = parser.parse_args(argv)
     if args.action in {"operator", "grant-operator", "launcher"} and not args.desktop_account:
         parser.error(f"{args.action} 需要 --desktop-account")
     inventory = load_hosts(config.settings())
-    for name in args.host:
+    hosts = []
+    for name in dict.fromkeys(args.host):
         host = inventory.get(name)
         if host is None or not host.enabled:
             parser.error(f"工作站 {name} 未啟用或未登記")
+        hosts.append(host)
+    if args.action == "check-ui":
+        result = check_panel_versions(hosts)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0 if result["same_installation"] else 1
+    for host in hosts:
         action = {"discover": discover, "operator": lambda host: discover_operator(host, args.desktop_account),
                   "grant-operator": lambda host: grant_operator(host, args.desktop_account), "build": build,
                   "launcher": lambda host: launcher(host, args.desktop_account),
                   "update-backend": lambda host: install(host, backend_only=True),
                   "install": lambda host: install(host, owner_shortcuts=args.desktop_account is None)}[args.action]
-        print(json.dumps({"host": name, **action(host)}, ensure_ascii=False, indent=2), flush=True)
+        print(json.dumps({"host": host.id, **action(host)}, ensure_ascii=False, indent=2), flush=True)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

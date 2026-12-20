@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -216,6 +217,7 @@ def remote(monkeypatch):
     monkeypatch.setattr(deploy_edge.subprocess, "run", r)
     monkeypatch.setattr(deploy_edge.time, "sleep", lambda s: None)
     monkeypatch.setattr(deploy_edge, "load_token", lambda bst, root: TOKEN)
+    monkeypatch.setattr(deploy_edge, "package_public_key", lambda: "ab" * 32)
     backend = []
     monkeypatch.setattr(deploy_edge, "_backend_update", lambda h: backend.append(h.id) or {"backend_updated": True, "sha256": "x"})
     r.backend = backend
@@ -254,6 +256,7 @@ def test_push_steps_and_token_never_leaks(host, remote, tmp_path):
     assert remote.uploads[deploy_edge.TOKEN_REL] == TOKEN.encode()
     assert TOKEN.encode() not in remote.uploads[deploy_edge.OVERRIDE_REL]
     assert set(remote.uploads) >= {"config/edge.local.yaml", ".edge/secret/bridge.token", "config/symbols.yaml",
+                                   "config/live_routing.yaml", deploy_edge.PACKAGE_PUB_REL,
                                    "FxExec.cs", "FxExec.manifest", "build.ps1"}
     # 令牌不在任何 argv、遠端腳本、輸出裡
     blob = json.dumps(remote.calls) + "\n".join(remote.scripts) + "\n".join(out)
@@ -332,21 +335,29 @@ def test_windows_servers_bind_exclusively():
 
 
 def test_home_market_executor_does_not_inherit_order_or_strategy_permissions(host, remote, tmp_path):
-    from dataclasses import replace
     home = replace(host, id="windows-mt4", remote_home=None, user="mt4ssh")
     settings = {**ST_MAC, "edge": {"shadow": {"enabled": True}, "packages": {"enabled": True},
                                    "gateway": {"enabled": True, "send_enabled": True}}}
-    override = deploy_edge.build_override(home, settings)
+    assert deploy_edge.cmd_push(home, settings, out=lambda _: None) == 0
+    override = yaml.safe_load(remote.uploads[deploy_edge.OVERRIDE_REL])
     cfg = EdgeConfig.from_settings(override, tmp_path)
     assert cfg.root == tmp_path / ".edge" and cfg.workstation == "windows-mt4"
     assert not any((cfg.gateway_enabled, cfg.gateway_send_enabled, cfg.packages_enabled, cfg.shadow_enabled))
     assert Path(cfg.token_file) == Path(".edge/secret/bridge.token")
-    assert deploy_edge._desktop_user(home) == "Administer"
-    files = {rel: path for path, rel in deploy_edge._files_for(home)}
-    assert "config/live_routing.yaml" not in files
-    assert files["ResearchClient.cs"] == deploy_edge.ROOT / "apps/WindowsWorker/FxWorker.cs"
-    assert all(rel != "ResearchClient.cs" for _, rel in deploy_edge._files_for(host))
-    assert deploy_edge.cmd_push(home, settings, out=lambda _: None) == 0
-    build = next(script for script in remote.scripts if "FxExec build failed" in script)
-    assert "-ResearchSource (Join-Path $root 'ResearchClient.cs')" in build
-    assert remote.uploads["ResearchClient.cs"] == files["ResearchClient.cs"].read_bytes()
+    assert any("'Administer:(OI)(CI)R'" in script for script in remote.scripts)
+    assert "config/live_routing.yaml" not in remote.uploads
+    assert deploy_edge.PACKAGE_PUB_REL not in remote.uploads
+
+
+@pytest.mark.parametrize("workstation", ["windows-office", "windows-mt4", "branch-west"])
+def test_push_builds_same_integrated_panel_for_every_workstation(host, remote, workstation):
+    worker = replace(host, id=workstation)
+    assert deploy_edge.cmd_push(worker, ST_MAC, out=lambda _: None) == 0
+    for src, rel in (("apps/EdgeExec/FxExec.cs", "FxExec.cs"),
+                     ("apps/WindowsWorker/FxWorker.cs", "ResearchClient.cs"),
+                     ("apps/EdgeExec/FxExec.manifest", "FxExec.manifest"),
+                     ("apps/EdgeExec/build.ps1", "build.ps1")):
+        assert remote.uploads[rel] == (deploy_edge.ROOT / src).read_bytes()
+    (build,) = [script for script in remote.scripts if "FxExec build failed" in script]
+    assert ("-File (Join-Path $root 'build.ps1') -OutputPath $new "
+            "-ResearchSource (Join-Path $root 'ResearchClient.cs');") in build
