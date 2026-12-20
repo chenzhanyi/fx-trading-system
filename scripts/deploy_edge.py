@@ -235,6 +235,8 @@ def _desktop_user(host):
 
 
 def _files_for(host):
+    if host.id == "windows-mt4":
+        yield ROOT / "apps/WindowsWorker/FxWorker.cs", "ResearchClient.cs"
     for local, rel in static_files():
         if host.id != "windows-mt4" or rel != "config/live_routing.yaml":
             yield local, rel
@@ -303,10 +305,11 @@ def cmd_push(host, st, *, skip_backend=False, out=print) -> int:
         out(f"[成功] 遠端 sha256 核對一致（{len(expect)} 個檔案）")
         # 冪等：先刪 FxExec.new.exe 再編、編到 .new 成功才換上；重跑結果相同 ⟹ 可重試。
         # 面板執行中時 FxExec.exe 被鎖、換上會失敗：這是已知情況，回報 FXEXEC_IN_USE 而不是整個 push 失敗。
+        research = " -ResearchSource (Join-Path $root 'ResearchClient.cs')" if host.id == "windows-mt4" else ""
         build = ("$ErrorActionPreference='Stop'; $root=" + host.powershell_worker_root + "; "
                  f"$new=Join-Path $root 'FxExec.new.exe'; $dst=Join-Path $root '{EXEC_OUT}'; "
                  "if(Test-Path -LiteralPath $new){ Remove-Item -LiteralPath $new -Force }; "
-                 "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'build.ps1') -OutputPath $new; "
+                 f"powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'build.ps1') -OutputPath $new{research}; "
                  "if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $new -PathType Leaf)){ throw 'FxExec build failed' }; "
                  "try { Move-Item -LiteralPath $new -Destination $dst -Force -ErrorAction Stop } "
                  "catch [System.IO.IOException],[System.UnauthorizedAccessException] { "

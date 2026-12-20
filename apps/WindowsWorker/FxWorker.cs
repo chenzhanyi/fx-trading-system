@@ -28,6 +28,11 @@ namespace FxWorker
         private static int Main(string[] args)
         {
             bool smoke = Array.IndexOf(args, "--smoke-test") >= 0;
+#if !WITH_RESEARCH
+            // 已裝整合面板時，舊桌面捷徑和登入啟動項都交給同一個單實例入口。
+            // 獨立研究站、舊版執行器、指定其他根目錄及冒煙測試維持原有行為。
+            if (args.Length == 0 && OpenWorkstation()) return 0;
+#endif
             string screenshot = Argument(args, "--screenshot");
             string report = Argument(args, "--report");
             string root = Argument(args, "--root") ?? AppDomain.CurrentDomain.BaseDirectory;
@@ -53,6 +58,27 @@ namespace FxWorker
                 }
             }
         }
+
+#if !WITH_RESEARCH
+        private static bool OpenWorkstation()
+        {
+            string root = AppDomain.CurrentDomain.BaseDirectory;
+            string panel = Path.Combine(root, "FxExec.exe");
+            if (!File.Exists(panel) || !File.Exists(Path.Combine(root, "config", "edge.local.yaml")))
+                return false;
+            try
+            {
+                if (FileVersionInfo.GetVersionInfo(panel).ProductName != "FX Integrated Workstation")
+                    return false;
+                using (var process = Process.Start(new ProcessStartInfo(panel)
+                       { WorkingDirectory = root, UseShellExecute = false }))
+                    return process != null;
+            }
+            catch (System.ComponentModel.Win32Exception) { return false; }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+#endif
 
         private static string Argument(string[] args, string name)
         {
@@ -192,10 +218,12 @@ namespace FxWorker
         private const int WmDpiChanged = 0x02E0;
         // Consecutive refresh failures tolerated before the last good status is replaced by an error.
         private const int FailuresBeforeError = 3;
+        private const int SnapshotFreshSeconds = 30;
         private readonly WorkerCli cli;
         private readonly System.Windows.Forms.Timer timer;
-        private readonly TableLayoutPanel shell;
-        private readonly Control[] shellRows;
+        private readonly bool embedded;
+        private TableLayoutPanel shell;
+        private Control[] shellRows;
         private readonly Label identity;
         private readonly Label connection;
         private readonly Label acceptingLabel;
@@ -213,11 +241,24 @@ namespace FxWorker
         private readonly Button refresh;
         private readonly ListView tasks;
         private readonly List<Metric> metrics = new List<Metric>();
+        private readonly List<Font> metricFonts = new List<Font>();
         private readonly string family;
         private readonly float systemDpi;
+        private ResearchColumn researchPage;
+        private ResearchColumn researchSettings;
+        private Label researchState;
+        private Label researchNote;
+        private Label researchTaskDetails;
+        private Label researchDiagnosticError;
+        private Label researchSettingsFeedback;
         private float dpi;
+        private bool arranging;
+        private bool monitoring;
         private bool loaded;
         private bool accepting;
+        private bool controllerSeen;
+        private bool controllerConnected;
+        private bool taskNeedsReview;
         private bool busy;
         private bool writing;
         private bool dirty;
@@ -227,6 +268,31 @@ namespace FxWorker
         private DateTime lastSuccess = DateTime.MinValue;
         private string cliError;
         internal int SmokeExitCode { get; private set; }
+        internal bool Writing { get { return writing; } }
+
+        private bool SnapshotExpired
+        {
+            get { return loaded && (DateTime.UtcNow - lastSuccess).TotalSeconds > SnapshotFreshSeconds; }
+        }
+
+        internal bool ResearchWarning
+        {
+            get { return failures > 0 || SnapshotExpired || (controllerSeen && !controllerConnected); }
+        }
+
+        internal string ResearchSummary
+        {
+            get
+            {
+                if (SnapshotExpired) return "工作站狀態已過期，待確認";
+                if (failures > 0) return "無法讀取工作站狀態，待確認";
+                if (!loaded) return "工作站狀態待確認";
+                if (!controllerSeen) return "尚未收到控制端聯繫，待確認";
+                if (!controllerConnected) return "控制端聯繫已逾時，待確認";
+                if (taskNeedsReview) return "有研究任務需要確認";
+                return accepting ? "已開放接收研究任務" : "已暫停接收新任務";
+            }
+        }
 
         // Logical (96 DPI) sizes of one control, re-applied whenever the window's DPI changes.
         private sealed class Metric
@@ -252,25 +318,142 @@ namespace FxWorker
         [DllImport("user32.dll")]
         private static extern uint GetDpiForWindow(IntPtr window);
 
-        internal WorkerForm(string root)
+        internal WorkerForm(string root) : this(root, false) { }
+
+        internal WorkerForm(string root, bool embedded)
         {
+            this.embedded = embedded;
             cli = new WorkerCli(root);
-            Text = "外匯研究工作站";
+            Text = embedded ? "研究任務" : "外匯研究工作站";
             Name = "FxWorker";
-            // Every size below is in 96-DPI units and scaled by Px(); WinForms must not scale again.
+            // Layout dimensions are logical pixels. ApplyMetrics supplies the monitor scale once.
             AutoScaleMode = AutoScaleMode.None;
             using (Graphics screen = Graphics.FromHwnd(IntPtr.Zero))
                 systemDpi = screen.DpiX > 0 ? screen.DpiX : 96F;
             dpi = systemDpi;
             family = PickFontFamily();
-            StartPosition = FormStartPosition.CenterScreen;
+            if (embedded)
+            {
+                TopLevel = false;
+                FormBorderStyle = FormBorderStyle.None;
+                Dock = DockStyle.Fill;
+            }
+            else
+                StartPosition = FormStartPosition.CenterScreen;
             AutoScroll = true;
             BackColor = Surface;
             ForeColor = Ink;
             SuspendLayout();
 
+            identity = Spaced(Caption("正在讀取…", Ink, true));
+            identity.Name = "Identity";
+            connection = Spaced(Caption("正在讀取…", Subtle, true));
+            connection.Name = "Connection";
+            acceptingLabel = Spaced(Caption("正在讀取…", Subtle, true));
+            acceptingLabel.Name = "Accepting";
+            cache = Caption("正在讀取快取…", Subtle, embedded);
+            cache.Name = "Cache";
+            Track(cache, new Padding(0, 6, 0, 2), Padding.Empty);
+            feedback = Caption("", Subtle, true);
+            feedback.Name = "Feedback";
+            Track(feedback, new Padding(0, 2, 0, 4), Padding.Empty);
+
+            dataDir = new TextBox { Name = "DataDirectory", AccessibleName = "歷史資料位置", Anchor = AnchorStyles.Left | AnchorStyles.Right };
+            Track(dataDir, new Padding(0, 4, 8, 4), Padding.Empty);
+            cpu = NumberInput("CpuPercent", "CPU 上限 (%)", 1, 100);
+            memory = NumberInput("MemoryMib", "記憶體 (MiB)", 256, 65536);
+            memory.ThousandsSeparator = true;
+            limits = new CheckBox { Name = "LimitsEnabled", Text = "啟用資源上限", AutoSize = true, Anchor = AnchorStyles.Left };
+            Track(limits, new Padding(0, 4, 8, 4), Padding.Empty);
+            settingsHint = Caption("工作站沒有執行中的任務時，即可儲存設定。", Subtle, true);
+            settingsHint.Name = "ResourceLimits";
+            Track(settingsHint, new Padding(0, 6, 0, 0), Padding.Empty);
+
+            refresh = ActionButton("重新整理", false);
+            refresh.Name = "Refresh";
+            browse = ActionButton("選擇資料夾", false);
+            browse.Name = "Browse";
+            save = ActionButton("儲存設定", true);
+            save.Name = "Save";
+            pause = ActionButton("暫停接收研究任務", embedded);
+            pause.Name = "Pause";
+
+            if (embedded)
+            {
+                taskEmpty = Caption("正在讀取任務…", Subtle, true);
+                taskEmpty.Name = "TaskEmpty";
+                BuildResearchPage();
+            }
+            else
+            {
+                tasks = new ListView
+                {
+                    Name = "Tasks", AccessibleName = "執行中的研究任務", Dock = DockStyle.Fill,
+                    View = View.Details, FullRowSelect = true, HideSelection = false, MultiSelect = false,
+                    HeaderStyle = ColumnHeaderStyle.Nonclickable, GridLines = false, BorderStyle = BorderStyle.FixedSingle
+                };
+                tasks.Columns.Add("任務", 220);
+                tasks.Columns.Add("類型", 120);
+                tasks.Columns.Add("狀態", 100);
+                tasks.Columns.Add("開始時間", 160);
+                tasks.SizeChanged += delegate { SizeTaskColumns(); };
+                taskEmpty = new Label
+                {
+                    Name = "TaskEmpty", Text = "正在讀取任務…", ForeColor = Subtle, Dock = DockStyle.Fill,
+                    AutoEllipsis = true, TextAlign = ContentAlignment.MiddleCenter, BackColor = Color.White,
+                    BorderStyle = BorderStyle.FixedSingle, Margin = Padding.Empty
+                };
+                BuildStandalonePage();
+            }
+
+            ApplyMetrics();
+            ResumeLayout(true);
+            if (!embedded)
+                FitToScreen(true);
+
+            dataDir.TextChanged += MarkDirty;
+            cpu.ValueChanged += MarkDirty;
+            memory.ValueChanged += MarkDirty;
+            limits.CheckedChanged += MarkDirty;
+            browse.Click += BrowseFolder;
+            refresh.Click += async delegate { await RefreshAsync(true); };
+            save.Click += async delegate
+            {
+                string path = dataDir.Text;
+                if (String.IsNullOrWhiteSpace(path))
+                {
+                    ShowFeedback("請選擇或輸入歷史資料位置。", true, true);
+                    dataDir.Focus();
+                    return;
+                }
+                await UpdateAsync("已儲存本機設定。", true, "configure",
+                    "--data-dir", path, "--cpu-percent", cpu.Value.ToString(CultureInfo.InvariantCulture),
+                    "--memory-mib", memory.Value.ToString(CultureInfo.InvariantCulture),
+                    "--limits-enabled", limits.Checked ? "true" : "false");
+            };
+            pause.Click += async delegate
+            {
+                bool next = !accepting;
+                await UpdateAsync(next ? "已恢復接收任務。" : "已暫停接收新任務。", false,
+                    "set-accepting", next ? "true" : "false");
+            };
+
+            timer = new System.Windows.Forms.Timer { Interval = 6000 };
+            timer.Tick += async delegate
+            {
+                UpdateResearchState();
+                await RefreshAsync(false);
+            };
+            if (!embedded)
+                Shown += delegate { StartMonitoring(); };
+            UpdateButtons();
+        }
+
+        private void BuildStandalonePage()
+        {
             shell = Table(1, 6);
             shell.AutoSize = false;
+            shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             Track(shell, Padding.Empty, new Padding(18, 14, 18, 12));
             shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -291,8 +474,6 @@ namespace FxWorker
             heading.Controls.Add(title, 0, 0);
             var subtitle = Caption("管理本機運算資源與控制端派來的任務", Subtle, true);
             heading.Controls.Add(subtitle, 0, 1);
-            refresh = ActionButton("重新整理", false);
-            refresh.Name = "Refresh";
             refresh.Anchor = AnchorStyles.Right;
             heading.Controls.Add(refresh, 1, 0);
             heading.SetRowSpan(refresh, 2);
@@ -307,12 +488,6 @@ namespace FxWorker
             overview.Controls.Add(Spaced(Caption("工作站", Subtle, true)), 0, 0);
             overview.Controls.Add(Spaced(Caption("控制端連線", Subtle, true)), 1, 0);
             overview.Controls.Add(Spaced(Caption("接收任務", Subtle, true)), 2, 0);
-            identity = Spaced(Caption("正在讀取…", Ink, true));
-            identity.Name = "Identity";
-            connection = Spaced(Caption("正在讀取…", Subtle, true));
-            connection.Name = "Connection";
-            acceptingLabel = Spaced(Caption("正在讀取…", Subtle, true));
-            acceptingLabel.Name = "Accepting";
             overview.Controls.Add(identity, 0, 1);
             overview.Controls.Add(connection, 1, 1);
             overview.Controls.Add(acceptingLabel, 2, 1);
@@ -331,35 +506,21 @@ namespace FxWorker
 
             var pathLabel = FieldLabel("歷史資料位置");
             settings.Controls.Add(pathLabel, 0, 1);
-            dataDir = new TextBox { Name = "DataDirectory", AccessibleName = pathLabel.Text, Anchor = AnchorStyles.Left | AnchorStyles.Right };
-            Track(dataDir, new Padding(0, 4, 8, 4), Padding.Empty);
             settings.Controls.Add(dataDir, 1, 1);
             settings.SetColumnSpan(dataDir, 2);
-            browse = ActionButton("選擇資料夾", false);
-            browse.Name = "Browse";
             settings.Controls.Add(browse, 3, 1);
 
             var cpuLabel = FieldLabel("CPU 上限 (%)");
             settings.Controls.Add(cpuLabel, 0, 2);
-            cpu = NumberInput("CpuPercent", cpuLabel.Text, 1, 100);
             settings.Controls.Add(cpu, 1, 2);
             var memoryLabel = FieldLabel("記憶體 (MiB)");
             settings.Controls.Add(memoryLabel, 0, 3);
-            memory = NumberInput("MemoryMib", memoryLabel.Text, 256, 65536);
-            memory.ThousandsSeparator = true;
             settings.Controls.Add(memory, 1, 3);
 
-            limits = new CheckBox { Name = "LimitsEnabled", Text = "啟用資源上限", AutoSize = true, Anchor = AnchorStyles.Left };
-            Track(limits, new Padding(0, 4, 8, 4), Padding.Empty);
             settings.Controls.Add(limits, 2, 2);
             settings.SetColumnSpan(limits, 2);
 
-            save = ActionButton("儲存設定", true);
-            save.Name = "Save";
             settings.Controls.Add(save, 3, 3);
-            settingsHint = Caption("工作站沒有執行中的任務時，即可儲存設定。", Subtle, true);
-            settingsHint.Name = "ResourceLimits";
-            Track(settingsHint, new Padding(0, 6, 0, 0), Padding.Empty);
             settings.Controls.Add(settingsHint, 0, 4);
             settings.SetColumnSpan(settingsHint, 4);
             shell.Controls.Add(settings, 0, 2);
@@ -380,96 +541,207 @@ namespace FxWorker
             var queueHeading = SectionTitle("研究任務");
             queueHeading.Anchor = AnchorStyles.Left;
             Track(queueHeading, new Padding(0, 2, 16, 2), Padding.Empty, 12F, FontStyle.Bold);
-            cache = Caption("正在讀取快取…", Subtle, false);
-            cache.Name = "Cache";
-            cache.Anchor = AnchorStyles.Left;
-            Track(cache, new Padding(0, 6, 0, 2), Padding.Empty);
             queueHeader.Controls.Add(queueHeading);
             queueHeader.Controls.Add(cache);
             queue.Controls.Add(queueHeader, 0, 0);
 
-            pause = ActionButton("暫停接收研究任務", false);
-            pause.Name = "Pause";
             pause.Anchor = AnchorStyles.Right | AnchorStyles.Top;
             queue.Controls.Add(pause, 1, 0);
             var taskPanel = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
-            tasks = new ListView
-            {
-                Name = "Tasks", AccessibleName = "執行中的研究任務", Dock = DockStyle.Fill,
-                View = View.Details, FullRowSelect = true, HideSelection = false, MultiSelect = false,
-                HeaderStyle = ColumnHeaderStyle.Nonclickable, GridLines = false, BorderStyle = BorderStyle.FixedSingle
-            };
-            tasks.Columns.Add("任務", 220);
-            tasks.Columns.Add("類型", 120);
-            tasks.Columns.Add("狀態", 100);
-            tasks.Columns.Add("開始時間", 160);
-            tasks.SizeChanged += delegate { SizeTaskColumns(); };
-            taskEmpty = new Label
-            {
-                Name = "TaskEmpty", Text = "正在讀取任務…", ForeColor = Subtle, Dock = DockStyle.Fill,
-                AutoEllipsis = true, TextAlign = ContentAlignment.MiddleCenter, BackColor = Color.White,
-                BorderStyle = BorderStyle.FixedSingle, Margin = Padding.Empty
-            };
             taskPanel.Controls.Add(tasks);
             taskPanel.Controls.Add(taskEmpty);
             queue.Controls.Add(taskPanel, 0, 1);
             queue.SetColumnSpan(taskPanel, 2);
             shell.Controls.Add(queue, 0, 3);
 
-            feedback = Caption("", Subtle, true);
-            feedback.Name = "Feedback";
-            Track(feedback, new Padding(0, 2, 0, 4), Padding.Empty);
             shell.Controls.Add(feedback, 0, 4);
             var footer = Caption("暫停接收或關閉視窗後，執行中的策略研究與影子交易仍會繼續。", Subtle, true);
             shell.Controls.Add(footer, 0, 5);
             shellRows = new Control[] { heading, overview, settings, feedback, footer };
 
-            ApplyMetrics();
-            ResumeLayout(false);
-            FitToScreen(true);
+            shell.SizeChanged += delegate { ConstrainStandaloneWidth(); };
+        }
 
-            dataDir.TextChanged += MarkDirty;
-            cpu.ValueChanged += MarkDirty;
-            memory.ValueChanged += MarkDirty;
-            limits.CheckedChanged += MarkDirty;
-            browse.Click += BrowseFolder;
-            refresh.Click += async delegate { await RefreshAsync(true); };
-            save.Click += async delegate
+        // The embedded page always takes its width from the tab. Measure wrapped rows at that
+        // width, including when the tab is hidden and WinForms reports inherited Visible=false.
+        private sealed class ResearchColumn : Panel
+        {
+            internal bool Collapsed;
+
+            internal ResearchColumn(params Control[] rows)
             {
-                string path = dataDir.Text;
-                if (String.IsNullOrWhiteSpace(path))
+                Margin = Padding.Empty;
+                foreach (Control row in rows)
                 {
-                    ShowFeedback("請選擇或輸入歷史資料位置。", true);
-                    dataDir.Focus();
-                    return;
+                    row.Dock = DockStyle.None;
+                    row.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+                    var label = row as Label;
+                    if (label != null)
+                    {
+                        label.AutoSize = false;
+                        label.UseCompatibleTextRendering = true;
+                        label.UseMnemonic = false;
+                    }
+                    Controls.Add(row);
                 }
-                await UpdateAsync("已儲存本機設定。", true, "configure",
-                    "--data-dir", path, "--cpu-percent", cpu.Value.ToString(CultureInfo.InvariantCulture),
-                    "--memory-mib", memory.Value.ToString(CultureInfo.InvariantCulture),
-                    "--limits-enabled", limits.Checked ? "true" : "false");
-            };
-            pause.Click += async delegate
-            {
-                bool next = !accepting;
-                await UpdateAsync(next ? "已恢復接收任務。" : "已暫停接收新任務。", false,
-                    "set-accepting", next ? "true" : "false");
-            };
+            }
 
-            timer = new System.Windows.Forms.Timer { Interval = 6000 };
-            timer.Tick += async delegate { await RefreshAsync(false); };
-            Shown += async delegate
+            internal int Arrange(int width)
             {
-                await RefreshAsync(false);
-                if (!IsDisposed)
-                    timer.Start();
+                int top = Padding.Top;
+                foreach (Control row in Controls)
+                {
+                    var column = row as ResearchColumn;
+                    bool show = column != null ? !column.Collapsed : !(row is Label) || row.Text.Length != 0;
+                    row.Visible = show;
+                    if (!show) continue;
+                    int room = Math.Max(1, width - Padding.Horizontal - row.Margin.Horizontal);
+                    Size size = column == null
+                        ? row.GetPreferredSize(new Size(room, 0))
+                        : new Size(room, column.Arrange(room));
+                    int rowWidth = row is Button || row is CheckBox ? Math.Min(room, size.Width) : room;
+                    top += row.Margin.Top;
+                    row.SetBounds(Padding.Left + row.Margin.Left, top, rowWidth, Math.Max(1, size.Height));
+                    top += row.Height + row.Margin.Bottom;
+                }
+                return top + Padding.Bottom;
+            }
+        }
+
+        private ResearchColumn ResearchCard(params Control[] rows)
+        {
+            var card = new ResearchColumn(rows) { BackColor = Color.White };
+            Track(card, new Padding(0, 0, 0, 8), new Padding(14, 10, 14, 10));
+            return card;
+        }
+
+        private Button ResearchToggle(string name, string text, ResearchColumn section)
+        {
+            var toggle = ActionButton("展開" + text, false);
+            toggle.Name = name;
+            toggle.BackColor = Color.White;
+            toggle.FlatAppearance.BorderSize = 0;
+            toggle.TextAlign = ContentAlignment.MiddleLeft;
+            Track(toggle, Padding.Empty, new Padding(0, 3, 9, 3), 11F, FontStyle.Bold);
+            section.Collapsed = true;
+            toggle.Click += delegate
+            {
+                section.Collapsed = !section.Collapsed;
+                toggle.Text = (section.Collapsed ? "展開" : "收合") + text;
+                ArrangeResearch();
             };
-            FormClosed += delegate { timer.Dispose(); };
-            UpdateButtons();
+            return toggle;
+        }
+
+        private void BuildResearchPage()
+        {
+            var title = Caption("研究任務", Ink, true);
+            Track(title, new Padding(0, 0, 0, 8), Padding.Empty, 19F, FontStyle.Bold);
+            researchState = Caption("", Subtle, true);
+            researchState.Name = "ResearchState";
+            Track(researchState, Padding.Empty, Padding.Empty, 13F, FontStyle.Bold);
+            researchNote = Caption("", Subtle, true);
+            Track(researchNote, new Padding(0, 4, 0, 6), Padding.Empty);
+            var actions = new FlowLayoutPanel { WrapContents = true, Margin = Padding.Empty };
+            Track(pause, new Padding(0, 2, 8, 2), new Padding(12, 4, 12, 4));
+            Track(refresh, new Padding(0, 2, 0, 2), new Padding(12, 4, 12, 4));
+            actions.Controls.Add(pause);
+            actions.Controls.Add(refresh);
+            var status = ResearchCard(researchState, researchNote, actions, feedback);
+            var queue = ResearchCard(SectionTitle("目前任務"), taskEmpty);
+
+            var path = Table(2, 1);
+            path.AutoSize = false;
+            path.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            path.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            path.Controls.Add(dataDir, 0, 0);
+            path.Controls.Add(browse, 1, 0);
+            var numbers = Table(2, 2);
+            numbers.AutoSize = false;
+            numbers.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            numbers.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            numbers.Controls.Add(FieldLabel(cpu.AccessibleName), 0, 0);
+            numbers.Controls.Add(cpu, 1, 0);
+            numbers.Controls.Add(FieldLabel(memory.AccessibleName), 0, 1);
+            numbers.Controls.Add(memory, 1, 1);
+            researchSettingsFeedback = Caption("", Subtle, true);
+            researchSettingsFeedback.Name = "SettingsFeedback";
+            researchSettings = new ResearchColumn(FieldLabel(dataDir.AccessibleName), path, limits, numbers,
+                settingsHint, save, researchSettingsFeedback);
+            var settingsToggle = ResearchToggle("SettingsToggle", "本機設定", researchSettings);
+            var settings = ResearchCard(settingsToggle, researchSettings);
+
+            researchTaskDetails = Caption("", Subtle, true);
+            researchTaskDetails.Name = "TaskDetails";
+            researchDiagnosticError = Caption("", Warning, true);
+            researchDiagnosticError.Name = "DiagnosticError";
+            var researchDetails = new ResearchColumn(identity, connection, acceptingLabel, cache, researchTaskDetails, researchDiagnosticError);
+            var detailsToggle = ResearchToggle("DetailsToggle", "進階診斷", researchDetails);
+            var details = ResearchCard(detailsToggle, researchDetails);
+
+            researchPage = new ResearchColumn(title, status, queue, settings, details);
+            Track(researchPage, Padding.Empty, new Padding(16, 12, 16, 6));
+            Controls.Add(researchPage);
+            ClientSizeChanged += delegate { ArrangeResearch(); };
+            VisibleChanged += delegate { ArrangeResearch(); };
+        }
+
+        private void ArrangeResearch()
+        {
+            if (researchPage == null || arranging || IsDisposed || Disposing) return;
+            arranging = true;
+            try
+            {
+                // Leave room for the vertical scrollbar before it appears. A growing paragraph
+                // or disclosure must never create a horizontal scrollbar.
+                int gutter = VerticalScroll.Visible ? 0 : Math.Max(Px(18), SystemInformation.VerticalScrollBarWidth);
+                int width = Math.Max(1, ClientSize.Width - gutter);
+                int height = Math.Max(1, researchPage.Arrange(width));
+                researchPage.Size = new Size(width, height);
+                AutoScrollMinSize = new Size(0, height);
+            }
+            finally { arranging = false; }
+        }
+
+        internal void StartEmbedded()
+        {
+            if (embedded) StartMonitoring();
+        }
+
+        private async void StartMonitoring()
+        {
+            if (monitoring || IsDisposed || Disposing) return;
+            monitoring = true;
+            timer.Start();
+            await RefreshAsync(false);
+        }
+
+        internal void SetEmbeddedDpi(int value)
+        {
+            if (!embedded || value <= 0 || Math.Abs(value - dpi) < 0.5F || IsDisposed || Disposing) return;
+            dpi = value;
+            ApplyMetrics();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && timer != null)
+            {
+                timer.Stop();
+                timer.Dispose();
+            }
+            base.Dispose(disposing);
+            if (disposing && metricFonts != null)
+            {
+                foreach (Font owned in metricFonts) owned.Dispose();
+                metricFonts.Clear();
+            }
         }
 
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
+            if (embedded || shellRows == null) return;
             // The window may open on a monitor whose DPI differs from the system DPI.
             float windowDpi = WindowDpi();
             if (Math.Abs(windowDpi - dpi) > 0.5F)
@@ -482,7 +754,7 @@ namespace FxWorker
 
         protected override void WndProc(ref Message message)
         {
-            if (message.Msg == Program.ActivateMessage && Program.ActivateMessage != 0)
+            if (!embedded && message.Msg == Program.ActivateMessage && Program.ActivateMessage != 0)
             {
                 if (WindowState == FormWindowState.Minimized)
                     WindowState = FormWindowState.Normal;
@@ -492,6 +764,12 @@ namespace FxWorker
             if (message.Msg == WmDpiChanged)
             {
                 int next = (int)((long)message.WParam & 0xFFFF);
+                if (embedded)
+                {
+                    SetEmbeddedDpi(next);
+                    message.Result = IntPtr.Zero;
+                    return;
+                }
                 if (next > 0 && Math.Abs(next - dpi) > 0.5F)
                 {
                     dpi = next;
@@ -531,22 +809,62 @@ namespace FxWorker
         private void ApplyMetrics()
         {
             SuspendLayout();
-            // Point sizes already follow the system DPI; only a different monitor DPI needs a factor.
-            float fontScale = dpi / systemDpi;
-            Font = new Font(family, 10F * fontScale);
+            Font = MetricFont(10F, FontStyle.Regular);
             foreach (Metric metric in metrics)
             {
                 metric.Control.Margin = Px(metric.Margin);
                 metric.Control.Padding = Px(metric.Padding);
                 if (metric.FontSize > 0)
-                    metric.Control.Font = new Font(family, metric.FontSize * fontScale, metric.FontStyle);
+                    metric.Control.Font = MetricFont(metric.FontSize, metric.FontStyle);
                 if (metric.Width > 0)
                     metric.Control.Width = Px(metric.Width);
                 if (metric.MinimumWidth > 0)
                     metric.Control.MinimumSize = new Size(Px(metric.MinimumWidth), 0);
             }
             ResumeLayout(true);
-            SizeTaskColumns();
+            if (embedded)
+                ArrangeResearch();
+            else
+            {
+                ConstrainStandaloneWidth();
+                SizeTaskColumns();
+            }
+        }
+
+        private Font MetricFont(float size, FontStyle style)
+        {
+            // Point sizes already follow the system DPI; only a different monitor needs a factor.
+            float points = size * dpi / systemDpi;
+            foreach (Font cached in metricFonts)
+                if (cached.Style == style && Math.Abs(cached.SizeInPoints - points) < 0.01F)
+                    return cached;
+            var font = new Font(family, points, style);
+            metricFonts.Add(font);
+            return font;
+        }
+
+        private void ConstrainStandaloneWidth()
+        {
+            if (shell == null || shellRows == null || arranging) return;
+            arranging = true;
+            try
+            {
+                int width = Math.Max(Px(660), shell.ClientSize.Width) - shell.Padding.Horizontal;
+                foreach (Control row in shell.Controls)
+                    row.MaximumSize = new Size(Math.Max(1, width - row.Margin.Horizontal), 0);
+                // Long hostnames and version stamps otherwise set the preferred width of all three
+                // percentage tracks while the outer table is measuring its auto-height row.
+                var overview = (TableLayoutPanel)identity.Parent;
+                int inside = width - overview.Margin.Horizontal - overview.Padding.Horizontal;
+                foreach (Control value in overview.Controls)
+                {
+                    float percent = overview.ColumnStyles[overview.GetColumn(value)].Width;
+                    value.MaximumSize = new Size(Math.Max(1, (int)(inside * percent / 100) - value.Margin.Horizontal), 0);
+                }
+                var settings = settingsHint.Parent;
+                settingsHint.MaximumSize = new Size(Math.Max(1, width - settings.Margin.Horizontal - settings.Padding.Horizontal), 0);
+            }
+            finally { arranging = false; }
         }
 
         // Minimum size from the real content height; never larger than the screen (scroll instead).
@@ -613,6 +931,7 @@ namespace FxWorker
                     ShowFeedback("", false);
                 failures = 0;
                 cliError = null;
+                if (embedded) researchDiagnosticError.Text = "";
             }
             catch (Exception error)
             {
@@ -633,6 +952,14 @@ namespace FxWorker
         {
             failures++;
             string age = loaded ? "上次更新 " + Ago(DateTime.UtcNow - lastSuccess) + "前" : null;
+            if (embedded)
+            {
+                researchDiagnosticError.Text = message;
+                if (!loaded || failures >= FailuresBeforeError)
+                    cliError = message;
+                ShowFeedback("可重新整理，或展開進階診斷查看原因。", true);
+                return;
+            }
             if (loaded && failures < FailuresBeforeError)
             {
                 ShowFeedback("狀態暫時無法更新，畫面為" + age + "的資料，稍後自動重試。", false);
@@ -662,7 +989,7 @@ namespace FxWorker
 
             busy = true;
             writing = true;
-            ShowFeedback(replaceEdits ? "正在儲存設定。若變更歷史資料位置，搬移檔案可能需要一些時間。" : "正在更新任務接收狀態…", false);
+            ShowFeedback(replaceEdits ? "正在儲存設定。若變更歷史資料位置，搬移檔案可能需要一些時間。" : "正在更新任務接收狀態…", false, replaceEdits);
             UpdateButtons();
             try
             {
@@ -673,13 +1000,14 @@ namespace FxWorker
                     lastSuccess = DateTime.UtcNow;
                     failures = 0;
                     cliError = null;
-                    ShowFeedback(success, false);
+                    if (embedded) researchDiagnosticError.Text = "";
+                    ShowFeedback(success, false, replaceEdits);
                 }
             }
             catch (Exception error)
             {
                 if (!IsDisposed)
-                    ShowFeedback("操作失敗：" + error.Message, true);
+                    ShowFeedback("操作失敗：" + error.Message, true, replaceEdits);
             }
             finally
             {
@@ -692,6 +1020,10 @@ namespace FxWorker
 
         private void ApplyStatus(Dictionary<string, object> status, bool replaceEdits)
         {
+            object active = WorkerCli.Value(status, "active_tasks");
+            if (embedded && (!(WorkerCli.Value(status, "accepting") is bool) ||
+                !(WorkerCli.Value(status, "connected") is bool) || !(active is IList)))
+                throw new InvalidDataException("工作站回傳的狀態不完整。");
             if (!dirty || replaceEdits)
             {
                 populating = true;
@@ -713,17 +1045,19 @@ namespace FxWorker
 
             string hostname = WorkerCli.StringValue(status, "hostname");
             string version = WorkerCli.StringValue(status, "version");
-            identity.Text = hostname + (String.IsNullOrEmpty(version) ? "" : "  ·  v" + version);
+            identity.Text = (embedded ? "工作站　" : "") + hostname + (String.IsNullOrEmpty(version) ? "" : "  ·  v" + version);
 
             string lastSeen = WorkerCli.StringValue(status, "controller_last_seen");
-            bool connected = WorkerCli.Flag(status, "connected");
-            if (String.IsNullOrEmpty(lastSeen))
+            controllerSeen = !String.IsNullOrEmpty(lastSeen);
+            controllerConnected = WorkerCli.Flag(status, "connected");
+            if (!controllerSeen)
                 connection.Text = "尚未收到控制端聯繫";
             else
-                connection.Text = (connected ? "近期有聯繫" : "聯繫已逾時") + "  ·  " + FormatTime(lastSeen, "MM/dd HH:mm");
-            connection.ForeColor = connected ? Accent : Subtle;
+                connection.Text = (embedded ? "控制端　" : "") + (controllerConnected ? "近期有聯繫" : "聯繫已逾時")
+                    + "  ·  " + FormatTime(lastSeen, "MM/dd HH:mm");
+            connection.ForeColor = controllerConnected ? Accent : Subtle;
             accepting = WorkerCli.Flag(status, "accepting");
-            acceptingLabel.Text = accepting ? "開放接收" : "已暫停接收";
+            acceptingLabel.Text = (embedded ? "本機設定　" : "") + (accepting ? "開放接收" : "已暫停接收");
             acceptingLabel.ForeColor = accepting ? Accent : Warning;
             pause.Text = accepting ? "暫停接收研究任務" : "恢復接收研究任務";
 
@@ -739,47 +1073,90 @@ namespace FxWorker
                 cache.Text = String.Format("快取 {0:N0} 個檔案  ·  {1}", files, FormatSize(bytes))
                     + (age >= 900 ? "  ·  " + Ago(TimeSpan.FromSeconds(age)) + "前統計" : "");
             }
-            UpdateTasks(WorkerCli.Value(status, "active_tasks") as IEnumerable);
+            UpdateTasks(active as IEnumerable);
             loaded = true;
         }
 
         private void UpdateTasks(IEnumerable activeTasks)
         {
+            var entries = new List<ListViewItem>();
+            taskNeedsReview = false;
+            if (activeTasks != null)
+            {
+                foreach (object item in activeTasks)
+                {
+                    var info = item as Dictionary<string, object>;
+                    if (info == null) continue;
+                    string id = WorkerCli.StringValue(info, "id");
+                    string state = WorkerCli.StringValue(info, "state");
+                    var entry = new ListViewItem(String.IsNullOrEmpty(id) ? "—" : id);
+                    entry.SubItems.Add(TaskKind(WorkerCli.StringValue(info, "kind")));
+                    entry.SubItems.Add(TaskState(state));
+                    entry.SubItems.Add(FormatTime(WorkerCli.StringValue(info, "started_at"), "MM/dd HH:mm:ss"));
+                    if (state == "lost" || state == "unverified")
+                    {
+                        entry.ForeColor = Warning;
+                        taskNeedsReview = true;
+                    }
+                    entries.Add(entry);
+                }
+            }
+
+            taskCount = entries.Count;
+            taskEmpty.Text = "目前沒有執行中的研究任務";
+            if (embedded)
+            {
+                var summary = new List<string>();
+                var details = new List<string>();
+                foreach (ListViewItem entry in entries)
+                {
+                    string description = entry.SubItems[1].Text + "　·　" + entry.SubItems[2].Text;
+                    summary.Add(description);
+                    details.Add(description + "　" + entry.Text + Environment.NewLine + "開始時間　" + entry.SubItems[3].Text);
+                }
+                if (taskCount > 0) taskEmpty.Text = String.Join(Environment.NewLine, summary);
+                taskEmpty.ForeColor = taskNeedsReview ? Warning : Ink;
+                researchTaskDetails.Text = String.Join(Environment.NewLine + Environment.NewLine, details);
+                return;
+            }
+
             string selected = tasks.SelectedItems.Count > 0 ? tasks.SelectedItems[0].Text : null;
             tasks.BeginUpdate();
             try
             {
                 tasks.Items.Clear();
-                if (activeTasks != null)
+                foreach (ListViewItem entry in entries)
                 {
-                    foreach (object item in activeTasks)
-                    {
-                        var info = item as Dictionary<string, object>;
-                        if (info == null)
-                            continue;
-
-                        string id = WorkerCli.StringValue(info, "id");
-                        string state = WorkerCli.StringValue(info, "state");
-                        var entry = new ListViewItem(String.IsNullOrEmpty(id) ? "—" : id);
-                        entry.SubItems.Add(TaskKind(WorkerCli.StringValue(info, "kind")));
-                        entry.SubItems.Add(TaskState(state));
-                        entry.SubItems.Add(FormatTime(WorkerCli.StringValue(info, "started_at"), "MM/dd HH:mm:ss"));
-                        if (state == "lost" || state == "unverified")
-                            entry.ForeColor = Warning;
-                        tasks.Items.Add(entry);
-                        entry.Selected = id == selected;
-                    }
+                    tasks.Items.Add(entry);
+                    entry.Selected = entry.Text == selected;
                 }
             }
-            finally
-            {
-                tasks.EndUpdate();
-            }
-
-            taskCount = tasks.Items.Count;
-            taskEmpty.Text = "目前沒有執行中的研究任務";
+            finally { tasks.EndUpdate(); }
             taskEmpty.Visible = taskCount == 0;
             tasks.Visible = taskCount > 0;
+        }
+
+        private void UpdateResearchState()
+        {
+            if (!embedded) return;
+            researchState.Text = "●　" + ResearchSummary;
+            if (ResearchWarning || taskNeedsReview) researchState.ForeColor = Warning;
+            else if (!loaded || !controllerSeen || !accepting) researchState.ForeColor = Subtle;
+            else researchState.ForeColor = Accent;
+
+            if (failures > 0 || SnapshotExpired)
+            {
+                researchNote.Text = loaded ? "上次更新在 " + Ago(DateTime.UtcNow - lastSuccess) + "前。" : "";
+                taskEmpty.Text = "任務狀態待確認。";
+                taskEmpty.ForeColor = Subtle;
+            }
+            else if (!loaded)
+                researchNote.Text = "正在讀取本機狀態…";
+            else if (!controllerConnected || !controllerSeen || taskNeedsReview)
+                researchNote.Text = accepting ? "本機已設為接收新任務。" : "本機已暫停接收新任務。";
+            else
+                researchNote.Text = "暫停接收後，已指派的任務會繼續。";
+            ArrangeResearch();
         }
 
         private void UpdateButtons()
@@ -795,6 +1172,8 @@ namespace FxWorker
                 settingsHint.Text = limits.Checked
                     ? "啟用後，研究任務須有 8 GiB 可用實體記憶體及 4 GiB 可用認可記憶體（Commit）才會啟動。"
                     : "資源上限已關閉。工作站閒置時可儲存設定，變更會套用至後續任務。";
+                if (embedded && taskCount > 0)
+                    settingsHint.Text = "工作站有已指派的任務，結束後即可儲存設定。";
                 settingsHint.ForeColor = limits.Checked ? Warning : Subtle;
             }
             pause.Enabled = editable && !busy && cliError == null;
@@ -804,6 +1183,13 @@ namespace FxWorker
             save.BackColor = save.Enabled ? Accent : DisabledFill;
             save.ForeColor = save.Enabled ? Color.White : Subtle;
             save.FlatAppearance.BorderColor = save.Enabled ? Accent : NeutralBorder;
+            if (embedded)
+            {
+                pause.BackColor = pause.Enabled ? Accent : DisabledFill;
+                pause.ForeColor = pause.Enabled ? Color.White : Subtle;
+                pause.FlatAppearance.BorderColor = pause.Enabled ? Accent : NeutralBorder;
+                UpdateResearchState();
+            }
         }
 
         private void MarkDirty(object sender, EventArgs e)
@@ -826,10 +1212,12 @@ namespace FxWorker
             }
         }
 
-        private void ShowFeedback(string message, bool error)
+        private void ShowFeedback(string message, bool error, bool forSettings = false)
         {
-            feedback.Text = message;
-            feedback.ForeColor = error ? Warning : Subtle;
+            Label target = embedded && forSettings && !researchSettings.Collapsed ? researchSettingsFeedback : feedback;
+            target.Text = message;
+            target.ForeColor = error ? Warning : Subtle;
+            if (embedded) ArrangeResearch();
         }
 
         private static string FormatTime(string raw, string format)

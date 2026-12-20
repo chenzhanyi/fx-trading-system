@@ -193,7 +193,7 @@ class FakeRemote:
             if self.fail_upload:
                 return subprocess.CompletedProcess(argv, 1, "", f"denied {TOKEN}")
             dest = argv[-1].split(":", 1)[1]
-            rel = dest.split("/.fx-shadow-worker/", 1)[1]
+            rel = dest.split(".fx-shadow-worker/", 1)[1]  # 家用主機相對於登入者主目錄，辦公室為完整路徑。
             self.uploads[rel] = Path(argv[-2]).read_bytes()
             return subprocess.CompletedProcess(argv, 0, "", "")
         m = re.search(r"-EncodedCommand (\S+)$", argv[-1])
@@ -342,4 +342,11 @@ def test_home_market_executor_does_not_inherit_order_or_strategy_permissions(hos
     assert not any((cfg.gateway_enabled, cfg.gateway_send_enabled, cfg.packages_enabled, cfg.shadow_enabled))
     assert Path(cfg.token_file) == Path(".edge/secret/bridge.token")
     assert deploy_edge._desktop_user(home) == "Administer"
-    assert "config/live_routing.yaml" not in dict((rel, path) for path, rel in deploy_edge._files_for(home))
+    files = {rel: path for path, rel in deploy_edge._files_for(home)}
+    assert "config/live_routing.yaml" not in files
+    assert files["ResearchClient.cs"] == deploy_edge.ROOT / "apps/WindowsWorker/FxWorker.cs"
+    assert all(rel != "ResearchClient.cs" for _, rel in deploy_edge._files_for(host))
+    assert deploy_edge.cmd_push(home, settings, out=lambda _: None) == 0
+    build = next(script for script in remote.scripts if "FxExec build failed" in script)
+    assert "-ResearchSource (Join-Path $root 'ResearchClient.cs')" in build
+    assert remote.uploads["ResearchClient.cs"] == files["ResearchClient.cs"].read_bytes()

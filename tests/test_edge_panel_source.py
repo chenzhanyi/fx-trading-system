@@ -78,3 +78,16 @@ def test_watchdog_contract_strings():
 def test_status_url_constant_present_once():
     assert SRC.count("/edge/v1/status") == 1
     assert "8795" in SRC
+
+
+def test_integrated_panel_keeps_old_shortcut_and_read_only_preview():
+    worker = (DIR.parent / "WindowsWorker/FxWorker.cs").read_text(encoding="utf-8")
+    build = (DIR / "build.ps1").read_text(encoding="utf-8")
+    assert "/main:FxExec.Program" in build and "/define:WITH_RESEARCH" in build
+    assert "FX Integrated Workstation" in SRC and "FX Integrated Workstation" in worker
+    assert "args.Length == 0 && OpenWorkstation()" in worker
+    assert "if (preview) return;" in SRC and SRC.index("if (preview) return;") < SRC.index("supervisor.Start();")
+    assert "research.StartEmbedded();" in SRC and "research.TopLevel = false" in SRC
+    assert "research.Writing" in SRC
+    assert "if (!preview) supervisor.Stop(false);" in SRC
+    assert "fx.workstation" not in SRC  # 研究指令仍只經既有 WorkerCli。
