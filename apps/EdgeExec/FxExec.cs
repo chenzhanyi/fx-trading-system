@@ -13,6 +13,10 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
+#if WITH_RESEARCH
+[assembly: System.Reflection.AssemblyProduct("FX Integrated Workstation")]
+#endif
+
 namespace FxExec
 {
     internal static class Program
@@ -469,211 +473,358 @@ namespace FxExec
     internal sealed class PanelForm : Form
     {
         private static readonly Color Ink = Color.FromArgb(25, 43, 56);
-        private static readonly Color Subtle = Color.FromArgb(73, 91, 102);
-        private static readonly Color Surface = Color.FromArgb(239, 244, 246);
-        private static readonly Color Accent = Color.FromArgb(22, 104, 92);
-        private static readonly Color Warning = Color.FromArgb(144, 64, 28);
-        private static readonly Color Amber = Color.FromArgb(176, 112, 0);
-        private static readonly Color Danger = Color.FromArgb(168, 38, 38);
-        private static readonly Color NeutralBorder = Color.FromArgb(214, 224, 228);
-
+        private static readonly Color Subtle = Color.FromArgb(72, 93, 102);
+        private static readonly Color Surface = Color.FromArgb(242, 246, 246);
+        private static readonly Color Accent = Color.FromArgb(12, 99, 85);
+        private static readonly Color Warning = Color.FromArgb(145, 74, 10);
+        private static readonly Color Danger = Color.FromArgb(166, 35, 40);
+        private static readonly Color Border = Color.FromArgb(216, 226, 227);
         private const int StaleSeconds = 180;
         private const int OfflineSeconds = 6;
         private const int ControllerQuietSeconds = 600;
+        private const int WmDpiChanged = 0x02E0;
 
         [DllImport("user32.dll")]
         private static extern bool DestroyIcon(IntPtr handle);
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForWindow(IntPtr window);
 
         private readonly string statusUrl;
         private readonly Supervisor supervisor;
-        private readonly Label watchBody = new Label();
-        private Panel marketCard;
         private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         private readonly NotifyIcon tray = new NotifyIcon();
-        private readonly Panel banner = new Panel();
-        private readonly Label bannerText = new Label();
-        private readonly Label bannerSub = new Label();
-        private readonly FlowLayoutPanel flow = new FlowLayoutPanel();
-        private readonly Label execBody = new Label();
-        private readonly ListView market = new ListView();
-        private readonly Label marketNote = new Label();
-        private readonly Label backBody = new Label();
-        private readonly Label backNote = new Label();
-        private readonly Label diskBody = new Label();
-        private readonly ListBox warnings = new ListBox();
-        private readonly List<Panel> cards = new List<Panel>();
-
-        private bool fetching;
-        private bool reallyExit;
+        private readonly Panel navigation = new Panel();
+        private readonly Label brand = new Label();
+        private readonly Button overview = new Button();
+        private readonly Panel viewport = new Panel();
+        private readonly Panel page = new Panel();
+        private readonly Button diagnostics = new Button();
+        private readonly List<Label> lines = new List<Label>();
+        private readonly List<Font> fonts = new List<Font>();
+        private readonly bool preview;
+#if WITH_RESEARCH
+        private readonly Button researchTab = new Button();
+        private readonly FxWorker.WorkerForm research;
+#endif
+        private bool fetching, reallyExit, expanded, layingOut, ready;
+        private int dpi = 96, lineIndex, inset;
         private DateTime lastOk;
-        private DateTime lastAttempt = DateTime.MinValue;
         private Light currentLight = Light.Gray;
         private Icon currentIcon;
+        private string headline = "正在連線", reason = "正在讀取工作站狀態。";
+        private string delivery = "", watch = "", technical = "", quotesDetail = "";
+        private readonly List<Quote> quotes = new List<Quote>();
+        private readonly List<string> alerts = new List<string>();
+        private bool validReport, deliveryWarning;
 
-        internal PanelForm(string statusUrl, string root)
+        private sealed class Quote
+        {
+            internal string Source, Symbol, Status, Gaps;
+            internal Color StatusColor, GapColor;
+        }
+
+        internal PanelForm(string statusUrl, string root, bool previewOnly = false)
         {
             this.statusUrl = statusUrl;
+            preview = previewOnly;
             supervisor = new Supervisor(root, statusUrl);
             lastOk = DateTime.UtcNow;
-            Text = "自治執行器狀態";
-            ClientSize = new Size(780, 700);
-            MinimumSize = new Size(620, 460);
+            Text = "外匯工作站";
+            AutoScaleMode = AutoScaleMode.None;
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Surface;
             ForeColor = Ink;
-            Font = PickFont(10F, FontStyle.Regular);
-            BuildLayout();
-            BuildTray();
-            SetLight(Light.Gray, "正在連線…", "");
+            DoubleBuffered = true;
+            using (var g = Graphics.FromHwnd(IntPtr.Zero)) dpi = (int)Math.Max(96F, g.DpiX);
+
+            navigation.BackColor = Color.White;
+            brand.Text = "外匯工作站";
+            brand.TextAlign = ContentAlignment.MiddleLeft;
+            brand.ForeColor = Ink;
+            navigation.Controls.Add(brand);
+            SetupButton(overview, "工作站總覽");
+            overview.Click += delegate { SelectResearch(false); };
+            navigation.Controls.Add(overview);
+#if WITH_RESEARCH
+            SetupButton(researchTab, "研究任務");
+            researchTab.Click += delegate { SelectResearch(true); };
+            navigation.Controls.Add(researchTab);
+            research = new FxWorker.WorkerForm(root, true);
+            research.TopLevel = false;
+            research.FormBorderStyle = FormBorderStyle.None;
+            research.Dock = DockStyle.None;
+            Controls.Add(research);
+#endif
+            viewport.AutoScroll = true;
+            viewport.BackColor = Color.White;
+            page.BackColor = Color.White;
+            viewport.Controls.Add(page);
+            SetupButton(diagnostics, "展開進階診斷");
+            diagnostics.Name = "Diagnostics";
+            diagnostics.Click += delegate
+            {
+                expanded = !expanded;
+                LayoutPage();
+                if (expanded) viewport.ScrollControlIntoView(diagnostics);
+            };
+            page.Controls.Add(diagnostics);
+            Controls.Add(viewport);
+            Controls.Add(navigation);
+            if (!preview) BuildTray();
+            ready = true;
+            ScaleForDisplay(dpi, true);
+            SelectResearch(false);
             timer.Interval = 2000;
             timer.Tick += delegate { UpdateWatch(); Poll(); };
-            Load += delegate { supervisor.Start(); UpdateWatch(); Poll(); timer.Start(); };
-            Resize += delegate { LayoutCards(); };
+            Load += delegate
+            {
+                if (preview) return;
+                supervisor.Start();
+                UpdateWatch();
+                Poll();
+                timer.Start();
+#if WITH_RESEARCH
+                research.StartEmbedded();
+#endif
+            };
         }
 
-        private static Font PickFont(float size, FontStyle style)
+        private static void SetupButton(Button button, string text)
         {
-            string[] names = new string[] { "Microsoft JhengHei UI", "Microsoft JhengHei", "Segoe UI" };
-            foreach (string name in names)
+            button.Text = text;
+            button.FlatStyle = FlatStyle.Flat;
+            button.FlatAppearance.BorderSize = 0;
+            button.BackColor = Surface;
+            button.ForeColor = Accent;
+            button.Cursor = Cursors.Hand;
+            button.UseMnemonic = false;
+        }
+
+        private static void MarkTab(Button button, bool selected)
+        {
+            button.BackColor = selected ? Accent : Color.White;
+            button.ForeColor = selected ? Color.White : Subtle;
+            button.FlatAppearance.MouseOverBackColor = selected ? Accent : Surface;
+            button.FlatAppearance.MouseDownBackColor = selected ? Accent : Border;
+        }
+
+        internal void SelectResearch(bool showResearch)
+        {
+#if WITH_RESEARCH
+            if (showResearch) research.Show();
+            else research.Hide();
+            MarkTab(researchTab, showResearch);
+#else
+            showResearch = false;
+#endif
+            viewport.Visible = !showResearch;
+            MarkTab(overview, !showResearch);
+            LayoutPage();
+        }
+
+        private int Px(int unit)
+        {
+            return (int)Math.Round(unit * dpi / 96.0);
+        }
+
+        private Font UiFont(int size, FontStyle style)
+        {
+            foreach (string name in new[] { "Microsoft JhengHei UI", "Microsoft YaHei UI", "Microsoft JhengHei", "Segoe UI" })
             {
                 try
                 {
-                    var f = new Font(name, size, style);
+                    Font f = new Font(name, Px(size), style, GraphicsUnit.Pixel);
                     if (String.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase)) return f;
                     f.Dispose();
                 }
                 catch (ArgumentException) { }
             }
-            return new Font(FontFamily.GenericSansSerif, size, style);
+            return new Font(FontFamily.GenericSansSerif, Px(size), style, GraphicsUnit.Pixel);
         }
 
-        private void BuildLayout()
+        protected override void OnHandleCreated(EventArgs e)
         {
-            banner.Dock = DockStyle.Top;
-            banner.Height = 92;
-            banner.Padding = new Padding(24, 12, 24, 10);
-            bannerText.Dock = DockStyle.Top;
-            bannerText.Height = 42;
-            bannerText.Font = PickFont(20F, FontStyle.Bold);
-            bannerText.ForeColor = Color.White;
-            bannerText.AutoEllipsis = true;
-            bannerSub.Dock = DockStyle.Fill;
-            bannerSub.ForeColor = Color.White;
-            bannerSub.Font = PickFont(10F, FontStyle.Regular);
-            banner.Controls.Add(bannerSub);
-            banner.Controls.Add(bannerText);
-
-            flow.Dock = DockStyle.Fill;
-            flow.FlowDirection = FlowDirection.TopDown;
-            flow.WrapContents = false;
-            flow.AutoScroll = true;
-            flow.Padding = new Padding(16, 12, 16, 12);
-
-            execBody.AutoSize = false;
-            execBody.Height = 24;
-            flow.Controls.Add(MakeCard("執行器", execBody, 28));
-
-            watchBody.AutoSize = false;
-            watchBody.Height = 72;
-            flow.Controls.Add(MakeCard("看守狀態", watchBody, 72));
-
-            market.View = View.Details;
-            market.FullRowSelect = true;
-            market.GridLines = false;
-            market.HeaderStyle = ColumnHeaderStyle.Nonclickable;
-            market.BorderStyle = BorderStyle.None;
-            market.Columns.Add("來源", 170);
-            market.Columns.Add("品種", 80);
-            market.Columns.Add("最後一根 K 線", 210);
-            market.Columns.Add("多久之前", 110);
-            market.Columns.Add("缺口", 60);
-            marketNote.AutoSize = false;
-            marketNote.ForeColor = Subtle;
-            var marketHost = new Panel();
-            marketHost.Height = 60;
-            marketNote.Dock = DockStyle.Bottom;
-            marketNote.Height = 24;
-            market.Dock = DockStyle.Fill;
-            marketHost.Controls.Add(market);
-            marketHost.Controls.Add(marketNote);
-            marketCard = MakeCard("行情", marketHost, 0);
-            flow.Controls.Add(marketCard);
-
-            var backHost = new Panel();
-            backBody.Dock = DockStyle.Top;
-            backBody.Height = 72;
-            backNote.Dock = DockStyle.Fill;
-            backNote.ForeColor = Warning;
-            backHost.Controls.Add(backNote);
-            backHost.Controls.Add(backBody);
-            backHost.Height = 110;
-            flow.Controls.Add(MakeCard("回傳主系統", backHost, 0));
-
-            diskBody.AutoSize = false;
-            diskBody.Height = 24;
-            flow.Controls.Add(MakeCard("磁碟", diskBody, 28));
-
-            warnings.BorderStyle = BorderStyle.None;
-            warnings.Height = 80;
-            warnings.IntegralHeight = false;
-            warnings.DrawMode = DrawMode.OwnerDrawFixed;
-            warnings.ItemHeight = 22;
-            warnings.DrawItem += DrawWarning;
-            flow.Controls.Add(MakeCard("告警", warnings, 0));
-
-            Controls.Add(flow);
-            Controls.Add(banner);
-        }
-
-        private Panel MakeCard(string title, Control body, int bodyHeight)
-        {
-            var card = new Panel();
-            card.BackColor = Color.White;
-            card.Padding = new Padding(16, 10, 16, 12);
-            card.Margin = new Padding(0, 0, 0, 12);
-            var head = new Label();
-            head.Text = title;
-            head.Dock = DockStyle.Top;
-            head.Height = 28;
-            head.Font = PickFont(11F, FontStyle.Bold);
-            head.ForeColor = Accent;
-            body.Dock = DockStyle.Fill;
-            card.Controls.Add(body);
-            card.Controls.Add(head);
-            card.Tag = bodyHeight > 0 ? bodyHeight : body.Height;
-            card.Paint += delegate(object sender, PaintEventArgs e)
+            base.OnHandleCreated(e);
+            if (!ready) return;
+            try
             {
-                var c = (Control)sender;
-                using (var pen = new Pen(NeutralBorder))
-                    e.Graphics.DrawRectangle(pen, 0, 0, c.Width - 1, c.Height - 1);
-            };
-            cards.Add(card);
-            return card;
-        }
-
-        private void LayoutCards()
-        {
-            int width = flow.ClientSize.Width - flow.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth;
-            if (width < 300) width = 300;
-            foreach (Panel card in cards)
-            {
-                int body = (int)card.Tag;
-                card.Width = width;
-                card.Height = body + 28 + card.Padding.Vertical;
+                int actual = (int)GetDpiForWindow(Handle);
+                if (actual > 0 && actual != dpi) ScaleForDisplay(actual, true);
             }
+            catch (EntryPointNotFoundException) { }
         }
 
-        private void SetCardBody(Panel card, int body)
+        internal void ScaleForDisplay(int value, bool initial)
         {
-            card.Tag = body;
+            // WinForms keeps its current Font instance when assigned an equal font.
+            if (fonts.Count > 0 && dpi == value) return;
+            dpi = value;
+            var old = fonts.ToArray();
+            fonts.Clear();
+            fonts.Add(UiFont(14, FontStyle.Regular));
+            fonts.Add(UiFont(14, FontStyle.Bold));
+            fonts.Add(UiFont(17, FontStyle.Bold));
+            fonts.Add(UiFont(24, FontStyle.Bold));
+            foreach (Label line in lines) line.Font = fonts[0];
+            Font = fonts[0];
+            brand.Font = fonts[2];
+            overview.Font = diagnostics.Font = fonts[1];
+#if WITH_RESEARCH
+            researchTab.Font = fonts[1];
+            research.SetEmbeddedDpi(dpi);
+#endif
+            Rectangle area = Screen.FromControl(this).WorkingArea;
+            Size min = SizeFromClientSize(new Size(Px(360), Px(330)));
+            MinimumSize = new Size(Math.Min(area.Width, min.Width), Math.Min(area.Height, min.Height));
+            if (initial)
+            {
+                Size wanted = SizeFromClientSize(new Size(Px(806), Px(630)));
+                Size = new Size(Math.Min(area.Width, wanted.Width), Math.Min(area.Height, wanted.Height));
+            }
+            LayoutPage();
+            foreach (Font font in old) font.Dispose();
         }
 
-        private void DrawWarning(object sender, DrawItemEventArgs e)
+        protected override void OnClientSizeChanged(EventArgs e)
         {
-            if (e.Index < 0) return;
-            e.DrawBackground();
-            using (var brush = new SolidBrush(Warning))
-                e.Graphics.DrawString(Convert.ToString(warnings.Items[e.Index]), Font, brush, e.Bounds.X + 2, e.Bounds.Y + 2);
+            base.OnClientSizeChanged(e);
+            if (ready) LayoutPage();
+        }
+
+        // Measure actual wrapped text. Neither the number of feed rows nor a pixel height
+        // is a reliable indication of how much space a translated status line needs.
+        private int Line(string text, int x, int y, int width, int style, Color color,
+                         Color background, int padding, ContentAlignment align)
+        {
+            if (lineIndex == lines.Count)
+            {
+                var label = new Label { UseMnemonic = false, AutoSize = false, TabStop = false };
+                lines.Add(label);
+                page.Controls.Add(label);
+            }
+            Label item = lines[lineIndex++];
+            item.Font = fonts[style];
+            item.TextAlign = align;
+            item.ForeColor = color;
+            item.BackColor = background;
+            item.Padding = new Padding(0, padding, 0, padding);
+            width = Math.Max(1, width);
+            item.Text = text;
+            int height = Math.Max(item.Font.Height + item.Padding.Vertical, item.GetPreferredSize(new Size(width, 0)).Height) + Px(2);
+            item.SetBounds(x, y, width, height);
+            item.Visible = true;
+            return height;
+        }
+
+        private int TextLine(string text, int y, int style, Color color, int margin)
+        {
+            return Line(text, inset, y, page.Width - 2 * inset, style, color, page.BackColor,
+                        Px(margin), ContentAlignment.MiddleLeft);
+        }
+
+        private int Rule(int y)
+        {
+            int h = Math.Max(1, Px(1));
+            Line("", inset, y, page.Width - 2 * inset, 0, Border, Border, 0, ContentAlignment.MiddleLeft);
+            lines[lineIndex - 1].Height = h;
+            return h;
+        }
+
+        private int QuoteLine(int y, Quote row)
+        {
+            int w = page.Width - 2 * inset;
+            int left = Math.Min(Px(172), w * 32 / 100);
+            int right = Math.Min(Px(150), w * 31 / 100);
+            int a = Line(row.Symbol, inset, y, left, 1, Ink, Color.White, Px(7), ContentAlignment.MiddleLeft);
+            int b = Line(row.Status, inset + left, y, w - left - right, 0, row.StatusColor, Color.White, Px(7), ContentAlignment.MiddleLeft);
+            int c = Line(row.Gaps, inset + w - right, y, right, 0, row.GapColor, Color.White, Px(7), ContentAlignment.MiddleRight);
+            return Math.Max(a, Math.Max(b, c));
+        }
+
+        private void LayoutPage()
+        {
+            if (!ready || layingOut || IsDisposed || ClientSize.Width < 1 || WindowState == FormWindowState.Minimized) return;
+            layingOut = true;
+            SuspendLayout();
+            page.SuspendLayout();
+            viewport.SuspendLayout();
+            try
+            {
+                int w = ClientSize.Width;
+                bool narrow = w < Px(540);
+                inset = Px(narrow ? 14 : 26);
+                int top = Px(60), button = Px(narrow ? 92 : 116);
+                navigation.SetBounds(0, 0, w, top);
+                int next = w - inset;
+#if WITH_RESEARCH
+                next -= button;
+                researchTab.SetBounds(next, Px(11), button, top - Px(22));
+                next -= Px(4);
+                research.SetBounds(0, top, w, Math.Max(1, ClientSize.Height - top));
+#endif
+                next -= button;
+                overview.SetBounds(next, Px(11), button, top - Px(22));
+                brand.SetBounds(inset, 0, Math.Max(1, next - inset - Px(5)), top);
+                viewport.SetBounds(0, top, w, Math.Max(1, ClientSize.Height - top));
+                // Reserve the scrollbar gutter so toggling details never moves the columns.
+                page.Width = Math.Max(1, w - Math.Max(Px(18), SystemInformation.VerticalScrollBarWidth));
+                lineIndex = 0;
+                int y = Px(14);
+                y += TextLine("●  " + headline, y, 3, LightColor(currentLight), 1);
+                if (reason.Length > 0) y += TextLine(reason, y, 0, Subtle, 4);
+                foreach (string alert in alerts) y += TextLine(alert, y, 1, Warning, 4);
+                y += Px(11);
+                y += Rule(y) + Px(12);
+                y += TextLine("行情", y, 2, Ink, 2);
+                if (!validReport || quotes.Count == 0)
+                    y += TextLine(validReport ? "等待 MT4 傳來行情。" : "行情狀態待確認", y, 0, Subtle, 7);
+                else
+                {
+                    string lastSource = null;
+                    bool many = quotes[0].Source != quotes[quotes.Count - 1].Source;
+                    foreach (Quote quote in quotes)
+                    {
+                        if (many && lastSource != quote.Source)
+                            y += TextLine(quote.Source, y, 1, Subtle, 4);
+                        lastSource = quote.Source;
+                        y += QuoteLine(y, quote);
+                    }
+                }
+                y += Px(10);
+                y += Rule(y) + Px(10);
+                y += TextLine("回傳主系統", y, 1, Ink, 2);
+                y += TextLine(validReport ? delivery : "回傳狀態待確認", y, 0, deliveryWarning ? Warning : Subtle, 3);
+#if WITH_RESEARCH
+                y += Px(8);
+                y += TextLine("研究任務", y, 1, Ink, 2);
+                y += TextLine(research.ResearchSummary, y, 0, research.ResearchWarning ? Warning : Subtle, 3);
+#endif
+                y += Px(14);
+                diagnostics.Text = expanded ? "收合進階診斷  −" : "展開進階診斷  ＋";
+                diagnostics.SetBounds(inset, y, page.Width - 2 * inset, Px(38));
+                y += diagnostics.Height;
+                if (expanded)
+                {
+                    y += Px(12);
+                    if (validReport)
+                    {
+                        y += TextLine(technical, y, 0, Subtle, 6);
+                        if (quotesDetail.Length > 0)
+                            y += TextLine(quotesDetail, y, 0, Subtle, 6);
+                    }
+                    else y += TextLine("尚無可核實的即時狀態。", y, 0, Subtle, 4);
+                    y += TextLine(watch, y, 0, Subtle, 6);
+                }
+                for (int n = lineIndex; n < lines.Count; ++n) lines[n].Visible = false;
+                page.Height = y + Px(18);
+            }
+            finally
+            {
+                page.ResumeLayout(false);
+                viewport.ResumeLayout(true);
+                ResumeLayout(false);
+                layingOut = false;
+            }
         }
 
         private void BuildTray()
@@ -719,6 +870,13 @@ namespace FxExec
         private void AskExit()
         {
             ShowPanel();
+#if WITH_RESEARCH
+            if (research.Writing)
+            {
+                MessageBox.Show(this, "研究設定正在寫入，請稍後再結束。", "外匯工作站");
+                return;
+            }
+#endif
             DialogResult answer = MessageBox.Show(this,
                 "同時停止執行器？\n\n是：連執行器一起停止（最多等 15 秒）\n否：只關面板，執行器繼續運行\n取消：不結束",
                 "結束面板", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button3);
@@ -750,7 +908,7 @@ namespace FxExec
             sb.Append(snap.Text);
             sb.Append("\n最近一次退出：").Append(String.IsNullOrEmpty(snap.LastExit) ? "尚無" : snap.LastExit);
             sb.Append("\n今天重啟 ").Append(snap.RestartsToday).Append(" 次");
-            watchBody.Text = sb.ToString();
+            watch = sb.ToString();
         }
 
         private void ShowPanel()
@@ -768,19 +926,32 @@ namespace FxExec
                 ShowPanel();
                 return;
             }
+            if (message.Msg == WmDpiChanged && ready)
+            {
+                int value = (int)((long)message.WParam & 0xffff);
+                if (value > 0) ScaleForDisplay(value, false);
+                if (message.LParam != IntPtr.Zero)
+                {
+                    IntPtr r = message.LParam;
+                    Bounds = Rectangle.FromLTRB(Marshal.ReadInt32(r), Marshal.ReadInt32(r, 4),
+                                                Marshal.ReadInt32(r, 8), Marshal.ReadInt32(r, 12));
+                }
+                message.Result = IntPtr.Zero;
+                return;
+            }
             base.WndProc(ref message);
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (!reallyExit && e.CloseReason == CloseReason.UserClosing)
+            if (!preview && !reallyExit && e.CloseReason == CloseReason.UserClosing)
             {
                 e.Cancel = true;
                 Hide();
                 return;
             }
             timer.Stop();
-            supervisor.Stop(false);
+            if (!preview) supervisor.Stop(false);
             tray.Visible = false;
             tray.Dispose();
             base.OnFormClosing(e);
@@ -792,7 +963,6 @@ namespace FxExec
         {
             if (fetching) return;
             fetching = true;
-            lastAttempt = DateTime.UtcNow;
             string url = statusUrl;
             Task.Run(delegate
             {
@@ -822,36 +992,45 @@ namespace FxExec
             });
         }
 
-        private void Apply(Dictionary<string, object> data)
+        internal void Apply(Dictionary<string, object> data)
         {
             fetching = false;
             if (data == null)
             {
                 WatchSnapshot snap = supervisor.Snapshot();
                 if (snap.State == WatchState.Held)
-                {
-                    SetLight(Light.Yellow, "已暫停（主系統要求）", "執行器暫停中，不會處理行情與指令；恢復後會自動啟動。");
-                    return;
-                }
-                if (snap.State == WatchState.PortBusy)
-                {
-                    SetLight(Light.Yellow, "等待行情埠釋放（舊轉接仍在運行）", "舊的行情轉接還沒停止，每 10 秒會再試一次。");
-                    return;
-                }
-                if ((DateTime.UtcNow - lastOk).TotalSeconds > OfflineSeconds)
-                    SetLight(Light.Red, "執行器沒有回應", "已超過 " + OfflineSeconds + " 秒連不上執行器。交易下單由執行器負責，請到工作站檢查它是否還在運行。");
+                    Unavailable(Light.Yellow, "執行器已暫停", "確定要繼續時，請從系統匣選擇「恢復執行器」。");
+                else if (snap.State == WatchState.PortBusy)
+                    Unavailable(Light.Yellow, "等待接收行情", "舊的行情轉接仍在運行，稍後會自動重試。");
+                else if ((DateTime.UtcNow - lastOk).TotalSeconds > OfflineSeconds)
+                    Unavailable(Light.Red, "執行器沒有回應", "請檢查本機執行器。連線恢復後會自動更新。");
+                else
+                    Unavailable(Light.Gray, "正在重新連線", "暫時讀不到行情和回傳狀態。");
+                return;
+            }
+            if (J.Num(data, "schema") != 1)
+            {
+                Unavailable(Light.Yellow, "需要更新面板", "無法辨識執行器版本，請更新外匯工作站。");
+                return;
+            }
+            DateTimeOffset? clock = J.Time(data, "now");
+            if (!clock.HasValue || Math.Abs((DateTimeOffset.UtcNow - clock.Value).TotalSeconds) > OfflineSeconds)
+            {
+                Unavailable(Light.Gray, "狀態待確認", "還沒有收到最新的執行器狀態。");
                 return;
             }
             lastOk = DateTime.UtcNow;
-            if (J.Num(data, "schema") != 1)
-            {
-                SetLight(Light.Yellow, "面板版本過舊，請更新", "執行器回傳的內容這個面板看不懂，為免誤讀不予顯示。");
-                return;
-            }
-            Render(data);
+            validReport = true;
+            Render(data, clock.Value);
         }
 
-        // ---- rendering -----------------------------------------------------
+        private void Unavailable(Light light, string title, string message)
+        {
+            validReport = deliveryWarning = false;
+            quotes.Clear();
+            alerts.Clear();
+            SetLight(light, title, message);
+        }
 
         private static string Local(DateTimeOffset t)
         {
@@ -880,169 +1059,150 @@ namespace FxExec
             return minutes + " 分 " + span.Seconds + " 秒";
         }
 
-        private static bool MarketClosed(DateTimeOffset utc)
+        // Match the New York session times used for FX and gold in config/symbols.yaml.
+        // An absent bar is never evidence that a feed is healthy.
+        private static bool MarketClosed(DateTimeOffset utc, string symbol)
         {
-            DateTime t = utc.UtcDateTime;
-            if (t.DayOfWeek == DayOfWeek.Saturday) return true;
-            if (t.DayOfWeek == DayOfWeek.Friday && t.Hour >= 22) return true;
-            if (t.DayOfWeek == DayOfWeek.Sunday && t.Hour < 22) return true;
-            return false;
+            DateTimeOffset t;
+            try { t = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(utc, "Eastern Standard Time"); }
+            catch (TimeZoneNotFoundException) { return false; }
+            catch (InvalidTimeZoneException) { return false; }
+            bool gold = symbol == "XAUUSD";
+            return t.DayOfWeek == DayOfWeek.Saturday
+                || (t.DayOfWeek == DayOfWeek.Friday && t.Hour >= 17)
+                || (t.DayOfWeek == DayOfWeek.Sunday && t.Hour < (gold ? 18 : 17))
+                || (gold && t.Hour == 17);
         }
 
-        private void Render(Dictionary<string, object> data)
+        internal void Render(Dictionary<string, object> data, DateTimeOffset now)
         {
-            DateTimeOffset now = J.Time(data, "now") ?? DateTimeOffset.UtcNow;
-            bool yellow = false;
-            var reasons = new List<string>();
-
-            // Executor
-            DateTimeOffset? started = J.Time(data, "started_at");
-            string up = started.HasValue ? Span(now - started.Value) : "未知";
-            execBody.Text = "版本 " + (J.Str(data, "version") ?? "未知") + "　　已運行 " + up
-                + "　　程序號 " + J.Num(data, "pid");
-
-            // Market
-            bool anyBar = false;
-            bool allStale = true;
-            int staleCount = 0;
-            var rows = new List<ListViewItem>();
-            foreach (object so in J.List(data, "sources"))
+            validReport = true;
+            quotes.Clear();
+            alerts.Clear();
+            int waiting = 0, gaps = 0, closed = 0;
+            var marketTimes = new StringBuilder();
+            foreach (object source in J.List(data, "sources"))
             {
-                string name = J.Str(so, "source") ?? "（未命名）";
-                var symbols = J.List(so, "symbols");
+                string name = J.Str(source, "source") ?? "未命名來源";
+                object[] symbols = J.List(source, "symbols");
                 if (symbols.Length == 0)
                 {
-                    var item = new ListViewItem(new string[] { name, "—", "尚無資料", "", "" });
-                    item.ForeColor = Amber;
-                    rows.Add(item);
-                    staleCount++;
-                    continue;
+                    waiting++;
+                    quotes.Add(new Quote { Source = name, Symbol = "尚無品種", Status = "待確認",
+                        Gaps = "未檢查", StatusColor = Warning, GapColor = Subtle });
                 }
-                foreach (object sy in symbols)
+                foreach (object symbol in symbols)
                 {
-                    var bar = J.Time(sy, "last_bar");
-                    string barText = "尚無資料";
-                    string agoText = "";
-                    bool stale = true;
-                    if (bar.HasValue)
+                    var row = new Quote { Source = name, Symbol = J.Str(symbol, "symbol") ?? "未知品種" };
+                    DateTimeOffset? bar = J.Time(symbol, "last_bar");
+                    bool hasBar = bar.HasValue && bar.Value <= now;
+                    bool resting = MarketClosed(now, row.Symbol);
+                    bool late = hasBar && (now - bar.Value).TotalSeconds > StaleSeconds;
+                    if (!hasBar || (late && !resting))
                     {
-                        anyBar = true;
-                        TimeSpan age = now - bar.Value;
-                        barText = Local(bar.Value);
-                        agoText = Ago(age);
-                        stale = age.TotalSeconds > StaleSeconds;
+                        waiting++;
+                        row.Status = !hasBar ? "待確認" : Ago(now - bar.Value) + "更新";
+                        row.StatusColor = Warning;
                     }
-                    if (!stale) allStale = false;
-                    else staleCount++;
-                    long gaps = J.Num(sy, "gaps_open");
-                    var row = new ListViewItem(new string[] { name, J.Str(sy, "symbol") ?? "", barText, agoText, gaps.ToString(CultureInfo.InvariantCulture) });
-                    row.Tag = stale;
-                    if (gaps > 0) row.ForeColor = Amber;
-                    rows.Add(row);
+                    else
+                    {
+                        if (resting) closed++;
+                        row.Status = resting ? "休市中" : "更新正常";
+                        row.StatusColor = resting ? Subtle : Accent;
+                    }
+                    long count;
+                    bool known = Int64.TryParse(J.Str(symbol, "gaps_open"), out count) && count >= 0;
+                    if (known && count > 0) gaps++;
+                    else if (!known && hasBar) waiting++;
+                    row.Gaps = count > 0 ? count + " 處缺口" : hasBar && known ? "無缺口" : "待確認";
+                    row.GapColor = count > 0 || !known ? Warning : Subtle;
+                    quotes.Add(row);
+                    marketTimes.Append(name).Append("  ·  ").Append(row.Symbol).Append("\n")
+                        .Append(bar.HasValue ? Local(bar.Value) : "未收到收盤行情").Append("\n");
                 }
             }
-            bool closed = MarketClosed(now);
-            bool restMode = closed && allStale && rows.Count > 0;
-            foreach (ListViewItem row in rows)
-            {
-                if (row.Tag is bool && (bool)row.Tag)
-                    row.ForeColor = restMode ? Subtle : Amber;
-            }
-            market.BeginUpdate();
-            market.Items.Clear();
-            foreach (ListViewItem row in rows) market.Items.Add(row);
-            market.EndUpdate();
-            if (rows.Count == 0)
-            {
-                marketNote.Text = "目前沒有收到任何行情。";
-                marketNote.ForeColor = Amber;
-                yellow = true;
-                reasons.Add("還沒有收到行情");
-            }
-            else if (restMode)
-            {
-                marketNote.Text = "休市中（週五 22:00 至週日 22:00 UTC），行情沒有更新是正常的。";
-                marketNote.ForeColor = Subtle;
-            }
-            else if (staleCount > 0)
-            {
-                marketNote.Text = "有 " + staleCount + " 項行情超過 3 分鐘沒有更新（標黃）。";
-                marketNote.ForeColor = Amber;
-                yellow = true;
-                reasons.Add("部分行情超過 3 分鐘沒有更新");
-            }
-            else
-            {
-                marketNote.Text = "行情更新正常。";
-                marketNote.ForeColor = Accent;
-            }
-            marketNote.Text += "　時間為本機時區，括號內為 UTC。";
-            int marketHeight = 26 + rows.Count * 20 + 12;
-            if (marketHeight < 90) marketHeight = 90;
-            if (marketHeight > 320) marketHeight = 320;
-            SetCardBody(marketCard, marketHeight + 30);
-
-            // Back to the main system
+            quotesDetail = marketTimes.ToString().TrimEnd();
             var outbox = J.Obj(data, "outbox");
             var controller = J.Obj(data, "controller");
-            long lastRecorded = J.Num(outbox, "last_seq");
+            long recorded = J.Num(outbox, "last_seq");
             long received = J.Num(controller, "acked_seq");
             long pending = J.Num(outbox, "unacked");
-            var contact = J.Time(controller, "last_contact");
-            var recordedAt = J.Time(outbox, "last_at");
-            var sb = new StringBuilder();
-            sb.Append("已記錄到第 ").Append(lastRecorded).Append(" 筆");
-            if (recordedAt.HasValue) sb.Append("（").Append(Local(recordedAt.Value)).Append("）");
-            sb.Append("\n主系統已收到第 ").Append(received).Append(" 筆\n尚未回傳 ").Append(pending).Append(" 筆\n主系統最後聯繫：");
-            sb.Append(contact.HasValue ? Local(contact.Value) + "，" + Ago(now - contact.Value) : "尚未聯繫過");
-            backBody.Text = sb.ToString();
-            bool quiet = !contact.HasValue || (now - contact.Value).TotalSeconds > ControllerQuietSeconds;
-            if (quiet)
-            {
-                backNote.Text = "已超過 10 分鐘沒有主系統的聯繫。交易不受影響，恢復連線後自動補傳。";
-                yellow = true;
-                reasons.Add("主系統超過 10 分鐘沒有聯繫");
-            }
-            else backNote.Text = "";
+            DateTimeOffset? contact = J.Time(controller, "last_contact");
+            DateTimeOffset? recordedAt = J.Time(outbox, "last_at");
+            bool quiet = contact.HasValue && (now - contact.Value).TotalSeconds > ControllerQuietSeconds;
+            bool consistent = outbox != null && controller != null && J.Str(outbox, "unacked") != null
+                && J.Str(outbox, "last_seq") != null && J.Str(controller, "acked_seq") != null
+                && received >= 0 && recorded >= received && recorded - received == pending;
+            deliveryWarning = !consistent || !contact.HasValue || quiet || contact.Value > now;
+            if (!consistent || (contact.HasValue && contact.Value > now)) delivery = "回傳狀態待確認";
+            else if (!contact.HasValue) delivery = "尚未收到主系統確認，請檢查主系統連線。";
+            else if (quiet) delivery = "超過 10 分鐘未聯繫，恢復連線後會自動補傳。";
+            else delivery = pending > 0 ? "已連線，正在回傳資料。" : "已同步，沒有待回傳資料。";
 
-            // Disk and warnings
-            long freeMib = J.Num(data, "disk_free_mib");
-            diskBody.Text = "剩餘 " + (freeMib >= 1024 ? (freeMib / 1024.0).ToString("0.0", CultureInfo.InvariantCulture) + " GB" : freeMib + " MB");
-            warnings.Items.Clear();
-            object[] warns = J.List(data, "warnings");
-            foreach (object w in warns) warnings.Items.Add("● " + Convert.ToString(w));
-            if (warns.Length == 0) warnings.Items.Add("沒有告警");
-            if (warns.Length > 0)
+            var details = new StringBuilder();
+            var started = J.Time(data, "started_at");
+            details.Append("版本 ").Append(J.Str(data, "version") ?? "未知").Append("  ·  程序號 ").Append(J.Num(data, "pid"));
+            if (started.HasValue) details.Append("  ·  已運行 ").Append(Span(now - started.Value));
+            details.Append("\n已記錄 ").Append(recorded).Append(" 筆  ·  已確認 ").Append(received)
+                .Append(" 筆  ·  待回傳 ").Append(pending).Append(" 筆");
+            if (recordedAt.HasValue) details.Append("\n最後記錄  ").Append(Local(recordedAt.Value));
+            if (contact.HasValue) details.Append("\n最後聯繫  ").Append(Local(contact.Value));
+            long free = J.Num(data, "disk_free_mib");
+            details.Append("\n磁碟剩餘 ").Append(free >= 1024 ? (free / 1024.0).ToString("0.0", CultureInfo.InvariantCulture) + " GB" : free + " MB");
+            technical = details.ToString();
+            foreach (object item in J.List(data, "warnings"))
             {
-                yellow = true;
-                reasons.Add("執行器有 " + warns.Length + " 則告警");
+                string text = Convert.ToString(item);
+                if (!String.IsNullOrWhiteSpace(text) && !alerts.Contains(text)) alerts.Add(text);
             }
 
-            LayoutCards();
-            if (yellow)
-                SetLight(Light.Yellow, "行情或主系統連線有延遲", String.Join("；", reasons.ToArray()));
+            bool restingAll = quotes.Count > 0 && closed == quotes.Count;
+            var reasons = new List<string>();
+            if (quotes.Count == 0 && alerts.Count == 0) reasons.Add("等待 MT4 傳來第一筆行情");
+            if (waiting > 0) reasons.Add("部分行情未更新或資料不足，請查看下方品種");
+            if (gaps > 0) reasons.Add("有 " + gaps + " 個品種仍有缺口");
+            if (deliveryWarning) reasons.Add("請查看主系統回傳狀態");
+#if WITH_RESEARCH
+            if (research.ResearchWarning) reasons.Add("請查看研究任務連線");
+#endif
+            if (reasons.Count > 0 || alerts.Count > 0)
+                SetLight(Light.Yellow, "需要留意", String.Join("。", reasons.ToArray()));
             else
-                SetLight(Light.Green, "正常運行", restMode ? "目前休市中。" : "所有項目都在正常範圍內。");
+                SetLight(Light.Green, restingAll ? "目前休市" : "行情正常",
+                    restingAll ? "休市期間不會產生新行情，開市後會自動接收。" : "行情接收正常，主系統已連線。");
         }
 
-        private void SetLight(Light light, string headline, string detail)
+        private static Color LightColor(Light light)
         {
-            Color color = light == Light.Green ? Accent
-                : light == Light.Yellow ? Amber
-                : light == Light.Red ? Danger : Color.FromArgb(110, 120, 128);
-            banner.BackColor = color;
-            bannerText.BackColor = color;
-            bannerSub.BackColor = color;
-            bannerText.Text = headline;
-            bannerSub.Text = detail;
-            if (light != currentLight)
+            return light == Light.Green ? Accent : light == Light.Yellow ? Warning
+                : light == Light.Red ? Danger : Subtle;
+        }
+
+        private void SetLight(Light light, string title, string detail)
+        {
+            headline = title;
+            reason = detail;
+            if (!preview && (light != currentLight || currentIcon == null)) UpdateTrayIcon(LightColor(light));
+            currentLight = light;
+            if (!preview) tray.Text = "外匯工作站  ·  " + title;
+            LayoutPage();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
             {
-                currentLight = light;
-                UpdateTrayIcon(color);
+                ready = false;
+                timer.Dispose();
+                tray.Dispose();
+                if (currentIcon != null) { currentIcon.Dispose(); currentIcon = null; }
             }
-            string tip = "自治執行器：" + headline;
-            tray.Text = tip.Length > 60 ? tip.Substring(0, 60) : tip;
-            LayoutCards();
+            base.Dispose(disposing);
+            if (disposing)
+            {
+                foreach (Font font in fonts) font.Dispose();
+                fonts.Clear();
+            }
         }
 
         private void UpdateTrayIcon(Color color)
