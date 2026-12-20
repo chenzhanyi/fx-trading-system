@@ -45,9 +45,9 @@ _ALL_STOP_ORDER = ("shadow", "mt4-order-demo", "order-gateway", "fxnext-live", "
                    "edge-pull-office", "relay-office", "relay-demo", "bridge", "console")
 MAC_ORDER_SERVICES = ("order-gateway", "mt4-order-demo")
 OPTIONAL_IDS = (*MAC_ORDER_SERVICES, "portfolio-risk")
-# Real03 工作站的 80 埠只能有一個主人：relay-office（SSH 反向轉發）與 edge-pull-office（拉取寄件匣）互斥。
+# 辦公室工作站的 80 埠只能有一個主人：relay-office（SSH 反向轉發）與 edge-pull-office（拉取寄件匣）互斥。
 EXCLUSIVE = {"relay-office": "edge-pull-office", "edge-pull-office": "relay-office"}
-EXCLUSIVE_HINT = {"relay-office": "先停 Real03 工作站回傳", "edge-pull-office": "先停 Real03 行情轉接"}
+EXCLUSIVE_HINT = {"relay-office": "先停辦公室工作站回傳", "edge-pull-office": "先停辦公室行情轉接"}
 EDGE_PULL_HOST = "windows-office"
 EDGE_PULL_FRESH_S = 120.0
 
@@ -180,11 +180,11 @@ def service_specs(root=ROOT):
                                                 "sync-daemon", "--host", "windows-mt4",
                                                 "--interval-seconds", "900"], None),
     }
-    specs.update({k: ("Demo SSH 行情轉接" if k == "relay-demo" else "Office SSH 轉接", v, None)
+    specs.update({k: ("家用行情轉接" if k == "relay-demo" else "辦公室行情轉接", v, None)
                   for k, v in _relay_commands(settings).items()})
     if "relay-demo" in specs and _home_market_path(settings):
         specs["relay-demo"] = ("家用工作站行情回傳", *specs["relay-demo"][1:])
-    specs["edge-pull-office"] = ("Real03 工作站回傳",
+    specs["edge-pull-office"] = ("辦公室工作站回傳",
                                  [str(python), "-u", "-m", "fx", "edge", "pull", "--host", EDGE_PULL_HOST], None)
     specs["portfolio-risk"] = ("組合模擬風控", [str(python), "-u", "-m", "fx", "risk", "monitor"], None)
     specs["fxnext-live"] = ("fx-next 目標持倉單（只記不送）",
@@ -1188,8 +1188,8 @@ def manage(action, target="all", root=ROOT):
                         unknown_loads.add(service)
                     active = probe_loaded is not False or bool(pid)
                 if installed or active:
-                    name = {"relay-office": "Office SSH 轉接", "relay-demo": "Demo SSH 行情轉接",
-                                "edge-pull-office": "Real03 工作站回傳"}.get(service, service)
+                    name = {"relay-office": "辦公室行情轉接", "relay-demo": "家用行情轉接",
+                                "edge-pull-office": "辦公室工作站回傳"}.get(service, service)
                     specs[service] = (name, [], None)
                     selected.append(service)
         ok, message = True, "操作完成"

@@ -53,7 +53,7 @@ def _context(args):
     from ..data import config
     from ..shadow.runner import BrokerEmpty
     from .builder import MasterBuilder, receiver_heartbeats
-    from .policy import apply_live_collection, expand_policy_symbols, load_policy, master_dir
+    from .policy import LiveCollectionPolicy, expand_policy_symbols, load_policy, master_dir
     from .store import MasterStore
 
     settings = config.settings()
@@ -63,8 +63,10 @@ def _context(args):
     root = Path(args.master_dir) if getattr(args, "master_dir", None) else master_dir(settings)
     explicit_policy = getattr(args, "policy", None)
     policy = load_policy(Path(explicit_policy) if explicit_policy else None)
+    collection = None
     if not explicit_policy and not os.environ.get("FX_MASTER_POLICY"):
-        policy = apply_live_collection(policy, settings=settings, state_file=state_file)
+        collection = LiveCollectionPolicy(policy, settings=settings, state_file=state_file)
+        policy = collection.current()
     requested = getattr(args, "symbol", None)
     if requested and not explicit_policy:
         extra_catalog = [s for s in requested if s in CATALOG_SPECS and s not in policy["symbols"]]
@@ -77,7 +79,8 @@ def _context(args):
     builder = MasterBuilder(live, store, symbols, policy, empty_ranges=broker_empty.ranges,
                             heartbeats=receiver_heartbeats(state_file))
     return {"settings": settings, "live": live, "symbols": symbols, "store": store, "policy": policy,
-            "builder": builder, "broker_empty": broker_empty, "live_dir": live_dir, "state_file": state_file}
+            "builder": builder, "broker_empty": broker_empty, "live_dir": live_dir, "state_file": state_file,
+            "collection": collection}
 
 
 def _dump(obj, out=None):
@@ -104,6 +107,10 @@ def command(args):
             if not args.loop:
                 return
             time.sleep(args.poll_seconds)
+            if not args.symbol and ctx["collection"] is not None:
+                policy = ctx["collection"].current()
+                builder = builder.with_policy(policy)
+                symbols = policy["symbols"]
     if action == "status":
         _dump({symbol: builder.read_status(symbol) for symbol in policy["symbols"]})
         return
@@ -119,9 +126,10 @@ def command(args):
                     continue
                 with tempfile.TemporaryDirectory(prefix="fx-master-verify-") as tmp:
                     rebuilt = MasterStore(Path(tmp))
+                    a = store.read(symbol, end=front[0] + pd.Timedelta(minutes=1), kinds=None)
                     MasterBuilder(ctx["live"], rebuilt, ctx["symbols"], policy,
-                                  empty_ranges=ctx["broker_empty"].ranges).advance(symbol, now=front[1] + pd.Timedelta(seconds=3))
-                    a = store.read(symbol, kinds=None)
+                                  empty_ranges=ctx["broker_empty"].ranges).advance(
+                        symbol, now=front[1] + pd.Timedelta(seconds=3), replay_start=a["time"].iloc[0])
                     b = rebuilt.read(symbol, kinds=None)
                     merged = a.merge(b, on="time", how="outer", suffixes=("", "_replay"), indicator=True)
                     diff = {}

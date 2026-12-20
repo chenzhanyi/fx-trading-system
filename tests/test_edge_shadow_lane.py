@@ -328,15 +328,19 @@ def test_runner_enabled_end_to_end_child_ledger_publisher_outbox(tmp_path, monke
         assert ready.get("up")
         deadline = time.time() + 90
         got = []
+        commits = 0
         while time.time() < deadline:
             try:
                 d = json.loads(ecfg.status_file.read_text())
                 child_pid = (d.get("shadow") or {}).get("process", {}).get("pid") or child_pid
+                publisher = (d.get("shadow") or {}).get("publisher") or {}
+                commits = publisher.get("pipelines", {}).get("pipe-e2e", {}).get("commits", 0)
             except (OSError, ValueError):
                 pass
             ob = Outbox(ecfg.outbox_dir, writer=False)
             got = [r for r in ob.read(1, 50) if r["kind"] == sp.KIND_COMMIT]
-            if got:
+            # 寄件匣先落盤，執行器再於下一次狀態刷新公布提交數。兩份證據都要等到。
+            if got and commits >= 1:
                 break
             time.sleep(0.2)
         assert got, (ecfg.shadow_status_file.read_text() if ecfg.shadow_status_file.exists() else "no lane status")

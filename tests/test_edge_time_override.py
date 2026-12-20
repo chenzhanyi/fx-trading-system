@@ -77,6 +77,14 @@ def servers():
         s.server_close()
 
 
+def test_mac_receiver_requires_token_for_local_quotes_too(tmp_path, servers):
+    srv = start(tmp_path)
+    servers.append(srv)
+    for path in ("/bridge/v1/hello", "/bridge/v1/heartbeat", "/bridge/v1/bars"):
+        assert post(srv, path, hb(NOW), token=None)[0] == 401
+        assert post(srv, path, hb(NOW), token="stale-token")[0] == 401
+
+
 def test_override_uses_original_receive_time(tmp_path, servers):
     srv = start(tmp_path)
     servers.append(srv)

@@ -159,6 +159,10 @@ class Handler(BaseHTTPRequestHandler):
 
     do_HEAD = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_GET
 
+    def _local_workstation_quotes(self) -> bool:
+        """主控接收器一律沿用已配置的令牌，包括由本機轉發的請求。"""
+        return False
+
     def do_POST(self):
         cfg = self.server.cfg
         ip = self.client_address[0]
@@ -182,7 +186,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._deny(411, "缺 Content-Length")
             if n == 0 or n > cfg.max_body_kb * 1024:
                 return self._deny(413, f"請求體為空或超過 {cfg.max_body_kb} KB")
-            if cfg.token:
+            if cfg.token and not self._local_workstation_quotes():
                 got = (self.headers.get(protocol.TOKEN_HEADER) or "").encode("utf-8")
                 if not hmac.compare_digest(got, cfg.token.encode("utf-8")):
                     return self._deny(401, "令牌不對")

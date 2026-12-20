@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from fx.bridge import httpd, protocol
+from fx.bridge import collection, httpd, protocol
 from fx.bridge.livestore import source_id
 from fx.bridge.receiver import STATE_VERSION, BridgeConfig
 from fx.data import config
@@ -104,6 +104,52 @@ def test_fake_ea_to_local_receiver_to_outbox(edge):
                                                       ("heartbeat", "/bridge/v1/heartbeat")]
     assert [decode_body(r) for r in recs] == [b for _, b in sent]           # 原始請求體原樣保存
     assert all(r["at"].startswith("2025-12-09T10:00:00") for r in recs)    # 本機接收時刻
+
+
+@pytest.mark.parametrize("token", [None, "old-chart-setting", TOKEN])
+def test_local_device_quotes_need_no_preset_and_are_forwarded(edge, token):
+    srv, ob = edge
+    srv.receiver.workstation = "windows-office"
+    port = srv.server_address[1]
+    for path, packet in (("hello", hello(NOW)), ("heartbeat", heartbeat(NOW)), ("bars", bars(NOW))):
+        status, reply, _ = post(port, f"/bridge/v1/{path}", packet, token=token)
+        assert status == 200 and reply["ok"]
+    assert [r["kind"] for r in ob.read(1, 10)] == ["hello", "heartbeat", "bars"]
+    assert len(srv.receiver.store.read("windows-office", "EURUSD")) == 3
+    assert srv.cfg.token == TOKEN
+    for path in ("/bridge/v2/book", "/bridge/v2/commands", "/bridge/v2/results"):
+        assert post(port, path, {"proto": 2}, token=None)[0] == 401
+        assert post(port, path, {"proto": 2}, token="old-chart-setting")[0] == 401
+        assert post(port, path, {"proto": 2})[0] == 503
+    assert ob.last_seq == 3
+
+
+def test_local_quotes_do_not_accept_proxy_browser_or_identity_overrides(edge):
+    srv, ob = edge
+    srv.receiver.workstation = "windows-mt4"
+    port = srv.server_address[1]
+    path = "/bridge/v1/heartbeat"
+    for headers in ({"Host": "unrelated.invalid"}, {"Forwarded": "for=127.0.0.1"},
+                    {"X-Forwarded-For": "127.0.0.1"}, {"Via": "1.1 example"}):
+        assert post(port, path, heartbeat(NOW), headers, token=None)[0] == 401
+    assert post(port, path, heartbeat(NOW), {"Origin": "http://example.invalid"}, token=None)[0] == 403
+    for key, value in ((httpd.EDGE_HOST_HEADER, "windows-office"),
+                       (httpd.RECEIVED_AT_HEADER, "2025-12-09T09:59:00+00:00")):
+        assert post(port, path, heartbeat(NOW), {key: value}, token=None)[0] == 400
+    assert post(port, path, b"{}", token=None)[0] == 400
+    assert ob.last_seq == 0
+
+
+def test_workstation_does_not_trust_an_external_peer_with_local_host_header(edge, monkeypatch):
+    srv, ob = edge
+    srv.receiver.workstation = "windows-office"
+
+    def external_peer(request, client_address):
+        srv.RequestHandlerClass(request, ("192.0.2.1", client_address[1]), srv)
+
+    monkeypatch.setattr(srv, "finish_request", external_peer)
+    assert post(srv.server_address[1], "/bridge/v1/hello", hello(NOW), token=None)[0] == 401
+    assert not ob.last_seq
 
 
 def test_rejected_requests_are_not_appended(edge):
@@ -216,6 +262,25 @@ def test_fxexec_filters_only_superseded_local_sources(edge, tmp_path):
     assert "來源 windows-mt4 超過 30 秒沒有聯繫" in warnings
 
 
+def test_offline_device_has_one_alarm_and_preserves_all_legacy_records(edge, tmp_path):
+    srv, ob = edge
+    rec = srv.receiver
+    rec.workstation = "windows-office"
+    sources = rec.state["sources"]
+    for server in ("Broker-Demo", "Broker-Real"):
+        sources[source_id(server)] = {"server": server, "last_seen": iso(NOW - 3600)}
+    spare = source_id("Broker-Demo", "spare")
+    sources[spare] = {"server": "Broker-Demo", "instance": "spare", "last_seen": iso(NOW - 80)}
+    for has_device_record in (False, True):
+        if has_device_record:
+            sources[rec.workstation] = {"workstation": rec.workstation, "last_seen": iso(NOW - 31)}
+        status = build_status(started_at=NOW - 5, now=NOW, listen={}, rec=rec, outbox=ob,
+                              disk_root=tmp_path, disk_warn_mib=0)
+        assert {row["source"] for row in status["sources"]} == set(sources)
+        assert sorted(status["warnings"]) == sorted(["來源 windows-office 超過 30 秒沒有聯繫",
+                                                     f"來源 {spare} 超過 30 秒沒有聯繫"])
+
+
 def test_fxexec_matches_terminal_across_broker_switch(edge, tmp_path):
     srv, ob = edge
     rec = srv.receiver
@@ -230,6 +295,82 @@ def test_fxexec_matches_terminal_across_broker_switch(edge, tmp_path):
     assert [s["source"] for s in result["sources"]] == [source_id("windows-mt4", "A")]
     assert not any(old in w for w in result["warnings"])
     assert old in rec.state["sources"]
+
+
+def test_device_replaces_pre_migration_login_history_only_with_continuity(edge, tmp_path):
+    srv, ob = edge
+    rec = srv.receiver
+    rec.workstation = "branch-one"
+    prior, latest = "Broker-Real", "Broker-Demo"
+    sources = rec.state["sources"]
+    sources.update({
+        source_id(prior): {"server": prior, "last_seen": iso(NOW - 1010), "symbols": {"EURUSD": {}}},
+        source_id(latest): {"server": latest, "first_seen": iso(NOW - 1000), "last_seen": iso(NOW - 250),
+                            "symbols": {"EURUSD": {}}},
+        "branch-one": {"server": latest, "workstation": "branch-one", "connected": True,
+                       "last_seen": iso(NOW - 3), "symbols": {"EURUSD": {}}},
+    })
+
+    def view():
+        before = json.dumps(sources, sort_keys=True)
+        report = build_status(started_at=NOW - 200, now=NOW, listen={}, rec=rec, outbox=ob,
+                              disk_root=tmp_path, disk_warn_mib=0)
+        assert report["workstation"] == "branch-one"
+        assert before == json.dumps(sources, sort_keys=True)
+        return [s["source"] for s in report["sources"]], report["warnings"]
+
+    assert view() == (["branch-one"], [])
+    successor = sources[source_id(latest)]
+    successor.update(first_seen=iso(NOW - 3600), last_hello=iso(NOW - 999))
+    assert view() == (["branch-one"], [])
+    del successor["last_hello"]
+    successor["first_seen"] = iso(NOW - 1000)
+    for change in ({"first_seen": iso(NOW - 1011)}, {"first_seen": iso(NOW - 900)}, {"first_seen": None},
+                   {"instance": "another"}, {"workstation": "branch-two"}):
+        old = sources[source_id(latest)]
+        sources[source_id(latest)] = {**old, **change}
+        assert source_id(prior) in view()[0]
+        sources[source_id(latest)] = old
+    sources[source_id(prior)]["symbols"]["EURUSD"]["gaps"] = {"test": {"status": "open"}}
+    assert source_id(prior) in view()[0]
+    sources["branch-one"]["last_seen"] = iso(NOW - 90)
+    assert "來源 branch-one 超過 30 秒沒有聯繫" in view()[1]
+
+
+def test_panel_tracks_selected_symbols_separately_from_local_heartbeat(edge, tmp_path):
+    srv, ob = edge
+    rec = srv.receiver
+    rec.workstation = "branch-one"
+
+    def view(now=NOW):
+        return build_status(started_at=NOW - 200, now=now, listen={}, rec=rec, outbox=ob, disk_root=tmp_path)
+
+    def select(enabled):
+        return collection.set_symbol(tmp_path, "AUDUSD", enabled=enabled,
+                                     base_symbol_map=rec.cfg.symbol_map, path=rec.collection_path)
+
+    port = srv.server_address[1]
+    assert post(port, "/bridge/v1/heartbeat", heartbeat(NOW))[0] == 200
+    active = select(True)
+    report = view()
+    assert report["symbols_rev"] == active["symbols_rev"]
+    assert report["collection_symbols"] == ["EURUSD", "AUDUSD"]
+    assert [row["symbol"] for row in report["sources"][0]["symbols"]] == ["EURUSD"]
+    pulse = heartbeat(NOW)
+    pulse["symbols"].append({**pulse["symbols"][0], "sym": "AUDUSD"})
+    assert post(port, "/bridge/v1/heartbeat", pulse)[0] == 200
+    source = view()["sources"][0]
+    assert source["report_fresh"] and source["connected"]
+    assert {row["symbol"] for row in source["symbols"]} == {"EURUSD", "AUDUSD"}
+    assert not view(NOW + 31)["sources"][0]["report_fresh"]
+    select(False)
+    report = view()
+    assert report["collection_symbols"] == ["EURUSD"]
+    assert [row["symbol"] for row in report["sources"][0]["symbols"]] == ["EURUSD"]
+    assert "AUDUSD" in rec.state["sources"]["branch-one"]["symbols"]
+    assert post(port, "/bridge/v1/heartbeat", heartbeat(NOW))[0] == 200
+    select(True)
+    assert [row["symbol"] for row in view()["sources"][0]["symbols"]] == ["EURUSD"]
 
 
 def test_settings_only_loopback_and_local_override(tmp_path, monkeypatch):

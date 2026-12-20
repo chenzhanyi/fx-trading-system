@@ -18,10 +18,87 @@
   }
   const pipText = (v) => (v === null || v === undefined ? "—" : FX.num(v, v < 10 ? 1 : 0) + " 點");
 
+  const isSymbolClosed = (x) => x.session_status ? x.session_status === "closed" : x.market_open === false;
+  const deviceName = (s) => FX.sourceLabel?.(s) || s.workstation || s.id || "未知來源";
+  const hasQuote = ({ sym }) => Boolean(sym.last_bar || sym.bid_now > 0 || sym.spread_now > 0);
+
   function isSourceClosed(s) {
     const syms = s.symbols || [];
-    return s.session_status === "closed" || (!s.session_status && syms.length > 0 &&
-      syms.every((symbol) => (symbol.session_status || (symbol.market_open ? "open" : "closed")) === "closed"));
+    return s.session_status === "closed" || (!s.session_status && syms.length > 0 && syms.every(isSymbolClosed));
+  }
+
+  function selectedLiveView(v) {
+    const items = v.collection?.symbols;
+    if (!Array.isArray(items)) return v;
+    const active = items.filter((item) => item.enabled);
+    const selected = new Set(active.map((item) => item.symbol));
+    const disabled = items.filter((item) => !item.enabled);
+    const disabledSymbols = new Set(disabled.map((item) => item.symbol));
+    const disabledNames = new Set(disabled.flatMap((item) => [item.symbol, item.broker_symbol]));
+    for (const map of [v.settings?.symbol_map, v.config?.symbol_map]) {
+      for (const [alias, sym] of Object.entries(map || {})) {
+        if (disabledSymbols.has(sym)) disabledNames.add(alias);
+      }
+    }
+    // A disabled catalog entry may reuse an active entry's broker name.
+    for (const item of active) {
+      disabledNames.delete(item.symbol);
+      disabledNames.delete(item.broker_symbol);
+    }
+    for (const [alias, sym] of Object.entries(v.collection.active_symbol_map || {})) {
+      if (selected.has(sym)) disabledNames.delete(alias);
+    }
+    const sources = (v.sources || []).map((s) => {
+      if (!Array.isArray(s.symbols)) return s;
+      const symbols = s.symbols.filter((x) => selected.has(x.symbol));
+      // The source's original session may include a symbol just removed in the console.
+      return symbols.length === s.symbols.length ? s : { ...s, symbols, session_status: null };
+    });
+    const feed = v.market_feed;
+    return { ...v, sources,
+      market_feed: feed && { ...feed, routes: (feed.routes || []).filter((r) => selected.has(r.symbol)) },
+      unmapped: Object.fromEntries(Object.entries(v.unmapped || {}).filter(([name]) => !disabledNames.has(name))) };
+  }
+
+  function unconfirmedReason(v, s) {
+    if (s.state !== "online") return LINK_LABEL[s.state] || "連線待確認";
+    if (s.symbols_legacy || !Array.isArray(s.symbols)) return "尚無品種回報";
+    if (Object.hasOwn(s, "symbols_reported_at")) {
+      const at = FX.toSec(s.symbols_reported_at);
+      if (!Number.isFinite(at)) return "尚無品種回報";
+      const age = Math.floor(FX.toSec(v.now) ?? Date.now() / 1000) - Math.floor(at);
+      if (age < 0 || age > (v.config?.stale_after_s || 30)) return "品種回報已過期";
+    }
+    return null;
+  }
+
+  function collectionCoverage(v, stale) {
+    const sources = v.sources || [], items = v.collection?.symbols;
+    const managed = Array.isArray(items);
+    const names = managed ? items.filter((item) => item.enabled).map((item) => item.symbol) :
+      [...new Set(sources.flatMap((s) => (s.symbols || []).map((x) => x.symbol)))];
+    const bySymbol = new Map(names.map((sym) => [sym, { reports: [], pending: [] }]));
+    const unknown = new Map();
+    const unavailable = !v.running ? "接收端未啟動" : stale ? "狀態讀取失敗" : !sources.length ? "等待 EA 連線" : null;
+    for (const s of sources) {
+      if (managed) {
+        if (unavailable) continue;
+        const reason = unconfirmedReason(v, s);
+        if (reason) {
+          // 舊帳戶鍵保留在診斷，首頁依已登記的設備、終端與失聯原因合併。
+          const key = JSON.stringify([s.workstation || s.display_workstation || s.id, s.instance, reason]);
+          unknown.set(key, `${deviceName(s)}（${reason}）`);
+          continue;
+        }
+      }
+      for (const [sym, status] of bySymbol) {
+        const row = (s.symbols || []).find((x) => x.symbol === sym);
+        if (row) status.reports.push({ source: s, sym: row, closed: isSourceClosed(s) || isSymbolClosed(row) });
+        else if (managed) status.pending.push(deviceName(s));
+      }
+    }
+    return { bySymbol, unknown: managed ? unavailable || [...unknown.values()].join("、") : "",
+      hasPending: [...bySymbol.values()].some((status) => status.pending.length) };
   }
 
   function routeHasIssue(feed) {
@@ -29,14 +106,14 @@
     return Boolean(feed.partial) || (feed.routes || []).some((r) => !["primary", "closed"].includes(r.state));
   }
 
-  function liveConclusion(v) {
+  function liveConclusion(v, coverage, stale) {
     const sources = v.sources || [];
     const routes = v.market_feed?.routes || [];
     if (!v.running) return ["idle", "接收端未啟動", "沒有實時數據流時屬正常狀態，無需操作。"];
+    if (stale) return ["idle", "採集待確認", "暫時讀不到工作站的最新狀態。"];
     if (!sources.length && !routes.length) return ["idle", "等待 EA 連線", "接收端已運行，尚未收到 MT4 心跳。"];
     const allClosed = (sources.length > 0 && sources.every(isSourceClosed)) &&
       (!routes.length || routes.every((r) => r.state === "closed"));
-    if (allClosed) return ["idle", "市場休市", "目前在休市時段，無需操作。"];
     const uncoveredOffline = sources.some((s) => s.state === "offline" && !isSourceClosed(s) &&
       !FX.feedTakenOver?.(v.market_feed, s.id, s.symbols));
     if (uncoveredOffline || routes.some((r) => ["stale", "conflict"].includes(r.state))) {
@@ -48,64 +125,54 @@
     if (routes.some((r) => r.state === "backup")) {
       return ["warn", "備援接手", "主來源暫停供應，目前由備援來源維持報價，下方已標明原因與起點。"];
     }
-    const hasOpenGap = sources.some((s) => (s.symbols || []).some((x) => {
+    const hasOpenGap = [...coverage.bySymbol.values()].some((status) => status.reports.some(({ sym: x }) => {
       const t = x.today || {};
       return t.gap_open || (t.gaps || []).some((g) => g.status === "given_up");
     }));
     if (hasOpenGap) return ["warn", "有待補缺口", "連線正常，系統會自動向 EA 補齊缺漏分鐘。"];
     if (Object.keys(v.unmapped || {}).length) return ["warn", "有未映射品種", "收到設定表以外的品種，可展開進階診斷查看。"];
+    if (coverage.hasPending) return ["warn", "採集品種待同步",
+      (allClosed ? "目前休市。" : "") + "工作站 EA 會在心跳時同步下方標示的品種。"];
+    if (coverage.unknown) return ["idle", "採集待確認", (allClosed ? "目前休市。" : "") + coverage.unknown];
     if (v.market_feed?.partial || routes.some((r) => r.state === "unknown")) {
       return ["idle", "待確認", "部分行情來源紀錄暫時讀不到。"];
+    }
+    if (allClosed) return ["idle", "市場休市", "目前在休市時段，無需操作。"];
+    if ([...coverage.bySymbol.values()].some(({ reports }) => reports.some((r) => !r.closed) && !reports.some(hasQuote))) {
+      return ["idle", "等待報價", "工作站已回報採集清單，部分品種尚無報價。"];
     }
     return ["ok", "正常", "實時報價與點差接收正常，無需操作。"];
   }
 
-  function liveSummaryCard(v) {
-    const [tone, label, advice] = liveConclusion(v);
+  function liveSummaryCard(v, coverage, stale) {
+    const [tone, label, advice] = liveConclusion(v, coverage, stale);
     const pipOf = (sym) => (v.pip || {})[sym];
     const routes = v.market_feed?.routes || [];
-    const bySymbol = new Map();
-    for (const s of v.sources || []) {
-      const sClosed = isSourceClosed(s);
-      for (const x of s.symbols || []) {
-        const list = bySymbol.get(x.symbol) || [];
-        list.push({ source: s, sym: x, closed: sClosed || (x.session_status || (x.market_open ? "open" : "closed")) === "closed" });
-        bySymbol.set(x.symbol, list);
-      }
-    }
     const summaryRows = [];
-    const pendingSymbols = new Set();
-    if (v.running && (v.sources || []).length > 0) {
-      for (const item of v.collection?.symbols || []) {
-        if (item.enabled === true && !bySymbol.has(item.symbol)) pendingSymbols.add(item.symbol);
-      }
-    }
-    const allSummarySyms = [...new Set([...bySymbol.keys(), ...pendingSymbols])].sort((a, b) => a.localeCompare(b));
-    for (const sym of allSummarySyms) {
-      if (!bySymbol.has(sym)) {
+    for (const sym of [...coverage.bySymbol.keys()].sort()) {
+      const { reports, pending } = coverage.bySymbol.get(sym);
+      const pendingNames = pending.join("、");
+      if (!reports.length) {
         summaryRows.push(h("div.live-summary-row.live-summary-pending", { role: "row" },
-          h("div.live-summary-cell", { role: "rowheader" }, FX.dot("idle"), h("b.mono", null, sym)),
-          h("div.live-summary-cell", { role: "cell" }, h("span.muted", null, "待確認 · 等待工作站同步")),
+          h("div.live-summary-cell", { role: "rowheader" }, FX.dot(pending.length ? "warn" : "idle"), h("b.mono", null, sym)),
+          h("div.live-summary-cell", { role: "cell" }, h("span.muted", null, pending.length
+            ? `待確認 · 等待工作站同步（${pendingNames}）` : "採集待確認")),
           h("div.live-summary-cell", { role: "cell" }, h("span.muted", null, "—")),
           h("div.live-summary-cell", { role: "cell" }, h("span.muted", null, "—"))));
         continue;
       }
-      const items = bySymbol.get(sym);
       const route = routes.find((r) => r.symbol === sym);
-      const picked = (route?.current_source && items.find((i) => i.source.id === route.current_source)) ||
-        items.find((i) => i.source.state === "online") || items[0];
+      const picked = (route?.current_source && reports.find((i) => i.source.id === route.current_source)) ||
+        reports.find((i) => i.source.state === "online") || reports[0];
       const { source, sym: x, closed } = picked;
+      const onBackup = route?.state === "backup" && route.current_source === source.id;
       const t = x.today || {};
       const exhausted = (t.gaps || []).filter((g) => g.status === "given_up").length;
-      const dotTone = closed ? "idle" : route?.state === "backup" ? "warn" :
-        route?.state === "primary" && source.state === "online" ? "ok" : (STATE_DOT[source.state] || "idle");
-      const wsName = FX.workstationLabel?.(source.workstation || source.id);
-      const feedNode = closed ? "休市" :
+      const dotTone = closed ? "idle" : onBackup ? "warn" :
+        source.state === "online" && !hasQuote(picked) ? "idle" : (STATE_DOT[source.state] || "idle");
+      const feedNode = closed ? (pending.length ? `${deviceName(source)} · 休市` : "休市") :
         source.state === "online"
-          ? (wsName
-              ? h("span", { title: source.server ? `當前帳戶伺服器 ${source.server}` : "" },
-                  wsName, source.server ? h("span.muted.small", null, ` · ${source.server}`) : null)
-              : (source.server || source.id))
+          ? deviceName(source) + (hasQuote(picked) ? "" : " · 等待報價")
           : (LINK_LABEL[source.state] || source.state_label || "待確認");
       const gapAttrs = (t.gaps || []).length ? {
         title: gapTitle(t.gaps),
@@ -115,11 +182,12 @@
         ? h("span.badge.warn", gapAttrs, `待補 ${t.gap_open} 處`)
         : exhausted
           ? h("span.badge.warn", gapAttrs, `未補齊 ${exhausted} 處`)
-          : h("span.muted", null, "無缺口");
+          : h("span.muted", null, t.gap_open === 0 || Array.isArray(t.gaps) ? "無缺口" : "待確認");
       summaryRows.push(h("div.live-summary-row", { role: "row" },
-        h("div.live-summary-cell", { role: "rowheader" }, FX.dot(dotTone), h("b.mono", null, sym)),
+        h("div.live-summary-cell", { role: "rowheader" }, FX.dot(pending.length ? "warn" : dotTone), h("b.mono", null, sym)),
         h("div.live-summary-cell", { role: "cell" }, feedNode,
-          route?.state === "backup" ? h("span.badge.warn", null, "備援") : null),
+          onBackup ? h("span.badge.warn", null, "備援") : null,
+          pending.length ? h("span.small", null, `${pendingNames}待同步`) : null),
         h("div.live-summary-cell", { role: "cell" },
           h("span", { title: x.spread_now !== undefined ? `${x.spread_now} point` : "" }, pipText(pips(x.spread_now, x, pipOf(sym))))),
         h("div.live-summary-cell", { role: "cell" }, gapNode)));
@@ -127,11 +195,13 @@
     return h("section.panel.live-health", { "aria-label": "實時數據總覽" },
       h("div.live-result", { role: "status" },
         h("span.badge." + tone, null, FX.dot(tone), label),
-        h("span.live-advice", null, advice),
+        h("span.live-advice", null, advice,
+          coverage.unknown && (tone === "warn" || tone === "fault")
+            ? ` ${coverage.unknown}的採集狀態待確認。` : null),
         h("span.live-zone", null, FX.tzLabel())),
       summaryRows.length ? h("div.live-summary-list", { role: "table", "aria-label": "實時品種摘要" },
         h("div.live-summary-row.live-summary-head", { role: "row" },
-          ["品種", "目前來源", "當前點差", "今日缺口"].map((c) => h("span", { role: "columnheader" }, c))),
+          ["品種", "來源與採集狀態", "當前點差", "今日缺口"].map((c) => h("span", { role: "columnheader" }, c))),
         summaryRows) : null);
   }
 
@@ -153,8 +223,9 @@
   function sourcePanel(s, v, tablePref) {
     const pipOf = (sym) => (v.pip || {})[sym];
     const symbols = (s.symbols || []).map((symbol) => ({
-      ...symbol, session_status: symbol.session_status || (symbol.market_open ? "open" : "closed"),
+      ...symbol, session_status: symbol.session_status || (symbol.market_open === true ? "open" : isSymbolClosed(symbol) ? "closed" : "unknown"),
     }));
+    const reportReason = v.running ? unconfirmedReason(v, s) : "接收端未啟動";
     const closed = isSourceClosed(s);
     const covered = s.state !== "online" && FX.feedTakenOver?.(v.market_feed, s.id, s.symbols);
     const linkLevel = closed && s.state !== "online" ? "idle" : covered ? "warn" : STATE_DOT[s.state];
@@ -199,13 +270,13 @@
     const off = s.offset || {};
     const segs = (off.segments || []).slice(-6).reverse();
     const rj = s.rejects || { count: 0, recent: [] };
-    const wsName = FX.workstationLabel?.(s.workstation || s.id);
+    const wsName = FX.workstationLabel?.(s.workstation || s.id) || s.workstation;
     const plateTitle = wsName
       ? `來源 · ${wsName}${s.server ? ` · ${s.server}` : ""}${s.instance ? ` · ${s.instance}` : ""}`
       : `來源 · ${s.server || s.id}${s.instance ? ` · ${s.instance}` : ""}`;
     const switches = s.server_switches || [];
     return h("section.panel.live-source-panel", { "data-source-id": s.id, style: { marginBottom: "16px" } },
-      h("div.plate", null, plateTitle,
+      h("div.plate", { style: { flexWrap: "wrap" } }, plateTitle,
         closed ? h("span.badge.idle", null, "休市") : null,
         h("span.badge." + (linkLevel || "idle"), { style: { letterSpacing: 0 } }, FX.dot(linkLevel), linkLabel)),
       h("div.readouts", { style: { marginBottom: "12px" } },
@@ -219,6 +290,7 @@
       switches.length ? h("div.small.muted", { style: { marginBottom: "6px" } },
         `最近切換帳戶伺服器：${switches[0].from_server || "—"} → ${switches[0].to_server || "—"}（`,
         FX.timeNode(switches[0].at, "min"), switches.length > 1 ? `，共 ${switches.length} 次` : "", "）") : null,
+      reportReason && rows.length ? h("p.small.muted", null, `採集待確認（${reportReason}）。下表顯示已保存的品種資料。`) : null,
       table,
       h("div.grid-2", { style: { marginTop: "12px" } },
         h("div", null, h("h4", { style: { marginTop: 0 } }, "時差歷史"),
@@ -261,7 +333,8 @@
       FX.connectivityLink("測試工作站與接收端連線"));
     const statusBox = h("div", null, FX.loading());
     const statusFailure = h("div.live-status-failure");
-    const pickBox = h("div.seg-btns"), chartNote = h("span.small.muted", { role: "status", "aria-live": "polite" }), chartHost = h("div.live-chart");
+    const pickBox = h("div.seg-btns", { style: { maxWidth: "100%" } });
+    const chartNote = h("span.small.muted", { role: "status", "aria-live": "polite" }), chartHost = h("div.live-chart");
     const chartPanel = h("section.panel", null,
       h("div.plate", null, "最近 2 小時（買價 M1，到最後一根為止）"),
       h("div.toolbar", { style: { marginBottom: "8px" } }, pickBox, h("span.grow"), chartNote),
@@ -270,7 +343,7 @@
     const chartDetails = h("details.live-details.live-chart-details", { hidden: true, "data-refresh-key": "live-chart" },
       h("summary", null, "展開最近 2 小時即時走勢與點差圖"),
       chartPanel);
-    main.append(h("div.live-page", null,
+    main.append(h("div.live-page", { style: { overflowWrap: "anywhere" } },
       h("div.page-head", null, h("div", null, h("h2", null, "實時數據"), sub)),
       statusFailure, statusBox, chartDetails));
 
@@ -303,6 +376,16 @@
             ? (res?.history_linked ? `已開啟 ${sym} 實時採集，並同步啟用歷史數據自動更新。` : `已開啟 ${sym} 實時採集。`)
             : `已停止 ${sym} 實時採集（已保存的歷史數據維持不動）。`,
         };
+        // The write is authoritative even while the next /api/live read is pending.
+        // Apply this button's change only; another symbol can be saved concurrently.
+        const collection = lastStatus?.collection;
+        if (Array.isArray(collection?.symbols)) {
+          const saved = res?.by_symbol?.[sym];
+          const symbols = collection.symbols.map((row) => row.symbol === sym
+            ? { ...row, ...saved, enabled: nextEnabled } : row);
+          lastStatus = { ...lastStatus, collection: { ...collection, symbols } };
+          render(lastStatus);
+        }
         await statusPoll.refresh(true);
       } catch (e) {
         if (dead) return;
@@ -411,15 +494,27 @@
       return inp;
     }
 
-    function collectionDetails(v, focusedBefore) {
+    function collectionState(item, coverage) {
+      if (!item.enabled) return h("span.live-collection-state.is-off.muted", null, "未開啟");
+      const { reports, pending } = coverage.bySymbol.get(item.symbol);
+      if (reports.length && !pending.length && !coverage.unknown) {
+        const closed = reports.every((report) => report.closed);
+        if (closed || !reports.some(hasQuote)) return h("span.live-collection-state.muted", null, FX.dot("idle"),
+          h("span", null, closed ? "已同步 · 休市" : "已同步 · 等待報價"));
+        return h("span.live-collection-state.is-active", null, FX.dot("ok"), h("span", null, "採集中"));
+      }
+      const notes = [];
+      if (reports.length) notes.push(reports.map((report) => deviceName(report.source)).join("、") + "已回報");
+      if (pending.length) notes.push(reports.length ? pending.join("、") + "待同步" : `待確認（等 EA 同步） · ${pending.join("、")}`);
+      if (coverage.unknown) notes.push(`待確認 · ${coverage.unknown}`);
+      return h("span.live-collection-state.is-pending", null, FX.dot(pending.length ? "warn" : "idle"),
+        h("span", null, notes.join("，")));
+    }
+
+    function collectionDetails(v, focusedBefore, coverage) {
       const items = v.collection?.symbols;
       if (!Array.isArray(items) || !items.length) return null;
       const enabledCount = items.filter((item) => item.enabled).length;
-      const onlineSymbols = new Set();
-      for (const s of v.sources || []) {
-        if (s.state !== "online") continue;
-        for (const x of s.symbols || []) onlineSymbols.add(x.symbol);
-      }
       const feedbackNode = h("div.live-collection-status", { role: "status", "aria-live": "polite" },
         collectionFeedback ? [FX.dot(collectionFeedback.tone),
           h("span", { class: collectionFeedback.tone === "fault" ? "neg" : null }, collectionFeedback.text)] : null);
@@ -427,12 +522,6 @@
         const sym = item.symbol;
         const busy = collectionBusy.has(sym);
         const isLastEnabled = item.enabled && enabledCount <= 1;
-        const hasOnline = onlineSymbols.has(sym);
-        const statusNode = item.enabled
-          ? (hasOnline
-              ? h("span.live-collection-state.is-active", null, FX.dot("ok"), h("span", null, "採集中"))
-              : h("span.live-collection-state.is-pending", null, FX.dot("idle"), h("span.muted", null, "待確認（等 EA 同步）")))
-          : h("span.live-collection-state.is-off.muted", null, "未開啟");
         const hints = [];
         if (item.history_enabled) hints.push(h("span.small.muted.live-collection-hint", null, "歷史自動更新中"));
         if (!item.backtest_usd_ready) hints.push(h("span.small.faint.live-collection-hint", null, "僅採集與歷史（非美元計價）"));
@@ -451,7 +540,7 @@
               h("b.mono", null, sym),
               item.broker_symbol && item.broker_symbol !== sym
                 ? h("span.small.muted.live-collection-broker", null, `券商名 ${item.broker_symbol}`) : null,
-              statusNode),
+              collectionState(item, coverage)),
             hints.length ? h("div.live-collection-hints", null, hints) : null),
           btn);
       });
@@ -486,16 +575,18 @@
           advDetails));
     }
 
-    function render(v) {
+    function render(raw) {
+      const v = selectedLiveView(raw);
+      const coverage = collectionCoverage(v, statusFailed);
       const focusedBefore = statusBox.contains(document.activeElement) ? document.activeElement : null;
       const focusedSelStart = focusedBefore && typeof focusedBefore.selectionStart === "number" ? focusedBefore.selectionStart : null;
       const focusedSelEnd = focusedBefore && typeof focusedBefore.selectionEnd === "number" ? focusedBefore.selectionEnd : null;
       const refreshed = h("div");
-      refreshed.appendChild(liveSummaryCard(v));
+      refreshed.appendChild(liveSummaryCard(v, coverage, statusFailed));
       const feedNode = v.market_feed && FX.marketFeed ? FX.marketFeed(v.market_feed) : null;
-      const showFeedTop = Boolean(feedNode) && routeHasIssue(v.market_feed);
+      const showFeedTop = v.running && !statusFailed && Boolean(feedNode) && routeHasIssue(v.market_feed);
       if (showFeedTop) refreshed.appendChild(feedNode);
-      const colNode = collectionDetails(v, focusedBefore);
+      const colNode = collectionDetails(v, focusedBefore, coverage);
       if (colNode) refreshed.appendChild(colNode);
 
       statusBox.querySelectorAll(".live-source-panel").forEach((panel) => {
@@ -540,7 +631,7 @@
         pickBox.dataset.key = key;
         if (!sel || !opts.some((o) => o.source === sel.source && o.symbol === sel.symbol)) sel = opts[0] || null;
         FX.fill(pickBox, opts.map((o) => h("button" + (sel && o.source === sel.source && o.symbol === sel.symbol ? ".on" : ""), {
-          type: "button", onclick: (e) => {
+          type: "button", style: { maxWidth: "100%", whiteSpace: "normal", height: "auto", minHeight: "28px" }, onclick: (e) => {
             const prev = sel && `${sel.source}/${sel.symbol}`;
             sel = o;
             pickBox.querySelectorAll("button").forEach((button) => button.classList.toggle("on", button === e.currentTarget));
@@ -631,10 +722,8 @@
       if (!lastStatus.running) return "接收端已停止" + retained;
       const source = (lastStatus.sources || []).find((item) => item.id === sel?.source);
       if (!source) return "來源已從接收端狀態移除" + retained;
-      if (source.state === "offline") return "EA 心跳逾時" + retained;
-      if (source.state === "stopped") return "接收端已停止" + retained;
-      if (source.state === "broker_down") return "EA 在線 · 券商未連上" + retained;
-      return "來源在線";
+      const reason = unconfirmedReason(lastStatus, source);
+      return reason ? reason + retained : "來源在線";
     }
 
     function updateChartSourceState() {
@@ -663,7 +752,9 @@
       try {
         const v = await FX.get("/api/live", { signal });
         if (dead || signal?.aborted || request !== statusSeq) return;
-        lastStatus = v; statusObservedAt = new Date(); statusFailed = false; FX.clear(statusFailure); render(v); updateChartSourceState();
+        statusFailed = false;
+        render(v);
+        lastStatus = v; statusObservedAt = new Date(); FX.clear(statusFailure); updateChartSourceState();
         if (chartDetails.open && sel && !chartTimer && barsKey === `${sel.source}/${sel.symbol}` && barsObservedAt) {
           scheduleBars(barsKey);
         }
@@ -673,6 +764,7 @@
         else {
           statusFailed = true;
           FX.sourceFailure(statusFailure, statusObservedAt, "實時狀態", e);
+          render(lastStatus);
           updateChartSourceState();
         }
       }

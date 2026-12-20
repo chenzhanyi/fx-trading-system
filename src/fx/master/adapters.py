@@ -16,7 +16,7 @@ import pandas as pd
 
 from ..bridge.collection import merged_symbols
 from .builder import MasterBuilder, receiver_heartbeats
-from .policy import apply_live_collection, load_policy, master_dir
+from .policy import LiveCollectionPolicy, load_policy, master_dir
 from .store import MasterStore
 
 READER_CATCHUP = pd.Timedelta(days=4)   # 須跨過週末（週五收盤→週日開盤 > 2 天）與長假；補 4 天約 3 秒
@@ -28,28 +28,53 @@ def served_sources(policy: dict) -> set[str]:
     return {policy["serve_as_source"], *(policy.get("serve_as_sources") or ())}
 
 
+def _serves(policy, source, symbol):
+    return bool(policy.get("serve", {}).get(symbol)) and source in served_sources(policy)
+
+
 class MasterLiveStore:
-    def __init__(self, inner, store: MasterStore, policy: dict, builder: MasterBuilder | None = None):
+    def __init__(self, inner, store: MasterStore, policy: dict, builder: MasterBuilder | None = None,
+                 *, collection=None):
         self.inner = inner
         self.store = store
-        self.policy = policy
-        self.builder = builder
+        self._policy = policy
+        self._builder = builder
+        self._collection = collection
+
+    @property
+    def policy(self):
+        return self._collection.current() if self._collection is not None else self._policy
+
+    def _snapshot(self):
+        policy = self.policy
+        builder = self._builder
+        if builder is not None and self._collection is not None:
+            builder = builder.with_policy(policy)
+            self._builder = builder
+        return policy, builder
+
+    @property
+    def builder(self):
+        return self._snapshot()[1]
 
     def served(self, source: str, symbol: str) -> bool:
-        return bool(self.policy.get("serve", {}).get(symbol)) and source in served_sources(self.policy)
+        return _serves(self.policy, source, symbol)
 
-    def _build(self, symbol: str):
-        if self.builder is None or symbol not in self.policy["symbols"]:
+    def _build(self, symbol: str, snapshot=None):
+        policy, builder = self._snapshot() if snapshot is None else snapshot
+        if builder is None or symbol not in policy["symbols"]:
             return
         try:
-            self.builder.advance(symbol, max_catchup=READER_CATCHUP, min_interval_s=2.0, blocking=False)
+            builder.advance(symbol, max_catchup=READER_CATCHUP, min_interval_s=2.0, blocking=False)
         except Exception as exc:  # 建造失敗不影響讀者；serve 中的品種會因為主 K 線不前進而轉為 stale
             print(f"主 K 線 {symbol} 推進失敗：{type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
 
     def read(self, source: str, symbol: str, start=None, end=None, now=None, **kwargs):
-        if self.policy.get("build_in_readers"):
-            self._build(symbol)
-        if not self.served(source, symbol):
+        snapshot = self._snapshot()
+        policy, _ = snapshot
+        if policy.get("build_in_readers"):
+            self._build(symbol, snapshot)
+        if not _serves(policy, source, symbol):
             if now is not None:
                 kwargs["now"] = now
             return self.inner.read(source, symbol, start=start, end=end, **kwargs)
@@ -71,13 +96,18 @@ class MasterLiveStore:
 
 
 class MasterBrokerEmpty:
-    def __init__(self, inner, store: MasterStore, policy: dict):
+    def __init__(self, inner, store: MasterStore, policy: dict, *, collection=None):
         self.inner = inner
         self.store = store
-        self.policy = policy
+        self._policy = policy
+        self._collection = collection
+
+    @property
+    def policy(self):
+        return self._collection.current() if self._collection is not None else self._policy
 
     def _served(self, source, symbol):
-        return bool(self.policy.get("serve", {}).get(symbol)) and source in served_sources(self.policy)
+        return _serves(self.policy, source, symbol)
 
     def ranges(self, source: str, symbol: str):
         if self._served(source, symbol):
@@ -103,9 +133,11 @@ def wrap(live_store, broker_empty, raw_live, symbols, *, settings=None, policy_p
         policy = load_policy(policy_path)
     except FileNotFoundError:
         return live_store, broker_empty
+    collection = None
     if policy_path is None and not os.environ.get("FX_MASTER_POLICY"):
         state_file = getattr(broker_empty, "path", None)
-        policy = apply_live_collection(policy, data_dir, state_file=state_file, settings=settings)
+        collection = LiveCollectionPolicy(policy, data_dir, state_file=state_file, settings=settings)
+        policy = collection.current()
         if set(policy.get("symbols") or ()) - set(symbols):
             symbols = merged_symbols(symbols)
     if not policy.get("build_in_readers") and not any(policy.get("serve", {}).values()):
@@ -118,5 +150,6 @@ def wrap(live_store, broker_empty, raw_live, symbols, *, settings=None, policy_p
         path = getattr(base, "path", None)
         builder = MasterBuilder(raw_live, store, symbols, policy, empty_ranges=empty,
                                 heartbeats=receiver_heartbeats(path) if path is not None else None)
-    wrapped_empty = MasterBrokerEmpty(broker_empty, store, policy) if broker_empty is not None else None
-    return MasterLiveStore(live_store, store, policy, builder), wrapped_empty
+    wrapped_empty = (MasterBrokerEmpty(broker_empty, store, policy, collection=collection)
+                     if broker_empty is not None else None)
+    return MasterLiveStore(live_store, store, policy, builder, collection=collection), wrapped_empty

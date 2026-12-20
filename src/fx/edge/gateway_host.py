@@ -49,6 +49,7 @@ from ..live.journal import iso
 from ..live.risk_gate import RiskConfigError, digest, parse_risk
 from ..live.routing import Account, GatewayConfig, RoutingError, Strategy, Timing, host_parts
 from .outbox import OutboxError, atomic_write_json
+from .package import is_drill
 from .package_manager import ManagerError
 
 EVENT_KIND = "gateway_event"
@@ -473,6 +474,45 @@ class EdgeGateway:
                                                          for p, s in sorted(self._strategies.items())},
                     "error": self.error, "publish_error": self.publish_error}
 
+    def _drill_retirement_confirmed(self, gw: Gateway, strategy: Strategy) -> bool:
+        """退役回條只證明目標已清空。顯示時另核對綁定帳戶的券商票據、帳本與回執。"""
+        if (not is_drill(strategy.pipeline) or not strategy.retired_exit
+                or strategy.entry_hold != "條目已退役，不新增風險"):
+            return False
+        book = gw.book
+        if (self.error or self.identity_errors or gw.route_unavailable or gw.identity_block
+                or book is None or gw.book_at is None or gw.new_risk_block()):
+            return False
+        # 帳戶跟隨只能看到當下登入的帳戶。多帳號或未綁定的演練不能憑這份快照結案。
+        if (book["account"]["login"] != self.current
+                or strategy.account_binding != (book["source"]["server"], (self.current,))
+                or not book["terminal"]["connected"] or not book["terminal"]["guard_ok"]):
+            return False
+        now = self.now()
+        reconcile = gw.last_reconcile_result or {}
+        if (not 0 <= now - gw.book_at <= gw.cfg.timing.stale_book_s
+                or reconcile.get("ok") is not True or reconcile.get("boot") != book["boot"]
+                or gw.last_reconcile is None or not gw.book_at - gw.cfg.timing.reconcile_s <= gw.last_reconcile <= now):
+            return False
+
+        sid = strategy.strategy_id
+        if gw.last_effect.get(sid, 0) >= gw.book_at or len(book["orders"]) >= P2.MAX_ORDERS:
+            return False
+        for account in self.gateways.values():
+            if (account.legs.get(sid) or sid in account.frozen or sid in account.flatten
+                    or any(o["magic"] == strategy.magic for o in (account.book or {}).get("orders", ()))):
+                return False
+            # 換過綁定的條目可能在別本帳送過單。當下快照不能替該帳確認出場。
+            for cmd in account.commands.values():
+                if cmd["strategy"] != sid:
+                    continue
+                if cmd["state"] in ("cancelled", "lost") and cmd.get("deliveries") == 0:
+                    continue
+                if (account is not gw or cmd.get("result") is None
+                        or (cmd["state"] not in P2.RESULT_STATUS and cmd["state"] != "cancelled")):
+                    return False
+        return True
+
     def warnings(self) -> list[str]:
         out = []
         if self.error:
@@ -488,7 +528,7 @@ class EdgeGateway:
                 if code == "real_unarmed" and gw.live_cfg.strategies:
                     out.append(f"MT4 目前登入真倉（帳號 {self.current}）：{REAL_NOT_ARMED}，只算不送")
                 out.extend(f"{s.strategy_id}：{s.entry_hold}" for s in gw.cfg.live_strategies().values()
-                           if s.entry_hold)
+                           if s.entry_hold and not self._drill_retirement_confirmed(gw, s))
                 rb = gw.rules_block()
                 if rb:
                     out.append(f"帳號 {self.current}：{rb}，停新增風險")

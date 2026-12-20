@@ -1,5 +1,5 @@
 ﻿//+------------------------------------------------------------------+
-//| FxBridgeEA.mq4 —— 只讀 EA：把 M1 K 線和點差推給 Mac 上的接收端          |
+//| FxBridgeEA.mq4 —— 只讀 EA：把 M1 K 線和點差送到工作站接收端           |
 //|                                                                  |
 //| 只讀：本文件不含任何下單、改單、平倉、刪單的代碼（測試會掃描源碼保證這一點）。 |
 //| 協議：docs/橋接協議.md（v1）。傳輸：MT4 內置 WebRequest，HTTP POST JSON。   |
@@ -8,18 +8,18 @@
 //| 首次連接時請按安裝說明的「第一次運行時檢查」核對行情與補發。                |
 //+------------------------------------------------------------------+
 #property copyright "外匯交易系統"
-#property version   "1.03"
+#property version   "1.04"
 #property strict
 #property description "只讀 EA：推送 M1 與點差到接收端。不下單、不讀賬號餘額持倉。"
 
-#define EA_VERSION   "1.03"
+#define EA_VERSION   "1.04"
 #define MAX_SYMS     32
 
 //--- 輸入參數
-input string InpUrl          = "http://192.168.1.20:8790"; // 接收端地址（本機局域網 IP:端口，不帶路徑）
-input string InpToken        = "";                         // 共享令牌（與接收端相同）
-input string InpSourceInstance = "";                       // 可選發送端標識；備用終端可填 office-rf65f5l
-input string InpSymbols      = "EURUSD,XAUUSD";            // 品種（券商品種名，逗號分隔，可帶後綴）
+input string InpUrl          = "http://127.0.0.1";         // 接收端地址（本機工作站，不帶路徑）
+input string InpToken        = "";                         // 共享令牌（載入本機 FxBridgeEA.set）
+input string InpSourceInstance = "";                       // 同一工作站有多個終端才填，主終端留空
+input string InpSymbols      = "EURUSD,XAUUSD";            // 初始品種（自動同步後以主控清單為準）
 input bool   InpAutoSyncSymbols = true;                    // 自動從接收端同步採集品種清單
 input string InpSymbolSuffix    = "";                      // 可選券商品種後綴（服務端名找不到時嘗試補後綴，如 .m）
 input int    InpBackfillDays = 7;                          // 回補上限（天，0–60）
@@ -84,7 +84,7 @@ int OnInit()
       g_url = StringSubstr(g_url, 0, StringLen(g_url) - 1);
    if(StringFind(g_url, "http://") != 0 && StringFind(g_url, "https://") != 0)
      {
-      Print("FxBridgeEA：接收端地址要以 http:// 開頭，例如 http://192.168.1.20:8790");
+      Print("FxBridgeEA：請檢查接收端地址，本機工作站預設為 http://127.0.0.1");
       return(INIT_PARAMETERS_INCORRECT);
      }
    if(InpBackfillDays < 0 || InpBackfillDays > 60 || InpBatchBars < 1 || InpBatchBars > 1000 ||

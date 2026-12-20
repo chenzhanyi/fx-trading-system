@@ -163,6 +163,24 @@ def symbols_rev(wanted_symbols: list[str]) -> str:
     return hashlib.sha256(raw).hexdigest()[:12]
 
 
+def reported_symbol_rows(source: dict, symbol_map: dict[str, str] | None) -> dict[str, dict]:
+    """把該終端最近一次完整回報與現有對照相交。None 供沒有採集設定的舊診斷檔使用。"""
+    history = source.get("symbols") or {}
+    if symbol_map is None and "reported_symbols" not in source:
+        return {sym: row for sym, row in history.items() if isinstance(row, dict)}
+    reported = source.get("reported_symbols")
+    if not isinstance(reported, dict) or not source.get("symbols_reported_at"):
+        return {}
+    rows = {}
+    for broker, sym in reported.items():
+        if symbol_map is not None and symbol_map.get(broker) != sym:
+            continue
+        row = history.get(sym)
+        if isinstance(row, dict):
+            rows[sym] = {**row, "broker_symbol": broker}
+    return rows
+
+
 def _check_broker_symbol(brk: object, label: str = "broker_symbol") -> str:
     if not isinstance(brk, str) or not SYM_RE.fullmatch(brk):
         raise ValueError(f"{label} 不合法：{brk!r}")

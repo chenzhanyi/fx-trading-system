@@ -238,3 +238,30 @@ def test_device_view_handles_workstation_clock_skew(tmp_path, offset, connected,
     station = result["devices"][0]
     assert station["feed"] == state
     assert [(i["state"], i["reason"]) for i in station["interfaces"]] == [(state, reason)]
+
+
+@pytest.mark.parametrize("change,expected", [
+    ({}, "normal"), ({"clock_skew_s": 0}, "unknown"), ({"connected": False}, "unknown"),
+    ({"ea": "1.03"}, "unknown"), ({"server": "other"}, "unknown"),
+    ({"symbols_reported_at": None}, "unknown"),
+])
+def test_same_workstation_heartbeat_uses_controller_time_only_with_matching_evidence(tmp_path, change, expected):
+    now = datetime(2026, 12, 20, 9, 21, 9, 400000, tzinfo=timezone.utc)
+    host = "windows-office"
+    directory = tmp_path / host
+    packet = {"source": {"server": "test-server"}, "connected": True, "ea": "1.04",
+              "times": {"gmt": int(now.timestamp()) + 8}}
+    box = Outbox(directory / "outbox", writer=True)
+    try:
+        rec = box.append("heartbeat", "/bridge/v1/heartbeat", json.dumps(packet).encode(), now.timestamp() + 8)
+    finally:
+        box.close()
+    (directory / "cursor.json").write_text(json.dumps({"seq": rec["seq"], "h": rec["h"]}))
+    source = {"id": host, "workstation": host, "server": "test-server", "ea": "1.04",
+              "last_heartbeat": now.isoformat(timespec="seconds"), "symbols_reported_at": now.isoformat(),
+              "clock_skew_s": 7, "connected": True, **change}
+    row = device_links.device_view(SimpleNamespace(), {"edge": {"pull": {"hosts": {host: {}}}}},
+                                   tmp_path, {"sources": [source]}, now, lambda *_: False)["devices"][0]
+    assert row["feed"] == expected
+    if expected == "normal":
+        assert row["interfaces"] == [{"source": host, "terminal": "", "state": "normal", "reason": "online"}]

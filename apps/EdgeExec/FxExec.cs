@@ -517,6 +517,7 @@ namespace FxExec
         private readonly List<string> alerts = new List<string>();
         private bool validReport, deliveryWarning;
 
+        private string marketLabel = "行情";
         private sealed class Quote
         {
             internal string Source, Symbol, Status, Gaps;
@@ -775,17 +776,18 @@ namespace FxExec
                 foreach (string alert in alerts) y += TextLine(alert, y, 1, Warning, 4);
                 y += Px(11);
                 y += Rule(y) + Px(12);
-                y += TextLine("行情", y, 2, Ink, 2);
+                y += TextLine(marketLabel, y, 2, Ink, 2);
                 if (!validReport || quotes.Count == 0)
                     y += TextLine(validReport ? "等待 MT4 傳來行情。" : "行情狀態待確認", y, 0, Subtle, 7);
                 else
                 {
                     string lastSource = null;
+                    int terminal = 0;
                     bool many = quotes[0].Source != quotes[quotes.Count - 1].Source;
                     foreach (Quote quote in quotes)
                     {
                         if (many && lastSource != quote.Source)
-                            y += TextLine(quote.Source, y, 1, Subtle, 4);
+                            y += TextLine("行情連線 " + (++terminal), y, 1, Subtle, 4);
                         lastSource = quote.Source;
                         y += QuoteLine(y, quote);
                     }
@@ -1027,6 +1029,7 @@ namespace FxExec
         private void Unavailable(Light light, string title, string message)
         {
             validReport = deliveryWarning = false;
+            marketLabel = "行情";
             quotes.Clear();
             alerts.Clear();
             SetLight(light, title, message);
@@ -1081,11 +1084,22 @@ namespace FxExec
             alerts.Clear();
             int waiting = 0, gaps = 0, closed = 0;
             var marketTimes = new StringBuilder();
+            string device = J.Str(data, "workstation") ?? J.Str(J.Obj(data, "packages"), "workstation");
+            marketLabel = device == "windows-office" ? "行情 · 辦公室工作站" : device == "windows-mt4" ? "行情 · 家用工作站"
+                : String.IsNullOrEmpty(device) ? "行情 · 本機" : "行情 · " + device;
+            var selected = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (object item in J.List(data, "collection_symbols"))
+                if (item is string && !String.IsNullOrWhiteSpace((string)item)) selected.Add((string)item);
+            var missing = new SortedSet<string>(selected, StringComparer.Ordinal);
+            bool reporting = false;
             foreach (object source in J.List(data, "sources"))
             {
                 string name = J.Str(source, "source") ?? "未命名來源";
+                bool fresh = J.Str(source, "report_fresh") == "True";
+                bool connected = J.Str(source, "connected") == "True";
+                reporting |= fresh && connected;
                 object[] symbols = J.List(source, "symbols");
-                if (symbols.Length == 0)
+                if (symbols.Length == 0 && selected.Count == 0)
                 {
                     waiting++;
                     quotes.Add(new Quote { Source = name, Symbol = "尚無品種", Status = "待確認",
@@ -1094,14 +1108,18 @@ namespace FxExec
                 foreach (object symbol in symbols)
                 {
                     var row = new Quote { Source = name, Symbol = J.Str(symbol, "symbol") ?? "未知品種" };
+                    if (selected.Count > 0 && !selected.Contains(row.Symbol)) continue;
+                    missing.Remove(row.Symbol);
                     DateTimeOffset? bar = J.Time(symbol, "last_bar");
                     bool hasBar = bar.HasValue && bar.Value <= now;
                     bool resting = MarketClosed(now, row.Symbol);
                     bool late = hasBar && (now - bar.Value).TotalSeconds > StaleSeconds;
-                    if (!hasBar || (late && !resting))
+                    bool uncertain = selected.Count > 0 && (!fresh || !connected);
+                    if (uncertain || !hasBar || (late && !resting))
                     {
                         waiting++;
-                        row.Status = !hasBar ? "待確認" : Ago(now - bar.Value) + "更新";
+                        row.Status = uncertain ? (fresh && J.Str(source, "connected") == "False" ? "券商斷線" : "待確認")
+                            : !hasBar ? "等待報價" : Ago(now - bar.Value) + "更新";
                         row.StatusColor = Warning;
                     }
                     else
@@ -1114,12 +1132,18 @@ namespace FxExec
                     bool known = Int64.TryParse(J.Str(symbol, "gaps_open"), out count) && count >= 0;
                     if (known && count > 0) gaps++;
                     else if (!known && hasBar) waiting++;
-                    row.Gaps = count > 0 ? count + " 處缺口" : hasBar && known ? "無缺口" : "待確認";
+                    row.Gaps = count > 0 ? count + " 處缺口" : hasBar && known && !uncertain ? "無缺口" : "待確認";
                     row.GapColor = count > 0 || !known ? Warning : Subtle;
                     quotes.Add(row);
                     marketTimes.Append(name).Append("  ·  ").Append(row.Symbol).Append("\n")
                         .Append(bar.HasValue ? Local(bar.Value) : "未收到收盤行情").Append("\n");
                 }
+            }
+            foreach (string symbol in missing)
+            {
+                quotes.Add(new Quote { Source = quotes.Count > 0 ? quotes[quotes.Count - 1].Source : device,
+                    Symbol = symbol, Status = reporting ? "待同步" : "待確認", StatusColor = Warning,
+                    Gaps = "未檢查", GapColor = Subtle });
             }
             quotesDetail = marketTimes.ToString().TrimEnd();
             var outbox = J.Obj(data, "outbox");
@@ -1159,6 +1183,7 @@ namespace FxExec
             bool restingAll = quotes.Count > 0 && closed == quotes.Count;
             var reasons = new List<string>();
             if (quotes.Count == 0 && alerts.Count == 0) reasons.Add("等待 MT4 傳來第一筆行情");
+            if (missing.Count > 0) reasons.Add(reporting ? "本機尚未同步全部採集品種" : "等待本機確認採集品種");
             if (waiting > 0) reasons.Add("部分行情未更新或資料不足，請查看下方品種");
             if (gaps > 0) reasons.Add("有 " + gaps + " 個品種仍有缺口");
             if (deliveryWarning) reasons.Add("請查看主系統回傳狀態");

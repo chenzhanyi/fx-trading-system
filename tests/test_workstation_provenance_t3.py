@@ -108,9 +108,9 @@ def test_status_load_view_workstation_offline_uses_friendly_name_and_keeps_legac
     }), encoding="utf-8")
     view = bridge_status.load_view(p, SYMS, now=now)
     assert view["level"] == "warn"
-    assert any("辦公室工作站（FXCM-USDDemo02）" in a["text"] for a in view["attention"])
+    assert any(a["text"] == "EA 心跳逾時：辦公室工作站" for a in view["attention"])
 
-    # 無任何工作站條目時，舊帳戶離線告警維持原樣不略過
+    # 沒有工作站心跳時保留舊來源與告警。已登記才用設備名，未登記不猜歸屬。
     p.write_text(json.dumps({
         "running": True, "updated_at": fresh, "config": {"stale_after_s": 30},
         "sources": {
@@ -124,7 +124,10 @@ def test_status_load_view_workstation_offline_uses_friendly_name_and_keeps_legac
                                           source_workstations={"fxcm-usdreal03": "windows-office"})
     assert legacy_view["level"] == "warn"
     assert [s["id"] for s in legacy_view["sources"]] == ["fxcm-usdreal03"]
-    assert any("EA 心跳逾時：FXCM-USDReal03" == a["text"] for a in legacy_view["attention"])
+    assert [a["text"] for a in legacy_view["attention"]] == ["EA 心跳逾時：辦公室工作站"]
+    assert legacy_view["sources"][0]["server"] == "FXCM-USDReal03"
+    unregistered = bridge_status.load_view(p, SYMS, now=now, source_workstations={})
+    assert [a["text"] for a in unregistered["attention"]] == ["EA 心跳逾時：FXCM-USDReal03"]
 
 
 # ── 2. feed_provenance：工作站主備、換登模擬帳戶不假告警、影子過渡期對齊 ────
@@ -337,6 +340,8 @@ assert.equal(FX.workstationLabel("fxcm-usdreal03"), null);
 assert.equal(FX.sourceLabel({ id: "windows-office", workstation: "windows-office", server: "FXCM-USDDemo02" }, true),
   "辦公室工作站（FXCM-USDDemo02）");
 assert.equal(FX.sourceLabel("fxcm-usdreal03"), "fxcm-usdreal03");
+assert.equal(FX.sourceLabel({workstation: "desk-3", server: "FXCM-USDDemo02"}), "desk-3");
+assert.equal(FX.sourceLabel({workstation: "desk-3", server: "FXCM-USDReal03", instance: "terminal-2"}), "desk-3 · terminal-2");
 
 // feed_provenance 轉換工作站名稱
 const feedNode = FX.marketFeed({
@@ -380,7 +385,7 @@ const view = FX.views.live(host);
 await flush();
 const summaryText = text(host.querySelector(".live-health"));
 assert.ok(summaryText.includes("辦公室工作站"), summaryText);
-assert.ok(summaryText.includes("FXCM-USDDemo02"), summaryText);
+assert.ok(!summaryText.includes("FXCM-USDDemo02"), summaryText);
 const panels = [...host.querySelectorAll(".live-source-panel")].map(text);
 assert.ok(panels[0].includes("來源 · 辦公室工作站 · FXCM-USDDemo02"), panels[0]);
 assert.ok(panels[0].includes("最近切換帳戶伺服器：FXCM-USDReal03 → FXCM-USDDemo02"), panels[0]);
