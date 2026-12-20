@@ -852,7 +852,7 @@
       let startDef = dateOf(p.start); if (startDef > lastStart) startDef = lastStart;
       const start = h("input", { type: "date", value: startDef, max: lastStart, min: "2000-01-01" });
       const end = h("input", { type: "date", value: endDef, max: cutDate, min: "2000-01-02" });
-      const tf = h("select", null, meta.rerun_timeframes.map((t) => h("option", { value: t, selected: t === p.timeframe }, t)));
+      const tf = FX.rerunTimeframe(d, meta, p.timeframe);
       const spreadField = h("label.field", null, h("span", null, "點差（點）"), spread);
       const riskField = h("label.field", null, h("span", null, "每筆風險（% 權益）"), risk);
       const lotsField = h("label.field", null, h("span", null, "固定手數"), lots);

@@ -1008,6 +1008,14 @@
   FX.ORDER_STATUS = { filled: "成交", cancelled: "策略撤單", replaced: "被新指令替換", expired: "過期", rejected: "觸發但被拒", end_of_data: "區間結束仍掛著" };
   FX.COST = { data: "用數據自帶點差", fixed: "統一指定點差" };
   FX.SIZING = { risk: "按風險比例", fixed: "固定手數" };
+  // 兩個送出入口共用策略可用週期。若原週期失效，禁止瀏覽器自行送出第一項。
+  FX.rerunTimeframe = function (detail, meta, preferred) {
+    const choices = detail.rerun_timeframes || meta.rerun_timeframes || [];
+    const missing = !choices.includes(preferred);
+    return FX.h("select", { required: true, disabled: !missing && choices.length === 1 },
+      missing ? FX.h("option", { value: "", selected: true, disabled: true }, "請選擇判定週期") : null,
+      choices.map((tf) => FX.h("option", { value: tf, selected: tf === preferred }, tf)));
+  };
   FX.FIELD = { stop: "止損", target: "止盈" };
 
   FX.segBadge = function (seg, holdout) {

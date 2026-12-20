@@ -24,6 +24,12 @@ from .bars import TF_SECONDS, TIMEFRAMES, BarStore
 RUN_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 SYMBOL_RE = re.compile(r"[A-Z0-9]{3,12}")
 SEGMENT_LABEL = {"tune": "調參", "validate": "驗證", "holdout": "保留"}
+RERUN_TFS = ["M1", "M5", "M15", "H1", "H4", "D1"]
+
+
+def rerun_timeframes_for_sheet(declared: str | None) -> list[str]:
+    """只在規則單指定 M1 時開放分鐘級單次回測，其他策略保留原有選項。"""
+    return ["M1"] if declared == "M1" else [tf for tf in RERUN_TFS if tf != "M1"]
 
 
 class ApiError(Exception):
@@ -175,6 +181,9 @@ class App:
                 return key
         return None
 
+    def rerun_timeframes(self, key: str) -> list[str]:
+        return rerun_timeframes_for_sheet(_sheet_info(self.strategies_dir / key)["timeframe"])
+
     def strategy_info(self, key: str | None, sparams: dict | None = None) -> dict:
         if key is None:
             return {"key": None, "title": None, "params": sparams or {}, "param_labels": {},
@@ -223,7 +232,7 @@ def meta(app: App) -> tuple[int, dict]:
         info = app.strategy_info(key)
         strategies.append({k: info[k] for k in ("key", "title", "params", "param_labels")})
     return 200, {
-        "timeframes": TIMEFRAMES, "rerun_timeframes": ["M5", "M15", "H1", "H4", "D1"],
+        "timeframes": TIMEFRAMES, "rerun_timeframes": list(RERUN_TFS),
         "symbols": {s: {"digits": v.get("digits"), "pip_size": v.get("pip_size")}
                     for s, v in app.symbols.items()},
         "holdout_start": app.holdout_start.isoformat(),
@@ -398,7 +407,7 @@ def run_detail(app: App, run_id: str) -> tuple[int, dict]:
     seg = app.segment_of(params)
     return 200, {"run_id": d.name, "params": params, "summary": summary, "comparison_basis": derive_comparison_basis(params, summary), "groups": _groups(trades),
                  "strategy": info, "segment": seg, "holdout": bool(params.get("holdout")),
-                 "rerun_allowed": key is not None}
+                 "rerun_allowed": key is not None, "rerun_timeframes": app.rerun_timeframes(key) if key else []}
 
 
 def run_trades(app: App, run_id: str) -> tuple[int, dict]:

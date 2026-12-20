@@ -24,6 +24,7 @@ from pathlib import Path
 
 from ..bridge import protocol, protocol_v2
 from ..bridge.httpd import BridgeServer, Handler
+from ..bridge.livestore import source_id
 from ..bridge.receiver import BridgeConfig, Receiver
 from . import EDGE_VERSION
 from .outbox import Outbox, OutboxError, iso, parse_iso
@@ -133,10 +134,43 @@ def code_sha() -> str:
     return _CODE_SHA
 
 
-def _sources(rec: Receiver) -> list[dict]:
-    out = []
+def _source_age(source: dict, now: float) -> float | None:
+    try:
+        return now - parse_iso(source["last_seen"]) if source.get("last_seen") else None
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def _superseded(sid: str, source: dict, workstation: str | None, sources: dict,
+                ages: dict, stale: int) -> bool:
+    """只隱藏本機同一終端已接替的過期券商鍵。換登入後仍可用實際切換紀錄核對。"""
+    server, instance = source.get("server"), source.get("instance")
+    if not workstation or source.get("workstation") or not isinstance(server, str) or not server:
+        return False
+    if sid != source_id(server, instance) or ages[sid] is None or ages[sid] <= stale:
+        return False
+    current_id = source_id(workstation, instance)
+    current = sources.get(current_id)
+    age = ages.get(current_id)
+    if not current or age is None or not 0 <= age <= stale:
+        return False
+    if current.get("workstation", workstation) != workstation or current.get("instance") != instance:
+        return False
+    return current.get("server") == server or any(
+        isinstance(change, dict) and change.get("from_server") == server
+        for change in current.get("server_switches") or [])
+
+
+def _sources(rec: Receiver, now: float, stale: int) -> tuple[list[dict], list[str]]:
+    out, overdue = [], []
     with rec.lock:
-        for sid, s in sorted((rec.state.get("sources") or {}).items()):
+        sources = rec.state.get("sources") or {}
+        ages = {sid: _source_age(s, now) for sid, s in sources.items()}
+        for sid, s in sorted(sources.items()):
+            if _superseded(sid, s, rec.workstation, sources, ages, stale):
+                continue
+            if ages[sid] is None or ages[sid] > stale:
+                overdue.append(sid)
             syms = []
             for sym, ss in sorted((s.get("symbols") or {}).items()):
                 gaps = ss.get("gaps") or {}
@@ -144,7 +178,7 @@ def _sources(rec: Receiver) -> list[dict]:
                              "gaps_open": sum(1 for g in gaps.values() if g.get("status") == "open")})
             out.append({"source": sid, "server": s.get("server"), "last_seen": s.get("last_seen"),
                         "last_bars": s.get("last_bars"), "symbols": syms})
-    return out
+    return out, overdue
 
 
 def build_status(*, started_at: float, now: float, listen: dict, rec: Receiver, outbox: Outbox,
@@ -157,7 +191,8 @@ def build_status(*, started_at: float, now: float, listen: dict, rec: Receiver, 
         free = shutil.disk_usage(disk_root).free // (1024 * 1024)
     except OSError:
         free = 0
-    sources = _sources(rec)
+    stale = 3 * int(rec.cfg.heartbeat_s)
+    sources, offline = _sources(rec, now, stale)
     warns = list(extra_warnings or [])
     if outbox.broken:
         warns.append(f"寄件匣雜湊鏈損壞，已停止追加：{outbox.broken}")
@@ -170,15 +205,8 @@ def build_status(*, started_at: float, now: float, listen: dict, rec: Receiver, 
         warns.append(f"磁碟剩餘空間不足 {disk_warn_mib} MiB（剩 {free} MiB）")
     if not sources:
         warns.append("尚未收到 MT4 的任何行情（EA 沒連上本機）")
-    else:
-        stale = 3 * int(rec.cfg.heartbeat_s)
-        for s in sources:
-            try:
-                age = now - parse_iso(s["last_seen"]) if s["last_seen"] else None
-            except ValueError:
-                age = None
-            if age is None or age > stale:
-                warns.append(f"來源 {s['source']} 超過 {stale} 秒沒有聯繫")
+    for sid in offline:
+        warns.append(f"來源 {sid} 超過 {stale} 秒沒有聯繫")
     lc = ack.get("last_contact")
     if lc is None:
         if ob["last_seq"]:

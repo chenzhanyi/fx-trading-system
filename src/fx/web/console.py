@@ -28,7 +28,7 @@ import yaml
 
 from ..backtest.segments import segment_range
 from .api import (CODE_RE, GATE_IDS, ApiError, App, _MetadataCache, _file_stat_signature, _record_state,
-                  _safe_gate, _screen_history_summary, clean)
+                  _safe_gate, _screen_history_summary, clean, rerun_timeframes_for_sheet)
 from .bars import TIMEFRAMES
 
 SEG_NAMES = ("tune", "validate", "holdout")
@@ -790,6 +790,7 @@ class Console:
             row = self._builtin_rows(runs_by)
             row = next(r for r in row if r["code"] == code)
             return 200, {**row, "sheet": None, "params": [], "freeze_history": [], "verify_record": None,
+                         "rerun_timeframes": rerun_timeframes_for_sheet(None),
                          "freeze_eligibility": {"eligible": False, "reasons": ["內置策略不支持凍結"], "version": None,
                                                  "sheet_sha256": None, "code_sha256": None},
                          "screen_record": None, "samples": [], "runs": runs_by.get(code) or [],
@@ -881,6 +882,7 @@ class Console:
                     st = f.stat()
                     samples.append({"name": f.name, "size": st.st_size, "mtime": _iso(st.st_mtime)})
         return {**row, "freeze_eligibility": freeze_info, "sheet": sheet_text, "params": params, "freeze_history": hist,
+                "rerun_timeframes": rerun_timeframes_for_sheet(row.get("timeframe")),
                 "engines": engines,
                 "verify_record": verify_record, "screen_record": screen_record, "samples": samples,
                 "runs": runs_by.get(code) or [], "lint_detail": lint,
