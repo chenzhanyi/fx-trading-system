@@ -7,6 +7,9 @@ from pathlib import Path
 
 import pandas as pd
 
+from .._atomic import exclusive_file_lock, replacement_path
+from ..bridge.livestore import read_parquet_once
+
 PRICE_COLS = [f"{side}_{f}" for side in ("bid", "ask") for f in ("open", "high", "low", "close")]
 M1_COLS = ["time", *PRICE_COLS, "volume", "source"]
 
@@ -25,6 +28,10 @@ def m1_dir(data_dir: Path, symbol: str) -> Path:
     return Path(data_dir) / "m1" / symbol
 
 
+def annual_writer_lock(directory: Path):
+    return exclusive_file_lock(directory / ".writer.lock")
+
+
 def delta_dir(data_dir: Path, symbol: str) -> Path:
     return Path(data_dir) / "history_updates" / "m1" / symbol
 
@@ -41,7 +48,7 @@ def m1_files(data_dir: Path, symbol: str, years=None) -> list[Path]:
 def merge_parts(files, columns=None, *, filters=None) -> pd.DataFrame:
     """底檔優先，保留底檔內原有的異常供品質檢查。"""
     cols = None if columns is None else list(dict.fromkeys(["time", *columns]))
-    parts = [pd.read_parquet(p, columns=cols, filters=filters) for p in files]
+    parts = [read_parquet_once(p, columns=cols, filters=filters) for p in files]
     if not parts:
         return pd.DataFrame(columns=columns or M1_COLS)
     if len(parts) == 1:
@@ -75,8 +82,6 @@ def years_available(data_dir: Path, symbol: str) -> list[int]:
 
 def append_missing(data_dir: Path, symbol: str, frame: pd.DataFrame) -> int:
     """只插入先前不存在的整根 M1。每月小檔原子發佈，重放和跨來源重試都不改舊值。"""
-    from .cot_live import _exclusive_file_lock
-
     if frame.empty:
         return 0
     frame = normalize(frame)
@@ -86,12 +91,12 @@ def append_missing(data_dir: Path, symbol: str, frame: pd.DataFrame) -> int:
     if any(p.is_symlink() for p in (directory, directory.parent, directory.parent.parent)):
         raise ValueError("增量目錄不可使用符號連結")
     inserted = 0
-    with _exclusive_file_lock(directory / ".writer.lock"):
+    with exclusive_file_lock(directory / ".writer.lock"):
         for month, part in frame.groupby(frame.time.dt.strftime("%Y-%m")):
             target = directory / f"{month}.parquet"
             base = m1_dir(data_dir, symbol) / f"{month[:4]}.parquet"
             if base.is_file():
-                part = part[~part.time.isin(pd.read_parquet(base, columns=["time"]).time)]
+                part = part[~part.time.isin(read_parquet_once(base, columns=["time"]).time)]
             if target.is_symlink():
                 raise ValueError("增量檔不可使用符號連結")
             old = pd.read_parquet(target) if target.exists() else None
@@ -117,23 +122,17 @@ def merge_write(data_dir: Path, symbol: str, df: pd.DataFrame) -> dict[int, int]
     """按 UTC 年份併入已有文件；同一時間戳以新數據為準。返回各年寫入後的行數。"""
     df = normalize(df)
     d = m1_dir(data_dir, symbol)
-    d.mkdir(parents=True, exist_ok=True)
     out = {}
-    for year, part in df.groupby(df["time"].dt.year):
-        f = d / f"{year}.parquet"
-        if f.exists():
-            part = pd.concat([pd.read_parquet(f), part], ignore_index=True)
-        part = (part.drop_duplicates("time", keep="last")
-                    .sort_values("time").reset_index(drop=True))
-        # 暫存檔名帶 pid：兩個寫者（oanda 同步與歸檔匯入）共用固定的 "<年>.tmp" 時，
-        # 一方 rename 的可能是另一方寫到一半的檔。
-        tmp = f.with_name(f".{f.name}.tmp-{os.getpid()}")
-        try:
-            part.to_parquet(tmp, index=False)
-            tmp.replace(f)
-        finally:
-            tmp.unlink(missing_ok=True)
-        out[int(year)] = len(part)
+    with annual_writer_lock(d):
+        for year, part in df.groupby(df["time"].dt.year):
+            f = d / f"{year}.parquet"
+            if f.exists():
+                part = pd.concat([pd.read_parquet(f), part], ignore_index=True)
+            part = (part.drop_duplicates("time", keep="last")
+                        .sort_values("time").reset_index(drop=True))
+            with replacement_path(f) as tmp:
+                part.to_parquet(tmp, index=False)
+            out[int(year)] = len(part)
     return out
 
 
@@ -149,4 +148,5 @@ def load_stats(data_dir: Path, symbol: str) -> dict:
 def save_stats(data_dir: Path, symbol: str, stats: dict) -> None:
     p = stats_path(data_dir, symbol)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(stats, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
+    with replacement_path(p) as tmp:
+        tmp.write_text(json.dumps(stats, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")

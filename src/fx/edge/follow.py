@@ -24,7 +24,7 @@ from .outbox import MAX_LINE, ChainBroken, Outbox, OutboxError, atomic_write_jso
 PROTO = 1
 COLLECTION_CAP = "collection_v1"
 MAX_WIRE = MAX_LINE + 512
-MAX_IN = 4096
+MAX_IN = 16 * 1024               # 11 個品種各有 16 個券商別名時，採集設定仍須能用單行傳送
 HEARTBEAT_S = 5.0
 
 

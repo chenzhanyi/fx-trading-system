@@ -31,8 +31,33 @@ def _read(path):
     return obj
 
 
+def linked_history_specs(data, base, *, include=()):
+    """用採集清單及已保存的歷史訂閱補齊規格，保留原有品種設定。"""
+    from ..bridge import collection
+    try:
+        live = collection.enabled_symbols(collection.mac_collection_path(data))
+    except (OSError, ValueError):
+        live = []
+    try:
+        saved = _read(Path(data) / "history_updates" / "selection.json")
+    except (OSError, ValueError):
+        saved = {}
+    # toggle 也會儲存當時整份目錄的預設列；只有帶版本的列才代表操作員選過此品種。
+    selected = (s for s, row in saved.items()
+                if isinstance(row, dict) and isinstance(row.get("version"), str) and row["version"])
+    specs = dict(base)
+    for symbol in (*live, *selected, *include):
+        if symbol not in specs and symbol in collection.CATALOG_SPECS:
+            specs[symbol] = {**collection.CATALOG_SPECS[symbol], "history_only": True}
+    return specs
+
+
 def selection(data, symbols):
     saved = _read(Path(data) / "history_updates" / "selection.json")
+    return _selected_rows(saved, symbols)
+
+
+def _selected_rows(saved, symbols):
     result = {}
     for symbol, spec in symbols.items():
         row = saved.get(symbol, {"enabled": not spec.get("history_only"), "version": ""})
@@ -91,8 +116,7 @@ def public_fxcm(symbol, grid):
                 continue
             part = raw[raw.time.isin(week_grid)].copy()
             if not part.empty:
-                part.rename(columns={"".join(x.title() for x in c.split("_")): c for c in store.PRICE_COLS},
-                            inplace=True)
+                part = part.rename(columns={"".join(x.title() for x in c.split("_")): c for c in store.PRICE_COLS})
                 part["volume"], part["source"] = np.nan, "fxcm-public"
                 parts.append(store.normalize(part))
             if raw.time.max() >= week_grid[-1]:
@@ -137,12 +161,12 @@ class HistoryUpdates:
         self.console = console
         self.data = Path(console.app.data_dir)
         self.root = self.data / "history_updates"
-        self.symbols = console.history_symbols
         self.stop = threading.Event()
         self.wake = threading.Event()
         self.thread = None
         self.last_ok = 0
         self.last_error = 0
+        self.auth_failed = False
         self.states = {}
         self.due = {}
         self.plans = {}
@@ -150,15 +174,22 @@ class HistoryUpdates:
         self.retry = {}
         self.client = None
 
+    @property
+    def symbols(self):
+        return self.console.history_symbols
+
     def toggle(self, symbol, enabled):
-        if (not isinstance(symbol, str) or symbol not in self.symbols or type(enabled) is not bool
-                or not self.symbols[symbol].get("oanda_instrument")):
+        symbols = self.symbols
+        if (not isinstance(symbol, str) or symbol not in symbols or type(enabled) is not bool
+                or not symbols[symbol].get("oanda_instrument")):
             raise ValueError("請選擇可更新的歷史品種")
+        path = self.root / "selection.json"
         with _exclusive_file_lock(self.root / ".selection.lock"):
-            rows = selection(self.data, self.symbols)
+            saved = _read(path)
+            rows = _selected_rows(saved, symbols)
             if enabled != rows[symbol]["enabled"]:
                 rows[symbol] = {"enabled": enabled, "version": uuid.uuid4().hex}
-                atomic_write_json(self.root / "selection.json", rows)
+                atomic_write_json(path, {**saved, **rows})
                 self.states.pop(symbol, None)
         self.wake.set()
         return {"symbol": symbol, "enabled": enabled}
@@ -171,10 +202,12 @@ class HistoryUpdates:
         atomic_write_json(self.root / "status.json", {
             "at": time.time(), "running": not self.stop.is_set(), "states": self.states,
             "oanda": status, "quality": self.console.quality.state,
+            "oanda_auth_failed": status == "error" and self.auth_failed,
         })
 
-    def snapshot(self):
-        rows = selection(self.data, self.symbols)
+    def snapshot(self, *, symbols=None):
+        symbols = self.symbols if symbols is None else symbols
+        rows = selection(self.data, symbols)
         status = _read(self.root / "status.json")
         running = bool(status.get("running")) and 0 <= time.time() - status["at"] < 150
         states = status.get("states", {}) if running else {}
@@ -186,9 +219,10 @@ class HistoryUpdates:
                 state = {}
             attempts = _read(self.root / "repairs" / f"{symbol}.json")
             result[symbol] = {"enabled": active, "state": state.get("state", "queued") if active else "offline",
-                              "can_update": bool(self.symbols[symbol].get("oanda_instrument")),
+                              "can_update": bool(symbols[symbol].get("oanda_instrument")),
                               "repairs": list(attempts.values())}
         return {"symbols": result, "running": running, "oanda": status["oanda"] if running else "unknown",
+                "oanda_auth_failed": running and status.get("oanda_auth_failed") is True,
                 "quality": status.get("quality") if running else None}
 
     def start(self, gate):
@@ -318,8 +352,9 @@ class HistoryUpdates:
             self.wake.wait(delay)
 
     def _tick(self):
-        rows = selection(self.data, self.symbols)
-        active = [s for s, r in rows.items() if r["enabled"] and self.symbols[s].get("oanda_instrument")]
+        symbols = self.symbols
+        rows = selection(self.data, symbols)
+        active = [s for s, r in rows.items() if r["enabled"] and symbols[s].get("oanda_instrument")]
         if not active:
             self._plan()
             return 60
@@ -349,10 +384,15 @@ class HistoryUpdates:
                 st = self.console.settings["oanda"]
                 self.client = oanda.Client(st["base_url"], config.oanda_key(), timeout=10, retries=0)
             more, _ = self.step(self.client, symbol, rows[symbol], item)
-        except Exception:
+        except Exception as exc:
             self.states[symbol] = {"state": "retry", "version": rows[symbol]["version"]}
-            if not item:
+            if not item or isinstance(exc, oanda.OandaAuthError):
                 self.last_error = time.monotonic()
+                self.auth_failed = isinstance(exc, oanda.OandaAuthError)
+                if self.auth_failed:
+                    # 下輪重新讀取本機設定，換好金鑰即可沿用原排程。狀態檔不存任何回應正文。
+                    self.client = None
+            if not item:
                 self.due[keys[symbol]] = now + 90
             else:
                 self.retry[symbol, item["start"], item["end"]] = now + 300

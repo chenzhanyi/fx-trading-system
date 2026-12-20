@@ -545,7 +545,9 @@ class Receiver:
             return []
         grid = pd.date_range(t0, t1, freq="1min")
         _, specs, _, _ = self._active_collection()
-        spec = specs.get(sym) or self.symbols.get(sym) or {}
+        spec = specs.get(sym) or self.symbols.get(sym) or collection.CATALOG_SPECS.get(sym)
+        if not spec or not spec.get("session"):
+            return []
         missing = open_mask(grid, spec["session"]) & ~grid.isin(w["time"])
         if not missing.any():
             return []
@@ -678,7 +680,9 @@ class Receiver:
         mid_l = ((lv["bid_close"] + lv["ask_close"]) / 2).to_numpy()
         hs = hist.set_index("time")["mid"]
         _, specs, _, _ = self._active_collection()
-        spec = specs.get(sym) or self.symbols.get(sym) or {}
+        spec = specs.get(sym) or self.symbols.get(sym) or collection.CATALOG_SPECS.get(sym)
+        if not spec or not spec.get("pip_size"):
+            return
         pip = float(spec["pip_size"])
         res = {}
         for shift in (-60, 0, 60):

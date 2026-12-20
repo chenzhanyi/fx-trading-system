@@ -149,6 +149,36 @@ def test_partially_repaired_ranges_survive_restart_without_overlapping_requests(
     assert [r["added"] for r in h.snapshot()["symbols"][s]["repairs"]] == [41]
 
 
+def test_oanda_auth_error_reloads_local_key_on_scheduled_retry(tmp_path, monkeypatch):
+    owner, reader = _service(tmp_path), _service(tmp_path)
+    owner.console.settings["oanda"]["base_url"] = "https://example.invalid"
+    keys = iter(["old-secret", "new-secret"])
+    monkeypatch.setattr(config, "oanda_key", lambda: next(keys))
+    seen = []
+
+    def candles(client, instrument, start, count):
+        seen.append(client.session.headers["Authorization"])
+        if len(seen) == 1:
+            raise oanda.OandaAuthError("private response")
+        return {"candles": []}
+
+    monkeypatch.setattr(oanda.Client, "candles", candles)
+    owner._tick()
+    owner._heartbeat()
+    status = reader.snapshot()
+    assert status["oanda"] == "error" and status["oanda_auth_failed"]
+    assert status["symbols"]["EURUSD"]["state"] == "retry"
+    raw = (owner.root / "status.json").read_text()
+    assert "secret" not in raw and "private" not in raw
+    owner.due.clear()
+    owner._tick()
+    owner._heartbeat()
+    assert seen == ["Bearer old-secret", "Bearer new-secret"]
+    assert reader.snapshot()["oanda"] == "normal"
+    assert not reader.snapshot()["oanda_auth_failed"]
+    assert not store.m1_files(tmp_path, "EURUSD")
+
+
 def test_owner_heartbeat_is_cross_process_and_old_settings_cannot_mask_toggle(tmp_path):
     owner, other = _service(tmp_path), _service(tmp_path)
     assert not other.snapshot()["running"]

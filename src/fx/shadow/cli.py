@@ -24,7 +24,8 @@ from .edge_apply import RegistryError as EdgeRegistryError, edge_owned, read_reg
 from .edge_apply import tick_lock as edge_tick_lock
 from .hosts import load_hosts
 from ..live.recorder import TargetRecorder, targets_root
-from .runner import BrokerEmpty, Pipeline, journal_for, journal_root, journals, load_closures, reconcile, register
+from .runner import (BrokerEmpty, Pipeline, journal_for, journal_root, journals, load_closures, reconcile, register,
+                     registration_symbols)
 
 
 def add_args(parser):
@@ -80,7 +81,7 @@ def _add(args, root, settings):
         floor = floor_cfg.get(symbol)
     balance = args.balance if args.balance is not None else bt["initial_balance"]
     warmup = args.warmup_days if args.warmup_days is not None else bt["warmup_days"]
-    journal = register(root, args.name, STRATEGIES_DIR / args.strategy, args.source, symbols=config.symbols(),
+    journal = register(root, args.name, STRATEGIES_DIR / args.strategy, args.source, symbols=registration_symbols(),
                        cost=CostModel(bt["cost_model"], bt.get("spread_pips"), slippage,
                                       commission_usd_per_lot=bt.get("commission_usd_per_lot", 0.0),
                                       trade_through_pips=bt.get("trade_through_pips", 0.0),

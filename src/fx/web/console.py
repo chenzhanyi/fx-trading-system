@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from stat import S_ISLNK
-from typing import Literal
+from typing import Callable, Literal
 
 import numpy as np
 import pandas as pd
@@ -272,9 +272,10 @@ class QualityJob:
     只讀數據文件；結果寫到不入庫的緩存目錄。一次只跑一個；重啟平台後讀上次的緩存。
     """
 
-    def __init__(self, data_dir: Path, symbols: dict, segments: dict, gap_minutes: int, cache_file: Path):
+    def __init__(self, data_dir: Path, symbols: dict | Callable[[], dict], segments: dict,
+                 gap_minutes: int, cache_file: Path):
         self.data_dir = Path(data_dir)
-        self.symbols = symbols
+        self._symbol_source = symbols
         self.segments = segments
         self.gap_minutes = int(gap_minutes)
         self.cache_file = Path(cache_file)
@@ -285,11 +286,16 @@ class QualityJob:
         self.progress = ""
         self._thread = None
 
-    def fingerprint(self, calendar=None) -> list:
+    @property
+    def symbols(self):
+        return self._symbol_source() if callable(self._symbol_source) else self._symbol_source
+
+    def fingerprint(self, calendar=None, *, symbols=None) -> list:
         from ..data import history_calendar, store
         calendar = calendar or history_calendar.load()
+        symbols = self.symbols if symbols is None else symbols
         out = [["sessions-v3", self.gap_minutes, calendar.digest, json.dumps(self.segments, sort_keys=True, default=str)]]
-        for sym, spec in self.symbols.items():
+        for sym, spec in symbols.items():
             out.append([sym, spec.get("session"), spec.get("pip_size")])
             for f in store.m1_files(self.data_dir, sym):
                 st = f.stat()
@@ -300,13 +306,13 @@ class QualityJob:
         obj = _read_json(self.cache_file)
         return obj if isinstance(obj, dict) and "symbols" in obj else None
 
-    def _unchanged(self, previous, fp):
+    def _unchanged(self, previous, fp, symbols):
         old = (previous or {}).get("fingerprint") or []
         if not isinstance(old, list) or old[:1] != fp[:1]:
             return []
         def inputs(rows, symbol):
             return [row for row in rows if row[0] == symbol or row[0].startswith(symbol + "/")]
-        return [s for s in self.symbols if s in previous.get("symbols", {}) and inputs(old, s) == inputs(fp, s)]
+        return [s for s in symbols if s in previous.get("symbols", {}) and inputs(old, s) == inputs(fp, s)]
 
     def status(self, with_result: bool = True) -> dict:
         with self._lock:
@@ -314,11 +320,12 @@ class QualityJob:
                   "progress": self.progress}
         res = self.cached()
         st["computed_at"] = (res or {}).get("computed_at")
-        fp = self.fingerprint() if res else []
+        symbols = self.symbols
+        fp = self.fingerprint(symbols=symbols) if res else []
         st["stale"] = bool(res) and res.get("fingerprint") != fp
         if with_result:
             if st["stale"]:
-                st["unchanged"] = self._unchanged(res, fp)
+                st["unchanged"] = self._unchanged(res, fp, symbols)
             st["result"] = res
         return st
 
@@ -357,7 +364,8 @@ class QualityJob:
     def compute(self) -> dict:
         from ..data import history_calendar, quality
         calendar = history_calendar.load()
-        fp = self.fingerprint(calendar)
+        symbols = self.symbols
+        fp = self.fingerprint(calendar, symbols=symbols)
         bounds = [(n, *segment_range(self.segments, n)) for n in SEG_NAMES if n in self.segments]
         out = {"computed_at": None, "gap_minutes": self.gap_minutes, "fingerprint": fp,
                "calendar_sha256": calendar.digest, "symbols": {}}
@@ -367,8 +375,8 @@ class QualityJob:
                 self.progress = f"{sym} {year}"
 
         previous = self.cached() or {}
-        unchanged = self._unchanged(previous, fp)
-        for sym, spec in self.symbols.items():
+        unchanged = self._unchanged(previous, fp, symbols)
+        for sym, spec in symbols.items():
             if sym in unchanged:
                 out["symbols"][sym] = previous["symbols"][sym]
                 continue
@@ -470,18 +478,32 @@ class Console:
         from ..data.history_catalog import catalog
         from ..operations.history_updates import HistoryUpdates
 
-        self.history_symbols = catalog(self.app.data_dir, self.app.symbols)
-        col_path = collection.mac_collection_path(self.app.data_dir)
-        if col_path.is_file():
-            try:
-                for sym in collection.enabled_symbols(col_path):
-                    if sym not in self.history_symbols and sym in collection.CATALOG_SPECS:
-                        self.history_symbols[sym] = {**collection.CATALOG_SPECS[sym], "history_only": True}
-            except (OSError, ValueError):
-                pass
-        self.quality = QualityJob(self.app.data_dir, self.history_symbols, self.app.segments,
+        self._history_symbols = catalog(self.app.data_dir, self.app.symbols)
+        self._history_paths = (collection.mac_collection_path(self.app.data_dir),
+                               self.app.data_dir / "history_updates" / "selection.json")
+        self._history_signature = None
+        self.quality = QualityJob(self.app.data_dir, self._history_snapshot, self.app.segments,
                                   int(q.get("gap_minutes") or 30), self.cache_dir / "data_quality.json")
         self.history_updates = HistoryUpdates(self)
+
+    def _history_snapshot(self, *, include=()) -> dict:
+        """寫入時替換整份目錄，在途讀者保留舊版。研究服務也能看到另一行程新選的品種。"""
+        from ..bridge.collection import stat_sig
+        from ..operations.history_updates import linked_history_specs
+        with self._lock:
+            try:
+                signature = tuple(stat_sig(path) for path in self._history_paths)
+            except OSError:
+                signature = None
+            missing = any(s not in self._history_symbols for s in include)
+            if signature is None or signature != self._history_signature or missing:
+                self._history_symbols = linked_history_specs(self.app.data_dir, self._history_symbols, include=include)
+                self._history_signature = signature
+            return self._history_symbols
+
+    @property
+    def history_symbols(self) -> dict:
+        return self._history_snapshot()
 
     # ── 共用 ─────────────────────────────────────────────
     def _cached(self, key: str, ttl: float, fn):
@@ -884,13 +906,14 @@ class Console:
         from ..operations.cot_pull import read_pull_status
         from .data_health import archive_coverage, freshness
 
-        inventory = self.inventory.summary(self.history_symbols)
+        symbols = self.history_symbols
+        inventory = self.inventory.summary(symbols)
         now = _now()
         calendar = history_calendar.load()
-        tracking = self.history_updates.snapshot()
+        tracking = self.history_updates.snapshot(symbols=symbols)
         coverage = {}
         for sym, tfs in inventory.items():
-            spec = self.history_symbols[sym]
+            spec = symbols[sym]
             if not tracking["symbols"][sym]["enabled"]:
                 coverage[sym] = archive_coverage(tfs)
             else:
@@ -906,7 +929,7 @@ class Console:
             live_collection = None
         return 200, {"symbols": {s: {"pip_size": v.get("pip_size"), "digits": v.get("digits"),
                                       "history_only": bool(v.get("history_only"))}
-                                  for s, v in self.history_symbols.items()},
+                                  for s, v in symbols.items()},
                      "segments": self._segment_dates(), "timeframes": TIMEFRAMES, "inventory": inventory,
                      "coverage": coverage, "tracking": tracking, "live_collection": live_collection,
                      "pull": {"state": pull.get("state"), "steps": steps},
@@ -1069,6 +1092,24 @@ class Console:
             hsel = {}
         return collection.snapshot(self.app.data_dir, base_symbol_map=base_map, history_selection=hsel)
 
+    def set_history_tracking(self, symbol: str, enabled: bool) -> dict:
+        """加入時同步訂閱行情。單獨暫停歷史下載不應切斷影子或現用的即時來源。"""
+        from ..bridge.collection import CATALOG_SPECS
+
+        if enabled is True and isinstance(symbol, str) and symbol in CATALOG_SPECS:
+            if not self.live_collection()["by_symbol"][symbol]["enabled"]:
+                result = self.set_live_collection(symbol, enabled=True)
+                return {"symbol": symbol, "enabled": result["history_linked"], "live_enabled": True}
+        return self.history_updates.toggle(symbol, enabled)
+
+    def recent_quotes(self, q: dict) -> tuple[int, dict]:
+        """設備回傳與正式收盤價的近況。僅可看最新視窗，不提供指定歷史區間或回測入口。"""
+        from .history_preview import history_bars
+
+        if set(q) != {"symbol"} or q["symbol"] not in self.history_symbols:
+            raise ApiError(400, "請選擇已管理的歷史品種")
+        return 200, history_bars(self, q["symbol"], now=_now())
+
     def set_live_collection(self, symbol: str, *, enabled: bool | None = None,
                             broker_symbol: str | None = None, disable_history: bool = False) -> dict:
         from ..bridge import collection
@@ -1081,17 +1122,10 @@ class Console:
             base_symbol_map=base_map,
         )
         history_linked = False
-        if updated["enabled"]:
-            if symbol not in self.history_symbols and symbol in collection.CATALOG_SPECS:
-                self.history_symbols[symbol] = {**collection.CATALOG_SPECS[symbol], "history_only": True}
-            if symbol in self.history_symbols and self.history_symbols[symbol].get("oanda_instrument"):
-                self.history_updates.toggle(symbol, True)
-                history_linked = True
-        elif disable_history:
-            if symbol not in self.history_symbols and symbol in collection.CATALOG_SPECS:
-                self.history_symbols[symbol] = {**collection.CATALOG_SPECS[symbol], "history_only": True}
-            if symbol in self.history_symbols and self.history_symbols[symbol].get("oanda_instrument"):
-                self.history_updates.toggle(symbol, False)
+        if enabled is True or (enabled is False and disable_history):
+            specs = self._history_snapshot(include=(symbol,))
+            if specs[symbol].get("oanda_instrument"):
+                self.history_updates.toggle(symbol, enabled)
                 history_linked = True
         snap = self.live_collection()
         return {

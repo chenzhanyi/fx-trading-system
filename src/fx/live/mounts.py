@@ -91,7 +91,8 @@ class MountStore:
             f.write(json.dumps(line, ensure_ascii=False) + "\n")
 
     def mount(self, *, account: str, server: str, workstation: str | None, strategy: str, version: int,
-              symbol: str, timeframe: str | None, shadow_pipelines: list[str]) -> dict:
+              symbol: str, timeframe: str | None, shadow_pipelines: list[str],
+              alias_accounts: set[str] | None = None) -> dict:
         if not isinstance(account, str) or not ACCOUNT_RE.fullmatch(account):
             raise MountError(400, "帳戶代號格式不對")
         if not isinstance(strategy, str) or not CODE_RE.fullmatch(strategy):
@@ -101,7 +102,8 @@ class MountStore:
         with self._lock:
             data = self._load()
             rows = data["mounts"]
-            if any(r.get("account") == account and r.get("strategy") == strategy for r in rows):
+            equivalent = {account} | (alias_accounts or set())
+            if any(r.get("account") in equivalent and r.get("strategy") == strategy for r in rows):
                 raise MountError(409, "這個策略已掛在這個帳戶上")
             if len(rows) >= MAX_MOUNTS:
                 raise MountError(409, "掛載數已達上限")

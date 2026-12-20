@@ -111,3 +111,21 @@ def test_non_forex_skip_is_rewritten_once_in_ai_mode(tmp_path, note, due):
         assert flow.ai_will_advance(stt.read(d), d) is False
     finally:
         flow.shutdown()
+
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_variant_code_collision_uses_full_symbol_then_unique_suffix(tmp_path, existing):
+    store = Store(tmp_path / "s.json")
+    key = "AbCdEfGhIjK:I01"
+    base = code_for(key)
+    first = store.assign_code(key, set(), symbol="USDJPY")
+    dirs = {first} if existing else set()
+    second = store.assign_code(key, dirs, symbol="USDCAD")
+    assert (first, second) == (base + "_usd", base + "_usdcad")
+    blocked = base + "_usdchf"
+    third = store.assign_code(key, {blocked}, symbol="USDCHF")
+    assert third not in {first, second, blocked} and len(third) <= 48
+    for symbol, code in [("USDJPY", first), ("USDCAD", second), ("USDCHF", third)]:
+        assert Store(store.path).assign_code(key, {code}, symbol=symbol) == code
+    assert store.assign_code(key, set()) == base

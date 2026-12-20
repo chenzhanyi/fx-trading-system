@@ -81,12 +81,12 @@ def import_missing(root: Path, data_dir: Path, *, symbols=None, years=None, log=
                                      column_encoding={"time": "DELTA_BINARY_PACKED"})
                     pd.testing.assert_frame_equal(frame, pd.read_parquet(stage), check_exact=True)
                     stats[str(year)] = {"archive": st}
-                directory.mkdir(parents=True, exist_ok=True)
-                added = sum(_publish(p, directory / p.name) for p in sorted(Path(tmp).glob("*.parquet")))
-                # 只有完整新匯入才新增統計，既有年份、統計和其他資料一律不重寫。
-                if added == len(YEARS):
-                    store.save_stats(Path(tmp), sym, stats)
-                    _publish(store.stats_path(Path(tmp), sym), store.stats_path(data_dir, sym))
+                with store.annual_writer_lock(directory):
+                    added = sum(_publish(p, directory / p.name) for p in sorted(Path(tmp).glob("*.parquet")))
+                    # 只有完整新匯入才新增統計，既有年份、統計和其他資料一律不重寫。
+                    if added == len(YEARS):
+                        store.save_stats(Path(tmp), sym, stats)
+                        _publish(store.stats_path(Path(tmp), sym), store.stats_path(data_dir, sym))
                 count += added
                 log(f"{sym} 新增 {added} 份年度 M1")
     return count

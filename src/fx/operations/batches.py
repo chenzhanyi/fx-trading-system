@@ -18,11 +18,39 @@ import datetime
 import contextlib
 from pathlib import Path
 
+from .._atomic import exclusive_file_lock, replacement_path
 
 MAIN_MANIFEST = "main-batch-manifest-2026-11-20.json"
 CONTROL_MAX_AGE_SECONDS = 24 * 60 * 60
 FOREIGN_LEDGER_WRITE = "四本保護賬本被非影子服務改動"
 FIRST_ROUND_HOLD = "派工/來源完整性尚未核實"
+_CHECKPOINT_WRITER = threading.local()
+
+
+@contextlib.contextmanager
+def checkpoint_lock(path):
+    """Short namespace lock. An operator edit calls save_checkpoint while already holding it."""
+    key = (os.getpid(), path)
+    previous = getattr(_CHECKPOINT_WRITER, "key", None)
+    if previous == key:
+        yield
+        return
+    with exclusive_file_lock(path.with_suffix(".lock")):
+        _CHECKPOINT_WRITER.key = key
+        try:
+            yield
+        finally:
+            _CHECKPOINT_WRITER.key = previous
+
+
+def write_checkpoint_file(path, value):
+    """Publish the caller's locked checkpoint, including the trailing newline used by the CLI."""
+    with replacement_path(path) as tmp:
+        with tmp.open("w", encoding="utf-8") as stream:
+            json.dump(value, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
 
 
 @contextlib.contextmanager
@@ -1447,18 +1475,17 @@ class ConsoleBatchScheduler:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return None
-            cp = self.manager._read(path, {})
-            active = (cp or {}).get("active_batch") if isinstance(cp, dict) else None
-            if not isinstance(active, dict) or active.get("plan_id") != plan_id:
-                return "plan_no_longer_owned"
-            if active.get("paused_reason") is None:
-                # The coordinator auto-resumes only pauses it recognises as its own.
-                active["paused_reason"] = reason
-                active["pause_owner"] = "operator" if reason == "manual_pause" else "coordinator"
-                active["paused_by_quiesce_release"] = time.time()
-                tmp = path.with_suffix(".tmp")
-                tmp.write_text(json.dumps(cp, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-                os.replace(tmp, path)
+            with checkpoint_lock(path):
+                cp = self.manager._read(path, {})
+                active = (cp or {}).get("active_batch") if isinstance(cp, dict) else None
+                if not isinstance(active, dict) or active.get("plan_id") != plan_id:
+                    return "plan_no_longer_owned"
+                if active.get("paused_reason") is None:
+                    # The coordinator auto-resumes only pauses it recognises as its own.
+                    active["paused_reason"] = reason
+                    active["pause_owner"] = "operator" if reason == "manual_pause" else "coordinator"
+                    active["paused_by_quiesce_release"] = time.time()
+                    write_checkpoint_file(path, cp)
             return "handed_to_coordinator"
 
     def _write_quiesce(self, record):

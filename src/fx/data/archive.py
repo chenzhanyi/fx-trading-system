@@ -60,7 +60,9 @@ def import_symbol(symbol: str, spec: dict, archive_root: Path, data_dir: Path,
     zpath = Path(archive_root) / spec["archive"]["zip"]
     if not zpath.exists():
         raise FileNotFoundError(f"找不到歷史包 {zpath}")
-    stats = store.load_stats(data_dir, symbol)
+    # Verify the old stats can be read before publishing any bars.
+    store.load_stats(data_dir, symbol)
+    imported = {}
     with zipfile.ZipFile(zpath) as zf:      # 只讀
         members = year_members(zf, spec["archive"]["dir"])
         if not members:
@@ -74,7 +76,11 @@ def import_symbol(symbol: str, spec: dict, archive_root: Path, data_dir: Path,
             if bad_year:
                 st["rows_outside_year"] = int(bad_year)
             store.merge_write(data_dir, symbol, df)
-            stats.setdefault(str(year), {})["archive"] = st
+            imported[str(year)] = st
             log(f"{symbol} {year}: 原始 {st['raw_rows']} 行，剔除填平 {st['filler_dropped']}，入庫 {st['rows']}")
-    store.save_stats(data_dir, symbol, stats)
+    with store.annual_writer_lock(store.m1_dir(data_dir, symbol)):
+        stats = store.load_stats(data_dir, symbol)
+        for year, st in imported.items():
+            stats.setdefault(year, {})["archive"] = st
+        store.save_stats(data_dir, symbol, stats)
     return stats

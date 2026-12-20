@@ -16,6 +16,10 @@ class OandaError(RuntimeError):
     pass
 
 
+class OandaAuthError(OandaError):
+    """行情接口拒絕了目前的授權。"""
+
+
 def parse_candles(payload: dict) -> pd.DataFrame:
     """v20 candles（price=BA）回應 → 統一格式。incomplete 的 K 線丟掉。"""
     rows = []
@@ -62,6 +66,8 @@ class Client:
             else:
                 if r.status_code == 200:
                     return r.json()
+                if r.status_code == 401:
+                    raise OandaAuthError("OANDA 行情授權失敗（HTTP 401）")
                 # 回應正文可能含帳戶信息以外的錯誤描述；不含 key
                 last = f"HTTP {r.status_code}：{r.text[:200]}"
                 if r.status_code not in (429, 500, 502, 503, 504):

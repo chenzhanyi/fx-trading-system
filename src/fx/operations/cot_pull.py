@@ -177,13 +177,13 @@ def _oanda_history_step(root: Path) -> dict:
     """
     from ..data import config, derived, oanda, store
     from ..data.history_catalog import catalog
-    from .history_updates import selection, publish
+    from .history_updates import linked_history_specs, selection, publish
     st = config.settings()["oanda"]
     client = oanda.Client(st["base_url"], config.oanda_key(),
                           timeout=st.get("timeout_s", 30), retries=st.get("retries", 4))
     data_dir = config.data_dir()
     symbols, failures = {}, []
-    specs = catalog(data_dir, config.symbols())
+    specs = linked_history_specs(data_dir, catalog(data_dir, config.symbols()))
     rows = selection(data_dir, specs)
     for sym, spec in specs.items():
         if not rows[sym]["enabled"]:

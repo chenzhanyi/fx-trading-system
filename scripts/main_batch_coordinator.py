@@ -442,11 +442,24 @@ def load_checkpoint():
 
 
 def save_checkpoint(value):
-    value["updated_at"] = now()
-    CHECKPOINT.parent.mkdir(parents=True, exist_ok=True)
-    tmp = CHECKPOINT.with_suffix(".tmp")
-    tmp.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, CHECKPOINT)
+    with checkpoint_lock(CHECKPOINT):
+        value["updated_at"] = now()
+        write_checkpoint_file(CHECKPOINT, value)
+
+
+def _set_plan_pause(plan, *, reason=None, owner=None):
+    # The API call may have taken long enough for the resident to finish this plan.
+    with checkpoint_lock(CHECKPOINT):
+        checkpoint = load_checkpoint()
+        active = checkpoint.get("active_batch")
+        if not checkpoint_owns_plan(active, plan):
+            return
+        if reason is None:
+            active.pop("paused_reason", None)
+            active.pop("pause_owner", None)
+        else:
+            active.update(paused_reason=reason, pause_owner=owner)
+        save_checkpoint(checkpoint)
 
 
 OLD_SHADOWS = ("fxcm-eur-cz1", "fxcm-eur-ma", "fxcm-xau-ma",
@@ -508,7 +521,8 @@ def configured_shadow_root():
 
 LEDGER_ROOT = pathlib.Path("/Users/mac/Projects/外匯交易系統/data/shadow")
 LEDGER_REVIEW_RULING = "2026-11-23"
-from fx.operations.batches import FOREIGN_LEDGER_WRITE, batch_control_lock, operator_manages_batch_quota
+from fx.operations.batches import (FOREIGN_LEDGER_WRITE, batch_control_lock, checkpoint_lock,
+                                   operator_manages_batch_quota, write_checkpoint_file)
 
 
 def snapshot_old_ledgers():
@@ -1379,11 +1393,7 @@ def pause_entrypoint():
                 and plan.get("state") in ("running", "paused"):
             if plan.get("state") == "running":
                 json_request("/api/inbox/plan/pause", _expected(response))
-            checkpoint = load_checkpoint()
-            if checkpoint_owns_plan(checkpoint.get("active_batch") or {}, plan):
-                checkpoint["active_batch"]["paused_reason"] = "manual_pause"
-                checkpoint["active_batch"]["pause_owner"] = "operator"
-                save_checkpoint(checkpoint)
+            _set_plan_pause(plan, reason="manual_pause", owner="operator")
     except Exception:
         pass
     print(f"Paused new dispatch. Resume after development is idle: {PAUSE_FILE}")
@@ -1404,11 +1414,7 @@ def resume_entrypoint():
         if may_resume_owned_plan(active, plan, quota, model_ok=model_ok,
                                   development_busy=development_busy):
             json_request("/api/inbox/plan/resume", _expected(response))
-            checkpoint = load_checkpoint()
-            if checkpoint_owns_plan(checkpoint.get("active_batch") or {}, plan):
-                checkpoint["active_batch"].pop("paused_reason", None)
-                checkpoint["active_batch"].pop("pause_owner", None)
-                save_checkpoint(checkpoint)
+            _set_plan_pause(plan)
         elif (checkpoint_owns_plan(active, plan) and plan.get("state") == "paused"
               and not (plan.get("quota") or {}).get("active")
               and active.get("paused_reason") in {
@@ -1420,11 +1426,7 @@ def resume_entrypoint():
             guard_reason = coordinator_pause_reason(manual_pause=False,
                 development_busy=development_busy, model_ok=model_ok, quota=quota)
             if guard_reason:
-                checkpoint = load_checkpoint()
-                if checkpoint_owns_plan(checkpoint.get("active_batch") or {}, plan):
-                    checkpoint["active_batch"]["paused_reason"] = guard_reason
-                    checkpoint["active_batch"]["pause_owner"] = "coordinator"
-                    save_checkpoint(checkpoint)
+                _set_plan_pause(plan, reason=guard_reason, owner="coordinator")
     except Exception:
         pass
     print("Manual pause cleared; live quota, model and queue guards still apply")

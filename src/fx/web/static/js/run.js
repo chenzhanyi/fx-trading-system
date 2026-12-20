@@ -109,7 +109,9 @@
         if (destroyed || !result) return;
         const [d, t, r, meta, o] = result;
         st.detail = d; st.trades = t.trades; st.rejects = r.rejects; st.meta = meta; st.orders = o.orders || [];
-        st.digits = (meta.symbols[d.params.symbol] || {}).digits || 5;
+        const spec = meta.symbols?.[d.params.symbol];
+        st.digits = spec?.digits ?? 5;
+        st.pipSize = spec?.pip_size || 0.0001;
         st.tf = meta.timeframes.includes(d.params.timeframe) ? d.params.timeframe : "M15";
         // 網址裡記著的週期與價格側（切換主題會重畫整頁，靠它保留選擇）
         if (meta.timeframes.includes(q.get("tf"))) st.tf = q.get("tf");
@@ -259,9 +261,8 @@
       const rejBox = h("div.rejects");
       pane.appendChild(rejBox);
 
-      const chart = LWC.createChart(chartBox, { ...FX.chartTheme(), height: 520 });
-      const candles = chart.addCandlestickSeries({
-        upColor: "#26a69a", downColor: "#ef5350", borderVisible: false, wickUpColor: "#26a69a", wickDownColor: "#ef5350",
+      const { chart, candles } = FX.candleChart(chartBox, {
+        height: 520,
         priceFormat: { type: "price", precision: st.digits, minMove: Math.pow(10, -st.digits) },
       });
       const lineOpt = (color, style, steps) => ({ color, lineWidth: 2, lineStyle: style, lineType: steps ? 1 : 0, priceLineVisible: false,
@@ -489,6 +490,12 @@
         pathS.setData(pd);
       }
 
+      function focusRange(first, last, padding) {
+        // 進出場都要在畫面內。空間不足時先減少交易前後的留白。
+        const spare = FX.candleCapacity(chart) - (last - first + 1);
+        const margin = Math.min(padding, Math.max(4, Math.floor(spare / 2)));
+        chart.timeScale().setVisibleLogicalRange({ from: first - margin, to: last + margin });
+      }
       async function focusTrade(tr) {
         const vi = st.view.indexOf(tr);
         counter.textContent = (vi < 0 ? "—" : vi + 1) + " / " + st.view.length + (vi < 0 ? "（這筆被篩選隱藏）" : "");
@@ -501,8 +508,7 @@
           if (!ok || my !== nav || st.sel !== tr) return;
         } else { drawSelected(); scheduleMarkers(); }
         const ie = Math.max(0, snapIdx(tr._e)), ix = Math.max(ie, snapIdx(tr._x) < 0 ? B.t.length - 1 : snapIdx(tr._x));
-        const span = ix - ie, margin = Math.max(40, span * 0.6);
-        chart.timeScale().setVisibleLogicalRange({ from: ie - margin, to: ix + margin });
+        focusRange(ie, ix, Math.max(40, (ix - ie) * 0.6));
         scheduleMarkers();
       }
       async function changeTf() {
@@ -532,7 +538,7 @@
         const f = (x) => FX.price(x, st.digits);
         FX.clear(legend).append(
           h("span", null, `${FX.fmtTime(p.time)}（${FX.tzLabel()}）`), h("span", null, `${PRICE[st.price]} 開 ${f(priceOf(i, "o"))} 高 ${f(priceOf(i, "h"))} 低 ${f(priceOf(i, "l"))} 收 ${f(priceOf(i, "c"))}`),
-          h("span.muted", null, `點差 ${FX.num((B.ac[i] - B.bc[i]) / (st.meta.symbols[d.params.symbol].pip_size || 0.0001), 1)} 點`));
+          h("span.muted", null, `點差 ${FX.num((B.ac[i] - B.bc[i]) / st.pipSize, 1)} 點`));
       });
 
       // 明細面板
@@ -624,7 +630,7 @@
         if (!ok || my !== nav) return;
         drawSelected(); scheduleMarkers();
         const i0 = Math.max(0, snapIdx(s0)), i1 = Math.max(i0, snapIdx(s1));
-        chart.timeScale().setVisibleLogicalRange({ from: i0 - 50, to: i1 + 50 });
+        focusRange(i0, i1, 50);
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
       async function jumpTo(s) {
@@ -633,7 +639,7 @@
         const ok = await resetWindow(s - 200 * tfSec(), s + 200 * tfSec());
         if (!ok || my !== nav) return;
         const i = Math.max(0, snapIdx(s));
-        chart.timeScale().setVisibleLogicalRange({ from: i - 60, to: i + 60 });
+        focusRange(i, i, 60);
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
 

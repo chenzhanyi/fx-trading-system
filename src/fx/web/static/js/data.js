@@ -130,6 +130,7 @@
   function links(meta) {
     const devices = meta.connections?.devices || [];
     const states = { normal: ["ok", "正常"], error: ["fault", "連線異常"], partial: ["warn", "部分異常"],
+      unauthorized: ["fault", "授權失敗"],
       mt4_stopped: ["warn", "MT4 未啟動"], receiver_stopped: ["fault", "接收未啟動"],
       link_down: ["fault", "回傳中斷"], waiting_ea: ["idle", "等待行情"], paused: ["idle", "演練暫停"], closed: ["idle", "休市"], unknown: ["idle", "待確認"] };
     function indicator(state, prefix = "") {
@@ -144,7 +145,7 @@
       h("div.history-link-head", { role: "row" }, ["設備", "設備連線", "行情接口"].map((t) =>
         h("span", { role: "columnheader" }, t))),
       devices.map((d) => row(deviceName(d.id), d.station, d.feed)),
-      row("本機主控", "normal", meta.tracking.oanda, "OANDA"));
+      row("本機主控", "normal", meta.tracking.oanda_auth_failed ? "unauthorized" : meta.tracking.oanda, "OANDA"));
   }
 
   function linkDetails(devices) {
@@ -251,10 +252,103 @@
       rows.map(row));
   }
 
-  function instrument({ sym, feed, history, check, action, liveCollecting }) {
+  // 只在用戶打開時合併。暫報不參與正式歷史的健康度與缺口判定。
+  function recentDialog(sym, trigger) {
+    const dialog = h("dialog.history-preview", { "aria-label": sym + " 近期行情" });
+    const status = h("div.history-preview-status", { role: "status" });
+    const legend = h("div.history-price");
+    const plot = h("div.history-plot", { "aria-label": "已收盤的分鐘買價" });
+    const close = h("button.btn", { type: "button", onclick: () => dialog.close() }, "關閉");
+    const retry = h("button.history-link", { type: "button", onclick: refresh }, "重新整理");
+    dialog.append(h("div.history-preview-header", null, h("h3", null, h("span.mono", null, sym), " 近期行情"), close),
+      h("div.history-preview-line", null, status, retry), legend, plot,
+      h("p.small.muted", null, "顯示最近有報價的 24 小時買價。", h("b.history-provisional", null, "底部紫色標記代表工作站暫報"),
+        "，正式報價到齊後自動取代。回測與調參只用正式資料。"));
+    let chart, series, markProvisional, byTime, last, timer, digits;
+    const control = new AbortController();
+    function dispose() {
+      clearTimeout(timer);
+      control.abort();
+      chart?.remove();
+      chart = null;
+      dialog.remove();
+    }
+    function show(bar) {
+      if (!bar) { FX.clear(legend); return; }
+      const origin = bar.provisional ? (FX.workstationLabel(bar.source) || "工作站") + " 暫報" :
+        (SRC[bar.source] || "正式報價");
+      FX.fill(legend, h("time", null, FX.fmtTime(bar.time) + " " + FX.tzLabel()),
+        h("strong", { class: bar.provisional ? "history-provisional" : "muted" }, origin),
+        ...[["開", "open"], ["高", "high"], ["低", "low"], ["收", "close"]].map(([label, key]) =>
+          h("span", null, label + " " + FX.price(bar[key], digits))));
+    }
+    function display(data) {
+      const bars = data.bars;
+      digits = data.digits;
+      last = bars.at(-1);
+      if (!last) {
+        plot.hidden = true;
+        byTime?.clear();
+        series?.setData([]);
+        markProvisional?.([]);
+        show(null);
+        FX.fill(status, FX.dot("idle"), data.partial ? "部分來源無法讀取，請稍後重試。" : "近一週尚無已收盤的報價。");
+        return;
+      }
+      plot.hidden = false;
+      const pending = bars.some((b) => b.provisional);
+      const note = (pending ? "含工作站暫報" : "僅顯示正式報價") + (data.partial ? " · 部分報價待核實" : "");
+      FX.fill(status, FX.dot(data.partial ? "warn" : pending ? "run" : "ok"), note);
+      byTime = new Map(bars.map((b) => [b.time, b]));
+      if (!chart) {
+        ({ chart, candles: series } = FX.candleChart(plot, {
+          priceLineVisible: false, priceFormat: { type: "price", precision: digits, minMove: 10 ** -digits },
+        }));
+        markProvisional = FX.barFlags(chart, FX.cssVar("--history-provisional", "#bd97ff"));
+        chart.subscribeCrosshairMove((p) => show(byTime.get(p.time) || last));
+      }
+      series.setData(bars);
+      markProvisional(bars.filter((b) => b.provisional));
+      show(last);
+    }
+    async function refresh() {
+      clearTimeout(timer);
+      retry.disabled = true;
+      try {
+        const data = await FX.get("/api/data/recent?symbol=" + encodeURIComponent(sym),
+          { token: true, signal: control.signal });
+        if (dialog.open) display(data);
+      } catch {
+        if (dialog.open) FX.fill(status, FX.dot("warn"), last ? "更新受阻，仍顯示上次報價。" : "暫時無法讀取行情。");
+      } finally {
+        retry.disabled = false;
+        if (dialog.open) timer = setTimeout(refresh, 60000);
+      }
+    }
+    dialog.addEventListener("close", () => {
+      dispose();
+      if (trigger.isConnected) trigger.focus();
+    }, { once: true });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    plot.hidden = true;
+    FX.fill(status, FX.loading());
+    refresh();
+    return () => { if (dialog.open) dialog.close(); };
+  }
+
+  function instrument({ sym, feed, history, check, action, liveCollecting, collectionState, preview }) {
     const items = action ? [history, check] : [feed, history, check];
+    const pending = collectionState ? collectionState !== "receiving" : feed.tone !== "ok" && feed.label !== "降級";
+    const closed = collectionState ? collectionState === "closed" : feed.label === "休市";
+    const title = "查看 " + sym + " 近期行情";
+    const symbol = preview ? h("button.history-symbol", { type: "button", title, "aria-label": title,
+      "aria-haspopup": "dialog", onclick: (e) => preview(sym, e.currentTarget) }, sym,
+      svg("svg", { width: 15, height: 15, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },
+        svg("path", { d: "M1 12l4-5 4 3 6-8M10 2h5v5", stroke: "currentColor", "stroke-width": 1.5 }))) : sym;
     return h("article.history-row", { "aria-label": sym },
-      h("h3", null, sym, liveCollecting ? h("span.history-live-tag", { title: "已開啟 MT4 實時採集" }, "實時採集中") : null),
+      h("h3", null, symbol, liveCollecting ? h("span.history-live-tag" + (pending ? ".pending" : ""),
+        { title: "已開啟 MT4 實時採集" }, pending ? (closed ? "休市" : "實時待確認") : "實時採集中") : null),
       h("dl", null, items.map(({tone, label, note, issues}, i) => [
         h("dt", null, columns[i + (action ? 1 : 0)]),
         h("dd", null, h("div.history-reading", null, FX.dot(tone), h("strong." + tone, null, label),
@@ -268,6 +362,7 @@
       if (rows.some((r) => r.history.tone === "fault" || r.check.tone === "fault"))
         return ["fault", "數據異常", "請核對下方的異常記錄。"];
       if (tracked.running === false) return ["warn", "更新服務未連線", "請檢查研究派工服務。"];
+      if (tracked.oanda_auth_failed) return ["fault", "更新受阻", "請檢查 OANDA 行情金鑰，系統會自動重試。"];
       if (rows.some((r) => r.state === "retry")) return ["warn", "更新受阻", "系統會自動重試。"];
       if (rows.some((r) => ["syncing", "backfill", "repairing", "queued"].includes(r.state)))
         return ["run", "自動更新中", "正在追蹤最新行情並回補缺口。"];
@@ -324,12 +419,16 @@
       pullStatus, modeStatus, h("section.panel.history-health", { "aria-label": "數據健康度" }, result, ledger), liveManageBar, diagnostics));
 
     const switching = new Set();
-    let switchTimer;
+    let switchTimer, closePreview;
+    function preview(sym, trigger) {
+      closePreview?.();
+      closePreview = recentDialog(sym, trigger);
+    }
     function switchButton(sym, enabled) {
       const text = enabled ? "移至離線" : "加入自動更新";
       return h("button.btn.history-switch", { type: "button", disabled: switching.has(sym) || updating,
         "aria-label": sym + " " + text, "data-focus-key": sym,
-        title: enabled ? "停止下載並保留已存資料，不影響交易" : "追到最新並自動補缺，不啟用交易",
+        title: enabled ? "停止歷史更新，保留已存資料與實時採集" : "同步開啟實時採集、追到最新並自動補缺，不啟用交易",
         onclick: async () => {
           if (dead || switching.has(sym)) return;
           switching.add(sym);
@@ -339,7 +438,7 @@
             if (!dead) {
               clearTimeout(switchTimer);
               switchTimer = setTimeout(() => FX.clear(modeStatus), 6000);
-              FX.fill(modeStatus, FX.dot("ok"), sym + (enabled ? " 已移至離線，資料已保留。" : " 已加入自動更新，將在背景補齊。"));
+              FX.fill(modeStatus, FX.dot("ok"), sym + (enabled ? " 已暫停歷史更新，資料已保留。" : " 已加入自動更新，將在背景補齊。"));
               if (meta?.tracking?.symbols?.[sym]) {
                 meta.tracking.symbols[sym] = { ...meta.tracking.symbols[sym],
                   enabled: !enabled, state: enabled ? "offline" : "queued" };
@@ -383,7 +482,8 @@
         return { sym, history, check, state, liveCollecting, action: modes?.[sym]?.can_update ? switchButton(sym, active(sym)) : null };
       };
       const rows = symbols.filter(active).map((sym) => ({
-        ...health(sym), feed: quote(routes.find((r) => r.symbol === sym), meta.market_feed?.partial),
+        ...health(sym), preview, collectionState: meta.collection_state ? meta.collection_state[sym] || "unknown" : null,
+        feed: quote(routes.find((r) => r.symbol === sym), meta.market_feed?.partial),
       }));
       const saved = symbols.filter((s) => !active(s)).sort().map(health);
       const [tone, label, advice] = conclusion(rows, meta.tracking);
@@ -455,7 +555,7 @@
       for (const [sym, tfs] of Object.entries(d.inventory || {})) {
         invBox.append(h("h4", null, sym, h("span.muted.small", null, `　一點 = ${d.symbols[sym].pip_size}`)), h("div.table-wrap", null, inventoryTable(sym, tfs, d.timeframes.filter((tf) => !d.symbols[sym].history_only || tf === "M1" || tfs[tf]?.files))));
       }
-      invBox.appendChild(h("p.small.muted", null, "保留段（2024 年起）在這裡只有根數和質量統計；平台不提供保留段的 K 線。歷史包的 volume 是成交量、OANDA 的是報價次數，不能跨來源比較。"));
+      invBox.appendChild(h("p.small.muted", null, "保留段（2024 年起）在這裡只有根數和質量統計。近期行情只提供最新 24 小時買價，不開放指定保留段日期。歷史包的 volume 是成交量、OANDA 的是報價次數，不能跨來源比較。"));
       FX.fill(commands, (d.commands || []).map((c) => h("div", null, h("code", null, ".venv/bin/" + c.cmd), h("span", null, c.what))));
     }
 
@@ -647,6 +747,7 @@
     document.addEventListener("visibilitychange", refreshVisible);
     return { destroy() {
       dead = true;
+      closePreview?.();
       clearTimeout(switchTimer);
       clearTimeout(qualityTimer);
       clearTimeout(pullTimer);

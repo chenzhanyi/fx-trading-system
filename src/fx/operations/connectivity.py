@@ -41,10 +41,14 @@ def _tls(host, timeout=6.0):
 
 
 def check_tls(cid, name, host, group="外部服務"):
+    if not host:
+        return _row(cid, name, False, None, "服務網址無效，請檢查設定中的協定和主機名稱", group)
     try:
         return _row(cid, name, True, _tls(host), f"{host} 可連線（只做 TLS 握手）", group)
     except (OSError, ssl.SSLError) as exc:
         return _row(cid, name, False, None, f"{host} 連不上：{_net_reason(exc)}", group)
+    except ValueError:
+        return _row(cid, name, False, None, "TLS 主機名稱無效，請檢查服務網址", group)
 
 
 def check_tcp(cid, name, host, port, good, bad, group, timeout=3.0):
@@ -118,7 +122,12 @@ def run(settings: dict) -> dict:
         hosts = {}
     for host in hosts.values():
         tasks.append(lambda h=host: check_worker(h))
-    oanda = urlparse(str((settings.get("oanda") or {}).get("base_url") or "https://api-fxpractice.oanda.com")).hostname
+    base_url = (settings.get("oanda") or {}).get("base_url") or "https://api-fxpractice.oanda.com"
+    try:
+        endpoint = urlparse(str(base_url))
+        oanda = endpoint.hostname if endpoint.scheme in {"http", "https"} else None
+    except ValueError:
+        oanda = None
     tasks += [lambda: check_tls("oanda", "OANDA 行情接口", oanda),
               lambda: check_tls("cftc", "CFTC 持倉報告官網", "www.cftc.gov"),
               lambda: check_tls("github", "GitHub（代碼推送）", "github.com")]

@@ -41,9 +41,10 @@ def scan_once(root, settings, view):
     from ..bridge.status import load_view
     from ..strategies.loader import STRATEGIES_DIR
     from .hosts import load_hosts
+    from .runner import registration_symbols
 
     _, state_file = paths_from_settings(settings, config.ROOT)
-    symbols = config.symbols()
+    symbols = registration_symbols()
     def inventory():
         return [dict(row, state="paused") if row["state"] == "ready"
                 and (row.get("client") or {}).get("accepting") is False else row

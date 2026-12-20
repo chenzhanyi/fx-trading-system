@@ -200,6 +200,8 @@ class LiveMounts:
                 legacy_id = make_source_id(server)
                 if legacy_id != sid:
                     aliases.setdefault(legacy_id, sid)
+        # 換名交接時舊來源可能仍在同一份快照內，只保留現用的工作站入口。
+        out = [a for a in out if a["id"] not in aliases]
         mounts = self.store.list()
         for m in mounts:                         # 已有掛載但行情來源目前不在名單上的帳戶也要能看到
             acc_id = m["account"]
@@ -220,10 +222,10 @@ class LiveMounts:
     def accounts(self) -> list[dict]:
         return self._accounts_with_aliases()[0]
 
-    def _account(self, account_id) -> dict:
+    def _account(self, account_id, accounts) -> dict:
         if not isinstance(account_id, str):
             raise ApiError(400, "請先選擇真倉帳戶")
-        acc = next((a for a in self.accounts() if a["id"] == account_id and a["known"]), None)
+        acc = next((a for a in accounts if a["id"] == account_id and a["known"]), None)
         if acc is None:
             raise ApiError(400, "這不是可掛載的真倉帳戶")
         if not is_real_server(acc.get("server")):            # accounts() 已過濾；再判一次，防日後改動漏掉
@@ -235,17 +237,21 @@ class LiveMounts:
         d = self.console.strategy_dir(code)                 # 代號不合／不存在 ⟹ ApiError 400/404
         return self.console._read_strategy(d, {}, lint_mode="skip")
 
-    def eligibility(self, code: str, *, pipelines=None, tradable=None) -> dict:
+    def eligibility(self, code: str, *, pipelines=None, tradable=None, aliases=None) -> dict:
         pipelines = self._pipelines() if pipelines is None else pipelines
         tradable = self._tradable() if tradable is None else tradable
         out = judge(self._row(code), pipelines, tradable, **self._judge_kw)
-        out["mounted_on"] = [{"id": m["id"], "account": m["account"], "state": m["state"], "version": m["version"]}
+        if aliases is None:
+            _, aliases = self._accounts_with_aliases()
+        out["mounted_on"] = [{"id": m["id"], "account": aliases.get(m["account"], m["account"]),
+                              "state": m["state"], "version": m["version"]}
                              for m in self.store.list() if m["strategy"] == code]
         return out
 
     def strategy_view(self, code: str) -> tuple[int, dict]:
-        out = self.eligibility(code)
-        out["accounts"] = self.accounts()
+        accounts, aliases = self._accounts_with_aliases()
+        out = self.eligibility(code, aliases=aliases)
+        out["accounts"] = accounts
         return 200, out
 
     def overview(self, account: str | None = None) -> tuple[int, dict]:
@@ -285,17 +291,19 @@ class LiveMounts:
     def mount(self, body) -> tuple[int, dict]:
         if not isinstance(body, dict):
             raise ApiError(400, "請求格式不對")
-        acc = self._account(body.get("account"))
+        accounts, aliases = self._accounts_with_aliases()
+        acc = self._account(body.get("account"), accounts)
         code = body.get("strategy")
         if not isinstance(code, str):
             raise ApiError(400, "請先選擇策略")
-        j = self.eligibility(code)
+        j = self.eligibility(code, aliases=aliases)
         if not j["eligible"]:
             raise ApiError(409, "這個策略還不能掛到真倉：" + "；".join(j["reasons"]))
         try:
             row = self.store.mount(account=acc["id"], server=acc["server"], workstation=acc["workstation"],
                                    strategy=code, version=j["version"], symbol=j["symbol"],
-                                   timeframe=j["timeframe"], shadow_pipelines=j["shadow_pipelines"])
+                                   timeframe=j["timeframe"], shadow_pipelines=j["shadow_pipelines"],
+                                   alias_accounts={k for k, v in aliases.items() if v == acc["id"]})
         except MountError as e:
             raise ApiError(e.status, str(e)) from None
         return 200, {"mount": row}

@@ -189,11 +189,9 @@ class FxNextEngine(_Engine):
         swap_usd, swap_nights = eurusd_swap_usd(p.dir, p.lots, self.contract, p.entry_time, exit_time)
         pnl_usd -= (extra_spread + slip_pips) * money_per_pip - swap_usd
         pnl_pips -= extra_spread + slip_pips - swap_usd / money_per_pip
-        cost_pips = p.entry_spread_pips + exit_half + slip_pips + extra_spread
-        if money_per_pip:
-            cost_pips -= swap_usd / money_per_pip
-        cost_usd = cost_pips * money_per_pip
-        cost_usd -= swap_usd
+        base_cost_pips = p.entry_spread_pips + exit_half + slip_pips + extra_spread
+        cost_pips = base_cost_pips - (swap_usd / money_per_pip if money_per_pip else 0.0)
+        cost_usd = base_cost_pips * money_per_pip - swap_usd
         commission = 0.0
         if self.cost.commission_usd_per_lot > 0:
             commission = self.cost.commission_usd_per_lot * p.lots

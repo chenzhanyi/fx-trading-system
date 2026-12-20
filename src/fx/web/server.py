@@ -54,7 +54,8 @@ BATCH_REVIEW_PATH = re.compile(r"/api/batches/(main:[0-9]{3})/(ledger-review|fir
 LEGACY_REVIEW_PATH = re.compile(r"/api/screen/" + GEN_CODE_RE + r"/legacy-review")
 FORMAL_TUNING_PATH = re.compile(r"/api/screen/" + GEN_CODE_RE + r"/tuning")
 RESEARCH_PROMOTION_PATH = re.compile(r"/api/optimize/" + GEN_CODE_RE + r"/([0-9a-f]{12})/promotion")
-CONSOLE_PATHS = {"/api/status", "/api/overview", "/api/data", "/api/data/quality", "/api/data/tracking", "/api/system", "/api/strategies",
+CONSOLE_PATHS = {"/api/status", "/api/overview", "/api/data", "/api/data/quality", "/api/data/tracking", "/api/data/recent",
+                 "/api/system", "/api/strategies",
                  "/api/regime/status", "/api/selector/stability",
                  "/api/live", "/api/live/bars", "/api/live/collection", "/api/operations", "/api/batches"}
 
@@ -172,7 +173,7 @@ class Server(ThreadingHTTPServer):
         from ..data import config
         from ..shadow.enroll import scan
         from ..shadow.hosts import load_hosts
-        from ..shadow.runner import journal_root
+        from ..shadow.runner import journal_root, registration_symbols
 
         from ..operations.admission import AdmissionClosed
         try:
@@ -182,7 +183,7 @@ class Server(ThreadingHTTPServer):
                     hosts = load_hosts(cfg)
                 except ValueError:
                     hosts = {}
-                return scan(journal_root(cfg), self.app.strategies_dir, cfg, config.symbols(),
+                return scan(journal_root(cfg), self.app.strategies_dir, cfg, registration_symbols(),
                             inventory=self.auto_enroll_inventory, hosts=hosts,
                             bridge_view=self.console.bridge_view if self.console is not None else None,
                             bursts=self.compute_pool.bursts(),
@@ -966,7 +967,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(body, dict) or set(body) != {"symbol", "enabled"}:
                     raise ApiError(400, "請提供品種和更新開關")
                 try:
-                    return 200, con.history_updates.toggle(body["symbol"], body["enabled"])
+                    return 200, con.set_history_tracking(body["symbol"], body["enabled"])
                 except ValueError as exc:
                     raise ApiError(400, "無效品種或更新設定") from exc
             if path == "/api/live/collection":
@@ -1021,6 +1022,9 @@ class Handler(BaseHTTPRequestHandler):
             from .feed_provenance import data_report
             status, result = con.data()
             return status, {**result, **data_report(self.server)}
+        if path == "/api/data/recent":
+            self._check_token()
+            return con.recent_quotes(q or {})
         if path == "/api/data/quality":
             return con.quality_status()
         if path == "/api/system":
@@ -1396,7 +1400,7 @@ class Handler(BaseHTTPRequestHandler):
             if "quote_digits" in body and (type(body["quote_digits"]) is not int or body["quote_digits"] < 0):
                 raise ApiError(400, "請提供畫面核對的報價精度")
             name, strategy, source, version = (body.get(k) for k in ("name", "strategy", "source", "version"))
-            from ..shadow.runner import ID_RE, journal_for, journal_root
+            from ..shadow.runner import ID_RE, journal_for, journal_root, registration_symbols
             from ..bridge.livestore import SOURCE_RE
             from ..strategies.loader import CODE_RE
             from ..data import config
@@ -1409,7 +1413,7 @@ class Handler(BaseHTTPRequestHandler):
             if isinstance(version, bool) or not isinstance(version, int) or version < 1:
                 raise ApiError(400, "凍結版本須為正整數")
             cfg = config.settings()
-            symbols = config.symbols()
+            symbols = registration_symbols()
             if "run_id" in body:
                 from .run_shadow import preview
                 choice = preview(self.server.app, body["run_id"], cfg, symbols=symbols)
@@ -1593,8 +1597,9 @@ class Handler(BaseHTTPRequestHandler):
                     # 預覽會載入並執行策略程式：只接受本頁帶令牌的請求。
                     self._check_token()
                     from ..data import config
+                    from ..shadow.runner import registration_symbols
                     from .run_shadow import preview
-                    return 200, preview(app, m.group(1), config.settings(), symbols=config.symbols())
+                    return 200, preview(app, m.group(1), config.settings(), symbols=registration_symbols())
                 fn = {None: api.run_detail, "/trades": api.run_trades, "/rejects": api.run_rejects,
                       "/orders": api.run_orders}[m.group(2)]
                 return fn(app, m.group(1))

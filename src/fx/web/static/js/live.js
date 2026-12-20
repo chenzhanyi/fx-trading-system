@@ -266,7 +266,7 @@
       h("div.plate", null, "最近 2 小時（買價 M1，到最後一根為止）"),
       h("div.toolbar", { style: { marginBottom: "8px" } }, pickBox, h("span.grow"), chartNote),
       chartHost,
-      h("p.small.muted", { style: { marginBottom: 0 } }, "灰色的是補發根（沒有分鐘內點差）；下方柱子是每根的收盤點差（point）。實時數據不是回測數據，只在這頁畫。"));
+      h("p.small.muted", { style: { marginBottom: 0 } }, "下方柱狀圖為收盤點差（point）。底部灰色標記代表補發，沒有分鐘內點差。回測與調參只用正式資料。"));
     const chartDetails = h("details.live-details.live-chart-details", { hidden: true, "data-refresh-key": "live-chart" },
       h("summary", null, "展開最近 2 小時即時走勢與點差圖"),
       chartPanel);
@@ -274,7 +274,7 @@
       h("div.page-head", null, h("div", null, h("h2", null, "實時數據"), sub)),
       statusFailure, statusBox, chartDetails));
 
-    let dead = false, chart = null, candles = null, spreadSeries = null, sel = null, chartTimer = null;
+    let dead = false, chart = null, candles = null, markBackfill, spreadSeries = null, sel = null, chartTimer = null;
     let statusSeq = 0, barsSeq = 0, lastStatus = null, statusObservedAt = null, barsObservedAt = null, barsKey = "", barsHaveChart = false, statusFailed = false;
     const sourceTablePrefs = Object.create(null);
     const collectionBusy = new Set();
@@ -549,7 +549,7 @@
         if (sel && chartDetails.open && previousSelection !== `${sel.source}/${sel.symbol}`) loadBars(true);
         if (!sel) {
           barsSeq += 1; barsKey = ""; barsObservedAt = null; barsHaveChart = false; stopChartTimer();
-          if (candles) candles.setData([]); if (spreadSeries) spreadSeries.setData([]);
+          clearBars();
           chartNote.textContent = "目前沒有可選的即時來源。";
         }
       }
@@ -567,15 +567,18 @@
       });
     }
 
+    function clearBars() {
+      candles?.setData([]);
+      spreadSeries?.setData([]);
+      markBackfill?.([]);
+    }
+
     function ensureChart() {
       if (chart) return;
-      const o = FX.chartTheme();
-      o.height = 280;
-      chart = LightweightCharts.createChart(chartHost, o);
-      candles = chart.addCandlestickSeries({ upColor: FX.cssVar("--pos"), downColor: FX.cssVar("--neg"), borderVisible: false,
-        wickUpColor: FX.cssVar("--pos"), wickDownColor: FX.cssVar("--neg") });
+      ({ chart, candles } = FX.candleChart(chartHost, { height: 280 }));
       spreadSeries = chart.addHistogramSeries({ priceScaleId: "spread", color: FX.cssVar("--idle"), priceFormat: { type: "volume" } });
-      chart.priceScale("spread").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+      chart.priceScale("spread").applyOptions({ scaleMargins: { top: 0.82, bottom: 0.03 } });
+      markBackfill = FX.barFlags(chart, FX.cssVar("--faint"));
       candles.priceScale().applyOptions({ scaleMargins: { top: 0.06, bottom: 0.22 } });
     }
 
@@ -583,8 +586,7 @@
       if (!sel || dead || !chartDetails.open || document.hidden || document.visibilityState === "hidden") return;
       const my = sel, keyNow = `${my.source}/${my.symbol}`, request = ++barsSeq;
       if (barsKey && barsKey !== keyNow) {
-        if (candles) candles.setData([]);
-        if (spreadSeries) spreadSeries.setData([]);
+        clearBars();
         barsObservedAt = null; barsHaveChart = false;
       }
       barsKey = keyNow;
@@ -594,11 +596,14 @@
         if (dead || request !== barsSeq || !sel || keyNow !== `${sel.source}/${sel.symbol}`) return;
         ensureChart();
         candles.applyOptions({ priceFormat: { type: "price", precision: d.digits, minMove: Math.pow(10, -d.digits) } });
-        const muted = FX.cssVar("--faint");
-        candles.setData(d.bars.map((b) => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close,
-          ...(b.backfill ? { color: muted, wickColor: muted } : {}) })));
+        candles.setData(d.bars);
+        markBackfill(d.bars.filter((b) => b.backfill));
         spreadSeries.setData(d.bars.filter((b) => b.spread !== null).map((b) => ({ time: b.time, value: b.spread })));
-        if (fit) chart.timeScale().fitContent();
+        if (fit) {
+          const n = d.bars.length, capacity = FX.candleCapacity(chart);
+          if (n > capacity) chart.timeScale().setVisibleLogicalRange({ from: n - capacity, to: n - 1 });
+          else chart.timeScale().fitContent();
+        }
         barsObservedAt = new Date();
         barsHaveChart = d.bars.length > 0;
         FX.fill(chartNote, d.bars.length ? `${d.bars.length} 根，最後 ` : "找不到可繪製的 K 線（最多往回查 3 天）；", d.bars.length ? FX.timeNode(d.bars[d.bars.length - 1].time) : null,

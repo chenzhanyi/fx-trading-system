@@ -325,7 +325,7 @@ FX.get = async (path) => {
       timeframes: ["M1"],
       segments: {},
       commands: [],
-      market_feed: { routes: [], partial: false },
+      market_feed: { routes: [{symbol: "EURUSD", state: "primary", current_source: "windows-office"}], partial: false },
       connections: { devices: [] },
       tracking: { oanda: "normal", running: true, symbols: {
         EURUSD: { ...trackingState.EURUSD },

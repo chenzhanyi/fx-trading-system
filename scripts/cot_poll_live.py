@@ -14,6 +14,7 @@ import json
 import re
 import time
 import urllib.request
+from contextlib import ExitStack
 from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
@@ -171,9 +172,16 @@ def poll_once(data_root: Path, base_manifest_sha256: str, live_root: Path, *, wa
     if type(warmup_reports) is not int or warmup_reports < 1:
         raise ValueError("warmup_reports must be a positive integer")
     base = CotStore.from_manifest_sha(data_root, base_manifest_sha256, verify_sources=True)
-    lock_context = _nonblocking_file_lock(live_root / ".poll.lock")
-    try:
-        with lock_context:
+    with ExitStack() as stack:
+        try:
+            stack.enter_context(_nonblocking_file_lock(live_root / ".poll.lock"))
+        except OSError as exc:
+            # mkdir/open failures identify a path. POSIX flock and Windows
+            # msvcrt.locking report contention on a file descriptor.
+            if exc.filename is None and (isinstance(exc, BlockingIOError) or exc.errno in {11, 13, 36}):
+                return {"skipped": "another COT poll instance is active"}
+            raise
+        else:
             pinned = CotLiveStore(base, live_root, _build_index=False)
             index_raw, index_final, index_received = _fetch(INDEX_URL)
             archive_pages = _dated_pages(index_raw, index_final)
@@ -294,10 +302,6 @@ def poll_once(data_root: Path, base_manifest_sha256: str, live_root: Path, *, wa
                     "composite_manifest_sha256": active.composite_manifest_sha256,
                     "files_seen": dated_files_seen + len(current_pages), "appended_or_idempotent": results,
                     "rejected_or_unavailable": failures}
-    except (BlockingIOError, OSError) as exc:
-        if isinstance(exc, BlockingIOError) or (getattr(exc, "errno", None) in {11, 13, 36}):
-            return {"skipped": "another COT poll instance is active"}
-        raise
 
 
 def main():

@@ -203,3 +203,14 @@ def test_gateway_http_rejects_bad_token_and_browser(tmp_path):
         assert c.getresponse().status == 200
     finally:
         rig.close()
+
+
+
+def test_order_modify_records_the_broker_error_once_before_handling_no_change():
+    assert EA.read_bytes().startswith(b"\xef\xbb\xbf")
+    source = EA.read_text(encoding="utf-8-sig")
+    loop = source.split("for(int attempt = 0;", 1)[1].split("if(!RetryCode(err))", 1)[0]
+    assert loop.count("GetLastError()") == 1
+    assert loop.index("OrderModify(") < loop.index("err = GetLastError()") < loop.index("無變化")
+    assert re.search(r'if\s*\(op == "modify" && err == 1\)\s*\{?\s*Finish\(cid, op, "done", 0, "無變化"', loop)
+    assert 'Finish(cid, op, "rejected", err,' in source

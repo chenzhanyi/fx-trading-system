@@ -109,11 +109,12 @@ globalThis.getComputedStyle = () => ({ getPropertyValue: () => "#888" });
 globalThis.LightweightCharts = { createChart: () => {
   createdCharts += 1;
   const series = () => ({ setData(data) { this.data = data; }, applyOptions() {}, priceScale() { return { applyOptions() {} }; } });
-  const candle = series(), spread = series();
-  const chart = { addCandlestickSeries: () => candle, addHistogramSeries: () => spread,
+  const candle = series(), spread = series(), flags = series();
+  const chart = { addCandlestickSeries: (options) => Object.assign(candle, { options }),
+    addHistogramSeries: (options) => options.priceScaleId === "spread" ? spread : flags,
     applyOptions(options) { this.applied = (this.applied || 0) + 1; this.lastOptions = options; },
     priceScale: () => ({ applyOptions() {} }), timeScale: () => ({ fitContent() {} }), remove() {},
-    _series: [candle, spread] };
+    _series: [candle, spread, flags] };
   chartInstances.push(chart); return chart;
 } };
 const pending = [];
@@ -142,8 +143,16 @@ buttons[1].click();
 assert.equal(pending.length, 3, "changing selection starts exactly one request");
 assert.ok(pending[2].url.includes("symbol=GBPUSD"));
 await advance(1000);
-pending[2].resolve({ digits: 5, bars: [{ time: 2, open: 1, high: 1, low: 1, close: 1, spread: 2 }] }); await flush();
+pending[2].resolve({ digits: 5, bars: [{ time: 2, open: 1, high: 1, low: 1, close: 1, spread: 2 },
+  { time: 3, open: 2, high: 2, low: 1, close: 1, spread: null, backfill: true }] }); await flush();
 assert.equal(createdCharts, 1);
+const [candles, spread, flags] = chartInstances[0]._series;
+assert.equal(candles.options.upColor, "#ffffff");
+assert.equal(candles.options.downColor, "#000000");
+assert.equal(candles.data[1].color, undefined);
+assert.equal(candles.data[1].wickColor, undefined);
+assert.deepEqual(spread.data, [{ time: 2, value: 2 }]);
+assert.deepEqual(flags.data, [{ time: 3, value: 1 }]);
 assert.ok(text(main).includes("GBPUSD"));
 const callsBeforeTimezoneChange = pending.length;
 FX.setTz(FX.tz === "utc" ? "local" : "utc"); await flush();

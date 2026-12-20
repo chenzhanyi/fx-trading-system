@@ -118,13 +118,14 @@ def managed_main(argv):
                               **owner_fields(),
                               "parent_pid": owner, "started_at": started, "last_success_utc": last_success,
                               "error_summary": last_error})
+    final_state = "stopped"
     try:
         while not stopping and os.getppid() == owner:
             if args.wait_port and not _wait_for_port(args.wait_host, args.wait_port, owner, lambda: stopping):
+                if stopping or os.getppid() != owner:
+                    break
+                final_state = "waiting_dependency"
                 last_error = f"bridge port {args.wait_port} was not ready before startup deadline"
-                _atomic_json(state_path, {"service": args.service, "state": "waiting_dependency", "pid": os.getpid(),
-                                          "parent_pid": owner, "started_at": started,
-                                          "last_success_utc": last_success, "error_summary": last_error})
                 return 75
             try:
                 child_env = os.environ.copy()
@@ -163,7 +164,7 @@ def managed_main(argv):
     finally:
         if child is not None and child.poll() is None:
             _stop_group(child, args.service)
-        _atomic_json(state_path, {"service": args.service, "state": "stopped", "pid": None,
+        _atomic_json(state_path, {"service": args.service, "state": final_state, "pid": None,
                                   **owner_fields(),
                                   "parent_pid": owner, "stopped_at": time.time(),
                                   "last_success_utc": last_success, "error_summary": last_error})

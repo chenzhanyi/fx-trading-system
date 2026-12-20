@@ -222,6 +222,27 @@ def test_persistent_requote_is_rejected_not_retried_until_next_target(rig):
     assert _book(rig) == [(20261001, 0, 0.02)]
 
 
+def test_modify_invalid_stops_preserves_error_and_original_stop(rig):
+    rig.run(3)
+    for step in (0, 1):
+        rig.emit(step)
+        assert rig.settle()
+    stops = {ticket: o["sl"] for ticket, o in rig.broker.orders.items()}
+    rig.broker.symbols["EURUSD"]["stop_level"] = 400  # 40 pips：原止損距離 50，收緊至 30 會被拒
+    rig.emit(2)
+    rig.run(20)
+    rig.broker.symbols["EURUSD"]["stop_level"] = 10
+    rig.run(20)  # 恢復後同一版目標也不重送
+    assert _kinds(rig) == [("open", "L1"), ("open", "L2"), ("modify", "L1")]
+    (cmd,) = [c for c in rig.gw.commands.values() if c["action"] == "modify"]
+    assert cmd["state"] == "rejected" and cmd["result"]["err"] == 130
+    assert cmd["sl"] > stops[cmd["ticket"]] > 0
+    assert {ticket: o["sl"] for ticket, o in rig.broker.orders.items()} == stops
+    assert len(list(rig.gw.journal.events(kind="deliver", cid=cmd["cid"]))) == 1
+    (event,) = rig.gw.journal.events(kind="result", cid=cmd["cid"])
+    assert event["data"]["result"] == cmd["result"]
+
+
 def test_stop_level_violation_reported_verbatim(tmp_path):
     rig = Rig(tmp_path, stop_level=10000)
     try:

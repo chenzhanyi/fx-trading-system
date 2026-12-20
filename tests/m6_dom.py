@@ -169,6 +169,7 @@ class BrowserElement extends El_ {
 Object.assign(document, {
   createElement: (tag) => new BrowserElement(tag),
   createElementNS: (_, tag) => new BrowserElement(tag),
+  documentElement: new BrowserElement("html"),
   body: new BrowserElement("body"),
   listeners: new Map(),
   addEventListener: BrowserElement.prototype.addEventListener,

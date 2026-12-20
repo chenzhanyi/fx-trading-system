@@ -172,3 +172,23 @@ def test_fx_next_params_record_mode_and_local_params_do_not():
     local = run_backtest(m1(n=10), Script({}), symbol="EURUSD", spec=SPEC, timeframe="M5",
                          segments=SYNTH_SEGMENTS, sizing=Sizing("fixed", lots=0.1))
     assert not any(k.startswith("fx_next") or k == "fill_mode" for k in local.params)
+
+
+
+@pytest.mark.parametrize("lots,commission,tier", [(0.1, 0, "normal"), (0.3, 2, "double")])
+def test_overnight_swap_is_counted_once_in_trade_and_summary(lots, commission, tier):
+    from fx.backtest.ledger import summarize
+    data = pd.concat([frame().iloc[:4], frame()], ignore_index=True)
+    data.time = pd.date_range("2024-07-09 20:50", periods=len(data), freq="min", tz="UTC")
+    entry = pd.Timestamp("2024-07-09 20:55", tz="UTC")
+    result = run_fx_next_backtest(data, OneTrade(entry), symbol="EURUSD", spec=SPEC, timeframe="M5",
+                                  segments=SYNTH_SEGMENTS, sizing=Sizing("fixed", lots=lots),
+                                  cost=CostModel(mode="data", spread_floor_pips=2, commission_usd_per_lot=commission),
+                                  fx_next_tier=tier)
+    t = result.trades[0]
+    assert t["swap_nights"] == 1 and t["swap_usd"] != 0
+    expected = t["spread_cost_usd"] + t["slippage_usd"] + commission * lots - t["swap_usd"]
+    assert t["cost_usd"] == pytest.approx(expected)
+    assert t["cost_pips"] * SPEC["pip_size"] * SPEC["contract_size"] * lots == pytest.approx(expected)
+    assert summarize(result.trades, 10000)["cost_usd"]["total"] == pytest.approx(expected)
+    assert t["pnl_usd"] == pytest.approx((t["exit_price"] - t["entry_price"]) * SPEC["contract_size"] * lots - expected)

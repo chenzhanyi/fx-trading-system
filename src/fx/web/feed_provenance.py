@@ -18,6 +18,7 @@ from ..shadow.feed import load_routes
 from ..shadow.readonly import LedgerReadError, pipeline_ids
 from ..shadow.runner import ID_RE
 from ..shadow.source_history import source_history
+from .device_links import quote_source_key, simulated_source
 from .live_mounts import workstation_of
 from .projection_shadow import SHADOW_STALE_SECONDS
 
@@ -352,6 +353,39 @@ def _drill_paused(edge, host, now):
         return False
 
 
+def _collection_state(bridge, settings, symbols, now):
+    """從接收端逐品種核實實收進度，不要求品種已有策略或主 K。"""
+    cfg = settings.get("bridge") or {}
+    timeout = 3 * float(cfg.get("heartbeat_s", 10))
+    delay = float(cfg.get("live_max_delay_s", 180))
+    states = dict.fromkeys(symbols, "unknown")
+    for source in bridge.get("sources", []):
+        sid = source.get("id")
+        if not isinstance(sid, str) or not SOURCE_RE.fullmatch(sid):
+            continue
+        online = (quote_source_key(settings, sid, source) and not simulated_source(sid, source)
+                  and bridge.get("running") is True
+                  and source.get("state") == "online" and source.get("connected") is True
+                  and _fresh(_stamp(source.get("last_heartbeat")), now, timeout))
+        for item in source.get("symbols", []):
+            symbol = item.get("symbol")
+            if not isinstance(symbol, str) or not SYMBOL_RE.fullmatch(symbol):
+                continue
+            states.setdefault(symbol, "unknown")
+            if not online or states[symbol] == "receiving":
+                continue
+            session = item.get("session_status")
+            if session == "closed":
+                states[symbol] = "closed"
+                continue
+            at = _stamp(item.get("last_live_bar"))
+            if (session == "open" and at and not at.second and not at.microsecond
+                    and MINUTE <= now - at <= MINUTE + timedelta(seconds=delay)
+                    and not (item.get("history_check") or {}).get("suspect_shift")):
+                states[symbol] = "receiving"
+    return states
+
+
 def data_report(server, *, now=None):
     """只投影已收盤的回傳時間。接收、採用、研究歷史各有自己的進度。"""
     now = now or datetime.now(timezone.utc)
@@ -395,7 +429,13 @@ def data_report(server, *, now=None):
                                 "by_source": {s: t.isoformat() for s, t in latest.items()}}
     except (AttributeError, OSError, KeyError, TypeError, ValueError, OverflowError, yaml.YAMLError):
         feed["partial"] = True
-    return {"market_feed": feed, "receipts": receipts, "connections": connections}
+    try:
+        collection = _collection_state(bridge, getattr(server.console, "settings", None) or {},
+                                       getattr(server.console, "history_symbols", {}), now)
+    except (AttributeError, OSError, KeyError, TypeError, ValueError, OverflowError):
+        collection = {}
+    return {"market_feed": feed, "receipts": receipts, "connections": connections,
+            "collection_state": collection}
 
 
 def evidence_for(root, name, *, strategy=None, version=None, until=None, enrolled=None):

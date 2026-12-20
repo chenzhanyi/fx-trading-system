@@ -505,6 +505,7 @@ void Execute(const string c)
       RefreshRates();
       ResetLastError();
       double bid = MarketInfo(sym, MODE_BID), ask = MarketInfo(sym, MODE_ASK);
+      double modifyPrice = 0;
       if(op == "open")
         {
          int t = OrderSend(sym, type, lots, (type == OP_BUY ? ask : bid), InpSlippage, sl, tp, comment, magic, 0, clrNONE);
@@ -518,9 +519,8 @@ void Execute(const string c)
       else if(op == "modify")
         {
          if(!OrderSelect(ticket, SELECT_BY_TICKET) || OrderCloseTime() != 0) { Finish(cid, op, "rejected", -7, "票據不存在", 0, 0, 0, 0); return; }
-         double p = (OrderType() > OP_SELL ? price : OrderOpenPrice());
-         if(OrderModify(ticket, p, sl, tp, 0, clrNONE)) { Finish(cid, op, "done", 0, "", ticket, 0, p, 0); return; }
-         if(GetLastError() == 1) { Finish(cid, op, "done", 0, "無變化", ticket, 0, p, 0); return; }
+         modifyPrice = (OrderType() > OP_SELL ? price : OrderOpenPrice());
+         if(OrderModify(ticket, modifyPrice, sl, tp, 0, clrNONE)) { Finish(cid, op, "done", 0, "", ticket, 0, modifyPrice, 0); return; }
         }
       else if(op == "close")
         {
@@ -538,6 +538,7 @@ void Execute(const string c)
          return;
         }
       err = GetLastError();
+      if(op == "modify" && err == 1) { Finish(cid, op, "done", 0, "無變化", ticket, 0, modifyPrice, 0); return; }
       if(!RetryCode(err)) break;
       Sleep(300);
      }

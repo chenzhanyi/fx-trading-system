@@ -1215,6 +1215,37 @@
       autoSize: true,
     };
   };
+  // 窄螢幕初次定位時，留出足以看清邊框和燭身的寬度。仍可手動縮放整段。
+  const CANDLE_SPACING = 8;
+  FX.candleCapacity = function (chart) {
+    const width = chart.timeScale().width?.();
+    return width ? Math.max(1, Math.floor(width / CANDLE_SPACING)) : Infinity;
+  };
+  /** 黑白 K 線共用同一套圖例，深色背景以淺色邊線保留陰線和影線的輪廓。 */
+  FX.candleChart = function (host, { height, ...seriesOptions } = {}) {
+    const light = FX.theme() === "light";
+    const edge = light ? "#000000" : "#d9dadd";
+    const grid = light ? "#d9dce1" : "#404147";
+    const options = FX.chartTheme();
+    if (height) options.height = height;
+    options.timeScale.barSpacing = CANDLE_SPACING;
+    options.grid = { vertLines: { color: grid, style: 1 }, horzLines: { color: grid, style: 1 } };
+    const chart = LightweightCharts.createChart(host, options);
+    const candles = chart.addCandlestickSeries({
+      upColor: "#ffffff", downColor: "#000000", borderVisible: true,
+      borderUpColor: edge, borderDownColor: edge, wickUpColor: edge, wickDownColor: edge,
+      priceLineColor: light ? "#65686e" : "#a5a7af", ...seriesOptions,
+    });
+    return { chart, candles };
+  };
+  /** 來源標記固定在底部，獨立於價格和點差的比例尺。 */
+  FX.barFlags = function (chart, color) {
+    const flags = chart.addHistogramSeries({
+      priceScaleId: "source-flags", color, lastValueVisible: false, priceLineVisible: false,
+    });
+    chart.priceScale("source-flags").applyOptions({ scaleMargins: { top: 0.98, bottom: 0 } });
+    return (bars) => flags.setData(bars.map(({ time }) => ({ time, value: 1 })));
+  };
   /** 資金曲線類：點多，允許壓得很密，才能整段鋪滿。 */
   FX.wideChart = function (height) {
     const o = FX.chartTheme();

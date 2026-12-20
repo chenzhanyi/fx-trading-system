@@ -9,6 +9,33 @@ from ..diag.edge_evidence import cursor_at, host_directory
 from ..edge.outbox import SEG_RE, ChainBroken, check_record, decode_body, parse_iso
 from .offnetwork import PROBE_FRESH_S
 
+CLOCK_SKEW_S = 5
+
+
+def simulated_source(sid: str, source: dict) -> bool:
+    # 測試 EA 也可以掛在已登記的主機。
+    return bool(source.get("simulated")) or any(
+        str(value or "").lower().startswith("sim")
+        for value in (sid, source.get("server"), source.get("company"), source.get("ea")))
+
+
+def quote_source_key(settings: dict, sid: str, source: dict) -> str | None:
+    """採集狀態和近期行情共用設備登記。舊終端換伺服器後仍按實例核對。"""
+    cfg = settings.get("bridge") or {}
+    mapping = cfg.get("source_workstations") or {}
+    terminals = cfg.get("terminal_workstations") or {}
+    pull = (settings.get("edge") or {}).get("pull") or {}
+    hosts = set(mapping.values()) | set(terminals.values()) | set(pull.get("hosts") or {})
+    key = sid.partition("-i-")[0]
+    if key in hosts or key in mapping:
+        return key
+    if source.get("workstation") in hosts:
+        return source["workstation"]
+    instance, server = source.get("instance"), source.get("server")
+    if instance and instance in terminals and server and sid == source_id(server, instance):
+        return terminals[instance]
+    return None
+
 
 def _edge_terminals(directory: Path):
     """從已提交游標倒查近期心跳。只看有界的鏡像尾段，不啟動拉取或改游標。"""
@@ -166,7 +193,7 @@ def device_view(server, settings, edge, bridge, now, paused):
                     state, reason = "closed", "closed"
                 elif age > timeout:
                     state, reason = "error", "expired"
-                elif age >= 0 and type(hb["connected"]) is bool:
+                elif age >= -CLOCK_SKEW_S and type(hb["connected"]) is bool:
                     if station == "unknown":
                         row["station"] = "normal"
                     state, reason = ("normal", "online") if hb["connected"] else ("error", "broker_down")

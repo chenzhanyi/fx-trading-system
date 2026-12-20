@@ -310,3 +310,78 @@ def test_two_way_mode_toggle_rollback_and_no_active_symbols(console, width):
     expect(up).to_be_enabled()
     expect(view.locator("article")).to_have_count(0)
     assert writes == [(endpoint, {"symbol": "EURUSD", "enabled": enabled}) for enabled in [True, True, False]]
+
+
+@pytest.mark.parametrize("width", [320, 1280])
+def test_history_shows_oanda_auth_failure_without_hiding_available_history(console, width):
+    from playwright.sync_api import expect
+
+    page, reads, _, writes = setup_page(console, width)
+    reads[DATA]["tracking"] = {
+        "oanda": "error", "running": True, "oanda_auth_failed": True,
+        "symbols": {s: {"enabled": True, "can_update": True, "state": "retry"} for s in SYMBOLS},
+    }
+    view = visit(page)
+    expect(view).to_contain_text("請檢查 OANDA 行情金鑰")
+    expect(view.locator(".history-links")).to_contain_text("授權失敗")
+    expect(view.get_by_role("button", name="查看 EURUSD 近期行情")).to_be_visible()
+    assert view.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    assert not writes
+
+
+@pytest.mark.parametrize("width", [320, 390, 1280])
+def test_recent_view_is_optional_and_refreshes_provisional_bars(console, width):
+    from playwright.sync_api import expect
+
+    page, reads, _, writes = setup_page(console, width)
+    theme = "dark" if width == 390 else "light"
+    page.add_init_script(f"localStorage.setItem('fx.theme', '{theme}')")
+    data = reads[DATA]
+    data["tracking"] = {"running": True, "oanda": "normal",
+                        "symbols": {s: {"enabled": True, "can_update": True, "state": "watching"} for s in SYMBOLS}}
+    data["live_collection"] = {"by_symbol": {s: {"enabled": True} for s in SYMBOLS}}
+    data["market_feed"]["routes"][1] = {"symbol": "XAUUSD", "state": "unknown"}
+    data["coverage"]["EURUSD"] = {"state": "lagging", "lag_minutes": 13}
+    urls = []
+    page.on("request", lambda r: urls.append(r.url))
+    bars = [{"time": 1704067200 + i * 60, "open": 1.1, "high": 1.1003, "low": 1.0998, "close": 1.1002,
+             "source": "oanda", "provisional": False} for i in range(120)]
+    bars[-1].update(source="windows-office", provisional=True)
+    reads[DATA + "/recent"] = {"symbol": "EURUSD", "digits": 5, "bars": bars, "partial": False}
+    view = visit(page)
+    expect(view.locator("article").last).to_contain_text("實時待確認")
+    expect(view.locator("article").first).to_contain_text("落後 13 分鐘")
+    assert not any("/data/recent" in url for url in urls)
+    page.evaluate("""() => {
+        const create = FX.candleChart, flags = FX.barFlags;
+        FX.candleChart = (...args) => (window.preview = create(...args));
+        FX.barFlags = (...args) => {
+            const draw = flags(...args);
+            return bars => { window.marked = bars.map(b => b.time); draw(bars); };
+        };
+    }""")
+    button = view.get_by_role("button", name="查看 EURUSD 近期行情")
+    button.focus()
+    button.press("Enter")
+    modal = page.get_by_role("dialog", name="EURUSD 近期行情")
+    expect(modal).to_contain_text("辦公室工作站 暫報")
+    expect(modal.locator("canvas").first).to_be_visible()
+    opts = page.evaluate("preview.candles.options()")
+    assert [opts["upColor"], opts["downColor"]] == ["#ffffff", "#000000"]
+    assert opts["borderVisible"] and opts["wickVisible"]
+    edge = "#000000" if theme == "light" else "#d9dadd"
+    assert all(opts[k] == edge for k in ("wickUpColor", "wickDownColor", "borderUpColor", "borderDownColor"))
+    assert page.evaluate("marked") == [bars[-1]["time"]]
+    assert page.evaluate("preview.candles.data().every(b => !b.color && !b.wickColor)")
+    assert modal.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    assert modal.bounding_box()["width"] <= width
+    bars[-1].update(source="oanda", provisional=False, close=1.1001)
+    page.clock.fast_forward(61000)
+    expect(modal).to_contain_text("僅顯示正式報價")
+    expect(modal.locator(".history-price")).to_contain_text("OANDA")
+    expect(modal.locator(".history-price")).to_contain_text("收 1.10010")
+    assert page.evaluate("marked") == []
+    page.keyboard.press("Escape")
+    expect(modal).to_have_count(0)
+    expect(view.locator("article").first).to_contain_text("落後 13 分鐘")
+    assert not writes

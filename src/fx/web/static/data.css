@@ -140,3 +140,36 @@ details[open] > summary .history-more::before { content: "▾ "; }
   .history-saved-row .history-saved > * { grid-column: 1; }
   .history-saved-row:has(details[open]) { grid-template-columns: 1fr; }
 }
+
+/* 品種代號是即時與歷史報價的共同查看入口。 */
+.history-symbol {
+  display: inline-flex; align-items: center; gap: 5px; color: var(--text); background: transparent;
+  border: 0; cursor: pointer; font: inherit; padding: 4px 0; margin: -4px 0;
+}
+.history-symbol svg, .history-symbol:hover { color: var(--accent); }
+.history-symbol:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.history-live-tag.pending { color: var(--muted); }
+.history-preview {
+  width: min(860px, 94vw); max-width: 94vw; max-height: 92dvh; margin: auto; padding: clamp(14px, 3vw, 26px);
+  color: var(--text); background: var(--panel); border-radius: 12px; border: 1px solid var(--line-strong);
+}
+.history-preview::backdrop { background: rgb(7 9 15 / 60%); }
+.history-preview-header, .history-preview-line, .history-price, .history-preview-status {
+  display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap;
+}
+.history-preview-header, .history-preview-line { justify-content: space-between; }
+.history-preview-header h3 { margin: 0; font-size: var(--fs-lg); }
+.history-preview-line { margin: 8px 0; color: var(--text-2); font-size: var(--fs-sm); }
+.history-price { padding: 12px 0; border-top: 1px solid var(--line); font: 500 12px/1.6 var(--font-mono); }
+.history-price strong { font-family: var(--font-sans); }
+:root { --history-provisional: #bd97ff; }
+html[data-theme="light"] { --history-provisional: #7937c5; }
+.history-provisional { color: var(--history-provisional); }
+.history-price:empty { display: none; }
+.history-plot { height: clamp(210px, 40dvh, 370px); width: 100%; }
+.history-preview p { margin: 14px 0 0; line-height: 1.65; }
+@media (max-width: 560px) {
+  .history-price { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .history-price time, .history-price strong { grid-column: 1 / -1; }
+  .history-preview .btn, .history-preview .history-link { min-height: 40px; }
+}

@@ -153,11 +153,17 @@ class Store:
                 v = rec.setdefault("variants", {}).setdefault(symbol, {})
                 if v.get("code"):
                     return v["code"]
-                suffix = "_" + re.sub(r"[^a-z0-9]", "", symbol.lower())[:3]
+                norm = re.sub(r"[^a-z0-9]", "", symbol.lower())
                 base = rec.get("code") or code_for(key, taken)
-                code = base[:48 - len(suffix)] + suffix
-                if code in taken and taken[code] != key or code in existing_dirs:
-                    raise ValueError(f"{key} 的 {symbol} 試跑代號 {code} 已被佔用")
+                # 先沿用三碼，再試完整代號與序號。同一想法的其他品種也佔用代號。
+                n = 0
+                while True:
+                    serial = f"_{n}" if n > 1 else ""
+                    suffix = "_" + norm[:3 if n == 0 else 46 - len(serial)] + serial
+                    code = base[:48 - len(suffix)] + suffix
+                    if code not in taken:
+                        break
+                    n += 1
                 v["code"] = code
                 return code
             if rec.get("code"):

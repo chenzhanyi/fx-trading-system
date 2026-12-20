@@ -499,3 +499,63 @@ def test_shadow_preview_runs_strategy_code_only_with_the_page_token(site, monkey
     assert _request(site, "GET", "/api/runs/sample-run/shadow")[0] == 403
     assert _request(site, "GET", "/api/runs/sample-run/shadow", token="wrong")[0] == 403
     assert calls == []
+
+
+def _replace_market(site, tmp_path, symbol):
+    directory = site.app.strategies_dir / "sample"
+    sheet, frozen = directory / "規則單.md", directory / "凍結.json"
+    sheet.write_text(sheet.read_text().replace("EURUSD", symbol))
+    doc = json.loads(frozen.read_text())
+    doc["current"]["sheet_sha256"] = sheet_sha256(sheet)
+    frozen.write_text(json.dumps(doc))
+    bridge = tmp_path / "bridge.json"
+    bridge.write_text(bridge.read_text().replace("EURUSD", symbol))
+    return directory
+
+
+@pytest.mark.parametrize("symbol", ["GBPUSD", "USDJPY", "FOOBAR"])
+def test_catalog_shadow_preview_and_registration(site, tmp_path, symbol):
+    _replace_market(site, tmp_path, symbol)
+    path, params = _source_backtest(site)
+    path.write_text(json.dumps({**params, "symbol": symbol}))
+    status, choice = _request(site, "GET", "/api/runs/sample-run/shadow", token="test-token")
+    assert status == 200 and choice["eligible"] == (symbol == "GBPUSD"), choice
+    payload = {"name": "manual", "strategy": "sample", "source": "broker-demo", "version": 1}
+    status, added = _request(site, "POST", "/api/shadow/add", payload, "test-token")
+    if symbol != "GBPUSD":
+        assert status == 409 and not (tmp_path / "shadow" / "manual").exists()
+        return
+    assert status == 201 and added["config"]["symbol"] == symbol, added
+    spec = added["config"]["spec"]
+    assert spec["contract_size"] == 100000 and spec["lot_step"] == spec["min_lot"] == 0.01
+    assert spec["session"] and spec["pip_size"] == 0.0001
+    assert "archive" not in spec
+
+
+@pytest.mark.parametrize("entry", ["console", "service", "cli"])
+def test_catalog_shadow_other_entrypoints(site, tmp_path, monkeypatch, entry):
+    from types import SimpleNamespace
+    from fx.shadow import cli, enroll, enrollment_service
+    from fx.shadow.runner import journals
+    from fx.strategies import loader
+
+    directory = _replace_market(site, tmp_path, "GBPUSD")
+    _passed_record(directory)
+    monkeypatch.setattr(loader, "STRATEGIES_DIR", directory.parent)
+    monkeypatch.setenv("FX_BRIDGE_STATE", str(tmp_path / "bridge.json"))
+    cfg = copy.deepcopy(config.settings())
+    cfg["shadow"]["auto_enroll"] = {"enabled": True, "max_pipelines": 5, "sources": {"GBPUSD": "broker-demo"},
+                                    "max_per_worker": {"local": 2}}
+    monkeypatch.setattr(config, "settings", lambda: cfg)
+    monkeypatch.setattr(enroll, "second_round_gate", lambda code, version: (True, "第二輪保留段驗證通過"))
+    site.auto_enroll_inventory = lambda: []
+    root = tmp_path / "shadow"
+    if entry == "console":
+        assert site.auto_enroll_scan()["auto"] == ["auto-sample-v1-gbpusd"]
+    elif entry == "service":
+        result = enrollment_service.scan_once(root, cfg, {"workers": [], "bursts": {}, "local_free": 2})
+        assert result["auto"] == ["auto-sample-v1-gbpusd"]
+    else:
+        cli._add(SimpleNamespace(strategy="sample", name="trial", source="broker-demo", simulated=True, lots=None,
+                                 risk=None, balance=None, warmup_days=None, slippage=None), root, cfg)
+    assert [j.info()[0]["symbol"] for j in journals(root)] == ["GBPUSD"]

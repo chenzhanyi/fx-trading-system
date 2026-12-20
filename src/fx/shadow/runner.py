@@ -58,6 +58,26 @@ def journals(root: Path):
                 yield Journal(path)
 
 
+def registration_symbols() -> dict:
+    """補上採集目錄。美元報價外匯沿用 EURUSD 的研究手數單位，不能用作券商合約。"""
+    from ..bridge.collection import merged_symbols
+    from ..data.history_catalog import FX_PAIRS
+
+    configured = config.symbols()
+    symbols = merged_symbols()
+    template = configured.get("EURUSD", {})
+    for name in FX_PAIRS:
+        spec = symbols.get(name, {})
+        if (name in configured or not spec.get("backtest_usd_ready") or spec.get("quote_currency") != "USD"
+                or template.get("quote_currency") != "USD" or spec["pip_size"] != template.get("pip_size")):
+            continue
+        for field in ("contract_size", "min_lot", "lot_step", "pip_value_usd"):
+            if field in template:
+                spec.setdefault(field, template[field])
+    symbols.update(configured)
+    return symbols
+
+
 def check_registrable(code_dir: Path, symbols, *, expected_version: int | None = None):
     """The freeze/engine/spec rules a strategy must meet before any shadow pipeline is created.
 

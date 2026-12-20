@@ -20,8 +20,10 @@ from zoneinfo import ZoneInfo
 
 try:  # script entry point and package import in tests
     from cot_build_snapshot import ARCHIVES, CODES, FIELDS, get_archive_rows, number, normalized_category_values
+    from cot_capture_weekly_range import verified_index_chain, verified_pages
 except ModuleNotFoundError:  # pragma: no cover - exercised by package-import tests
     from scripts.cot_build_snapshot import ARCHIVES, CODES, FIELDS, get_archive_rows, number, normalized_category_values
+    from scripts.cot_capture_weekly_range import verified_index_chain, verified_pages
 
 FOOTER_RE = re.compile(r"Updated\s+([A-Za-z]+\s+\d{1,2},\s+\d{4})", re.I)
 CODE_RE = re.compile(r"Code-(\d{6})")
@@ -182,7 +184,7 @@ def annual_lookup(archive_dir: Path, report_type: str, series: str, year: int) -
     return values, path, file_sha
 
 
-def capture_index_refs(root: Path, receipt: dict) -> dict:
+def capture_index_refs(root: Path, receipt: dict, *, parents=None) -> dict:
     """Resolve and verify the archived official index pages named by a report receipt."""
     index_dir = root / "indexes"
     report_date = receipt.get("report_date_in_request")
@@ -197,64 +199,27 @@ def capture_index_refs(root: Path, receipt: dict) -> dict:
     if not all(isinstance(value, str) and value for value in
                (report_date, weekly_sha, weekly_url, historical_sha)):
         raise ValueError("report receipt lacks its official dated-index chain")
-    weekly_match = None
-    for receipt_path in sorted(index_dir.glob("cot*-*.json")):
-        try:
-            candidate = json.loads(receipt_path.read_text(encoding="utf-8"))
-            html_path = receipt_path.with_suffix(".htm")
-            raw = html_path.read_bytes()
-        except (OSError, ValueError, UnicodeError):
-            continue
-        if (candidate.get("report_date") == report_date
-                and candidate.get("sha256") == weekly_sha
-                and candidate.get("source_url") == weekly_url
-                and candidate.get("parent_index_sha256") == historical_sha
-                and sha(raw) == weekly_sha and len(raw) == candidate.get("bytes")):
-            weekly_match = (html_path, receipt_path, raw, receipt_path.read_bytes())
-            break
-    if weekly_match is None:
-        raise ValueError("weekly official index page/receipt is absent or mismatched")
-    historical_match = None
-    for receipt_path in sorted(index_dir.glob("historical-viewable-index-*.json")):
-        try:
-            candidate = json.loads(receipt_path.read_text(encoding="utf-8"))
-            html_path = receipt_path.with_suffix(".htm")
-            raw = html_path.read_bytes()
-        except (OSError, ValueError, UnicodeError):
-            continue
-        if (candidate.get("sha256") == historical_sha and sha(raw) == historical_sha
-                and len(raw) == candidate.get("bytes")):
-            historical_match = (html_path, receipt_path, raw, receipt_path.read_bytes())
-            break
-    if historical_match is None:
-        raise ValueError("historical official index page/receipt is absent or mismatched")
+    chain = verified_index_chain(index_dir, receipt, {} if parents is None else parents)
+    if chain is None:
+        raise ValueError("weekly or historical official index page/receipt is absent or mismatched")
+    weekly_match, historical_match = chain
     return {
-        "weekly_index_file": str(weekly_match[0].relative_to(root)),
-        "weekly_index_receipt_file": str(weekly_match[1].relative_to(root)),
+        "weekly_index_file": str(weekly_match.path.relative_to(root)),
+        "weekly_index_receipt_file": str(weekly_match.path.with_suffix(".json").relative_to(root)),
         "weekly_index_sha256": weekly_sha,
-        "weekly_index_receipt_sha256": sha(weekly_match[3]),
-        "historical_index_file": str(historical_match[0].relative_to(root)),
-        "historical_index_receipt_file": str(historical_match[1].relative_to(root)),
+        "weekly_index_receipt_sha256": sha(weekly_match.receipt_raw),
+        "historical_index_file": str(historical_match.path.relative_to(root)),
+        "historical_index_receipt_file": str(historical_match.path.with_suffix(".json").relative_to(root)),
         "historical_index_sha256": historical_sha,
-        "historical_index_receipt_sha256": sha(historical_match[3]),
+        "historical_index_receipt_sha256": sha(historical_match.receipt_raw),
     }
 
 
 def collect_index_sources(root: Path) -> list[dict]:
     """Return the complete, byte-verified official index set for offline audit."""
     output = []
-    for receipt_path in sorted((root / "indexes").glob("*.json")):
-        html_path = receipt_path.with_suffix(".htm")
-        try:
-            receipt_raw = receipt_path.read_bytes()
-            receipt = json.loads(receipt_raw)
-            raw = html_path.read_bytes()
-        except (OSError, ValueError, UnicodeError):
-            continue
-        if (receipt.get("sha256") != sha(raw) or receipt.get("bytes") != len(raw)
-                or not isinstance(receipt.get("final_url"), str)
-                or not receipt["final_url"].startswith("https://www.cftc.gov/")):
-            continue
+    for page in verified_pages(sorted((root / "indexes").glob("*.json"))):
+        html_path, raw, receipt = page.path, page.raw, page.receipt
         latest_report_date = None
         if html_path.name.startswith("historical-viewable-index-"):
             stamps = re.findall(rb"href=[\"'][^\"']*/cot(\d{6})(?:\.html?)?[\"']", raw, re.I)
@@ -266,8 +231,8 @@ def collect_index_sources(root: Path) -> list[dict]:
                     continue
             latest_report_date = max(dates, default=None)
         output.append({"file": str(html_path.relative_to(root)), "sha256": sha(raw),
-                       "receipt_file": str(receipt_path.relative_to(root)),
-                       "receipt_sha256": sha(receipt_raw),
+                       "receipt_file": str(html_path.with_suffix(".json").relative_to(root)),
+                       "receipt_sha256": sha(page.receipt_raw),
                        "source_url": receipt.get("source_url"),
                        "retrieved_at_utc": receipt.get("retrieved_at_utc"),
                        "observed_through_report_date": latest_report_date,
@@ -301,19 +266,20 @@ def conservative_after(updated_date: str) -> str:
 def import_root(root: Path, archive_dir: Path, *, start_year: int = 2014, end_year: int = 2023) -> dict:
     proofs, rejected = [], []
     annual_cache = {}
+    parents = {}
     seen_files = 0
     for html_path in sorted(root.glob("[0-9][0-9][0-9][0-9]/*/*.htm")):
         receipt_path = html_path.with_suffix(".json")
         if not receipt_path.exists():
             continue
-        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
         try:
+            receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
             report_date = receipt["report_date_in_request"]
             year = int(report_date[:4])
             if not (start_year <= year <= end_year):
                 continue
             report_type, series, code_pattern, _group = classify_path(html_path)
-            index_refs = capture_index_refs(root, receipt)
+            index_refs = capture_index_refs(root, receipt, parents=parents)
             records, updated_date = parse_page(html_path, receipt, report_type, series, code_pattern, report_date)
             if not records:
                 rejected.append({"file": str(html_path.relative_to(root)),

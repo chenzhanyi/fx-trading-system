@@ -5,7 +5,6 @@ exact: this deliberately avoids calendar based decision-count guesses and extrap
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
 import hashlib
 import json
 import math
@@ -13,8 +12,9 @@ import os
 from pathlib import Path
 import re
 import time
-from typing import Iterator
 import zipfile
+
+from ._atomic import exclusive_file_lock as _file_lock
 
 FALLBACK_TIMEOUT = 3600
 MAX_TIMEOUT = 14400
@@ -100,33 +100,6 @@ def _eligible(row) -> bool:
             and type(row.get("n_decisions")) is int and row["n_decisions"] > 0
             and _positive(row.get("compute_seconds")) and _positive(row.get("launch_seconds"))
             and FALLBACK_TIMEOUT <= row.get("timeout_seconds", 0) <= MAX_TIMEOUT)
-
-
-@contextmanager
-def _file_lock(path: Path) -> Iterator[None]:
-    """Cross-process advisory lock for append and read/decision snapshots."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a+b") as stream:
-        if os.name == "nt":
-            import msvcrt
-            stream.seek(0)
-            if stream.tell() == 0:
-                stream.write(b"0")
-                stream.flush()
-            stream.seek(0)
-            msvcrt.locking(stream.fileno(), msvcrt.LK_LOCK, 1)
-            try:
-                yield
-            finally:
-                stream.seek(0)
-                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
 
 def read_rows(path: Path) -> list[dict]:

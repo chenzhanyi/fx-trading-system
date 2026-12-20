@@ -23,6 +23,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .._atomic import replacement_path
 from . import scan
 
 MAX_ATTEMPTS = 3
@@ -59,6 +60,7 @@ class DropIntake:
         self._copy = copy
         self._should_run = should_run or (lambda: True)   # 控制台靜止（準備重啟）時暫停搬移與排計劃
         self._lock = threading.Lock()
+        self._log_lock = threading.Lock()
         self._seen: dict[str, tuple] = {}            # 名稱 → 上一輪看到的 (size, mtime_ns)
         self._attempts: dict[tuple, int] = {}         # (名稱, size, mtime_ns) → 失敗次數
         self._ignored: set[str] = set()               # 已記過「不認識」的檔名
@@ -105,24 +107,24 @@ class DropIntake:
         row = {"at": _now_iso(), "action": action, **fields}
         try:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.log_path, "a", encoding="utf-8") as f:
+            with self._log_lock, open(self.log_path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
         except OSError as exc:
             self.last_error = f"寫處理日誌失敗：{exc}"
         return row
 
     def recent(self, n: int = 30) -> list[dict]:
-        try:
-            lines = self.log_path.read_text(encoding="utf-8").splitlines()
-        except OSError:
-            return []
-        if len(lines) > LOG_KEEP:
+        with self._log_lock:
             try:
-                tmp = self.log_path.with_name(self.log_path.name + ".tmp")
-                tmp.write_text("\n".join(lines[-LOG_KEEP:]) + "\n", encoding="utf-8")
-                os.replace(tmp, self.log_path)
+                lines = self.log_path.read_text(encoding="utf-8").splitlines()
             except OSError:
-                pass
+                return []
+            if len(lines) > LOG_KEEP:
+                try:
+                    with replacement_path(self.log_path) as tmp:
+                        tmp.write_text("\n".join(lines[-LOG_KEEP:]) + "\n", encoding="utf-8")
+                except OSError:
+                    pass
         out = []
         for line in reversed(lines[-max(n * 3, n):]):
             try:

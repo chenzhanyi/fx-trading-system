@@ -267,11 +267,12 @@ def load(settings: dict | None = None, *, root=None, routing_path: Path | None =
 
 
 def symbol_specs(doc: dict, smap: dict, all_specs: dict | None = None) -> dict:
-    """系統品種 → 網關用的規格：config/symbols.yaml 的規格，再套路由登記表的 broker_contract_size 覆寫。"""
+    """採集目錄只補未設定的品種。合約大小仍須由配置或 broker_contract_size 指明。"""
     specs = {}
     if all_specs is None:
         try:
-            all_specs = data_config.symbols()
+            from ..bridge.collection import merged_symbols
+            all_specs = {**merged_symbols(), **data_config.symbols()}
         except (OSError, ValueError):
             all_specs = {}
     for sym in smap:

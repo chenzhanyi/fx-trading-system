@@ -15,12 +15,16 @@ import json
 import re
 import tempfile
 import time
+from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 from urllib.request import Request, urlopen
 
-from cot_build_snapshot import ARCHIVES, CODES, get_archive_rows
+try:  # script entry point and package import by the offline importer
+    from cot_build_snapshot import ARCHIVES, CODES, get_archive_rows
+except ModuleNotFoundError:
+    from scripts.cot_build_snapshot import ARCHIVES, CODES, get_archive_rows
 
 
 INDEX_URL = "https://www.cftc.gov/MarketReports/CommitmentsofTraders/HistoricalViewable/index.htm"
@@ -59,6 +63,55 @@ def atomic_bytes(path: Path, raw: bytes) -> None:
         tmp.replace(path)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+@dataclass
+class CapturedPage:
+    path: Path
+    raw: bytes
+    receipt: dict
+    receipt_raw: bytes
+
+
+def verified_pages(receipt_paths, **expected):
+    """Yield matching official page/receipt pairs, skipping individual broken captures."""
+    for receipt_path in receipt_paths:
+        try:
+            receipt_raw = receipt_path.read_bytes()
+            receipt = json.loads(receipt_raw.decode("utf-8"))
+            if not isinstance(receipt, dict) or any(receipt.get(k) != v for k, v in expected.items()):
+                continue
+            urls = (receipt.get("source_url"), receipt.get("final_url"))
+            if not all(isinstance(url, str) and url.startswith("https://www.cftc.gov/") for url in urls):
+                continue
+            received = receipt.get("retrieved_at_utc")
+            if not isinstance(received, str) or datetime.fromisoformat(received.replace("Z", "+00:00")).tzinfo is None:
+                continue
+            path = receipt_path.with_suffix(".htm")
+            raw = path.read_bytes()
+        except (OSError, ValueError, RecursionError):
+            continue
+        if receipt.get("bytes") == len(raw) and receipt.get("sha256") == sha(raw):
+            yield CapturedPage(path, raw, receipt, receipt_raw)
+
+
+def _save_page(path: Path, raw: bytes, receipt: dict) -> Path:
+    receipt_raw = (json.dumps(receipt, sort_keys=True, separators=(",", ":")) + "\n").encode()
+    for target, content in ((path, raw), (path.with_suffix(".json"), receipt_raw)):
+        try:
+            if target.read_bytes() == content:
+                continue
+        except FileNotFoundError:
+            continue
+        except OSError:
+            pass
+        # An incomplete or conflicting capture owns this name. Preserve it and
+        # archive the new official response with its own receipt.
+        path = path.with_stem(f"{path.stem}-receipt-{sha(receipt_raw)[:16]}")
+        break
+    atomic_bytes(path, raw)
+    atomic_bytes(path.with_suffix(".json"), receipt_raw)
+    return path
 
 
 def fetch(url: str, *, timeout: int = 30, retries: int = 2) -> tuple[bytes, str, str]:
@@ -132,6 +185,39 @@ def weekly_report_links(raw: bytes, final_url: str, expected_date: str) -> dict[
     return paths
 
 
+def verified_index_chain(index_dir: Path, receipt: dict, parents: dict):
+    """Resolve a report via the actual archived links, including official redirects."""
+    parent_sha = receipt.get("historical_index_sha256")
+    weekly_url = receipt.get("weekly_index_url")
+    day = receipt["report_date_in_request"]
+    if not isinstance(parent_sha, str) or not re.fullmatch("[0-9a-f]{64}", parent_sha):
+        return None
+    if parent_sha not in parents:
+        candidates = sorted(index_dir.glob("historical-viewable-index-*.json"))
+        verified = []
+        for parent in verified_pages(candidates, source_url=INDEX_URL, sha256=parent_sha):
+            try:
+                mapping = official_index_map(parent.raw, parent.receipt["final_url"])
+            except ValueError:
+                continue
+            verified.append((parent, mapping))
+        parents[parent_sha] = verified
+    stamp = date.fromisoformat(day).strftime("%m%d%y")
+    for parent, mapping in parents[parent_sha]:
+        candidates = sorted(index_dir.glob(f"cot{stamp}-*.json"))
+        for weekly in verified_pages(candidates, report_date=day, source_url=mapping.get(day),
+                                     parent_index_sha256=parent_sha, sha256=receipt["weekly_index_sha256"]):
+            if weekly_url not in (weekly.receipt["source_url"], weekly.receipt["final_url"]):
+                continue
+            try:
+                links = weekly_report_links(weekly.raw, weekly.receipt["final_url"], day)
+            except ValueError:
+                continue
+            if receipt.get("source_url") in links.values():
+                return weekly, parent
+    return None
+
+
 def capture_range(archive_root: Path, output_root: Path, start_year: int, end_year: int,
                   *, workers: int = 3, selected_dates: list[str] | None = None) -> dict:
     all_dates = annual_dates(archive_root, start_year, end_year)
@@ -146,9 +232,12 @@ def capture_range(archive_root: Path, output_root: Path, start_year: int, end_ye
     index_sha = sha(index_raw)
     index_receipt = {"source_url": INDEX_URL, "final_url": index_final,
         "sha256": index_sha, "bytes": len(index_raw), "retrieved_at_utc": index_received}
-    atomic_bytes(output_root / "indexes" / f"historical-viewable-index-{index_sha[:16]}.htm", index_raw)
-    atomic_bytes(output_root / "indexes" / f"historical-viewable-index-{index_sha[:16]}.json",
-                 (json.dumps(index_receipt, sort_keys=True, separators=(",", ":")) + "\n").encode())
+    index_dir = output_root / "indexes"
+    index_stem = f"historical-viewable-index-{index_sha[:16]}"
+    existing = verified_pages(index_dir.glob(index_stem + "*.json"), source_url=INDEX_URL,
+                              final_url=index_final, sha256=index_sha)
+    if next(existing, None) is None:
+        _save_page(index_dir / f"{index_stem}.htm", index_raw, index_receipt)
     gaps = []
     indexed_dates = [day for day in report_dates if day in date_links]
     for day in report_dates:
@@ -158,25 +247,22 @@ def capture_range(archive_root: Path, output_root: Path, start_year: int, end_ye
         stamp = date.fromisoformat(day).strftime("%m%d%y")
         try:
             prefix = f"cot{stamp}-{index_sha[:16]}-"
-            for receipt_path in sorted((output_root / "indexes").glob(prefix + "*.json")):
-                cached = json.loads(receipt_path.read_text(encoding="utf-8"))
-                index_path = receipt_path.with_suffix(".htm")
-                weekly_raw = index_path.read_bytes()
-                if (cached.get("sha256") == sha(weekly_raw)
-                        and cached.get("parent_index_sha256") == index_sha
-                        and cached.get("report_date") == day
-                        and cached.get("source_url") == date_links[day]):
-                    return day, weekly_raw, cached["final_url"], cached["retrieved_at_utc"], \
-                        weekly_report_links(weekly_raw, cached["final_url"], day), None
+            receipts = sorted(index_dir.glob(prefix + "*.json"))
+            for page in verified_pages(receipts, parent_index_sha256=index_sha,
+                                       report_date=day, source_url=date_links[day]):
+                weekly_final = page.receipt["final_url"]
+                try:
+                    links = weekly_report_links(page.raw, weekly_final, day)
+                except ValueError:
+                    continue
+                return day, page.raw, weekly_final, page.receipt["retrieved_at_utc"], links, None
             weekly_raw, weekly_final, weekly_received = fetch(date_links[day], timeout=12, retries=1)
             weekly_sha = sha(weekly_raw)
             index_path = output_root / "indexes" / f"cot{stamp}-{index_sha[:16]}-{weekly_sha[:16]}.htm"
             index_receipt = {"source_url": date_links[day], "final_url": weekly_final,
                 "report_date": day, "sha256": weekly_sha, "bytes": len(weekly_raw),
                 "retrieved_at_utc": weekly_received, "parent_index_sha256": index_sha}
-            atomic_bytes(index_path, weekly_raw)
-            atomic_bytes(index_path.with_suffix(".json"),
-                (json.dumps(index_receipt, sort_keys=True, separators=(",", ":")) + "\n").encode())
+            _save_page(index_path, weekly_raw, index_receipt)
             links = weekly_report_links(weekly_raw, weekly_final, day)
             return day, weekly_raw, weekly_final, weekly_received, links, None
         except Exception as exc:
@@ -199,6 +285,8 @@ def capture_range(archive_root: Path, output_root: Path, start_year: int, end_ye
             jobs.append((day, report_type, series, stem, url, index_sha,
                          weekly_sha, weekly_final, weekly_received))
 
+    parents = {}  # Cache verified historical pages for this capture only.
+
     def capture(job):
         day, report_type, series, stem, url, parent_sha, weekly_sha, weekly_url, weekly_received = job
         year = day[:4]
@@ -209,15 +297,17 @@ def capture_range(archive_root: Path, output_root: Path, start_year: int, end_ye
             source_name = Path(urlparse(url).path).name
             source_stem = Path(source_name).stem
             source_dir = output_root / year / area
-            for receipt_path in source_dir.glob(source_stem + "-w*-r*.json"):
-                cached_receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
-                cached_path = receipt_path.with_suffix(".htm")
-                cached_raw = cached_path.read_bytes()
-                if (cached_receipt.get("sha256") == sha(cached_raw)
-                        and cached_receipt.get("report_date_in_request") == day
-                        and cached_receipt.get("weekly_index_sha256") == weekly_sha
-                        and cached_receipt.get("source_url") == url):
-                    return {"report_date": day, "family": stem, "path": str(cached_path),
+            receipts = source_dir.glob(source_stem + "-w*-r*.json")
+            for page in verified_pages(receipts, report_date_in_request=day,
+                                       weekly_index_sha256=weekly_sha, source_url=url):
+                # A newly published historical index need not invalidate an
+                # unchanged report whose previous discovery chain is intact.
+                if (page.receipt.get("historical_index_sha256") != parent_sha
+                        or page.receipt.get("weekly_index_url") != weekly_url):
+                    if verified_index_chain(index_dir, page.receipt, parents) is None:
+                        continue
+                if len(page.raw) >= 1000 and b"Updated" in page.raw:
+                    return {"report_date": day, "family": stem, "path": str(page.path),
                             "status": "captured", "cached": True}
             raw, final_url, received = fetch(url, timeout=20, retries=1)
             if len(raw) < 1000 or b"Updated" not in raw:
@@ -232,9 +322,7 @@ def capture_range(archive_root: Path, output_root: Path, start_year: int, end_ye
                 "historical_index_sha256": parent_sha,
                 "weekly_index_url": weekly_url, "weekly_index_sha256": weekly_sha,
                 "weekly_index_retrieved_at_utc": weekly_received}
-            atomic_bytes(path, raw)
-            atomic_bytes(path.with_suffix(".json"),
-                         (json.dumps(receipt, sort_keys=True, separators=(",", ":")) + "\n").encode())
+            path = _save_page(path, raw, receipt)
             return {"report_date": day, "family": stem, "path": str(path), "status": "captured"}
         except Exception as exc:
             return {"report_date": day, "family": stem, "url": url, "status": "failed",

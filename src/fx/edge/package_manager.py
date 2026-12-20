@@ -298,7 +298,7 @@ class PackageManager:
         """root：edge 根目錄；outbox：執行器的寄件匣（寫者）；workstation：本機工作站 id（edge.workstation）。
 
         deps_sha256：回傳本機引擎指紋的函式（省略 ⟹ fx.stratgen.freeze.deps_sha256()["combined"]）；
-        symbols：品種表（省略 ⟹ config/symbols.yaml）；routing_file：省略 ⟹ <project_root>/config/live_routing.yaml。
+        symbols：品種表（省略時由採集目錄補上設定未列的品種）；routing_file：省略 ⟹ <project_root>/config/live_routing.yaml。
         建構不拋例外：state.json 壞了、store 對不上 ⟹ self.fatal，之後每輪什麼都不做、只報錯。"""
         from ..data import config as data_config
         self.root = Path(root)
@@ -419,8 +419,9 @@ class PackageManager:
 
     def _session(self, symbol: str) -> dict:
         if self._symbols is None:
+            from ..bridge.collection import merged_symbols
             from ..data import config as data_config
-            syms = data_config.symbols()
+            syms = merged_symbols(data_config.symbols())
         else:
             syms = self._symbols
         spec = syms.get(symbol) if isinstance(syms, dict) else None
@@ -1084,8 +1085,10 @@ class PackageManager:
         return out
 
 
-def from_config(ecfg, outbox, *, project_root: Path | None = None, now=time.time) -> PackageManager:
-    return PackageManager(ecfg.root, outbox, workstation=ecfg.workstation, project_root=project_root, now=now)
+def from_config(ecfg, outbox, *, project_root: Path | None = None, symbols: dict | None = None,
+                now=time.time) -> PackageManager:
+    return PackageManager(ecfg.root, outbox, workstation=ecfg.workstation, project_root=project_root,
+                          symbols=symbols, now=now)
 
 
 __all__ = ["PackageManager", "ManagerError", "new_state", "read_pubkey", "read_reserved_magics", "ledger_inputs",

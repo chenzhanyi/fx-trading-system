@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import contextlib
+import copy
 import fcntl
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -18,6 +18,7 @@ from pathlib import Path
 import pandas as pd
 
 from .. import remote_timeout
+from .._atomic import replacement_path
 from ..backtest.segments import segment_range
 from ..backtest.costs import backtest_overrides_mismatch
 from ..data.config import settings
@@ -95,7 +96,10 @@ class Optimizer:
     def _requeue_interrupted(self, *, crash=False):
         with self.lock:
             for batch in self._batches():
-                changed = False
+                if batch.get("status") != "running" and not any(
+                        case.get("status") == "running" for case in batch.get("cases", [])):
+                    continue
+                batch = copy.deepcopy(batch)
                 held = None
                 for case in batch.get("cases", []):
                     if case.get("status") == "running":
@@ -110,10 +114,8 @@ class Optimizer:
                                 elif case["interruptions"] >= 3:
                                     held = "同一調優案例已連續中斷三次，請先查看原案例結果"
                         case.update(status="queued", message="平台已停止，任務中斷；重啟後會繼續")
-                        changed = True
-                if changed or batch.get("status") == "running":
-                    batch.update(status="paused" if held else "queued", message=held or "平台已停止，未完成項目已排回隊列")
-                    self._write(batch)
+                batch.update(status="paused" if held else "queued", message=held or "平台已停止，未完成項目已排回隊列")
+                self._write(batch)
 
     def start(self):
         with self.lock:
@@ -178,7 +180,7 @@ class Optimizer:
     def _load_batch(self, path: Path):
         """batch.json 按檔案簽名快取。派發迴圈每 5 秒掃一遍全部批次（上百份、合計十幾 MB）；
         共用的 App.load_json 只留 64 份且滿了整個清空，批次一多就每輪全部重新解析。
-        語義與 App.load_json 相同：簽名不變回傳同一物件；寫回檔案後簽名改變即重讀。"""
+        簽名不變回傳同一份唯讀快照；寫者在副本上改動，換檔後讀者才看到新版本。"""
         signature = _file_stat_signature(path.stat())
         with self._batch_cache_lock:
             hit = self._batch_cache.get(path)
@@ -199,7 +201,8 @@ class Optimizer:
         """HUD 用的輕量摘要：執行中與排隊中的調優批次。讀檔失敗時回零，不拋錯。"""
         empty = {"running": 0, "queued": 0, "active": []}
         try:
-            rows = [b for b in self._batches() if b.get("status") in ("queued", "running", "paused")]
+            with self.lock:
+                rows = [b for b in self._batches() if b.get("status") in ("queued", "running", "paused")]
             rows.sort(key=lambda b: str(b.get("created", "")))
             active = []
             for b in rows:
@@ -235,9 +238,8 @@ class Optimizer:
 
     def _write(self, batch):
         path = self.root / batch["id"] / "batch.json"
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(batch, ensure_ascii=False, allow_nan=False), encoding="utf-8")
-        os.replace(tmp, path)
+        with replacement_path(path) as tmp:
+            tmp.write_text(json.dumps(batch, ensure_ascii=False, allow_nan=False), encoding="utf-8")
 
     def _market_files(self, request):
         start = pd.Timestamp(request["start"]) - pd.Timedelta(days=request["warmup_days"])
@@ -721,9 +723,8 @@ class Optimizer:
                         closed = self._admission_closed()
                     if closed:
                         if batch["status"] == "queued" and batch.get("message") != WAITING_FOR_ADMISSION:
-                            batch["message"] = WAITING_FOR_ADMISSION
                             try:
-                                self._write(batch)
+                                self._write({**batch, "message": WAITING_FOR_ADMISSION})
                             except OSError:
                                 pass
                         continue
@@ -733,9 +734,8 @@ class Optimizer:
                         if (batch["status"] == "queued" and "id" in batch
                                 and (worker or "local") not in self.worker_slots.owners()
                                 and batch.get("message") != WAITING_FOR_CAPACITY):
-                            batch["message"] = WAITING_FOR_CAPACITY
                             try:
-                                self._write(batch)
+                                self._write({**batch, "message": WAITING_FOR_CAPACITY})
                             except OSError:
                                 pass
                         continue

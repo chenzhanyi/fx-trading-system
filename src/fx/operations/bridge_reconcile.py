@@ -70,27 +70,33 @@ def _atomic_json(path: Path, value: dict):
         Path(name).unlink(missing_ok=True)
 
 
-def _all_closed(symbols: list[str]) -> list[str] | None:
-    """品種全部在休市時段 ⟹ 回傳該清單；任一開市、清單空或時段判定不了 ⟹ None（照原流程走）。"""
-    if not symbols:
-        try:
-            from ..data.config import symbols as load_symbols
-            symbols = sorted(load_symbols().keys())
-        except Exception:
-            return None
+def _session_states(symbols: list[str]) -> dict[str, bool | None]:
+    """一次對帳使用同一份時段設定與檢查時間。未回報品種時沿用靜態清單。"""
+    states: dict[str, bool | None] = dict.fromkeys(symbols)
     try:
+        from ..bridge.collection import merged_symbols
         from ..data.config import symbols as load_symbols
         from ..data.quality import open_mask
         import pandas as pd
-        conf = load_symbols()
+        base = load_symbols()
+        if not states:
+            states = dict.fromkeys(base)
+        specs = merged_symbols(base)
         now = pd.DatetimeIndex([pd.Timestamp.now(tz="UTC")])
-        for symbol in symbols:
-            session = (conf.get(symbol) or {}).get("session")
-            if not session or bool(open_mask(now, session)[0]):
-                return None
     except Exception:
-        return None
-    return sorted(symbols)
+        return states
+    for symbol in states:
+        try:
+            states[symbol] = bool(open_mask(now, specs[symbol]["session"])[0])
+        except Exception:
+            continue  # 未知品種或時段無法判讀，保留 None。
+    return states
+
+
+def _all_closed(symbols: list[str], *, session_states=None) -> list[str] | None:
+    """所有品種均可確認休市才回傳清單。"""
+    states = _session_states(symbols) if session_states is None else session_states
+    return sorted(states) if states and all(v is False for v in states.values()) else None
 
 
 def request_for_source(state_path: Path, source_id: str, *, expected_server: str | None = None,
@@ -128,7 +134,10 @@ def request_for_source(state_path: Path, source_id: str, *, expected_server: str
         return {"state": "identity_mismatch", "error_summary": "實際 bridge source identity 與固定設定不符"}
     resolved_server = source.get("server") if expected_server is None else expected_server
     # 先看時段：該來源的品種全部休市 ⟹ 本來就沒有可補的分鐘；週末 MT4 常自己斷線，不能因此記成故障。
-    closed_all = _all_closed(list((source.get("symbols") or {}).keys()))
+    source_symbols = source.get("symbols") or {}
+    symbols = list(source_symbols)
+    sessions = _session_states(symbols)
+    closed_all = _all_closed(symbols, session_states=sessions)
     if closed_all:
         return {"state": "closed", "source_id": source_id, "closed_symbols": closed_all,
                 "checked_at_utc": _now(), "receipt": "市場時段目前關閉；未建立補缺請求"}
@@ -137,7 +146,6 @@ def request_for_source(state_path: Path, source_id: str, *, expected_server: str
     heartbeat = _epoch(source.get("last_seen"))
     if not heartbeat or time.time() - heartbeat > float((state.get("config") or {}).get("stale_after_s", 30)):
         return {"state": "offline", "error_summary": "指定來源自己的 heartbeat 已過期"}
-    source_symbols = source.get("symbols") or {}
     if not source_symbols:
         return {"state": "unknown", "source_id": source_id,
                 "error_summary": "來源尚無品種 heartbeat，不能判定新鮮或無缺口"}
@@ -150,13 +158,8 @@ def request_for_source(state_path: Path, source_id: str, *, expected_server: str
         last_live = _epoch(record.get("last_live_bar"))
         # A connected EA with an old tail is not evidence of a current clean
         # feed. Closed sessions are reported separately; no new pull is made.
-        try:
-            from ..data.config import symbols as load_symbols
-            from ..data.quality import open_mask
-            import pandas as pd
-            session = load_symbols().get(symbol, {}).get("session")
-            is_open = bool(open_mask(pd.DatetimeIndex([pd.Timestamp.now(tz="UTC")]), session or {})[0])
-        except Exception:
+        is_open = sessions[symbol]
+        if is_open is None:
             return {"state": "unknown", "error_summary": f"無法判定 {symbol} 的交易時段"}
         if not is_open:
             closed_symbols.append(symbol)
@@ -273,6 +276,7 @@ def consume_pending(receiver, only_source: str | None = None) -> list[dict]:
 def observe_backfill(receiver, source_id: str, symbol: str, before: int, after: int,
                      requested_targets: list[dict]) -> list[dict]:
     """Update request receipts from actual receiver data and contiguous gap coverage."""
+    from ..bridge.collection import CATALOG_SPECS
     root = reconcile_root(receiver.state_path)
     updated = []
     for path in (root / "receipts").glob("*.json") if (root / "receipts").is_dir() else []:
@@ -286,14 +290,18 @@ def observe_backfill(receiver, source_id: str, symbol: str, before: int, after: 
         for target in receipt.get("targets_accepted", []):
             start, end = target.get("start"), target.get("end")
             target_symbol = target.get("symbol")
-            if not start or not end or target_symbol not in receiver.symbols:
+            spec = {**CATALOG_SPECS.get(target_symbol, {}), **(receiver.symbols.get(target_symbol) or {})}
+            if not start or not end or spec.get("session") is None:
+                all_complete = False
+                continue
+            minutes = __import__("pandas").date_range(start, end, freq="min", inclusive="left")
+            from ..data.quality import open_mask
+            try:
+                expected_minutes = minutes[open_mask(minutes, spec["session"])]
+            except (KeyError, ValueError, TypeError, IndexError, AttributeError):
                 all_complete = False
                 continue
             frame = receiver.store.read(source_id, target_symbol, start=start, end=end)
-            minutes = __import__("pandas").date_range(start, end, freq="min", inclusive="left")
-            expected = receiver.symbols[target_symbol].get("session")
-            from ..data.quality import open_mask
-            expected_minutes = minutes[open_mask(minutes, expected or {})]
             received = set(frame["time"].tolist()) if len(frame) else set()
             missing = [str(t) for t in expected_minutes if t not in received]
             target["expected_open_minutes"] = int(len(expected_minutes))

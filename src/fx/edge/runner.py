@@ -139,7 +139,7 @@ def run(ecfg: EdgeConfig, st: dict, *, symbols: dict | None = None, project_root
         if ecfg.packages_enabled:
             try:
                 from .package_manager import from_config as _packages_from_config
-                packages = _packages_from_config(ecfg, outbox, project_root=project_root, now=now)
+                packages = _packages_from_config(ecfg, outbox, project_root=project_root, symbols=symbols, now=now)
             except Exception as e:      # noqa: BLE001 - 包管理器起不來不許拖垮執行器（收行情照常）
                 startup_notes.append(f"包管理器沒有啟動：{type(e).__name__}: {e}")
 

@@ -144,6 +144,22 @@ def verify_schedule_snapshot(root: Path, snapshot: dict) -> bool:
     return True
 
 
+def _last_verified_snapshot(root: Path) -> dict | None:
+    snapshot = read_status(root).get("schedule")
+    while isinstance(snapshot, dict):
+        # Older failures wrapped the entire previous status. A formerly current
+        # schedule may also be marked stale because its receipt is over 48h old.
+        if snapshot.get("evidence_complete") is True or snapshot.get("state") == "stale":
+            try:
+                verify_schedule_snapshot(root, snapshot)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                pass
+            else:
+                return {key: value for key, value in snapshot.items() if key != "last_verified_snapshot"}
+        snapshot = snapshot.get("last_verified_snapshot")
+    return None
+
+
 def capture_schedule(root: Path, *, now: datetime | None = None, fetcher=_fetch,
                      cot_root: Path | None = None, base_sha: str = "652912642b571f6f17024a58428178434beb2986e552e2bbb83f154fc7eec580") -> dict:
     """Capture both official calendar and special-announcement page immutably."""
@@ -156,10 +172,9 @@ def capture_schedule(root: Path, *, now: datetime | None = None, fetcher=_fetch,
         if not corrections_raw:
             raise ValueError("CFTC corrections/announcements page is empty")
     except Exception as exc:
-        previous = read_status(root).get("schedule")
         status = {"state": "unknown", "evidence_complete": False,
                   "error_summary": f"官方排期證據未能完整更新：{type(exc).__name__}: {exc}",
-                  "last_verified_snapshot": previous if isinstance(previous, dict) else None,
+                  "last_verified_snapshot": _last_verified_snapshot(Path(root)),
                   "alert": {"state": "unknown", "action": "確認 CFTC 官方 Release Schedule 和修訂公告"}}
         update_status({"schedule": status}, root)
         return status

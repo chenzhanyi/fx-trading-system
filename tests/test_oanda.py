@@ -89,5 +89,7 @@ def test_http_error_raises(monkeypatch):
         text = "unauthorized"
 
     monkeypatch.setattr(c.session, "get", lambda *a, **k: R())
-    with pytest.raises(oanda.OandaError, match="401"):
+    with pytest.raises(oanda.OandaError, match="401") as err:
         c.candles("EUR_USD", pd.Timestamp("2024-01-01", tz="UTC"), 10)
+    assert isinstance(err.value, oanda.OandaAuthError)
+    assert R.text not in str(err.value)

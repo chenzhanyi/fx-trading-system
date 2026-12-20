@@ -390,3 +390,49 @@ def test_reused_server_name_never_assigns_an_unbound_device(desk):
     devices = provenance.data_report(desk.server)["connections"]["devices"]
     assert [r["feed"] for r in devices] == ["normal", "unknown"]
     assert len(devices[0]["interfaces"]) == 1
+
+
+@pytest.mark.parametrize("sid", ["office", "office-i-abcdef012345", PRIMARY, PRIMARY + "-i-abcdef012345"])
+def test_collection_without_strategy_or_master(desk, sid):
+    desk.server.console.history_symbols = {"AUDUSD": {}, "NZDUSD": {}}
+    desk.primary.update(id=sid, state="online", connected=True, last_heartbeat=at(12), symbols=[
+        {"symbol": "AUDUSD", "session_status": "open", "last_live_bar": at(11)},
+        {"symbol": "GBPUSD", "session_status": "closed", "last_live_bar": at(0)},
+        {"symbol": "USDJPY", "session_status": "open", "last_bar": at(11)}])
+    report = provenance.data_report(desk.server)
+    assert "AUDUSD" not in report["receipts"]
+    assert report["collection_state"] == {"AUDUSD": "receiving", "GBPUSD": "closed",
+                                           "USDJPY": "unknown", "NZDUSD": "unknown"}
+
+
+@pytest.mark.parametrize("running,source,item", [
+    (False, {}, {}), (True, {"connected": False}, {}), (True, {"state": "offline"}, {}),
+    (True, {"last_heartbeat": at(11)}, {}), (True, {"last_heartbeat": None}, {}),
+    (True, {"id": "unregistered"}, {}), (True, {"ea": "sim-1.0"}, {}),
+    (True, {"server": "Sim-Broker-Demo"}, {}), (True, {}, {"last_live_bar": at(12)}),
+    (True, {}, {"last_live_bar": at(10)}), (True, {}, {"session_status": "unknown"}),
+    (True, {}, {"last_live_bar": None, "last_bar": at(11)}),
+    (True, {}, {"history_check": {"suspect_shift": True}}),
+])
+def test_collection_requires_current_live_evidence(desk, running, source, item):
+    desk.bridge["running"] = running
+    desk.server.console.settings["bridge"]["live_max_delay_s"] = 60
+    desk.primary.update(state="online", connected=True, last_heartbeat=at(12), symbols=[
+        {"symbol": "AUDUSD", "session_status": "open", "last_live_bar": at(11), **item}])
+    desk.primary.update(source)
+    assert provenance.data_report(desk.server)["collection_state"]["AUDUSD"] == "unknown"
+
+
+def test_collection_uses_registered_terminal_and_freshest_valid_source(desk):
+    from fx.bridge.livestore import source_id
+
+    desk.server.console.settings["bridge"]["terminal_workstations"] = {"terminal-a": "office"}
+    desk.primary.update(state="online", connected=True, last_heartbeat=at(12), symbols=[
+        {"symbol": "AUDUSD", "session_status": "open", "last_live_bar": at(0)}])
+    terminal = {"id": source_id("Another-Broker", "terminal-a"), "instance": "terminal-a",
+                "server": "Another-Broker", "state": "online", "connected": True, "last_heartbeat": at(12),
+                "symbols": [{"symbol": "AUDUSD", "session_status": "open", "last_live_bar": at(11)}]}
+    desk.bridge["sources"].insert(0, terminal)
+    assert provenance.data_report(desk.server)["collection_state"]["AUDUSD"] == "receiving"
+    terminal["instance"] = "unregistered"
+    assert provenance.data_report(desk.server)["collection_state"]["AUDUSD"] == "unknown"

@@ -556,6 +556,35 @@ def test_web_api_collection_and_history_autolink(tmp_path, monkeypatch):
         assert st == 200 and off2["history_linked"] is True
         sel_after2 = json.loads((data_dir / "history_updates" / "selection.json").read_text(encoding="utf-8"))
         assert sel_after2["AUDUSD"]["enabled"] is False
+
+        # 從歷史頁提升品種，接收端也應立即取得訂閱；暫報只供查看。
+        from fx.data import store
+        from fx.operations.history_updates import publish, selection
+        srv.console.settings["bridge"]["source_workstations"] = {"fxcm-usddemo02": "windows-office"}
+        path = "/api/data/tracking"
+        token = "csrf-tok-t4"
+        subscribed = {"symbol": "AUDUSD", "enabled": True}
+        assert req("POST", path, subscribed)[0] == 403
+        assert req("POST", path, subscribed, token)[0] == 200
+        assert "AUDUSD" in rec.handle("/bridge/v1/heartbeat", json.dumps(_hb(now)).encode())[1]["wanted_symbols"]
+        recent = "/api/data/recent?symbol=AUDUSD"
+        assert req("GET", recent)[0] == 403
+        assert req("GET", recent + "&end=1600000000", token=token)[0] == 400
+        assert req("GET", "/api/data/recent?symbol=BAD", token=token)[0] == 400
+        st, first = req("GET", recent, token=token)
+        assert st == 200 and len(first["bars"]) == 3 and all(b["provisional"] for b in first["bars"]), first
+        assert store.read_m1(data_dir, "AUDUSD").empty
+        specs = srv.console.history_symbols
+        version = selection(data_dir, specs)["AUDUSD"]["version"]
+        quote = rec.store.read("windows-office", "AUDUSD").iloc[[-1]].copy()
+        quote["volume"], quote["source"] = 5.0, "oanda"
+        assert publish(data_dir, "AUDUSD", specs["AUDUSD"], version, quote) == 1
+        st, second = req("GET", recent, token=token)
+        assert st == 200 and [b["provisional"] for b in second["bars"]] == [True, True, False]
+        assert second["bars"][-1]["source"] == "oanda"
+        assert store.read_m1(data_dir, "AUDUSD").source.tolist() == ["oanda"]
+        assert req("POST", path, {**subscribed, "enabled": False}, token)[0] == 200
+        assert req("GET", "/api/live/collection")[1]["by_symbol"]["AUDUSD"]["enabled"] is True
     finally:
         srv.shutdown()
         srv.jobs.shutdown()

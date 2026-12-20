@@ -426,3 +426,36 @@ def test_corrupt_registry_reports_the_reason(site):
 def test_overview_returns_tradable_symbols_for_the_rules_text(site):
     st, d = req(site["srv"], "GET", "/api/live-mounts")
     assert st == 200 and d["tradable"] == sorted(TRADABLE)
+
+
+
+def test_legacy_mount_is_reserved_under_station_id_and_preserves_record(site):
+    srv = site["srv"]
+    body = {"strategy": "good", "account": "fxcm-usdreal03"}
+    status, first = req(srv, "POST", "/api/live-mounts/mount", body)
+    assert status == 200
+    mid = first["mount"]["id"]
+    assert req(srv, "POST", f"/api/live-mounts/{mid}/pause")[0] == 200
+    before = (site["dir"] / "mounts.json").read_bytes()
+    site["con"].sources = [
+        {"id": "windows-office", "server": "FXCM-USDReal03", "workstation": "windows-office"},
+        {"id": "windows-mt4", "server": "FXCM-USDReal04", "workstation": "windows-mt4"},
+    ]
+    status, detail = req(srv, "GET", "/api/live-mounts/strategy/good")
+    assert status == 200 and detail["mounted_on"] == [
+        {"id": mid, "account": "windows-office", "version": 2, "state": "paused"}]
+    updated = {**body, "account": "windows-office"}
+    assert req(srv, "POST", "/api/live-mounts/mount", updated)[0] == 409
+    assert (site["dir"] / "mounts.json").read_bytes() == before
+    assert req(srv, "POST", "/api/live-mounts/mount", {**body, "account": "windows-mt4"})[0] == 200
+    assert req(srv, "POST", f"/api/live-mounts/{mid}/resume")[0] == 200
+    assert req(srv, "POST", f"/api/live-mounts/{mid}/unmount")[0] == 200
+    assert req(srv, "POST", "/api/live-mounts/mount", updated)[0] == 200
+
+
+def test_alias_duplicate_check_happens_in_store(tmp_path):
+    store = MountStore(tmp_path)
+    store.mount(**mount_kw(account="legacy"))
+    with pytest.raises(MountError) as exc:
+        store.mount(**mount_kw(account="current"), alias_accounts={"legacy"})
+    assert exc.value.status == 409 and len(store.list()) == 1

@@ -181,11 +181,19 @@ def _master_stall_texts(root, sources) -> list[str]:
     只有「來源有數據、主 K 線不發布」才報（2026-12-14 實例：等一段沒人確認的缺口，卡了整個週末到開市後）。"""
     import os
     try:
-        from ..master.policy import load_policy
-        policy = load_policy(Path(root) / "config" / "master_bars.yaml")
+        from ..master.policy import apply_live_collection, load_policy
+        override = os.environ.get("FX_MASTER_POLICY")
+        policy = load_policy(Path(override) if override else Path(root) / "config" / "master_bars.yaml")
     except Exception:  # noqa: BLE001 — 沒有主 K 線設定就不查
         return []
-    raw = os.environ.get("FX_MASTER_DIR") or (system_settings().get("master") or {}).get("dir") or "data/master"
+    settings = system_settings()
+    if not override:
+        try:
+            data_dir = Path(root) / (os.environ.get("FX_DATA_DIR") or settings.get("data_dir") or "data")
+            policy = apply_live_collection(policy, data_dir)
+        except (OSError, TypeError, ValueError):
+            pass  # 仍可使用已驗證的靜態政策檢查原有品種。
+    raw = os.environ.get("FX_MASTER_DIR") or (settings.get("master") or {}).get("dir") or "data/master"
     mdir = Path(raw) if Path(raw).is_absolute() else Path(root) / raw
     candidates = [c for c in dict.fromkeys([*(policy.get("priority") or ()), policy.get("serve_as_source")]) if c]
     out = []

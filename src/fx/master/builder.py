@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .._atomic import exclusive_file_lock, replacement_path
 from ..bridge.livestore import LIVE_COLS
 from .core import MIN_NS, NS, NEVER, SourceTape, _ns, evidence_json, iso, run_decisions, subtract_ranges
 from .estimate import estimate_asks
@@ -119,28 +120,28 @@ class MasterBuilder:
 
         記 min(心跳時刻, now)：之後重放只會用到 ≤ 決策時刻的記錄，與即時推進看到的一致。"""
         path = self.store.root / "heartbeat_seen.json"
-        try:
-            log = {k: [int(v) for v in vs] for k, vs in json.loads(path.read_text(encoding="utf-8")).items()}
-        except (OSError, ValueError, AttributeError, TypeError):
-            log = {}
-        cutoff = int(now.value) - HEARTBEAT_KEEP_NS
-        changed = False
-        for source, stamps in (self.heartbeats() or {}).items():
-            if source not in self.policy["priority"]:
-                continue
-            kept = [v for v in log.get(source, []) if v > cutoff]
-            for stamp in stamps:
-                value = min(int(_utc(stamp).value), int(now.value))
-                if value > cutoff and value not in kept:
-                    kept.append(value)
-                    changed = True
-            changed |= len(kept) != len(log.get(source, []))
-            log[source] = sorted(kept)
-        if changed:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_name(f".heartbeat_seen.{os.getpid()}.tmp")
-            tmp.write_text(json.dumps(log), encoding="utf-8")
-            os.replace(tmp, path)
+        observations = self.heartbeats() or {}
+        with exclusive_file_lock(path.with_name(".heartbeat.lock")):
+            try:
+                log = {k: [int(v) for v in vs] for k, vs in json.loads(path.read_text(encoding="utf-8")).items()}
+            except (OSError, ValueError, AttributeError, TypeError):
+                log = {}
+            cutoff = int(now.value) - HEARTBEAT_KEEP_NS
+            changed = False
+            for source, stamps in observations.items():
+                if source not in self.policy["priority"]:
+                    continue
+                kept = [v for v in log.get(source, []) if v > cutoff]
+                for stamp in stamps:
+                    value = min(int(_utc(stamp).value), int(now.value))
+                    if value > cutoff and value not in kept:
+                        kept.append(value)
+                        changed = True
+                changed |= len(kept) != len(log.get(source, []))
+                log[source] = sorted(kept)
+            if changed:
+                with replacement_path(path) as tmp:
+                    tmp.write_text(json.dumps(log), encoding="utf-8")
         return log
 
     def _read(self, source, symbol, start):
