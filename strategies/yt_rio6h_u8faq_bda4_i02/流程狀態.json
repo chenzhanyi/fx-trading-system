@@ -1,0 +1,56 @@
+{
+ "code": "yt_rio6h_u8faq_bda4_i02",
+ "title": "【回调入场 + 均值回归 + 多候选双退出50/50分仓集成 × D1/H4/H1】双轨极速/延迟首次浮盈退出与分仓集成",
+ "symbol": "XAUUSD",
+ "tf_hint": null,
+ "auto_freeze": true,
+ "source_file": "yt_rio6h_u8faq_bda4_i02.md",
+ "created": "2026-12-20T23:56:46+00:00",
+ "state": "imported",
+ "state_note": "",
+ "last_step": null,
+ "steps": [],
+ "lint": null,
+ "verify": null,
+ "blocked_issues": [],
+ "review": null,
+ "ruling_mode": "ai",
+ "models": {},
+ "auto_retry": true,
+ "auto_retries": 0,
+ "ai_fill_rounds": 0,
+ "origin": {
+  "kind": "收件庫",
+  "key": "rio6H_U8fAQ:I02",
+  "path": "收件/視頻md-2026-11-22/drive-download-20261121T044454Z-1-001/rio6H_U8fAQ_v2.8.md.docx",
+  "fingerprint": "df6e411cdec32119f05aae0c53bb56da5a65f081e3a1ae081c9e8bf37c83ad8a",
+  "plan": "p20261220-235646-582491",
+  "title": "【回调入场 + 均值回归 + 多候选双退出50/50分仓集成 × D1/H4/H1】双轨极速/延迟首次浮盈退出与分仓集成系统：（A）Close > SMA(200) + RSI(2) < 10 + 200点止损 配 50% / 50% 双退出分仓集成（50% 仓位按 RSI(2) > 70 快速退出 + 50% 仓位持仓满 D = 12 根K线后在首个浮盈收盘 12-Bar Delayed First Profitable Close 退出，或要求最低浮盈 >= 30点 退出）（2008—2021年13.5年回测，净利翻3倍、胜率升至 91%+、单笔均利增3.7倍、OOS净利达基线3.4倍）；",
+  "source_archive": {
+   "sha256": "8030ea71d8207c80a35d01cb3fc1f0d645d5438f45aa0648c0f3217216a607b3",
+   "size_bytes": 906356,
+   "archive_ref": "80/8030ea71d8207c80a35d01cb3fc1f0d645d5438f45aa0648c0f3217216a607b3.docx",
+   "filename": "rio6H_U8fAQ_v2.8.md.docx",
+   "suffix": ".docx"
+  }
+ },
+ "source_capture": {
+  "kind": "inbox",
+  "key": "rio6H_U8fAQ:I02",
+  "fingerprint": "df6e411cdec32119f05aae0c53bb56da5a65f081e3a1ae081c9e8bf37c83ad8a",
+  "normalized_sha256": "cc315d117d8d2c9b9a1616bccd97d9cc7cc9301d13009a9415a39405c3ad1884",
+  "version": "2.8",
+  "raw_sha256": "8030ea71d8207c80a35d01cb3fc1f0d645d5438f45aa0648c0f3217216a607b3",
+  "archive": {
+   "sha256": "8030ea71d8207c80a35d01cb3fc1f0d645d5438f45aa0648c0f3217216a607b3",
+   "size_bytes": 906356,
+   "archive_ref": "80/8030ea71d8207c80a35d01cb3fc1f0d645d5438f45aa0648c0f3217216a607b3.docx",
+   "filename": "rio6H_U8fAQ_v2.8.md.docx",
+   "suffix": ".docx"
+  },
+  "cot_binding": null,
+  "prepared_sha256": "3a932a84472cd54f20a887549051c66f2f1bbe793d7ba88cbf5de1192af4a3f5",
+  "prepared_size_bytes": 19166
+ },
+ "updated": "2026-12-20T23:56:46+00:00"
+}
