@@ -152,6 +152,39 @@ namespace FxExec
             return serializer.Deserialize<Dictionary<string,object>>(serializer.Serialize(data));
         }
 
+        private static void CheckCollection(PanelForm form, DateTimeOffset now)
+        {
+            var page = Part<Panel>(form, "page");
+            var data = Report(now, true, false);
+            data["workstation"] = "windows-office";
+            data["collection_symbols"] = new object[] { "EURUSD", "NZDUSD", "NZDUSD" };
+            var source = (Dictionary<string, object>)J.List(data, "sources")[0];
+            source["source"] = "windows-office";
+            source["connected"] = source["report_fresh"] = true;
+            form.Render(data, now);
+            string text = Labels(page);
+            Check(text.Contains("辦公室工作站") && text.Contains("EURUSD") && text.Contains("NZDUSD")
+                && text.IndexOf("NZDUSD") == text.LastIndexOf("NZDUSD")
+                && !text.Contains("AUDUSD") && !text.Contains("XAUUSD"), "selection did not replace old instruments");
+            Check(text.Contains("待同步") && text.Contains("未檢查") && text.Contains("需要留意"), "weekend hid missing subscription");
+            source["report_fresh"] = false;
+            form.Render(data, now);
+            Check(Labels(page).Contains("待確認") && !Labels(page).Contains("無缺口"), "stale report hidden");
+            source["report_fresh"] = true;
+            source["connected"] = false;
+            form.Render(data, now);
+            Check(Labels(page).Contains("券商斷線"), "no broker");
+            source["connected"] = true;
+            data["collection_symbols"] = new object[] { "EURUSD", "AUDUSD", "XAUUSD" };
+            form.Render(data, now);
+            Check(Labels(page).Contains("AUDUSD") && !Labels(page).Contains("待同步")
+                && !Labels(page).Contains("NZDUSD"), "fresh report did not clear pending");
+            data["sources"] = new object[0];
+            form.Render(data, now);
+            Check(Labels(page).Contains("AUDUSD") && Labels(page).Contains("待確認") && !Labels(page).Contains("無缺口"),
+                "no device report");
+        }
+
         [STAThread]
         private static int Main(string[] args)
         {
@@ -194,6 +227,7 @@ namespace FxExec
                         }
                     }
 #endif
+                    CheckCollection(form, weekend);
                     foreach (int dpi in new[] {96, 120, 144, 192, 96})
                     {
                         form.ScaleForDisplay(dpi, false);

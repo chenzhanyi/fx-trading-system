@@ -378,11 +378,11 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
         case .service("shadow"):
             impacts = action == .start ? "啟動影子賬本並依目前閘門狀態恢復服務。" : action == .stop ? "先關閉專屬入場閘門並等待寫入排空；停止成功後釋放該閘門。" : "重啟影子賬本；停止階段會等待寫入排空，重啟成功後釋放專屬入場閘門。"
         case .service("relay-demo"):
-            impacts = action == .start ? "啟動 Demo02 行情轉接。" : action == .stop ? "停止 Demo02 行情轉接，Demo 行情會中斷。" : "重啟 Demo02 行情轉接，Demo 行情會短暫中斷。"
+            impacts = action == .start ? "啟動家用工作站回傳。" : action == .stop ? "停止家用工作站回傳，家用行情回傳會中斷。" : "重啟家用工作站回傳，家用行情回傳會短暫中斷。"
         case .service("relay-office"):
-            impacts = action == .start ? "啟動 Real03 行情轉接。" : action == .stop ? "停止 Real03 行情轉接，Real 行情會中斷。" : "重啟 Real03 行情轉接，Real 行情會短暫中斷。"
+            impacts = action == .start ? "啟動辦公室行情轉接。" : action == .stop ? "停止辦公室行情轉接，辦公室行情回傳會中斷。" : "重啟辦公室行情轉接，辦公室行情回傳會短暫中斷。"
         case .service("edge-pull-office"):
-            impacts = action == .start ? "啟動 Real03 工作站回傳；與 Real03 行情轉接互斥，轉接運行中會拒絕啟動。" : action == .stop ? "停止 Real03 工作站回傳；工作站寄件匣照常累積，下次啟動從游標接著補拉，交易不受影響。" : "重啟 Real03 工作站回傳；重啟後從游標接著補拉。"
+            impacts = action == .start ? "啟動辦公室工作站回傳。請先停止辦公室行情轉接。" : action == .stop ? "停止辦公室工作站回傳。行情仍會保存在當地，下次啟動會接著補傳。" : "重啟辦公室工作站回傳，恢復連線後會接著補傳。"
         case .service("cot-poll"):
             impacts = action == .start ? "啟動 CFTC 持倉報告自動輪詢。" : action == .stop ? "停止 CFTC 持倉報告自動輪詢。" : "重啟 CFTC 持倉報告自動輪詢。"
         case .service("cot-sync"):
@@ -602,7 +602,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
         if let detail = digestPull?.detail, !detail.isEmpty { addDisabled(menuText(detail, limit: 55), to: sub) }
         if let steps = digestPull?.steps {
             for step in steps {
-                let names = ["fxcm_demo02":"FXCM Demo02 行情", "fxcm_real03":"FXCM Real03 行情", "cot_poll":"CFTC 報告", "home_sync":"家裡同步"]
+                let names = ["fxcm_demo02":"家用工作站行情", "fxcm_real03":"辦公室工作站行情", "cot_poll":"CFTC 報告", "home_sync":"家裡同步"]
                 let name = step.id.flatMap { names[$0] } ?? step.name ?? "其他來源"
                 let status = step.label ?? step.outcome ?? localizedState(step.state ?? "unknown")
                 addDisabled("\(name)：\(status)", to: sub)
@@ -611,7 +611,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
         } else {
             for item in root["steps"]?.array ?? [] {
                 guard let row = item.object else { continue }
-                let names = ["fxcm_demo02":"FXCM Demo02 行情", "fxcm_real03":"FXCM Real03 行情", "cot_poll":"CFTC 報告", "home_sync":"家裡同步"]
+                let names = ["fxcm_demo02":"家用工作站行情", "fxcm_real03":"辦公室工作站行情", "cot_poll":"CFTC 報告", "home_sync":"家裡同步"]
                 let id = row["id"]?.text ?? ""
                 let state = localizedState(row["state"]?.text ?? "unknown")
                 addDisabled("\(names[id] ?? "其他來源")：\(state)", to: sub)
@@ -696,7 +696,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
     }
     private func shortServiceName(_ service: Service) -> String {
         ["console":"控制台", "bridge":"MT4 接收端", "shadow":"影子賬本",
-         "relay-demo":"Demo02 行情轉接", "relay-office":"Real03 行情轉接", "edge-pull-office":"Real03 工作站回傳",
+         "relay-demo":"家用工作站回傳", "relay-office":"辦公室行情轉接", "edge-pull-office":"辦公室工作站回傳",
          "cot-poll":"COT 持倉報告", "cot-sync":"COT 家裡同步", "genflow":"策略生成與收件", "research":"研究派工",
          "portfolio-risk":"組合模擬風控", "fxnext-live":"fx-next 目標單",
          "order-gateway":"Mac 下單網關", "mt4-order-demo":"Demo 下單 MT4"][service.id] ?? menuText(service.name, limit: 16)
@@ -789,7 +789,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
         let cycle = root["cycle_id"]?.text.map { " · 作業 \($0.prefix(8))" } ?? ""
         let steps = (root["steps"]?.array ?? []).compactMap { item -> String? in
             guard let row = item.object else { return nil }
-            let names = ["fxcm_demo02":"FXCM Demo02 行情", "fxcm_real03":"FXCM Real03 行情",
+            let names = ["fxcm_demo02":"家用工作站行情", "fxcm_real03":"辦公室工作站行情",
                          "cot_poll":"CFTC 報告", "home_sync":"家裡同步"]
             let id = row["id"]?.text ?? "unknown"
             let result = row["result"]?.object ?? [:]
@@ -1330,7 +1330,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
         return button
     }
     private func pullStepWindowSummary(_ step: DigestPullStep) -> String {
-        let names = ["fxcm_demo02":"FXCM Demo02 行情", "fxcm_real03":"FXCM Real03 行情", "cot_poll":"CFTC 報告", "home_sync":"家裡同步"]
+        let names = ["fxcm_demo02":"家用工作站行情", "fxcm_real03":"辦公室工作站行情", "cot_poll":"CFTC 報告", "home_sync":"家裡同步"]
         let name = step.id.flatMap { names[$0] } ?? step.name ?? "其他來源"
         let state = step.label ?? step.outcome ?? label(step.state ?? "unknown")
         let time = step.finished_at_utc.map { " · \(localizedTimestamp($0))" }
@@ -1405,7 +1405,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
               stopAllCopy.detail.contains("持久停用") && stopAllCopy.detail.contains("已安裝或載入的受管理服務"),
               bridgeCopy.title.contains("MT4 接收端") && bridgeCopy.detail.contains("重啟 MT4 接收端") && bridgeCopy.detail.contains("短暫中斷"),
               bridgeStopCopy.detail.contains("停止 MT4 接收端") && bridgeStopCopy.detail.contains("暫停行情接收"),
-              relayCopy.detail.contains("停止 Real03 行情轉接"),
+              relayCopy.detail.contains("停止辦公室行情轉接"),
               shadowStopCopy.detail.contains("等待寫入排空") && shadowStopCopy.detail.contains("停止成功後釋放"), cancelCopy.detail.contains("不可復原"),
               offlinePauseCopy.detail.contains("控制台已確認離線"), pullUnknownCopy.detail.contains("目前狀態：未知") else {
             fatalError("typed confirmation copy omitted target, current state, time, or action-specific impact")
@@ -1477,7 +1477,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
                          "result": .object(["error_summary": .string("有未核驗報告")])]),
                 .object(["id": .string("home_sync"), "state": .string("success")])])])
         let pullText = pullSummary(pullFixture)
-        for expected in ["FXCM Demo02 行情", "來源不明", "來源 ID 對應不明", "FXCM Real03 行情",
+        for expected in ["家用工作站行情", "來源不明", "來源 ID 對應不明", "辦公室工作站行情",
                          "CFTC 報告", "家裡同步", "有步驟失敗"] {
             guard pullText.contains(expected) else { fatalError("pull summary omitted fixture field: \(expected)") }
         }
@@ -1517,9 +1517,9 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate, WKUIDelega
             Service(id: "console", name: "分析控制台", state: "ready", detail: "HTTP 就緒", pid: 101),
             Service(id: "bridge", name: "MT4 橋接接收端", state: "running", detail: "端口就緒", pid: 102),
             Service(id: "shadow", name: "影子賬本", state: "stopped", detail: "未運行", pid: nil),
-            Service(id: "relay-demo", name: "Demo SSH 行情轉接", state: "ready", detail: "連線正常", pid: 104),
-            Service(id: "relay-office", name: "Office SSH 轉接", state: "uncertain", detail: "遠端待確認", pid: nil)
-            ,Service(id: "edge-pull-office", name: "Real03 工作站回傳", state: "waiting", detail: "工作站暫時連不上，交易不受影響", pid: 107)
+            Service(id: "relay-demo", name: "家用行情轉接", state: "ready", detail: "連線正常", pid: 104),
+            Service(id: "relay-office", name: "辦公室行情轉接", state: "uncertain", detail: "遠端待確認", pid: nil)
+            ,Service(id: "edge-pull-office", name: "辦公室工作站回傳", state: "waiting", detail: "工作站暫時連不上，交易不受影響", pid: 107)
             ,Service(id: "cot-poll", name: "COT 輪詢服務", state: "error", detail: "最近一次同步失敗", pid: nil)
             ,Service(id: "cot-sync", name: "COT 同步服務", state: "degraded", detail: "等待下一個排程", pid: nil)
             ,Service(id: "fxnext-live", name: "fx-next 目標持倉單（只記不送）", state: "running", detail: "進程存活", pid: 108)

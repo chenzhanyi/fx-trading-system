@@ -1,7 +1,7 @@
 """工作站本機收行情（MT4 → 127.0.0.1:80）＋ 狀態埠（127.0.0.1:8795 GET /edge/v1/status）。
 
-收行情完全沿用 bridge.httpd.Handler 的檢查（來源、路徑、Origin、分塊、Content-Type、長度、令牌），
-只換兩處：
+收行情沿用 bridge.httpd.Handler 的來源、路徑、Origin、分塊、Content-Type 及長度檢查。
+- 已配置設備代號的本機行情入口不要求令牌。主控回傳及 v2 交易保留原有驗證。
 - 路徑表多了 v2 三條（檢查照樣先過）：E4 本機下單網關（edge.gateway.enabled）開著 ⟹ 交給執行器內的網關
   （fx.edge.gateway_host，按 MT4 當下登入的帳戶分帳）；關著或沒起來 ⟹ 回 503「本機下單尚未啟用」。
   v2 請求不進寄件匣（網關自己把事件與帳戶摘要送回總台）。
@@ -22,7 +22,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from ..bridge import protocol, protocol_v2
+from ..bridge import collection, protocol, protocol_v2
 from ..bridge.httpd import BridgeServer, Handler
 from ..bridge.livestore import source_id
 from ..bridge.receiver import BridgeConfig, Receiver
@@ -38,6 +38,21 @@ class EdgeHandler(Handler):
     PATHS = {**protocol.PATHS, **protocol_v2.PATHS}
     ALLOW_RECEIVED_AT = False
     server: "EdgeServer"
+
+    def _local_workstation_quotes(self) -> bool:
+        """只接受本機直接連入的三條行情路徑，其他端點預設沿用驗證。"""
+        if not self.server.receiver.workstation or self.path not in (
+                "/bridge/v1/hello", "/bridge/v1/heartbeat", "/bridge/v1/bars"):
+            return False
+        if any(h in self.headers for h in ("Origin", "Forwarded", "X-Forwarded-For",
+                                          "X-Forwarded-Host", "X-Real-IP", "Via")):
+            return False
+        bound, port = self.server.server_address[:2]
+        if not (ipaddress.ip_address(bound).is_loopback and ipaddress.ip_address(self.client_address[0]).is_loopback):
+            return False
+        hosts = self.headers.get_all("Host", [])
+        addr = f"[{bound}]" if ":" in bound else bound
+        return len(hosts) == 1 and hosts[0].lower() in (addr, f"{addr}:{port}", "localhost", f"localhost:{port}")
 
     def _dispatch(self, body: bytes, ip: str, now_override, edge_host: str | None = None):
         if self.path in protocol_v2.PATHS:
@@ -134,9 +149,9 @@ def code_sha() -> str:
     return _CODE_SHA
 
 
-def _source_age(source: dict, now: float) -> float | None:
+def _source_age(source: dict, now: float, field: str = "last_seen") -> float | None:
     try:
-        return now - parse_iso(source["last_seen"]) if source.get("last_seen") else None
+        return now - parse_iso(source[field]) if source.get(field) else None
     except (ValueError, OverflowError, OSError):
         return None
 
@@ -156,29 +171,79 @@ def _superseded(sid: str, source: dict, workstation: str | None, sources: dict,
         return False
     if current.get("workstation", workstation) != workstation or current.get("instance") != instance:
         return False
-    return current.get("server") == server or any(
+    if current.get("server") == server or any(
         isinstance(change, dict) and change.get("from_server") == server
-        for change in current.get("server_switches") or [])
+        for change in current.get("server_switches") or []):
+        return True
+    # 舊版在同機切換伺服器時寫了兩個來源，直到升級後才開始記 server_switches。
+    # 只承認本機同一終端、前後心跳可銜接，且後一來源已由設備接替的歷史紀錄。
+    active_server = current.get("server")
+    if not active_server or current.get("connected") is not True:
+        return False
+    successor_id = source_id(active_server, instance)
+    successor = sources.get(successor_id) or {}
+    if (successor.get("server") != active_server or successor.get("workstation")
+            or successor.get("instance") != instance or ages.get(successor_id) is None
+            or ages[successor_id] <= stale):
+        return False
+    if not source.get("symbols"):
+        return False
+    for key in ("first_seen", "last_hello"):
+        try:
+            at = parse_iso(successor.get(key))
+            if at <= parse_iso(successor["last_seen"]) and 0 < at - parse_iso(source["last_seen"]) <= stale:
+                break
+        except (ValueError, OverflowError, OSError):
+            continue
+    else:
+        return False
+    for symbol, row in source["symbols"].items():
+        if symbol not in (current.get("symbols") or {}) or any(
+                gap.get("status") == "open" for gap in (row.get("gaps") or {}).values()):
+            return False
+    return True
 
 
-def _sources(rec: Receiver, now: float, stale: int) -> tuple[list[dict], list[str]]:
+def _sources(rec: Receiver, now: float, stale: int) -> tuple[list[dict], list[str], dict]:
     out, overdue = [], []
     with rec.lock:
+        smap, _, wanted, rev = rec._active_collection()
+        # 清單和實收取自同一次快照。缺項由面板標示，不能填成收到過的報價。
+        plan = {"workstation": rec.workstation, "symbols_rev": rev,
+                "collection_symbols": [smap[name] for name in wanted]} if rec.workstation else {}
         sources = rec.state.get("sources") or {}
         ages = {sid: _source_age(s, now) for sid, s in sources.items()}
+        # 本機預設終端整體失聯時，舊登入紀錄仍留在 sources 供排查，只發一則設備告警。
+        # 如仍有新鮮回報，按上面的接替證據逐筆判定，不掩蓋另一個尚未釐清的來源。
+        default_offline = rec.workstation and not any(
+            s.get("instance") is None and ages[key] is not None and 0 <= ages[key] <= stale
+            for key, s in sources.items())
         for sid, s in sorted(sources.items()):
             if _superseded(sid, s, rec.workstation, sources, ages, stale):
                 continue
             if ages[sid] is None or ages[sid] > stale:
-                overdue.append(sid)
+                alarm = sid
+                if (default_offline and ages[sid] is not None and not s.get("workstation")
+                        and s.get("instance") is None and isinstance(s.get("server"), str)
+                        and s["server"] and sid == source_id(s["server"])):
+                    alarm = source_id(rec.workstation)
+                if alarm not in overdue:
+                    overdue.append(alarm)
             syms = []
-            for sym, ss in sorted((s.get("symbols") or {}).items()):
+            rows = collection.reported_symbol_rows(s, smap if rec.workstation or "reported_symbols" in s else None)
+            for sym, ss in sorted(rows.items()):
                 gaps = ss.get("gaps") or {}
                 syms.append({"symbol": sym, "last_bar": ss.get("last_bar"),
                              "gaps_open": sum(1 for g in gaps.values() if g.get("status") == "open")})
-            out.append({"source": sid, "server": s.get("server"), "last_seen": s.get("last_seen"),
-                        "last_bars": s.get("last_bars"), "symbols": syms})
-    return out, overdue
+            item = {"source": sid, "server": s.get("server"), "last_seen": s.get("last_seen"),
+                    "last_bars": s.get("last_bars"), "symbols": syms}
+            if rec.workstation:
+                reported = _source_age(s, now, "symbols_reported_at")
+                item["report_fresh"] = (s.get("workstation") == rec.workstation
+                                        and reported is not None and 0 <= reported <= stale)
+                item["connected"] = s.get("connected")
+            out.append(item)
+    return out, overdue, plan
 
 
 def build_status(*, started_at: float, now: float, listen: dict, rec: Receiver, outbox: Outbox,
@@ -192,7 +257,7 @@ def build_status(*, started_at: float, now: float, listen: dict, rec: Receiver, 
     except OSError:
         free = 0
     stale = 3 * int(rec.cfg.heartbeat_s)
-    sources, offline = _sources(rec, now, stale)
+    sources, offline, plan = _sources(rec, now, stale)
     warns = list(extra_warnings or [])
     if outbox.broken:
         warns.append(f"寄件匣雜湊鏈損壞，已停止追加：{outbox.broken}")
@@ -218,6 +283,7 @@ def build_status(*, started_at: float, now: float, listen: dict, rec: Receiver, 
         except ValueError:
             pass
     return {"schema": STATUS_SCHEMA, "version": EDGE_VERSION, "code_sha": code_sha(), "pid": os.getpid(),
+            **plan,
             "started_at": iso(started_at), "now": iso(now), "listen": dict(listen),
             "sources": sources, "outbox": ob,
             "controller": {"acked_seq": ack["acked_seq"], "last_contact": lc},

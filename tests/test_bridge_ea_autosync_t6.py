@@ -1,4 +1,4 @@
-"""T6 專項測試：FxBridgeEA.mq4 v1.03 自動從接收端同步採集品種清單、無損隊列遷移與防死循環。"""
+"""T6 專項測試：FxBridgeEA.mq4 v1.04 自動從接收端同步採集品種清單、無損隊列遷移與防死循環。"""
 from __future__ import annotations
 
 import json
@@ -54,7 +54,7 @@ def _extract_func(code: str, pattern: str) -> str:
     raise AssertionError(f"括號未閉合：{pattern}")
 
 
-def test_ea_v103_static_structure_and_safety():
+def test_ea_v104_static_structure_and_safety():
     raw = EA.read_bytes()
     assert raw.startswith(b"\xef\xbb\xbf"), "FxBridgeEA.mq4 必須保留 UTF-8 BOM"
 
@@ -62,8 +62,8 @@ def test_ea_v103_static_structure_and_safety():
     code = _ea_code_without_comments()
 
     # 版本與輸入參數
-    assert re.search(r'#property\s+version\s+"1\.03"', src)
-    assert re.search(r'#define\s+EA_VERSION\s+"1\.03"', src)
+    assert re.search(r'#property\s+version\s+"1\.04"', src)
+    assert re.search(r'#define\s+EA_VERSION\s+"1\.04"', src)
     assert re.search(r"input\s+bool\s+InpAutoSyncSymbols\s*=\s*true\s*;", code)
     assert re.search(r'input\s+string\s+InpSymbolSuffix\s*=\s*""\s*;', code)
     assert re.search(r'string\s+g_symbolsRev\s*=\s*""\s*;', code)
@@ -116,7 +116,7 @@ def test_ea_v103_static_structure_and_safety():
     assert "wanted_symbols" in doc_text and "symbols_rev" in doc_text and "InpAutoSyncSymbols" in doc_text
 
 
-# ── 2. 忠實復刻 FxBridgeEA.mq4 v1.03 解析器與狀態機 ─────────────────────
+# ── 2. 忠實復刻 FxBridgeEA.mq4 v1.04 解析器與狀態機 ─────────────────────
 def json_skip_ws(js: str, pos: int) -> int:
     n = len(js)
     while pos < n and js[pos] in (" ", "\t", "\r", "\n"):
@@ -248,7 +248,7 @@ def test_ea_json_parsers_edge_cases():
 
 
 class EaV103Client:
-    """逐行對照 mt4/FxBridgeEA.mq4 v1.03 的 Python 狀態機，直接對接真實 Receiver.handle。"""
+    """逐行對照 mt4/FxBridgeEA.mq4 v1.04 的 Python 狀態機，直接對接真實 Receiver.handle。"""
 
     def __init__(
         self,
@@ -485,7 +485,7 @@ class EaV103Client:
     def _envelope(self) -> dict:
         return {
             "proto": 1,
-            "ea": "1.03",
+            "ea": "1.04",
             "source": {"server": self.server, "company": self.company},
             "times": {"server": self.gmt_now + OFF, "gmt": self.gmt_now, "local": self.gmt_now + 28800},
         }

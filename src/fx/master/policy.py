@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import os
+import threading
 from pathlib import Path
 
 import pandas as pd
@@ -158,6 +159,56 @@ def expand_policy_symbols(policy: dict, active_symbols) -> dict:
     return validate(out)
 
 
+class LiveCollectionPolicy:
+    """按採集檔快照擴充基礎政策。來源變更時整份換新，已在推進的建造器仍使用原快照。"""
+
+    def __init__(self, policy, data_dir=None, *, state_file=None, settings=None):
+        self.base = policy
+        self.paths = _collection_paths(data_dir, state_file, settings)
+        self._signature = None
+        self._policy = policy
+        self._lock = threading.Lock()
+
+    def current(self):
+        from ..bridge import collection
+
+        with self._lock:
+            signature = None
+            try:
+                for path in self.paths:
+                    sig = collection.stat_sig(path)
+                    if sig is not None:
+                        signature = (path, sig)
+                        break
+                if signature != self._signature:
+                    enabled = collection.enabled_symbols(signature[0]) if signature else ()
+                    self._policy = expand_policy_symbols(self.base, enabled)
+                    self._signature = signature
+            except (OSError, ValueError):
+                pass  # 未能讀取新版時沿用最近有效快照，下輪重試。
+            return self._policy
+
+
+def _collection_paths(data_dir, state_file, settings):
+    from ..bridge import collection
+
+    paths = []
+    if state_file is not None:
+        paths.append(Path(state_file).parent / "live_collection.json")
+    if data_dir is None:
+        if isinstance(settings, dict) and settings.get("data_dir"):
+            data_dir = ROOT / Path(settings["data_dir"])
+        else:
+            from ..data import config
+            try:
+                data_dir = config.data_dir()
+            except (FileNotFoundError, KeyError):
+                pass
+    if data_dir is not None:
+        paths.append(collection.mac_collection_path(data_dir))
+    return tuple(dict.fromkeys(paths))
+
+
 def apply_live_collection(
     policy: dict,
     data_dir: Path | str | None = None,
@@ -165,40 +216,8 @@ def apply_live_collection(
     state_file: Path | str | None = None,
     settings: dict | None = None,
 ) -> dict:
-    """依優先序尋找 live_collection.json，若有啟用額外品種則回傳擴充後政策；否則原樣回傳。"""
-    from ..bridge import collection
-
-    col_path: Path | None = None
-    if state_file is not None:
-        candidate = Path(state_file).parent / "live_collection.json"
-        if candidate.is_file():
-            col_path = candidate
-
-    if col_path is None:
-        d_dir: Path | None = None
-        if data_dir is not None:
-            d_dir = Path(data_dir)
-        elif isinstance(settings, dict) and settings.get("data_dir"):
-            raw_dir = Path(settings["data_dir"])
-            d_dir = raw_dir if raw_dir.is_absolute() else ROOT / raw_dir
-        else:
-            from ..data import config
-            try:
-                d_dir = config.data_dir()
-            except (FileNotFoundError, KeyError):
-                d_dir = None
-        if d_dir is not None:
-            candidate = collection.mac_collection_path(d_dir)
-            if candidate.is_file():
-                col_path = candidate
-
-    if col_path is None:
-        return policy
-    try:
-        enabled = collection.enabled_symbols(col_path)
-    except (OSError, ValueError):
-        return policy
-    return expand_policy_symbols(policy, enabled)
+    """取得當下的採集政策；長駐讀者持有 LiveCollectionPolicy 跟隨後續更動。"""
+    return LiveCollectionPolicy(policy, data_dir, state_file=state_file, settings=settings).current()
 
 
 def policy_sha256(policy: dict, *, symbol: str | None = None) -> str:

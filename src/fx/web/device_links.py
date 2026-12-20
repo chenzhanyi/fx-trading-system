@@ -71,10 +71,27 @@ def _edge_terminals(directory: Path):
             source = obj["source"]
             terminal = source.get("instance") or ""
             result.setdefault(terminal, {"source": source_id(source["server"], terminal),
-                                         "at": rec["at"], "connected": obj["connected"]})
+                                         "at": rec["at"], "connected": obj["connected"],
+                                         "ea": obj.get("ea"), "gmt": (obj.get("times") or {}).get("gmt")})
         if start:
             break
     return result
+
+
+def _same_forwarded_heartbeat(mirror: dict, source: dict) -> bool:
+    """工作站時鐘快時，pull 會以主控接收時間封頂。只合併兩端可交叉核對的同一筆回報。"""
+    gmt, skew = mirror.get("gmt"), source.get("clock_skew_s")
+    if (type(gmt) is not int or type(skew) is not int or not source.get("server")
+            or not source.get("ea") or mirror.get("ea") != source["ea"]
+            or mirror.get("connected") is not source.get("connected")
+            or mirror["source"] != source_id(source["server"], source.get("instance"))
+            or not source.get("symbols_reported_at")):
+        return False
+    reported = parse_iso(source["symbols_reported_at"])
+    # Receiver 的 last_heartbeat 截到秒，clock_skew_s 由同一筆的 EA GMT 減接收時間取整。
+    return (int(reported) == parse_iso(source["last_heartbeat"])
+            and int(gmt - reported) == skew
+            and abs(parse_iso(mirror["at"]) - gmt) <= CLOCK_SKEW_S)
 
 
 def _relay_terminals(root, host):
@@ -183,7 +200,8 @@ def device_view(server, settings, edge, bridge, now, paused):
                     terminal = instance
                 prev = current.get(terminal)
                 if (not prev or parse_iso(prev["at"]) < parse_iso(hb_at)
-                        or (is_ws_match and parse_iso(prev["at"]) == parse_iso(hb_at))):
+                        or (is_ws_match and (parse_iso(prev["at"]) == parse_iso(hb_at)
+                                             or _same_forwarded_heartbeat(prev, src)))):
                     current[terminal] = {"at": hb_at, "source": sid, "connected": src.get("connected")}
             for terminal, hb in current.items():
                 age = stamp - parse_iso(hb["at"])

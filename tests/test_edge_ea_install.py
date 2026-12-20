@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 from fx.edge import ea_install as ei
 
@@ -57,3 +58,83 @@ def test_token_file_goes_to_files_without_hash(tmp_path):
     r = ei.install_once(root, ad)
     assert (t / "MQL4/Files/FxOrderEA.token").read_bytes() == b"sekret"
     assert r["copied"][0].startswith("FxOrderEA.token →")
+
+
+def _quote_update(tmp_path, monkeypatch):
+    import hashlib
+    r, ad = tmp_path / "edge", tmp_path / "ad"
+    term = _term(ad, "desk", r"C:\Program Files (x86)\FXCM MetaTrader 4")
+    dst = term / "MQL4/Experts"
+    src = r / "ea/quotes"
+    src.mkdir(parents=True)
+    for folder, version, name in ((dst, "old", "BRIDGE_PREVIOUS"), (src, "new", "BRIDGE_RELEASE")):
+        hashes = {}
+        for n in ei.BRIDGE_RELEASE:
+            (folder / n).write_bytes((version + n).encode())
+            hashes[n] = hashlib.sha256((version + n).encode()).hexdigest()
+        monkeypatch.setattr(ei, name, hashes)
+    (dst / "FxOrderEA.ex4").write_bytes(b"untouched")
+    return r, ad, src, dst
+
+
+def test_release_matches_readonly_ea_with_loopback_default():
+    path = Path(__file__).resolve().parents[1] / "mt4" / "FxBridgeEA.mq4"
+    assert ei._sha(path) == ei.BRIDGE_RELEASE[path.name]
+    text = " ".join(path.read_text(encoding="utf-8-sig").split())
+    assert f'#property version "{ei.BRIDGE_VERSION}"' in text
+    assert f'#define EA_VERSION "{ei.BRIDGE_VERSION}"' in text
+    assert 'input string InpUrl = "http://127.0.0.1";' in text
+    assert 'input string InpToken = "";' in text
+    assert 'input bool InpAutoSyncSymbols = true;' in text
+
+
+def test_quote_upgrade_verifies_pair_backs_up_and_repeats_without_writes(tmp_path, monkeypatch):
+    r, ad, src, dst = _quote_update(tmp_path, monkeypatch)
+    result = ei.install_once(r, ad)
+    assert not result["errors"] and set(result["copied"]) == set(ei.BRIDGE_RELEASE)
+    assert result["bridge_version"] == ei.BRIDGE_VERSION
+    for n in ei.BRIDGE_RELEASE:
+        assert (dst / n).read_bytes() == (src / n).read_bytes()
+        assert ei._sha(dst.parent / result["bridge_backup"] / n) == ei.BRIDGE_PREVIOUS[n]
+    assert (dst / "FxOrderEA.ex4").read_bytes() == b"untouched"
+    assert set(ei.install_once(r, ad)["same"]) == set(ei.BRIDGE_RELEASE)
+
+
+def test_quote_upgrade_never_combines_two_known_releases(tmp_path, monkeypatch):
+    r, ad, src, dst = _quote_update(tmp_path, monkeypatch)
+    original = (dst / "FxBridgeEA.ex4").read_bytes()
+    (dst / "FxBridgeEA.ex4").write_bytes((src / "FxBridgeEA.ex4").read_bytes())
+    assert "版本不一致" in ei.install_once(r, ad)["errors"][0]
+    assert not list(dst.parent.glob("FxBridgeBackup-*"))
+    (dst / "FxBridgeEA.ex4").write_bytes(original)
+    monkeypatch.setattr(ei, "BRIDGE_102", ei.BRIDGE_PREVIOUS)
+    monkeypatch.setattr(ei, "BRIDGE_PREVIOUS", ei.BRIDGE_RELEASE)
+    assert ei.install_once(r, ad)["bridge_version"] == ei.BRIDGE_VERSION
+
+
+def test_quote_update_rejects_modified_files_and_ambiguous_terminal(tmp_path, monkeypatch):
+    r, ad, src, dst = _quote_update(tmp_path, monkeypatch)
+    for folder in (dst, src):
+        exe = folder / "FxBridgeEA.ex4"
+        saved = exe.read_bytes()
+        exe.write_bytes(b"other")
+        assert ei.install_once(r, ad)["errors"]
+        assert exe.read_bytes() == b"other"
+        exe.write_bytes(saved)
+    _term(ad, "duplicate", r"D:\FXCM MetaTrader 4")
+    assert ei.install_once(r, ad)["errors"]
+    assert not list(dst.parent.glob("FxBridgeBackup-*"))
+
+
+def test_quote_upgrade_rolls_back_if_terminal_locks_binary(tmp_path, monkeypatch):
+    r, ad, src, dst = _quote_update(tmp_path, monkeypatch)
+    replace = ei.os.replace
+
+    def locked(source, target):
+        if target == dst / "FxBridgeEA.ex4":
+            raise PermissionError("locked")
+        return replace(source, target)
+
+    monkeypatch.setattr(ei.os, "replace", locked)
+    assert ei.install_once(r, ad)["errors"]
+    assert {n: ei._sha(dst / n) for n in ei.BRIDGE_RELEASE} == ei.BRIDGE_PREVIOUS

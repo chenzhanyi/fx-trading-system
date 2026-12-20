@@ -64,6 +64,17 @@ class MasterBuilder:
     def policy_sha_for(self, symbol: str) -> str:
         return policy_sha256(self.policy, symbol=symbol)
 
+    def with_policy(self, policy):
+        if policy is self.policy:
+            return self
+        from ..bridge.collection import merged_symbols
+
+        symbols = self.symbols
+        if set(policy["symbols"]) - set(symbols):
+            symbols = merged_symbols(symbols)
+        return MasterBuilder(self.live, self.store, symbols, policy, empty_ranges=self.empty_ranges,
+                             clock=self.clock, heartbeats=self.heartbeats)
+
     # ── 狀態檔 ──
     def _state_path(self, symbol):
         return self.store.sym_dir(symbol) / "status.json"
@@ -173,8 +184,24 @@ class MasterBuilder:
                                   limits=limits, activity=np.concatenate(activity)))
         return out
 
+    def _first_collected_minute(self, symbol, start, until):
+        """新增品種的發布期間從該品種已收妥的第一個完整分鐘起算，價量品質仍由逐根決策裁定。"""
+        earliest = None
+        end = pd.Timestamp(until, unit="ns", tz="UTC")
+        for source in self.policy["priority"]:
+            raw = self.live.read(source, symbol, start=start, end=end)
+            if raw.empty:
+                continue
+            t = _ns(raw["time"])
+            received = _ns(raw["recv_time"])
+            known = t[(t % MIN_NS == 0) & (t >= start.value) & (t <= until - MIN_NS) & (received <= until)]
+            if len(known):
+                first = int(known.min())
+                earliest = first if earliest is None else min(earliest, first)
+        return earliest
+
     def advance(self, symbol: str, now=None, *, max_catchup=None, min_interval_s: float = 0.0,
-                blocking=True) -> dict:
+                blocking=True, replay_start=None) -> dict:
         if symbol not in self.policy["symbols"]:
             raise ValueError(f"主 K 線未設定品種 {symbol}")
         mono = time.monotonic()
@@ -184,19 +211,33 @@ class MasterBuilder:
         with self.store.lock(symbol, blocking=blocking) as held:
             if not held:
                 return {"symbol": symbol, "skipped": "locked"}
-            return self._advance_locked(symbol, _utc(now if now is not None else self.clock()), max_catchup)
+            return self._advance_locked(symbol, _utc(now if now is not None else self.clock()), max_catchup,
+                                        replay_start)
 
-    def _advance_locked(self, symbol, now, max_catchup):
+    def _advance_locked(self, symbol, now, max_catchup, replay_start):
         started = time.perf_counter()
         front = self.store.frontier(symbol)
         start = _utc(self.policy["start_utc"])
+        until = int(now.value) - SAFETY_NS
+        status = self.read_status(symbol)
         if front is None:
             start_t, prev_decided, chain = int(start.value), 0, GENESIS
+            if symbol in self.policy.get("_dynamic_symbols", ()):
+                # 重放已發布的區間有固定起點。事後晚到的更早回補不能倒改原有鏈的起點。
+                start_t = (self._first_collected_minute(symbol, start, until) if replay_start is None
+                           else max(start_t, int(_utc(replay_start).value)))
+                if start_t is None:
+                    status = {"symbol": symbol, "behind": False, "checked_at": now.isoformat(),
+                              "frontier": None, "decided_at": None, "published_last_pass": 0,
+                              "waiting": {"minute": None, "reason": "等待首次收到此品種已收盤的 M1 行情"},
+                              "policy_sha256": self.policy_sha_for(symbol)}
+                    self._write_status(symbol, status)
+                    return status
+                status["collection_start"] = iso(start_t)
+                status.pop("waiting", None)
         else:
             start_t = int(front[0].value) + MIN_NS
             prev_decided, chain = int(front[1].value), front[2]
-        until = int(now.value) - SAFETY_NS
-        status = self.read_status(symbol)
         if max_catchup is not None and until - start_t > int(pd.Timedelta(max_catchup).value):
             status.update(symbol=symbol, behind=True, checked_at=now.isoformat(),
                           note="落後太多，讀者不補建；請跑 fx master build")

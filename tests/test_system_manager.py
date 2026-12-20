@@ -1536,7 +1536,7 @@ def test_request_quiesce_sends_drain_window(monkeypatch, tmp_path):
     assert seen["timeout"] > 1200
 
 
-# ── edge-pull-office：Real03 工作站回傳 ─────────────────────────
+# ── edge-pull-office：辦公室工作站回傳 ─────────────────────────
 def _edge_dir(tmp_path):
     d = tmp_path / "data" / "edge" / "windows-office"
     d.mkdir(parents=True)
@@ -1546,7 +1546,7 @@ def _edge_dir(tmp_path):
 def test_edge_pull_office_spec_and_registration(tmp_path):
     specs = sm.service_specs(tmp_path)
     name, command, port = specs["edge-pull-office"]
-    assert name == "Real03 工作站回傳" and port is None
+    assert name == "辦公室工作站回傳" and port is None
     assert command[-6:] == ["-m", "fx", "edge", "pull", "--host", "windows-office"]
     assert "edge-pull-office" in sm.ALL_IDS and "edge-pull-office" in sm.IDS
     wrapped = sm._managed_command("edge-pull-office", command, tmp_path)
@@ -1573,7 +1573,7 @@ def test_swift_whitelist_and_ids_cover_edge_pull_office():
     ids_line = next(line for line in main.splitlines() if "private let ids" in line)
     ids_block = main[main.index(ids_line):main.index("private var statusItem")]
     assert '"edge-pull-office"' in ids_block
-    assert '"edge-pull-office":"Real03 工作站回傳"' in main
+    assert '"edge-pull-office":"辦公室工作站回傳"' in main
 
 
 @pytest.mark.parametrize("autostart,skipped", [(False, ("edge-pull-office",)), (True, ("relay-office",))])
@@ -1608,8 +1608,8 @@ def test_autostart_repo_setting_after_cutover():
     assert sm.edge_pull_autostart({}) is False and sm.edge_pull_autostart({"edge": {"pull": {"autostart": "true"}}}) is False
 
 
-@pytest.mark.parametrize("service,other,hint", [("edge-pull-office", "relay-office", "先停 Real03 行情轉接"),
-                                                ("relay-office", "edge-pull-office", "先停 Real03 工作站回傳")])
+@pytest.mark.parametrize("service,other,hint", [("edge-pull-office", "relay-office", "先停辦公室行情轉接"),
+                                                ("relay-office", "edge-pull-office", "先停辦公室工作站回傳")])
 def test_exclusive_services_refuse_to_start_together(monkeypatch, tmp_path, service, other, hint):
     monkeypatch.setattr(sm, "_pid", lambda svc, root=sm.ROOT: None)
     monkeypatch.setattr(sm, "_unmanaged_process", lambda *a, **k: None)
@@ -1803,7 +1803,7 @@ def test_describe_edge_pull_uses_health_when_process_alive(monkeypatch, tmp_path
     monkeypatch.setattr(sm, "_pid", lambda *a, **k: 77)
     monkeypatch.setattr(sm, "_unmanaged_process", lambda *a, **k: None)
     monkeypatch.setattr(sm, "_edge_pull_health", lambda root=None, **kwargs: ("waiting", "工作站暫時連不上，交易不受影響"))
-    row = sm._describe("edge-pull-office", {"edge-pull-office": ("Real03 工作站回傳", [], None)}, tmp_path)
+    row = sm._describe("edge-pull-office", {"edge-pull-office": ("辦公室工作站回傳", [], None)}, tmp_path)
     assert row["state"] == "waiting" and row["pid"] == 77 and "交易不受影響" in row["detail"]
 
 

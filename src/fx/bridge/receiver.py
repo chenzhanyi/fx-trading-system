@@ -98,6 +98,7 @@ class Receiver:
             self.collection_path, base_symbol_map=cfg.symbol_map, base_symbols=symbols,
         )
         self.now = now
+        self._wall_clock = now
         self.workstation = workstation_id(workstation) if workstation is not None else None
         self.lock = threading.RLock()
         self._win: dict = {}
@@ -109,21 +110,35 @@ class Receiver:
         self.state = {
             "version": STATE_VERSION, "pid": os.getpid(), "listen": listen, "started_at": _iso(now()),
             "updated_at": _iso(now()), "running": True, "stopped_at": None,
-            "config": self._config_summary(),
+            "config": st["config"] if isinstance(st.get("config"), dict) else {},
+            "symbol_enabled_at": st["symbol_enabled_at"] if isinstance(st.get("symbol_enabled_at"), dict) else {},
             "rejects": st.get("rejects") or {"count": 0, "recent": []},
             "unmapped": st.get("unmapped") or {},
             "sources": st.get("sources") or {},
         }
+        self.state["config"] = self._config_summary()
 
     def _active_collection(self) -> tuple[dict[str, str], dict[str, dict], list[str], str]:
         smap, specs, wanted, rev = self._collection_cache.get()
-        state = getattr(self, "state", None)
-        if isinstance(state, dict):
-            cfg = state.get("config")
-            if isinstance(cfg, dict) and (cfg.get("symbols_rev") != rev or cfg.get("symbol_map") != smap):
-                cfg["symbol_map"] = dict(smap)
-                cfg["wanted_symbols"] = list(wanted)
-                cfg["symbols_rev"] = rev
+        cfg = self.state["config"]
+        if cfg.get("symbols_rev") != rev or cfg.get("symbol_map") != smap:
+            previous = cfg.get("symbol_map")
+            if isinstance(previous, dict):
+                # 重啟也要接續上次的開關。停收期間即使沒有 EA 心跳，重新啟用仍需新的實報。
+                since = self.state["symbol_enabled_at"]
+                changed_at = self._wall_clock()
+                self.state["symbol_enabled_at"] = {
+                    brk: since[brk] if previous.get(brk) == sym else changed_at
+                    for brk, sym in smap.items() if brk in since or previous.get(brk) != sym
+                }
+                for source in self.state["sources"].values():
+                    reported = source.get("reported_symbols")
+                    if isinstance(reported, dict):
+                        source["reported_symbols"] = {brk: sym for brk, sym in reported.items()
+                                                      if smap.get(brk) == sym}
+            cfg["symbol_map"] = dict(smap)
+            cfg["wanted_symbols"] = list(wanted)
+            cfg["symbols_rev"] = rev
         return smap, specs, wanted, rev
 
     # ── 狀態文件 ─────────────────────────────────────────
@@ -171,7 +186,7 @@ class Receiver:
             for box in [self.state["rejects"]] + ([self._src(source)["rejects"]] if known else []):
                 box["count"] = box.get("count", 0) + 1
                 box["recent"] = ([rec] + box.get("recent", []))[:RECENT_REJECTS]
-            if known and protocol.PATHS.get(path) == "bars":
+            if known and protocol.PATHS.get(path) == "bars" and not self._older_replay(source, self.now()):
                 # EA 存活（last_seen）照舊；行情包被拒另記連續次數，免得「每包都拒」仍顯示正常（審計 A4）
                 s = self._src(source)
                 s["bars_reject_streak"] = int(s.get("bars_reject_streak") or 0) + 1
@@ -254,6 +269,30 @@ class Receiver:
         s.setdefault("jumps", {"count": 0, "recent": []})
         return s
 
+    def _older_replay(self, src: str, now: float) -> bool:
+        """寄件匣的原始接收時間可能早於已處理的報到、心跳或換登入。"""
+        if not self._replaying:
+            return False
+        source = self.state["sources"].get(src) or {}
+        last_packet = (source.get("offset") or {}).get("packet_last") or {}
+        # last_seen 相容舊介面，只保留到秒。新封包的接收時間可比較同一秒內的多次上報。
+        for stamp in (last_packet.get("at"), source.get("symbols_reported_at"), source.get("last_seen")):
+            if isinstance(stamp, str):
+                try:
+                    if now < datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp():
+                        return True
+                except (ValueError, OverflowError, OSError):
+                    continue
+        return False
+
+    def _record_symbol_report(self, src: str, now: float, reported: dict[str, str]):
+        source = self._src(src)
+        if self._replaying:
+            since = self.state["symbol_enabled_at"]
+            reported = {brk: sym for brk, sym in reported.items() if now >= since.get(brk, 0)}
+        source["reported_symbols"] = reported
+        source["symbols_reported_at"] = datetime.fromtimestamp(now, timezone.utc).isoformat()
+
     def _touch_source(self, obj: dict, src: str, now: float, kind: str, *, workstation: str | None = None):
         s = self._src(src)
         if workstation:
@@ -268,6 +307,8 @@ class Receiver:
                 "company": obj["source"]["company"],
             }
             s["server_switches"] = ([entry] + list(s.get("server_switches") or []))[:RECENT_REJECTS]
+            s["reported_symbols"] = {}
+            s["symbols_reported_at"] = None
             # 切換到不同券商伺服器時清空舊時差分段與待確認狀態，避免用舊時區換算新券商補發根
             off_state = s["offset"]
             off_state["segments"] = []
@@ -286,7 +327,8 @@ class Receiver:
         s["pc_tz_s"] = int(obj["times"]["local"] - obj["times"]["gmt"])
         raw = obj["times"]["server"] - obj["times"]["gmt"]
         r, resid = round_offset(raw)
-        s["offset"]["packet_last"] = {"raw": raw, "rounded": r, "residual": resid, "at": _iso(now),
+        s["offset"]["packet_last"] = {"raw": raw, "rounded": r, "residual": resid,
+                                      "at": datetime.fromtimestamp(now, timezone.utc).isoformat(),
                                       "label": fmt_offset(r) if r is not None else "不可靠"}
         return r
 
@@ -325,29 +367,39 @@ class Receiver:
     # ── hello ───────────────────────────────────────────
     def _on_hello(self, obj: dict, src: str, ip: str, *, workstation: str | None = None) -> dict:
         now = self.now()
-        _, _, wanted, rev = self._active_collection()
-        r = self._touch_source(obj, src, now, "hello", workstation=workstation)
+        smap, specs, wanted, rev = self._active_collection()
         need, reject = {}, {}
+        reply = {"ok": True, "source": src, "need": need, "reject": reject, "heartbeat_s": self.cfg.heartbeat_s,
+                 "max_bars": self.cfg.max_bars, "wanted_symbols": list(wanted), "symbols_rev": rev}
+        if self._older_replay(src, now):
+            return reply
+        r = self._touch_source(obj, src, now, "hello", workstation=workstation)
         ea_days = obj["backfill_days"]
+        reported = {}
         for it in obj["symbols"]:
             brk = it["sym"]
-            sym = self._map(brk)
-            if sym is None:
+            sym = smap.get(brk)
+            if sym not in specs:
                 reject[brk] = "品種未映射：在 config/settings.yaml 的 bridge.symbol_map 加上這個券商品種名"
                 u = self.state["unmapped"].setdefault(brk, {"count": 0})
                 u["count"] += 1
                 u["last_at"], u["source"] = _iso(now), src
                 continue
+            reported[brk] = sym
             self._check_digits(src, sym, it["digits"], it["point"], brk)
             n = self._need_from(src, sym, now, r, days=min(ea_days, self.cfg.backfill_days), include_tail=True)
             need[brk] = n
-        return {"ok": True, "source": src, "need": need, "reject": reject, "heartbeat_s": self.cfg.heartbeat_s,
-                "max_bars": self.cfg.max_bars, "wanted_symbols": list(wanted), "symbols_rev": rev}
+        self._record_symbol_report(src, now, reported)
+        return reply
 
     # ── heartbeat ───────────────────────────────────────
     def _on_heartbeat(self, obj: dict, src: str, ip: str, *, workstation: str | None = None) -> dict:
         now = self.now()
-        _, _, wanted, rev = self._active_collection()
+        smap, specs, wanted, rev = self._active_collection()
+        need = {}
+        reply = {"ok": True, "need": need, "wanted_symbols": list(wanted), "symbols_rev": rev}
+        if self._older_replay(src, now):
+            return reply
         r = self._touch_source(obj, src, now, "heartbeat", workstation=workstation)
         s = self._src(src)
         s["connected"] = obj["connected"]
@@ -362,18 +414,21 @@ class Receiver:
             consume_pending(self, only_source=src)
         h = self._hist(src)
         off = h.current if h.current is not None else r
-        need = {}
+        reported = {}
         for it in obj["symbols"]:
-            sym = self._map(it["sym"])
-            if sym is None:
+            brk = it["sym"]
+            sym = smap.get(brk)
+            if sym not in specs:
                 continue
+            reported[brk] = sym
             ss = self._sym(src, sym)
             ss["last_tick"] = _iso(it["tick"] - off) if (it["tick"] and off is not None) else None
             ss["bid_now"], ss["spread_now"] = it["bid"], it["spread"]
             n = self._need_from(src, sym, now, r, days=self.cfg.backfill_days, include_tail=False)
             if n:
-                need[it["sym"]] = n
-        return {"ok": True, "need": need, "wanted_symbols": list(wanted), "symbols_rev": rev}
+                need[brk] = n
+        self._record_symbol_report(src, now, reported)
+        return reply
 
     # ── bars ────────────────────────────────────────────
     def _on_bars(self, obj: dict, src: str, ip: str, *, workstation: str | None = None) -> dict:
@@ -385,11 +440,12 @@ class Receiver:
             u["count"] += 1
             u["last_at"], u["source"] = _iso(now), src
             raise protocol.ProtocolError(f"品種 {brk} 未映射（config/settings.yaml 的 bridge.symbol_map），整包拒收", 422)
-        r = self._touch_source(obj, src, now, "bars", workstation=workstation)
-        self._check_digits(src, sym, obj["digits"], obj["point"], brk)
-        ss = self._sym(src, sym)
-        backfill_before = int(ss["counts"].get("backfill", 0))
-        h = self._hist(src)
+        older = self._older_replay(src, now)
+        current_server = self._src(src).get("server")
+        same_login = current_server in (None, obj["source"]["server"])
+        past_login = older and not same_login
+        h = self._hist(src) if same_login else OffsetHistory(zones=self.cfg.dst_zones)
+        r, _ = round_offset(obj["times"]["server"] - obj["times"]["gmt"])
         anchor = self._packet_anchor(r, obj)
         point, digits = obj["point"], obj["digits"]
         rows, unc = [], []
@@ -415,6 +471,11 @@ class Receiver:
             if uo and uo[0] + 60 > now + self.cfg.future_tol_s:
                 raise protocol.ProtocolError(
                     f"K 線換算成 UTC 後在未來（{_iso(uo[0])}，比本機時鐘晚 {int(uo[0] + 60 - now)} 秒）：時差可能錯了，整包拒收")
+        if not older:
+            self._touch_source(obj, src, now, "bars", workstation=workstation)
+            self._check_digits(src, sym, obj["digits"], obj["point"], brk)
+        ss = self._sym(src, sym)
+        backfill_before = int(ss["counts"].get("backfill", 0))
         for kind, b, uo, why in plan:
             if kind == "unc":
                 unc.append({"time_server": b["t"], "bid_open": b["o"], "bid_high": b["h"], "bid_low": b["l"],
@@ -450,9 +511,10 @@ class Receiver:
             else:
                 row.update(spread_close=np.nan, spread_max=np.nan, spread_avg=np.nan, spread_n=0)
             rows.append(row)
-        self._save_hist(src, h)
-        if changes:
-            self._src(src)["offset"]["changes"] = (self._src(src)["offset"].get("changes", []) + changes)[-20:]
+        if not past_login:
+            self._save_hist(src, h)
+            if changes:
+                self._src(src)["offset"]["changes"] = (self._src(src)["offset"].get("changes", []) + changes)[-20:]
         counts = {"added": 0, "replaced": 0, "ignored": 0}
         if rows:
             df = normalize(pd.DataFrame(rows))
@@ -465,7 +527,8 @@ class Receiver:
                     if switch_floor is not None
                     else lookback_start
                 )
-                context = self.store.read(src, sym, start=read_start)
+                # 舊登入的補送包仍落盤，現用券商的時差與點差不能當作舊券商的依據。
+                context = empty_frame() if past_login else self.store.read(src, sym, start=read_start)
                 # Only observed live rows can serve as prior-session spread
                 # samples; never spend time recalculating older backfills.
                 context = context.loc[~context["backfill"]]
@@ -509,9 +572,10 @@ class Receiver:
             from ..operations.bridge_reconcile import observe_backfill
             observe_backfill(self, src, sym, backfill_before,
                              int(ss["counts"].get("backfill", 0)), [])
-        src_state = self._src(src)
-        src_state["bars_reject_streak"] = 0
-        src_state["last_accepted_bars"] = _iso(now)
+        if not older:
+            src_state = self._src(src)
+            src_state["bars_reject_streak"] = 0
+            src_state["last_accepted_bars"] = _iso(now)
         out = {"ok": True, **counts, "uncertain": len(unc), "late": late}
         n = self._need_from(src, sym, now, r, days=self.cfg.backfill_days, include_tail=False)
         out["need"] = {brk: n} if n else {}

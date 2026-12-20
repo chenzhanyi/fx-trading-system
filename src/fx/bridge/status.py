@@ -12,6 +12,8 @@ from pathlib import Path
 import pandas as pd
 
 from ..data.quality import open_mask
+from .collection import reported_symbol_rows
+from .livestore import source_id
 
 RUNNING_FRESH_S = 20
 START_CMD = "python -m fx bridge"
@@ -28,6 +30,14 @@ def _workstation_of_entry(sid: str, s: dict, known_ws: set[str]) -> str | None:
         if sid.startswith(candidate + "-i-"):
             return candidate
     return None
+
+
+def _matches_terminal_id(sid: str, name: str | None, instance: str | None) -> bool:
+    if not isinstance(name, str) or not name:
+        return False
+    if instance is not None and (not isinstance(instance, str) or not instance):
+        return False
+    return sid == source_id(name, instance)
 
 
 def _ts(x) -> float | None:
@@ -66,47 +76,60 @@ def load_view(state_path: Path, symbols: dict, now: float | None = None, *,
     upd = _ts(st.get("updated_at"))
     running = bool(st.get("running")) and upd is not None and now - upd <= RUNNING_FRESH_S
     cfg = st.get("config") or {}
+    symbol_map = cfg.get("symbol_map") if cfg.get("symbols_rev") and isinstance(cfg.get("symbol_map"), dict) else None
     stale_after = float(cfg.get("stale_after_s") or 30)
     skew_warn = float(cfg.get("clock_skew_warn_s") or 120)
     max_delay = float(cfg.get("live_max_delay_s") or 180)
     raw_sources = st.get("sources") or {}
     known_ws = set((source_workstations or {}).values()) | set(WS_LABELS)
-    active_ws: set[str] = set()
-    active_ws_servers: set[str] = set()
-    for sid, s in raw_sources.items():
-        if not isinstance(s, dict):
-            continue
-        ws = _workstation_of_entry(sid, s, known_ws)
-        if ws:
-            active_ws.add(ws)
-            if s.get("server"):
-                active_ws_servers.add(str(s["server"]))
-    sources, att = [], []
-
-    def add(level, text, detail=""):
-        att.append({"level": level, "text": text, "detail": detail, "href": "#/live"})
-    for sid, s in sorted(raw_sources.items()):
+    active_terminals: set[tuple[str, str | None]] = set()
+    entries = []
+    for sid, raw in sorted(raw_sources.items()):
+        s = raw if isinstance(raw, dict) else {}
         seen = _ts(s.get("last_seen"))
         age = None if seen is None else now - seen
         online = running and age is not None and age <= stale_after
         ws = _workstation_of_entry(sid, s, known_ws)
-        if not ws and active_ws and not online:
-            from ..web.live_mounts import workstation_of
-            mapped_ws = workstation_of(sid, source_workstations)
-            if ((mapped_ws and mapped_ws in active_ws)
-                    or (s.get("server") and str(s["server"]) in active_ws_servers)):
+        instance = s.get("instance")
+        if online and age >= 0 and ws and _matches_terminal_id(sid, ws, instance):
+            active_terminals.add((ws, instance))
+        entries.append((sid, s, ws, age, online))
+    sources, att = [], []
+    # 斷線時保留舊來源的診斷證據。相同設備和終端已有逾時紀錄時，首頁只報一次。
+    overdue_terminals = {(ws, s.get("instance")) for sid, s, ws, age, online in entries
+                         if ws and _matches_terminal_id(sid, ws, s.get("instance"))
+                         and age is not None and stale_after < age < 7 * 86400}
+
+    def add(level, text, detail=""):
+        att.append({"level": level, "text": text, "detail": detail, "href": "#/live"})
+    for sid, s, ws, age, online in entries:
+        server, instance = s.get("server"), s.get("instance")
+        mapped_ws = None
+        if (not ws and age is not None and age > stale_after
+                and _matches_terminal_id(sid, server, instance)):
+            if source_workstations is None:
+                from ..web.live_mounts import source_workstations as configured_workstations
+                source_workstations = configured_workstations()
+            # 舊目錄用 server/instance 命名，登記到同一工作站且同一終端的新連線才可接替。
+            mapped_ws = source_workstations.get(sid, source_workstations.get(source_id(server)))
+            if (mapped_ws, instance) in active_terminals:
                 continue
-        ws_label = WS_LABELS.get(ws) if ws else None
-        if ws_label:
-            display_name = f"{ws_label}（{s['server']}）" if s.get("server") else ws_label
-        else:
-            display_name = s.get("server") or sid
+        display_ws = ws or mapped_ws
+        display_name = WS_LABELS.get(display_ws, display_ws) or server or sid
+        if instance:
+            display_name = f"{display_name}／{instance}"
         state = ("broker_down" if s.get("connected") is False else "online") if online else ("offline" if running else "stopped")
         label = {"online": "EA 在線", "broker_down": "EA 在線，但 MT4 沒連上券商", "offline": "EA 心跳逾時",
                  "stopped": "接收端未啟動（下面是上次的狀態）"}[state]
         skew = s.get("clock_skew_s")
         syms = []
-        for name, ss in sorted((s.get("symbols") or {}).items()):
+        # 早期只以券商命名、只送 bars 的客戶端可檢視已收 K 線，另標示尚無完整回報。
+        bars_only = not ws and s.get("last_accepted_bars") and not (s.get("last_hello") or s.get("last_heartbeat"))
+        legacy = "reported_symbols" not in s and (symbol_map is None or bool(bars_only))
+        rows = reported_symbol_rows(s, None if legacy else symbol_map)
+        for name, ss in sorted(rows.items()):
+            if legacy and symbol_map is not None and symbol_map.get(ss.get("broker_symbol")) != name:
+                continue
             last = _ts(ss.get("last_bar"))
             delay = None if last is None else now - (last + 60)
             sess = session_status((symbols.get(name) or {}).get("session"), now)
@@ -146,7 +169,8 @@ def load_view(state_path: Path, symbols: dict, now: float | None = None, *,
         source_session = ("open" if any(x["session_status"] == "open" for x in syms)
                           else "closed" if syms and all(x["session_status"] == "closed" for x in syms)
                           else "unknown")
-        if running and state == "offline" and age is not None and age < 7 * 86400:
+        if (running and state == "offline" and age is not None and age < 7 * 86400
+                and (mapped_ws, instance) not in overdue_terminals):
             ago = f"{int(age)} 秒" if age < 120 else (f"{int(age // 60)} 分鐘" if age < 7200 else f"{age / 3600:.1f} 小時")
             if source_session == "closed":
                 add("info", f"休市期間的 EA 心跳逾時：{display_name}",
@@ -163,11 +187,14 @@ def load_view(state_path: Path, symbols: dict, now: float | None = None, *,
             add("info", f"EA 電腦時鐘與本機差 {int(skew)} 秒", "K 線時間按券商時差換算，不受影響；延遲數字會偏")
         off = s.get("offset") or {}
         sources.append({"id": sid, "workstation": s.get("workstation") or ws,
+                        "display_workstation": display_ws,
                         "server": s.get("server"), "company": s.get("company"),
                         "instance": s.get("instance"), "ea": s.get("ea"),
                         "server_switches": s.get("server_switches") or [],
                         "state": state, "state_label": label, "online": online, "age_s": age,
                         "last_heartbeat": s.get("last_heartbeat"), "last_hello": s.get("last_hello"),
+                        "symbols_reported_at": s.get("symbols_reported_at"),
+                        "symbols_legacy": legacy,
                         "first_seen": s.get("first_seen"), "connected": s.get("connected"),
                         "queue": s.get("queue"), "dropped": s.get("dropped"), "clock_skew_s": skew,
                         "session_status": source_session,
