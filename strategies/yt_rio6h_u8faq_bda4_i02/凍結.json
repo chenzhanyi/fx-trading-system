@@ -1,0 +1,287 @@
+{
+ "code": "yt_rio6h_u8faq_bda4_i02",
+ "current": {
+  "version": 1,
+  "date": "2026-12-21",
+  "frozen_at": "2026-12-21T00:23:00.828284+00:00",
+  "sheet_sha256": "e89ded667713d624f6bf227559685943ca7b53fcf96fde75d4d7cef472304f99",
+  "code_sha256": "2ece3c20c6fad8856f6510729ef2562e8ca4a17432f019d2ce05231cbe40aee3",
+  "rule_ids": [
+   "D1",
+   "D2",
+   "D3",
+   "D4",
+   "D5",
+   "D6",
+   "D7",
+   "D8",
+   "E1",
+   "E2",
+   "E3",
+   "E4",
+   "E5",
+   "E6",
+   "E7",
+   "F1",
+   "F2",
+   "F3",
+   "F4",
+   "F5",
+   "F6",
+   "F7",
+   "F8",
+   "P1",
+   "P2",
+   "P3",
+   "S1",
+   "S2",
+   "S3",
+   "X1",
+   "X2",
+   "X3",
+   "X4",
+   "X5",
+   "X6",
+   "X7",
+   "X8",
+   "X9"
+  ],
+  "verify_time": "2026-12-21T00:12:45+00:00",
+  "deps": {
+   "files": {
+    "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
+    "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+    "src/fx/backtest/engine.py": "021b5d5b15d14c2dc5a5dc950d38b205818df00d5d2700ddf9ad3b590f3e4ede",
+    "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+    "src/fx/backtest/costs.py": "a942704f6200bef5b054ec5fea74a52438a36a3791d8413902a4158d499c0631",
+    "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+   },
+   "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c"
+  },
+  "trades_sha256": "2caae699e45a71103948f40fe4c1b4416ae8ed7c7cf9f62473d33622d3573a03",
+  "data_range": {
+   "start": "2017-01-01T00:00:00+00:00",
+   "end": "2020-01-01T00:00:00+00:00",
+   "warmup_from": "2016-12-02T00:00:00+00:00",
+   "m1_rows": 1087744
+  },
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  },
+  "screen_v2": {
+   "family_id": "yt_rio6h_u8faq_bda4",
+   "classification": "B",
+   "family_source_evidence": {
+    "references": [
+     {
+      "uri": "original-idea:strategies/yt_rio6h_u8faq_bda4_i02/來源/01-原始說明.md",
+      "sha256": "3a932a84472cd54f20a887549051c66f2f1bbe793d7ba88cbf5de1192af4a3f5"
+     }
+    ],
+    "source_type": "generated_original_idea",
+    "family_id": "yt_rio6h_u8faq_bda4"
+   },
+   "source_evidence": {
+    "references": [
+     {
+      "uri": "rule-sheet:strategies/yt_rio6h_u8faq_bda4_i02/規則單.md",
+      "sha256": "89ffd5b4d46786f84c99cbbb34be2353e6201be62b965044cc634ec9e86ba0c1"
+     },
+     {
+      "uri": "strategy:strategies/yt_rio6h_u8faq_bda4_i02/strategy.py",
+      "sha256": "2ece3c20c6fad8856f6510729ef2562e8ca4a17432f019d2ce05231cbe40aee3"
+     },
+     {
+      "uri": "generation-state:strategies/yt_rio6h_u8faq_bda4_i02/流程狀態.json",
+      "sha256": "b48c62f08057f15335de7a365ee5f5a94771da736ea44d48bb70859becd54536"
+     },
+     {
+      "uri": "original-idea:strategies/yt_rio6h_u8faq_bda4_i02/來源/01-原始說明.md",
+      "sha256": "3a932a84472cd54f20a887549051c66f2f1bbe793d7ba88cbf5de1192af4a3f5"
+     },
+     {
+      "uri": "verify-record:strategies/yt_rio6h_u8faq_bda4_i02/校驗記錄.json",
+      "sha256": "2d53fdcc97963c974c7f265c980703b7b5e33331963fe36494b6184e140813db"
+     }
+    ],
+    "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
+    "controlled_steps": [
+     "sheet",
+     "impl",
+     "review"
+    ],
+    "tunable_parameters": true,
+    "historical_tuning": false,
+    "tunable_parameter_names": [
+     "mode",
+     "signal_frame",
+     "trend_period",
+     "rsi_period",
+     "rsi_entry",
+     "rsi_exit",
+     "delay_bars",
+     "first_share",
+     "use_profit",
+     "profit_atr",
+     "atr_period",
+     "stop_atr",
+     "guard_atr",
+     "ibs_entry",
+     "vol_period",
+     "vol_ratio",
+     "long_window",
+     "long_count",
+     "short_window",
+     "short_count",
+     "streak"
+    ],
+    "optimizer_history": null
+   },
+   "source_evidence_sha256": "e05e2e6ce322e7ff0b016daf25f550b6ce210356ce99e6dc61c9451e3b0496cb"
+  }
+ },
+ "history": [
+  {
+   "version": 1,
+   "date": "2026-12-21",
+   "frozen_at": "2026-12-21T00:23:00.828284+00:00",
+   "sheet_sha256": "e89ded667713d624f6bf227559685943ca7b53fcf96fde75d4d7cef472304f99",
+   "code_sha256": "2ece3c20c6fad8856f6510729ef2562e8ca4a17432f019d2ce05231cbe40aee3",
+   "rule_ids": [
+    "D1",
+    "D2",
+    "D3",
+    "D4",
+    "D5",
+    "D6",
+    "D7",
+    "D8",
+    "E1",
+    "E2",
+    "E3",
+    "E4",
+    "E5",
+    "E6",
+    "E7",
+    "F1",
+    "F2",
+    "F3",
+    "F4",
+    "F5",
+    "F6",
+    "F7",
+    "F8",
+    "P1",
+    "P2",
+    "P3",
+    "S1",
+    "S2",
+    "S3",
+    "X1",
+    "X2",
+    "X3",
+    "X4",
+    "X5",
+    "X6",
+    "X7",
+    "X8",
+    "X9"
+   ],
+   "verify_time": "2026-12-21T00:12:45+00:00",
+   "deps": {
+    "files": {
+     "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
+     "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+     "src/fx/backtest/engine.py": "021b5d5b15d14c2dc5a5dc950d38b205818df00d5d2700ddf9ad3b590f3e4ede",
+     "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+     "src/fx/backtest/costs.py": "a942704f6200bef5b054ec5fea74a52438a36a3791d8413902a4158d499c0631",
+     "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+    },
+    "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c"
+   },
+   "trades_sha256": "2caae699e45a71103948f40fe4c1b4416ae8ed7c7cf9f62473d33622d3573a03",
+   "data_range": {
+    "start": "2017-01-01T00:00:00+00:00",
+    "end": "2020-01-01T00:00:00+00:00",
+    "warmup_from": "2016-12-02T00:00:00+00:00",
+    "m1_rows": 1087744
+   },
+   "verification_sizing": {
+    "mode": "risk",
+    "risk_pct": 1.0
+   },
+   "screen_v2": {
+    "family_id": "yt_rio6h_u8faq_bda4",
+    "classification": "B",
+    "family_source_evidence": {
+     "references": [
+      {
+       "uri": "original-idea:strategies/yt_rio6h_u8faq_bda4_i02/來源/01-原始說明.md",
+       "sha256": "3a932a84472cd54f20a887549051c66f2f1bbe793d7ba88cbf5de1192af4a3f5"
+      }
+     ],
+     "source_type": "generated_original_idea",
+     "family_id": "yt_rio6h_u8faq_bda4"
+    },
+    "source_evidence": {
+     "references": [
+      {
+       "uri": "rule-sheet:strategies/yt_rio6h_u8faq_bda4_i02/規則單.md",
+       "sha256": "89ffd5b4d46786f84c99cbbb34be2353e6201be62b965044cc634ec9e86ba0c1"
+      },
+      {
+       "uri": "strategy:strategies/yt_rio6h_u8faq_bda4_i02/strategy.py",
+       "sha256": "2ece3c20c6fad8856f6510729ef2562e8ca4a17432f019d2ce05231cbe40aee3"
+      },
+      {
+       "uri": "generation-state:strategies/yt_rio6h_u8faq_bda4_i02/流程狀態.json",
+       "sha256": "b48c62f08057f15335de7a365ee5f5a94771da736ea44d48bb70859becd54536"
+      },
+      {
+       "uri": "original-idea:strategies/yt_rio6h_u8faq_bda4_i02/來源/01-原始說明.md",
+       "sha256": "3a932a84472cd54f20a887549051c66f2f1bbe793d7ba88cbf5de1192af4a3f5"
+      },
+      {
+       "uri": "verify-record:strategies/yt_rio6h_u8faq_bda4_i02/校驗記錄.json",
+       "sha256": "2d53fdcc97963c974c7f265c980703b7b5e33331963fe36494b6184e140813db"
+      }
+     ],
+     "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
+     "controlled_steps": [
+      "sheet",
+      "impl",
+      "review"
+     ],
+     "tunable_parameters": true,
+     "historical_tuning": false,
+     "tunable_parameter_names": [
+      "mode",
+      "signal_frame",
+      "trend_period",
+      "rsi_period",
+      "rsi_entry",
+      "rsi_exit",
+      "delay_bars",
+      "first_share",
+      "use_profit",
+      "profit_atr",
+      "atr_period",
+      "stop_atr",
+      "guard_atr",
+      "ibs_entry",
+      "vol_period",
+      "vol_ratio",
+      "long_window",
+      "long_count",
+      "short_window",
+      "short_count",
+      "streak"
+     ],
+     "optimizer_history": null
+    },
+    "source_evidence_sha256": "e05e2e6ce322e7ff0b016daf25f550b6ce210356ce99e6dc61c9451e3b0496cb"
+   }
+  }
+ ]
+}

@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_rio6h_u8faq_bda4_i02.md",
  "created": "2026-12-20T23:56:46+00:00",
- "state": "running",
- "state_note": "9 筆抽查均符合規則單",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -190,6 +190,17 @@
     "verify_record_sha256": "2d53fdcc97963c974c7f265c980703b7b5e33331963fe36494b6184e140813db",
     "result_sha256": "7d81476893b1e8bdde722f460508e8c9391dfbeb0b13f3d59769f60ad215c169"
    }
+  },
+  {
+   "n": 4,
+   "step": "freeze",
+   "label": "凍結",
+   "started": "2026-12-21T00:23:00+00:00",
+   "finished": "2026-12-21T00:23:00+00:00",
+   "seconds": 0.0,
+   "outcome": null,
+   "message": "已凍結 v1",
+   "log": "04-freeze-20261221-002300"
   }
  ],
  "lint": {
@@ -364,8 +375,8 @@
  "updated": "2026-12-21T00:23:00+00:00",
  "queued_step": null,
  "queued_at": null,
- "running_step": "freeze",
- "handoff_step": "freeze",
+ "running_step": null,
+ "handoff_step": null,
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261220-235646-582491",
