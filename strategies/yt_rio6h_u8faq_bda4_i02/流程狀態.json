@@ -7,8 +7,8 @@
  "source_file": "yt_rio6h_u8faq_bda4_i02.md",
  "created": "2026-12-20T23:56:46+00:00",
  "state": "running",
- "state_note": "規則單通過，沒有未決問題",
- "last_step": "impl",
+ "state_note": "格式檢查、校驗通過，20 筆成交",
+ "last_step": "review",
  "steps": [
   {
    "n": 1,
@@ -69,12 +69,64 @@
     "params_sha256": "f8154f768d8b761e97d861d59edf3de0c427972be08445085d7259ab9ebd2914",
     "verify_record_sha256": null
    }
+  },
+  {
+   "n": 2,
+   "step": "impl",
+   "label": "寫實現",
+   "started": "2026-12-21T00:05:52+00:00",
+   "finished": "2026-12-21T00:12:45+00:00",
+   "seconds": 413.0,
+   "outcome": "ok",
+   "message": "格式檢查、校驗通過，20 筆成交",
+   "log": "02-impl-20261221-000552",
+   "provider": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "high",
+   "agent": "codex-astra",
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-astra",
+     "model": "gpt-6.3-astra",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 452301,
+      "cached_input_tokens": 402149,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 11766,
+      "reasoning_output_tokens": 4334
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 273.6,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 452301,
+    "cached_input_tokens": 402149,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 11766,
+    "reasoning_output_tokens": 4334
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 273.6,
+   "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": "89ffd5b4d46786f84c99cbbb34be2353e6201be62b965044cc634ec9e86ba0c1",
+    "code_sha256": "2ece3c20c6fad8856f6510729ef2562e8ca4a17432f019d2ce05231cbe40aee3",
+    "params_sha256": "f8154f768d8b761e97d861d59edf3de0c427972be08445085d7259ab9ebd2914",
+    "verify_record_sha256": "2d53fdcc97963c974c7f265c980703b7b5e33331963fe36494b6184e140813db",
+    "result_sha256": "9914c4542690606c3b945cfd6b7577f411ce81e950ca9192a52f444b2d3d7d1c"
+   }
   }
  ],
  "lint": {
   "ok": true,
   "errors": [],
-  "n_warnings": 8,
+  "n_warnings": 13,
   "warnings": [
    "規則單第 27 行（D1）：正文直接寫了數字「3」；可調的數字應進參數表、正文用反引號引用參數名",
    "規則單第 27 行（D1）：正文直接寫了數字「4」；可調的數字應進參數表、正文用反引號引用參數名",
@@ -83,14 +135,60 @@
    "規則單第 30 行（D4）：正文直接寫了數字「100」；可調的數字應進參數表、正文用反引號引用參數名",
    "規則單第 30 行（D4）：正文直接寫了數字「50」；可調的數字應進參數表、正文用反引號引用參數名",
    "規則單第 39 行（E2）：正文直接寫了數字「100」；可調的數字應進參數表、正文用反引號引用參數名",
-   "規則單第 70 行（X2）：正文直接寫了數字「100」；可調的數字應進參數表、正文用反引號引用參數名"
+   "規則單第 70 行（X2）：正文直接寫了數字「100」；可調的數字應進參數表、正文用反引號引用參數名",
+   "strategy.py 第 63 行：DEFAULTS 之外出現字面數字 0.01；可調的數字應進參數表",
+   "strategy.py 第 62 行：DEFAULTS 之外出現字面數字 100；可調的數字應進參數表",
+   "strategy.py 第 61 行：DEFAULTS 之外出現字面數字 17；可調的數字應進參數表",
+   "strategy.py 第 59 行：DEFAULTS 之外出現字面數字 4；可調的數字應進參數表",
+   "strategy.py 第 59 行：DEFAULTS 之外出現字面數字 3；可調的數字應進參數表"
   ],
   "open_questions": [],
   "question_levels": {},
-  "has_code": false,
+  "has_code": true,
   "version": 1
  },
- "verify": null,
+ "verify": {
+  "passed": true,
+  "n_trades": 20,
+  "zero_trades": false,
+  "text": "PROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-09-18T02:13:00+00:00 event=start\nPROGRESS phase=truncation cut_index=8 cut_total=15 cut_time=2018-09-18T02:13:00+00:00 event=end elapsed_seconds=7.308 passed=true\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-10-22T22:02:00+00:00 event=start\nPROGRESS phase=truncation cut_index=9 cut_total=15 cut_time=2018-10-22T22:02:00+00:00 event=end elapsed_seconds=7.611 passed=true\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-21T23:12:00+00:00 event=start\nPROGRESS phase=truncation cut_index=10 cut_total=15 cut_time=2019-02-21T23:12:00+00:00 event=end elapsed_seconds=9.230 passed=true\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-04-08T22:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=11 cut_total=15 cut_time=2019-04-08T22:01:00+00:00 event=end elapsed_seconds=9.814 passed=true\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-05-23T22:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=12 cut_total=15 cut_time=2019-05-23T22:01:00+00:00 event=end elapsed_seconds=10.455 passed=true\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-07-01T22:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=13 cut_total=15 cut_time=2019-07-01T22:01:00+00:00 event=end elapsed_seconds=10.927 passed=true\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-07-29T09:11:00+00:00 event=start\nPROGRESS phase=truncation cut_index=14 cut_total=15 cut_time=2019-07-29T09:11:00+00:00 event=end elapsed_seconds=11.213 passed=true\nPROGRESS phase=truncation cut_index=15 cut_total=15 cut_time=2019-11-05T23:01:00+00:00 event=start\nPROGRESS phase=truncation cut_index=15 cut_total=15 cut_time=2019-11-05T23:01:00+00:00 event=end elapsed_seconds=12.477 passed=true\n  通過：截斷測試——15 個截斷點全部一致（其中 10 個切在持倉中、1 個切在入場信號已出而尚未成交時、6 個切在部分平倉之後仍持倉時）\nPROGRESS phase=verify stage=truncation event=end elapsed_seconds=108.275\n  通過：試跑成交數——20 筆成交\nPROGRESS phase=verify stage=write_record event=start\nPROGRESS phase=verify stage=write_record event=end elapsed_seconds=0.000\n校驗基礎倉位為每筆風險 1.0%（平台預設）。\n結論：全部通過。共 20 筆成交（多 15、空 5），出場原因：策略平倉、止損。\n（verify 只查對錯，不顯示盈虧、勝率等成績。）\n已寫 /Users/mac/Projects/外匯交易系統/strategies/yt_rio6h_u8faq_bda4_i02/校驗記錄.json",
+  "outcome": "completed",
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  },
+  "checks": [
+   {
+    "name": "參數表每個參數取允許範圍兩端都能構造策略",
+    "passed": true,
+    "detail": "全部 21 個參數、42 種取值都正常"
+   },
+   {
+    "name": "超出允許範圍的參數在構造時被拒絕",
+    "passed": true,
+    "detail": "全部被拒"
+   },
+   {
+    "name": "重跑兩次成交逐筆相同",
+    "passed": true,
+    "detail": "兩次都是 20 筆成交、0 條被拒指令"
+   },
+   {
+    "name": "截斷測試",
+    "passed": true,
+    "detail": "15 個截斷點全部一致（其中 10 個切在持倉中、1 個切在入場信號已出而尚未成交時、6 個切在部分平倉之後仍持倉時）"
+   },
+   {
+    "name": "試跑成交數",
+    "passed": true,
+    "detail": "20 筆成交"
+   }
+  ],
+  "range": [
+   "2017-01-01",
+   "2020-01-01"
+  ]
+ },
  "blocked_issues": [],
  "review": null,
  "ruling_mode": "ai",
@@ -131,16 +229,17 @@
   "prepared_sha256": "3a932a84472cd54f20a887549051c66f2f1bbe793d7ba88cbf5de1192af4a3f5",
   "prepared_size_bytes": 19166
  },
- "updated": "2026-12-21T00:05:51+00:00",
+ "updated": "2026-12-21T00:12:45+00:00",
  "queued_step": null,
  "queued_at": null,
- "running_step": "impl",
- "handoff_step": "impl",
+ "running_step": "review",
+ "handoff_step": "review",
  "resume_state": "imported",
  "resume_note": "",
  "retry_plan_id": "p20261220-235646-582491",
  "recovery_hold": false,
  "active_attempt": null,
  "data_gap": null,
- "gap_reasons": []
+ "gap_reasons": [],
+ "rerun_note": null
 }
