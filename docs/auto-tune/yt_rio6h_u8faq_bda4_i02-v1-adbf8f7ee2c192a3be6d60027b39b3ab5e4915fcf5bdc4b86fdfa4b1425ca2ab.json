@@ -1,0 +1,153 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_rio6h_u8faq_bda4_i02-v1-adbf8f7ee2c192a3be6d60027b39b3ab5e4915fcf5bdc4b86fdfa4b1425ca2ab",
+  "strategies": [
+    {
+      "code": "yt_rio6h_u8faq_bda4_i02",
+      "version": 1,
+      "sheet_sha256": "e89ded667713d624f6bf227559685943ca7b53fcf96fde75d4d7cef472304f99",
+      "code_sha256": "2ece3c20c6fad8856f6510729ef2562e8ca4a17432f019d2ce05231cbe40aee3",
+      "symbol": "XAUUSD",
+      "core": {
+        "trend_period": [
+          150,
+          200,
+          250
+        ],
+        "rsi_period": [
+          2,
+          3,
+          4
+        ],
+        "rsi_entry": [
+          5,
+          10,
+          20
+        ]
+      },
+      "non_core_scan": {
+        "rsi_exit": [
+          60,
+          70,
+          80
+        ],
+        "delay_bars": [
+          6,
+          12,
+          20
+        ],
+        "first_share": [
+          0.3,
+          0.5,
+          0.7
+        ],
+        "ibs_entry": [
+          0.15,
+          0.25,
+          0.35
+        ],
+        "long_window": [
+          2,
+          3,
+          5
+        ],
+        "long_count": [
+          1,
+          2
+        ],
+        "short_window": [
+          3,
+          4,
+          5
+        ],
+        "short_count": [
+          1,
+          2,
+          3
+        ],
+        "streak": [
+          2,
+          3,
+          5
+        ],
+        "profit_atr": [
+          0.25,
+          0.5,
+          1.0
+        ],
+        "atr_period": [
+          10,
+          14,
+          20
+        ],
+        "mode": [
+          1,
+          2,
+          4
+        ],
+        "signal_frame": [
+          1,
+          2,
+          3
+        ],
+        "stop_atr": [
+          2.5,
+          2.75,
+          3.0
+        ],
+        "guard_atr": [
+          8.0,
+          10.0,
+          12.0
+        ],
+        "vol_period": [
+          3,
+          5,
+          8
+        ],
+        "vol_ratio": [
+          1.0,
+          1.15,
+          1.3
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "mode": "AI補完",
+        "signal_frame": "AI補完",
+        "trend_period": "原文",
+        "rsi_period": "原文",
+        "rsi_entry": "原文",
+        "rsi_exit": "原文",
+        "delay_bars": "原文",
+        "first_share": "原文",
+        "profit_atr": "轉述",
+        "atr_period": "轉述",
+        "stop_atr": "AI補完",
+        "guard_atr": "AI補完",
+        "ibs_entry": "原文",
+        "vol_period": "AI補完",
+        "vol_ratio": "AI補完",
+        "long_window": "原文",
+        "long_count": "原文",
+        "short_window": "原文",
+        "short_count": "原文",
+        "streak": "原文"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "8e715321980821d78efabb6753500248f164072d09d69094b1492aa3e561cbe2"
+}
