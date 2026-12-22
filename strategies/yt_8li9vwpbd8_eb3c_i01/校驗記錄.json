@@ -1,0 +1,311 @@
+{
+ "code": "yt_8li9vwpbd8_eb3c_i01",
+ "version": 1,
+ "time": "2026-12-22T15:32:06+00:00",
+ "sheet_sha256": "242a96964e85d8ae039433373dd75f690879e0a593c76cfafacb98477de80009",
+ "code_sha256": "2ec0c10a8aa8b0ab642429d13810668570720dabc8cd5b474f3f2799ecce26c7",
+ "symbol": "XAUUSD",
+ "timeframe": "M5",
+ "verification_sizing": {
+  "mode": "risk",
+  "risk_pct": 1.0
+ },
+ "verification_sizing_source": "平台預設",
+ "data_range": {
+  "start": "2017-01-01T00:00:00+00:00",
+  "end": "2020-01-01T00:00:00+00:00",
+  "warmup_from": "2016-12-02T00:00:00+00:00",
+  "m1_rows": 1087744
+ },
+ "warmup_warning": "",
+ "n_trades": 274,
+ "n_long": 138,
+ "n_short": 136,
+ "exit_reasons": [
+  "signal_close",
+  "stop"
+ ],
+ "n_rejects": 0,
+ "zero_trades_need_review": false,
+ "truncation_cuts": [
+  {
+   "cut": "2017-02-03 03:41:00+00:00",
+   "closed": 2,
+   "open": true,
+   "pending": false,
+   "partial": true,
+   "order": false
+  },
+  {
+   "cut": "2017-02-16 01:56:00+00:00",
+   "closed": 5,
+   "open": true,
+   "pending": false,
+   "partial": true,
+   "order": false
+  },
+  {
+   "cut": "2017-06-07 06:20:00+00:00",
+   "closed": 26,
+   "open": false,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2017-11-08 08:54:00+00:00",
+   "closed": 50,
+   "open": true,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2017-12-07 00:05:00+00:00",
+   "closed": 59,
+   "open": false,
+   "pending": true,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2017-12-07 00:10:00+00:00",
+   "closed": 59,
+   "open": true,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2018-04-17 01:24:00+00:00",
+   "closed": 90,
+   "open": false,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2018-09-18 02:13:00+00:00",
+   "closed": 138,
+   "open": false,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2018-10-11 07:11:00+00:00",
+   "closed": 149,
+   "open": true,
+   "pending": false,
+   "partial": true,
+   "order": false
+  },
+  {
+   "cut": "2019-02-18 01:11:00+00:00",
+   "closed": 187,
+   "open": true,
+   "pending": false,
+   "partial": true,
+   "order": false
+  },
+  {
+   "cut": "2019-02-22 05:36:00+00:00",
+   "closed": 188,
+   "open": false,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2019-07-29 09:11:00+00:00",
+   "closed": 226,
+   "open": false,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2019-12-06 04:20:00+00:00",
+   "closed": 267,
+   "open": true,
+   "pending": false,
+   "partial": false,
+   "order": false
+  },
+  {
+   "cut": "2019-12-12 01:06:00+00:00",
+   "closed": 270,
+   "open": true,
+   "pending": false,
+   "partial": false,
+   "order": false
+  }
+ ],
+ "truncation_open_cuts": 8,
+ "truncation_pending_cuts": 1,
+ "truncation_no_open_cut_warning": false,
+ "truncation_partial_cuts": 4,
+ "truncation_order_cuts": 0,
+ "n_orders": 0,
+ "n_partial_exits": 33,
+ "trades_sha256": "bbeef3391e7034f8cfccfd8c1a6e9ca34a9ac1469ab1a33798e259b2be6b3e48",
+ "deps": {
+  "files": {
+   "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
+   "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+   "src/fx/backtest/engine.py": "021b5d5b15d14c2dc5a5dc950d38b205818df00d5d2700ddf9ad3b590f3e4ede",
+   "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+   "src/fx/backtest/costs.py": "a942704f6200bef5b054ec5fea74a52438a36a3791d8413902a4158d499c0631",
+   "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+  },
+  "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c",
+  "simulation_sha256": "3fb2d97edf0c6a160c0de378ed651ce2aa45e4789959607427c0a8b9d232422b"
+ },
+ "cot_evidence": null,
+ "checks": [
+  {
+   "name": "參數表每個參數取允許範圍兩端都能構造策略",
+   "passed": true,
+   "detail": "全部 10 個參數、20 種取值都正常"
+  },
+  {
+   "name": "超出允許範圍的參數在構造時被拒絕",
+   "passed": true,
+   "detail": "全部被拒"
+  },
+  {
+   "name": "重跑兩次成交逐筆相同",
+   "passed": true,
+   "detail": "兩次都是 274 筆成交、0 條被拒指令"
+  },
+  {
+   "name": "截斷測試",
+   "passed": true,
+   "detail": "14 個截斷點全部一致（其中 8 個切在持倉中、1 個切在入場信號已出而尚未成交時、4 個切在部分平倉之後仍持倉時）"
+  },
+  {
+   "name": "試跑成交數",
+   "passed": true,
+   "detail": "274 筆成交"
+  }
+ ],
+ "passed": true,
+ "truncation_cut_count": 14,
+ "truncation_cut_timings": {
+  "cuts": [
+   {
+    "index": 1,
+    "total": 14,
+    "cut": "2017-02-03T03:41:00+00:00",
+    "seconds": 2.799547875067219,
+    "passed": true
+   },
+   {
+    "index": 2,
+    "total": 14,
+    "cut": "2017-02-16T01:56:00+00:00",
+    "seconds": 3.645009499974549,
+    "passed": true
+   },
+   {
+    "index": 3,
+    "total": 14,
+    "cut": "2017-06-07T06:20:00+00:00",
+    "seconds": 12.617713165935129,
+    "passed": true
+   },
+   {
+    "index": 4,
+    "total": 14,
+    "cut": "2017-11-08T08:54:00+00:00",
+    "seconds": 25.065215083071962,
+    "passed": true
+   },
+   {
+    "index": 5,
+    "total": 14,
+    "cut": "2017-12-07T00:05:00+00:00",
+    "seconds": 26.76927825016901,
+    "passed": true
+   },
+   {
+    "index": 6,
+    "total": 14,
+    "cut": "2017-12-07T00:10:00+00:00",
+    "seconds": 27.171844125026837,
+    "passed": true
+   },
+   {
+    "index": 7,
+    "total": 14,
+    "cut": "2018-04-17T01:24:00+00:00",
+    "seconds": 36.825084584066644,
+    "passed": true
+   },
+   {
+    "index": 8,
+    "total": 14,
+    "cut": "2018-09-18T02:13:00+00:00",
+    "seconds": 51.67181466589682,
+    "passed": true
+   },
+   {
+    "index": 9,
+    "total": 14,
+    "cut": "2018-10-11T07:11:00+00:00",
+    "seconds": 51.1927678338252,
+    "passed": true
+   },
+   {
+    "index": 10,
+    "total": 14,
+    "cut": "2019-02-18T01:11:00+00:00",
+    "seconds": 65.5964103329461,
+    "passed": true
+   },
+   {
+    "index": 11,
+    "total": 14,
+    "cut": "2019-02-22T05:36:00+00:00",
+    "seconds": 66.90638162498362,
+    "passed": true
+   },
+   {
+    "index": 12,
+    "total": 14,
+    "cut": "2019-07-29T09:11:00+00:00",
+    "seconds": 77.20526566682383,
+    "passed": true
+   },
+   {
+    "index": 13,
+    "total": 14,
+    "cut": "2019-12-06T04:20:00+00:00",
+    "seconds": 88.30159587506205,
+    "passed": true
+   },
+   {
+    "index": 14,
+    "total": 14,
+    "cut": "2019-12-12T01:06:00+00:00",
+    "seconds": 103.73341550002806,
+    "passed": true
+   }
+  ],
+  "baseline_seconds": 0.0,
+  "baseline_reused": true,
+  "cuts_seconds": 639.501344082877
+ },
+ "timings_seconds": {
+  "lint": 4.998873919248581e-07,
+  "prepare": 0.25848791701719165,
+  "parameter_checks": 0.000614499906077981,
+  "full_run_1": 87.99763025017455,
+  "cut_points": 4.262145542073995,
+  "full_run_2": 86.36198254209012,
+  "truncation": 639.5329398328904,
+  "total_before_record_write": 818.5362842080649,
+  "write_record": 0.00025999988429248333,
+  "total": 818.536552665988
+ }
+}
