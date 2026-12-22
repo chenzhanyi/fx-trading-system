@@ -211,6 +211,7 @@ def test_validation_log_without_record_needs_rerun(tmp_path, datasets):
 
 
 def test_lost_remote_gate5_blocks_repeat_until_explicit_rerun(tmp_path, datasets, monkeypatch):
+    monkeypatch.setattr("fx.screen.remote.preflight_validation", lambda worker, specs: None)
     remote_calls = []
     real = core.run_many
 
@@ -465,6 +466,7 @@ def test_cli_screen_end_to_end(tmp_path, datasets, monkeypatch, capsys):
 def _gate5_remote_failure(monkeypatch, exc_factory):
     """Fail the first remote gate-5 dispatch with ``exc_factory(spec)``; run everything else locally."""
     real = core.run_many
+    monkeypatch.setattr("fx.screen.remote.preflight_validation", lambda worker, specs: None)
     calls = []
 
     def run_many(specs, **kwargs):
@@ -485,6 +487,21 @@ def _not_started(spec):
     exc = RuntimeError("遠端工作站傳檔失敗：OSError")      # controller-side, before the launch
     exc.remote_not_started = (spec.code, spec.sheet_sha256, spec.code_sha256)
     return exc
+
+
+def test_gate5_missing_prewarm_is_refused_before_creating_any_marker(tmp_path, datasets, monkeypatch):
+    calls = _gate5_remote_failure(monkeypatch, _not_started)
+    def missing(worker, specs):
+        assert worker == "test-host" and len(specs) == 2
+        assert all(not spec.cacheable for spec in specs)
+        raise RuntimeError("工作站行情快取缺少")
+    monkeypatch.setattr("fx.screen.remote.preflight_validation", missing)
+    with pytest.raises(RuntimeError, match="工作站行情快取缺少"):
+        run(tmp_path, datasets["edge"], codes=("edge_a", "edge_b"))
+    assert not calls and not log_lines(tmp_path)
+    for code in ("edge_a", "edge_b"):
+        t = load_target(tmp_path / "strategies" / code)
+        assert not core.validation_pending_path(tmp_path / "v.log", code, t.sheet_sha256, t.code_sha256).exists()
 
 
 def test_gate5_marker_removed_only_with_proof_that_remote_never_started(tmp_path, datasets, monkeypatch):

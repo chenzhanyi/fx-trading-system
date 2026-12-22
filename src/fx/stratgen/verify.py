@@ -228,6 +228,8 @@ def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec
            lint_report=None, progress=None) -> dict:
     from ..backtest import run_backtest
     from ..backtest.truncation import check_truncation
+    from .freeze import (SIMULATION_FILE, changed_deps, confirm_deps, effective_deps, read_freeze,
+                         same_range, simulation_unverified, verification_deps_sha256)
     from .lint import lint
 
     verify_started = perf_counter()
@@ -256,6 +258,7 @@ def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec
         raise VerifyRefused(f"lint 有 {len(rep.errors)} 個錯誤，先改掉再校驗（python -m fx strategy lint {code_dir.name}）")
     if not rep.has_code:
         raise VerifyRefused("還沒有 strategy.py")
+    deps = verification_deps_sha256()
     phase = start_phase("prepare")
     rs = prepare(code_dir, start, end, m1=m1, segments=segments, spec=spec, replay_frozen=True)
     if rs.warmup_warning:
@@ -373,23 +376,27 @@ def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec
     emit(f"PROGRESS phase=verify stage=truncation event=end elapsed_seconds={timings['truncation']:.3f}")
 
     # 成交與凍結時相同：文件沒改、區間相同，而成交變了 ⟹ 策略依賴的系統代碼（指標、取整、引擎）改了
-    from .freeze import changed_deps, confirm_deps, deps_sha256, effective_deps, read_freeze, same_range
     from .sheet import CODE_NAME, file_sha256, sheet_sha256
     trades_sha = hashlib.sha256(_jsonable_trades(res_a).encode()).hexdigest()
     rng = {"start": rs.start.isoformat(), "end": rs.end.isoformat()}
     cur = ((read_freeze(code_dir) or {}).get("current") or {})
     sizing = sizing_record(rs.kwargs["sizing"])
+    if deps != verification_deps_sha256():
+        raise VerifyRefused("校驗期間回測規則已變更，請重新 verify")
     confirm = None
     if (cur.get("trades_sha256") and cur.get("sheet_sha256") == sheet_sha256(code_dir / SHEET_NAME)
             and cur.get("code_sha256") == file_sha256(code_dir / CODE_NAME) and same_range(cur.get("data_range"), rng)):
         ok = cur["trades_sha256"] == trades_sha
         same_sizing = ("verification_sizing" not in cur
                        or receipt_sizing_issue(rs.sizing_requirement, cur, expected=sizing) is None)
-        dc = changed_deps(effective_deps(cur))
+        prior = effective_deps(cur)
+        dc = changed_deps(prior, deps)
+        if simulation_unverified(prior):
+            dc.append(SIMULATION_FILE)
         add("成交與凍結時相同", ok,
-            f"與凍結 v{cur.get('version')} 時逐筆相同" + ("（系統代碼改過，但不影響這段成交；已記為確認過的系統代碼指紋）" if dc and same_sizing else "") if ok
+            f"與凍結 v{cur.get('version')} 時逐筆相同" + ("（本次校驗全部通過後會確認依賴指紋）" if dc and same_sizing else "") if ok
             else f"規則單和 strategy.py 都沒改，成交卻與凍結 v{cur.get('version')} 時不同；"
-                 f"改過的系統代碼：{'、'.join(dc) or '（凍結記錄沒有依賴指紋，無從比較）'}。須升版本重新校驗、凍結")
+                 f"變更或缺少指紋的依賴：{'、'.join(dc) or '未查到可解釋差異的依賴'}。須升版本重新校驗、凍結")
         if "verification_sizing" in cur:
             add("校驗基礎倉位與凍結時相同", same_sizing,
                 f"凍結時 {cur['verification_sizing']}，此次 {sizing}")
@@ -416,7 +423,7 @@ def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec
         "truncation_no_open_cut_warning": bool(n_open == 0 and n),
         "truncation_partial_cuts": n_partial, "truncation_order_cuts": n_order,
         "n_orders": len(res_a.orders), "n_partial_exits": sum(len(t.get("partial_exits") or ()) for t in res_a.trades),
-        "trades_sha256": trades_sha, "deps": deps_sha256(),
+        "trades_sha256": trades_sha, "deps": deps,
         "cot_evidence": cot_a,
         "checks": checks, "passed": all(c["passed"] for c in checks),
         "truncation_cut_count": len(cuts), "truncation_cut_timings": truncation_timings,

@@ -20,7 +20,6 @@ from ..shadow.hosts import load_hosts
 from . import market_cache, optimize_remote as transport
 from .api import ApiError
 
-_PHASES = ("tune", "validate")
 _ACTIVE = {"queued", "syncing"}
 _POLL_SECONDS = 60
 _RETRY_SECONDS = 300
@@ -38,8 +37,7 @@ def _now():
 
 
 def _windows(settings):
-    return [market_cache.permitted_window(settings["segments"], phase, settings["backtest"]["warmup_days"])
-            for phase in _PHASES]
+    return market_cache.MarketWindows.from_segments(settings["segments"], settings["backtest"]["warmup_days"])
 
 
 def _subscriptions(data_dir, configured):
@@ -81,18 +79,22 @@ def _updated_at(job):
         return 0
 
 
-def _recheck_due(job, now):
+def _age(job, now):
     updated = _updated_at(job)
     # Compare at the same microsecond precision as the ISO receipt. A float
     # rounded up by datetime.fromtimestamp can otherwise look like a future job.
     now = datetime.fromtimestamp(now, tz=timezone.utc).timestamp()
-    return not updated or not 0 <= now - updated < _RECHECK_SECONDS
+    return now - updated if updated and updated <= now else float("inf")
+
+
+def _recheck_due(job, now):
+    return _age(job, now) >= _RECHECK_SECONDS
 
 
 def _revision_from_sources(symbol, windows, sources):
     if not any(sources):
         return None
-    payload = {"symbol": symbol,
+    payload = {"schema": 2, "symbol": symbol,
                "windows": [[warm.isoformat(), end.isoformat()] for warm, end in windows],
                "sources": sources}
     return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -122,9 +124,10 @@ def _source_inventory(data_dir, symbol, windows, stop, snapshot=None):
     return _revision_from_sources(symbol, windows, source_windows), files
 
 
-def _objects(data_dir, symbols, windows, stop):
+def _objects(data_dir, symbols, policy, stop):
     objects, revisions = {}, {}
     for symbol in symbols:
+        windows = policy.for_symbol(data_dir, symbol)
         source_windows = []
         for window in windows:
             items = market_cache.market_objects(data_dir, symbol, *window, window, stop)
@@ -283,7 +286,8 @@ class MarketPrewarm:
                 value["auto_error"] = "無法讀取歷史品種訂閱"
             value["auto_symbols"] = list(selected)
             for symbol in dict.fromkeys((*configured, *selected)):
-                revision, files = _source_inventory(self.data_dir, symbol, windows, self._stop)
+                revision, files = _source_inventory(self.data_dir, symbol,
+                                                    windows.for_symbol(self.data_dir, symbol), self._stop)
                 symbols.append({"symbol": symbol, "files": len(files), "bytes": sum(files.values()),
                                 **({"selection_version": selected[symbol]} if symbol in selected else {}),
                                 **({"revision": revision} if revision else {})})
@@ -376,9 +380,10 @@ class MarketPrewarm:
         finally:
             self._finished("auto")
 
-    def _auto_revision(self, symbol, windows):
+    def _auto_revision(self, symbol, policy):
         # A large archive with many monthly supplements can outgrow the file digest LRU.
         # On idle ticks only stat the sources inside the permitted windows.
+        windows = policy.for_symbol(self.data_dir, symbol)
         sources = _source_snapshot(self.data_dir, symbol, windows)
         signature = tuple(windows), sources
         cached = self._inventory_cache.get(symbol)
@@ -402,7 +407,8 @@ class MarketPrewarm:
         for symbol in ordered:
             job = attempts.get(symbol, {})
             same_subscription = job.get("selection_versions", {}).get(symbol, "") == subscriptions[symbol]
-            if same_subscription and job.get("retry_after", 0) > now:
+            if (same_subscription and job.get("retry_after", 0) > now
+                    and _age(job, now) != float("inf")):
                 continue
             if (job.get("state") == "done" and same_subscription
                     and job.get("verified_revisions", {}).get(symbol) == revisions[symbol]):
@@ -420,7 +426,7 @@ class MarketPrewarm:
                 delay = min(2 * previous.get("retry_delay", delay), _MAX_RETRY_SECONDS)
             return worker, [symbol], {"trigger": "auto", "retry_delay": delay}
         # Catch cache eviction or workstation replacement without contacting idle workers every tick.
-        if stale and not any(j.get("recheck") and now - _updated_at(j) < _RECHECK_SPACING for j in recent):
+        if stale and not any(j.get("recheck") and _age(j, now) < _RECHECK_SPACING for j in recent):
             return worker, stale[:1], {"trigger": "auto", "recheck": True}
 
     def _poll_auto(self):
@@ -511,15 +517,17 @@ class MarketPrewarm:
                 return "queued", "等待研究服務恢復後續傳"
             return "cancelled", "工作站或品種已移出自動同步"
 
-        def count(item, hit):
+        def count(item, hit, *, uploaded_bytes=None):
             # Cache-only staging reports an explicit miss as None before it
             # raises with the complete missing-object list. A missing object
             # was checked, but it is neither complete, uploaded, nor a cache hit.
             if hit is None:
                 return
+            if uploaded_bytes is None:
+                uploaded_bytes = 0 if hit else item.size
             self._changed(job, files_completed=job["files_completed"] + 1,
                           bytes_completed=job["bytes_completed"] + item.size,
-                          bytes_uploaded=job["bytes_uploaded"] + (0 if hit else item.size),
+                          bytes_uploaded=job["bytes_uploaded"] + uploaded_bytes,
                           cache_hits=job["cache_hits"] + int(hit))
             if automatic and current_auto_host() != host:
                 raise _AutoSelectionChanged
@@ -546,7 +554,7 @@ class MarketPrewarm:
                           message="正在核對與同步工作站行情")
             sync_host(host, objects, stop, progress=count)
             for symbol, expected in revisions.items():
-                current, _ = _source_inventory(self.data_dir, symbol, windows, stop)
+                current, _ = _source_inventory(self.data_dir, symbol, windows.for_symbol(self.data_dir, symbol), stop)
                 if current != expected:
                     raise RuntimeError("同步期間本機行情來源已變更，請重新同步")
             self._changed(job, state="done", message="工作站歷史資料已同步",

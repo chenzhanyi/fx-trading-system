@@ -67,6 +67,64 @@ def test_canonical_phase_objects_match_prewarm_and_exclude_holdout(tmp_path, mon
     assert changed[1].sha256 != original[1].sha256
 
 
+def test_validation_resolves_283_days_and_both_stations_reuse_the_prewarmed_year(tmp_path, monkeypatch, m1_factory):
+    from fx.screen import core, remote
+    from screen_util import CFG, make_strategy
+
+    data = tmp_path / "data"
+    symbol_dir = data / "m1" / "EURUSD"
+    symbol_dir.mkdir(parents=True)
+    full_year = symbol_dir / "2020.parquet"
+    m1_factory(["2020-01-15", "2020-03-25", "2020-12-30"]).to_parquet(full_year, index=False)
+    m1_factory(["2021-01-04"]).to_parquet(symbol_dir / "2021.parquet", index=False)
+    rule = "## 所需數據\n\n| 週期 | 回看根數 | 用途 |\n|---|---|---|\n| D1 | 2 | 趨勢 |\n"
+    code = make_strategy(tmp_path / "strategies", extra=rule)
+    segments = {"tune": ["2015-01-01", "2021-01-01"], "validate": ["2021-01-01", "2022-01-01"],
+                "holdout": ["2022-01-01", None]}
+    ctx = core.make_ctx(cfg=CFG, segments=segments, data_dir=data, cache_dir=tmp_path / "cache")
+    target = core.load_target(code, ctx.symbols)
+    spec = core._spec(ctx, target, "validate", target.defaults, "data", None, 0, "驗證段", cacheable=False)
+    assert spec.warmup_days == 283
+    settings = {"segments": segments, "backtest": {"warmup_days": 30}}
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    monkeypatch.setattr(config, "settings", lambda: settings)
+    policy = market_prewarm._windows(settings)
+    sync, _ = market_prewarm._objects(data, [spec.symbol], policy, threading.Event())
+    cache = {item.sha256 for item in sync}
+    assert hashlib.sha256(full_year.read_bytes()).hexdigest() in cache
+    checks = []
+    def verify(host, items, stop):
+        assert all(item.sha256 in cache for item in items)
+        assert {item.year for item in items} == {2020, 2021}
+        assert next(item for item in items if item.year == 2020).path == full_year
+        checks.append(host.id)
+        return cache
+    monkeypatch.setattr(market_cache, "_existing", verify)
+    monkeypatch.setattr(remote, "assigned_host", lambda worker: _host(tmp_path, worker))
+    monkeypatch.setattr(optimize_remote, "_upload", lambda *_args, **_kw: pytest.fail("preflight uploaded M1"))
+    for station in ("home", "office"):
+        remote.preflight_validation(station, [spec])
+    assert checks == ["home", "office"]
+    assert not (tmp_path / ".cache" / "workstation-market" / "warmups").exists()
+
+
+def test_raw_year_with_out_of_year_rows_is_filtered_before_sync(tmp_path, monkeypatch, m1_factory):
+    data = tmp_path / "data"
+    root = data / "m1" / "EURUSD"
+    root.mkdir(parents=True)
+    source = root / "2020.parquet"
+    frame = m1_factory(["2020-01-02", "2020-12-31", "2022-01-01"])
+    frame.to_parquet(source, index=False)
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    segments = {"tune": ["2020-01-01", "2021-01-01"], "validate": ["2021-01-01", "2022-01-01"],
+                "holdout": ["2022-01-01", None]}
+    policy = market_cache.MarketWindows.from_segments(segments, 0)
+    objects, _ = market_prewarm._objects(data, ["EURUSD"], policy, threading.Event())
+    item, = objects
+    assert item.path != source
+    pd.testing.assert_frame_equal(pd.read_parquet(item.path), frame.iloc[:2])
+
+
 def test_prewarm_two_hosts_and_reuses_cache(tmp_path, monkeypatch):
     hosts = {name: _host(tmp_path, name) for name in ("office", "mt4")}
     data = tmp_path / "data"
@@ -114,16 +172,16 @@ def test_prewarm_two_hosts_and_reuses_cache(tmp_path, monkeypatch):
     listed_revision = listed_symbol["revision"]
     assert len(manager.submit(request)["jobs"]) == 2
     cold = _wait(manager)
-    assert all(job["state"] == "done" and job["files_completed"] == job["files_total"] == 3
+    assert all(job["state"] == "done" and job["files_completed"] == job["files_total"] == 2
                and job["cache_hits"] == 0 and job["bytes_uploaded"] > 0 for job in cold), cold
     assert all(job["verified_revisions"] == {"EURUSD": listed_revision} for job in cold)
-    assert len(uploads) == 6
+    assert len(uploads) == 4
     manager.submit(request)
     warm = _wait(manager)
-    assert all(job["state"] == "done" and job["cache_hits"] == job["files_total"] == 3
+    assert all(job["state"] == "done" and job["cache_hits"] == job["files_total"] == 2
                and job["bytes_uploaded"] == 0 for job in warm), warm
     assert all(job["verified_revisions"] == {"EURUSD": listed_revision} for job in warm)
-    assert len(uploads) == 6
+    assert len(uploads) == 4
     manager.shutdown()
     recovered = market_prewarm.MarketPrewarm(data, state_dir=tmp_path / "state")
     assert recovered.listing()["jobs"][:2] == warm
@@ -175,7 +233,8 @@ def test_identical_symbol_sources_keep_separate_revisions(tmp_path):
     for source in eur.glob("*.parquet"):
         (gbp / source.name).write_bytes(source.read_bytes())
     windows = [(pd.Timestamp("2020-12-29", tz="UTC"), pd.Timestamp("2021-01-04", tz="UTC"))]
-    objects, revisions = market_prewarm._objects(data, ["EURUSD", "GBPUSD"], windows, threading.Event())
+    policy = market_cache.MarketWindows(tuple(windows), (windows[0][1], None))
+    objects, revisions = market_prewarm._objects(data, ["EURUSD", "GBPUSD"], policy, threading.Event())
     assert len(objects) < 6  # Identical remote payloads are deduplicated.
     assert set(revisions) == {"EURUSD", "GBPUSD"}
     assert revisions["EURUSD"] != revisions["GBPUSD"]
@@ -190,7 +249,8 @@ def test_prewarm_rejects_selected_symbol_with_no_local_sources(tmp_path):
     make_data(data, EDGE, start="2020-12-28", end="2021-01-08")
     windows = [(pd.Timestamp("2020-12-29", tz="UTC"), pd.Timestamp("2021-01-04", tz="UTC"))]
     with pytest.raises(ValueError, match="GBPUSD.*沒有本機歷史資料"):
-        market_prewarm._objects(data, ["EURUSD", "GBPUSD"], windows, threading.Event())
+        policy = market_cache.MarketWindows(tuple(windows), (windows[0][1], None))
+        market_prewarm._objects(data, ["EURUSD", "GBPUSD"], policy, threading.Event())
 
 
 def test_done_job_records_only_stable_nonempty_source_revisions(tmp_path, monkeypatch):
@@ -203,7 +263,8 @@ def test_done_job_records_only_stable_nonempty_source_revisions(tmp_path, monkey
     job = {"id": "test", "worker": "office", "symbols": ["EURUSD"], "state": "queued",
            "files_completed": 0, "bytes_completed": 0, "bytes_uploaded": 0, "cache_hits": 0}
     try:
-        manager._run(host, [], job)
+        policy = market_cache.MarketWindows((), (pd.Timestamp("2024-01-01", tz="UTC"), None))
+        manager._run(host, policy, job)
         assert job["state"] == "error"
         assert "verified_revisions" not in job
     finally:
@@ -373,8 +434,9 @@ def test_prewarm_resumes_only_verified_prefix_across_jobs(first, expected, home,
 
     monkeypatch.setattr(optimize_remote, "_ps", inspect)
     monkeypatch.setattr(optimize_remote, "_communicate_cancelable", send)
-    market_cache._prewarm_upload(host, "jobs/prewarm-0123456789abcdef", item, threading.Event())
+    uploaded = market_cache._prewarm_upload(host, "jobs/prewarm-0123456789abcdef", item, threading.Event())
     assert attempts == ([expected, "reput"] if expected else [])
+    assert uploaded == (0 if expected is None else item.size - (len(first) if expected == "reput" else 0))
 
 
 def test_cache_only_prewarm_submit_reports_missing_object_without_counting_it_complete(tmp_path, monkeypatch):
@@ -416,6 +478,54 @@ def test_cache_only_prewarm_submit_reports_missing_object_without_counting_it_co
         assert job["bytes_total"] == 650
         assert job["bytes_completed"] == 400
         assert job["bytes_uploaded"] == 0
+    finally:
+        manager.shutdown()
+
+
+@pytest.mark.parametrize("prefix_size", [0, 40, 100])
+def test_sync_reports_only_the_bytes_added_to_a_verified_partial(tmp_path, monkeypatch, prefix_size):
+    from contextlib import nullcontext
+
+    host = _host(tmp_path, "home")
+    source = tmp_path / "source.parquet"
+    source.write_bytes(b"x" * 100)
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    item = market_cache.MarketObject("EURUSD", 2020, source, 100, digest, digest)
+    settings = {"backtest": {"warmup_days": 0}, "segments": {
+        "tune": ["2020-01-01", "2021-01-01"], "validate": ["2021-01-01", "2022-01-01"],
+        "holdout": ["2022-01-01", None]}, "workstation_history": {"auto_sync_workers": ["home"]}}
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    monkeypatch.setattr(config, "settings", lambda: settings)
+    monkeypatch.setattr(config, "symbols", lambda: {"EURUSD": {}})
+    monkeypatch.setattr(market_prewarm, "load_hosts", lambda _: {"home": host})
+    monkeypatch.setattr(market_prewarm, "_objects", lambda *args: ([item], {"EURUSD": "rev"}))
+    monkeypatch.setattr(market_prewarm, "_source_inventory", lambda *args: ("rev", {source: 100}))
+    monkeypatch.setattr(market_cache, "begin_use", lambda *args: True)
+    monkeypatch.setattr(market_cache, "prepare_workspace", lambda *args, **kw: None)
+    monkeypatch.setattr(market_cache, "_existing", lambda *args: set())
+    monkeypatch.setattr(market_cache, "_transfer_lock", lambda *args: nullcontext())
+    monkeypatch.setattr(market_cache, "_client_command", lambda *args, **kw: True)
+    monkeypatch.setattr(optimize_remote, "_remove_workspace", lambda *args: None)
+    partial = source.read_bytes()[:prefix_size]
+    sends = []
+    def inspect(*args, **kw):
+        result = "ready" if len(partial) == 100 else (
+            f"{len(partial)} {hashlib.sha256(partial).hexdigest()}" if partial else "empty")
+        return subprocess.CompletedProcess([], 0, result, "")
+    def send(*args, input_data, **kw):
+        nonlocal partial
+        sends.append(input_data.split()[0])
+        partial = source.read_bytes()
+        return subprocess.CompletedProcess([], 0, "", "")
+    monkeypatch.setattr(optimize_remote, "_ps", inspect)
+    monkeypatch.setattr(optimize_remote, "_communicate_cancelable", send)
+    manager = market_prewarm.MarketPrewarm(tmp_path / "data", state_dir=tmp_path / "queue")
+    try:
+        manager.submit({"workers": ["home"], "symbols": ["EURUSD"]})
+        job, = _wait(manager, count=1)
+        assert job["state"] == "done" and job["files_completed"] == 1
+        assert job["bytes_completed"] == 100 and job["bytes_uploaded"] == 100 - prefix_size
+        assert sends == ({0: ["put"], 40: ["reput"], 100: []})[prefix_size]
     finally:
         manager.shutdown()
 

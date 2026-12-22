@@ -31,22 +31,21 @@ def build(data_dir: Path, symbol: str, timeframes=TIMEFRAMES, log=print, since_y
             snapshots.finish_publication(previous, recovering=True)
         stage = previous.control / "staged"
         snapshots.clear_stage(stage)
-        # 與年度匯入共鎖，避免匯入跨年時讀到一半。只讀鎖內列出的年度底檔，
-        # 之後才到的增量仍然只由 read_year 合成。
-        annual_dir = store.m1_dir(data_dir, symbol)
-        lock_file = annual_dir / ".writer.lock"
-        annual_lock = snapshots.share_existing(lock_file) if lock_file.is_file() else store.annual_writer_lock(annual_dir)
-        with annual_lock:
+
+        def read_base(_snapshot):
+            # 與 M1 圖表共用讀鎖和首次寫入重試，不在唯讀的來源目錄建立鎖檔。
             sources = store.m1_files(data_dir, symbol)
-            has_delta = any("-" in p.stem for p in sources)
-            if not has_delta:
-                if not sources:
-                    raise RuntimeError(f"{symbol} 沒有 M1 數據，先導入")
-                m1 = pd.concat([read_parquet_once(p) for p in sources], ignore_index=True)
-                if m1.empty:
-                    raise RuntimeError(f"{symbol} 沒有 M1 數據，先導入")
-        if has_delta:
+            if any("-" in p.stem for p in sources):
+                return None
+            if not sources:
+                raise RuntimeError(f"{symbol} 沒有 M1 數據，先導入")
+            return pd.concat([read_parquet_once(p) for p in sources], ignore_index=True)
+
+        m1 = read_snapshot(data_dir, symbol, read_base, m1_only=True)
+        if m1 is None:
             return year_counts(data_dir, symbol, timeframes)
+        if m1.empty:
+            raise RuntimeError(f"{symbol} 沒有 M1 數據，先導入")
         if not timeframes:
             return {}
         snapshot = snapshots.Publication(root, symbol, uuid.uuid4().hex, {tf: {} for tf in timeframes}, since_year)

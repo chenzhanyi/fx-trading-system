@@ -649,9 +649,11 @@ def test_busy_git_index_retries_the_same_native_upgrade(tmp_path, monkeypatch, c
     from stratgen_util import copy_demo
     from test_stratgen_retune import git, synth_verify
 
-    deps, cfg = freeze.deps_sha256(), config.settings()
+    cfg = config.settings()
+    for rel in (*freeze.DEP_FILES, freeze.SIMULATION_FILE):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(config.ROOT / rel, tmp_path / rel)
     monkeypatch.setattr(config, "ROOT", tmp_path)
-    monkeypatch.setattr(freeze, "deps_sha256", lambda: deps)
     cfg.update(runs_dir="runs", validation_log="validation.tsv", holdout_log="holdout.tsv")
     cfg["screen_v2"].update(family_ledger="family.sqlite3", cohort_dir="cohorts")
     monkeypatch.setattr(config, "settings", lambda: cfg)

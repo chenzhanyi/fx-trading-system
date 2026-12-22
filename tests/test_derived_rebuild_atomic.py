@@ -145,6 +145,62 @@ def _assert_window(window, raw, tf="H1"):
     assert window["bo"] == expected.bid_open.round(6).tolist()
 
 
+def test_build_reads_unlocked_readonly_annual_directory_without_writing_to_it(tmp_path):
+    base = store.m1_dir(tmp_path, "EURUSD")
+    base.mkdir(parents=True)
+    raw = store.normalize(make_m1(["2020-06-05T10:00Z"]))
+    raw.to_parquet(base / "2020.parquet", index=False)
+    base.chmod(0o555)
+    try:
+        assert derived.build(tmp_path, "EURUSD", ("H1",)) == {"H1": 1}
+        _assert_window(_window(_app(tmp_path)), raw)
+        assert {p.name for p in base.iterdir()} == {"2020.parquet"}
+    finally:
+        base.chmod(0o755)
+
+
+def test_first_annual_writer_during_unlocked_build_retries_all_years(tmp_path, monkeypatch):
+    times = ["2019-06-05T10:00Z", "2020-06-05T10:00Z"]
+    store.merge_write(tmp_path, "EURUSD", make_m1(times, mids=[1, 1]))
+    lock = store.m1_dir(tmp_path, "EURUSD") / ".writer.lock"
+    lock.unlink()
+    updated = store.normalize(make_m1(times, mids=[2, 2]))
+    original = derived.read_parquet_once
+
+    def replace_after_first(*args, **kwargs):
+        data = original(*args, **kwargs)
+        if not lock.exists():
+            store.merge_write(tmp_path, "EURUSD", updated)
+        return data
+
+    monkeypatch.setattr(derived, "read_parquet_once", replace_after_first)
+    derived.build(tmp_path, "EURUSD", ("H1",))
+    _assert_window(_window(_app(tmp_path)), updated)
+
+
+@pytest.mark.parametrize("damage", ["manifest", "staged_file"])
+def test_m1_chart_with_delta_does_not_require_healthy_derived_publication(tmp_path, monkeypatch, damage):
+    _, raw = _legacy_then_new_inputs(tmp_path)
+    def stop(*args):
+        raise InterruptedError
+    monkeypatch.setattr(derived_snapshot, "finish_publication", stop)
+    with pytest.raises(InterruptedError):
+        derived.build(tmp_path, "EURUSD", ("H1",))
+    control = tmp_path / "derived" / ".EURUSD.snapshot"
+    if damage == "manifest":
+        (control / "current.json").write_text("{")
+    else:
+        (control / "staged" / "H1" / "EURUSD" / "2020.parquet").unlink()
+    extra = make_m1(["2022-06-05T10:01Z"])
+    store.append_missing(tmp_path, "EURUSD", extra)
+    app = _app(tmp_path)
+    window = _window(app, "M1")
+    assert window["data_start"] == app.bars.data_start("M1", "EURUSD")
+    assert window["t"] == [int(t.timestamp()) for t in [*raw.time, *extra.time]]
+    with pytest.raises((ValueError, OSError)):
+        app.bars.data_start("H1", "EURUSD")
+
+
 def test_killed_while_syncing_plain_paths_keeps_whole_publication_and_recovers(tmp_path):
     old, new = _legacy_then_new_inputs(tmp_path)
     app, inventory = _app(tmp_path), DataInventory(tmp_path, {"EURUSD": {}}, {})

@@ -582,15 +582,13 @@ def _check_freeze(rep: LintReport, sh, code_dir: Path, I, at):
     for rid in sorted(used_ids - have):
         I("error", "S18", f"編號 {rid} 在已凍結的版本裡用過，不能拿掉；規則要刪就留編號並寫「已刪除」")
     if same:
-        from .freeze import changed_deps, effective_deps, read_verify, same_range
+        from .freeze import changed_deps, effective_deps, read_verify, simulation_unverified, trades_conflict
         rep.freeze = {"status": "frozen", "version": v0, "label": f"已凍結 v{v0}"}
         if status != "已凍結":
             I("error", "S18", f"文件與凍結版本 v{v0} 一致，狀態應寫「已凍結」", sw)
         dc = changed_deps(effective_deps(cur))
         vr = read_verify(code_dir) or {}
-        if (cur.get("trades_sha256") and vr.get("trades_sha256") and vr.get("sheet_sha256") == rep.sheet_sha256
-                and vr.get("code_sha256") == rep.code_sha256 and same_range(vr.get("data_range"), cur.get("data_range"))
-                and vr["trades_sha256"] != cur["trades_sha256"]):
+        if trades_conflict(cur, vr):
             rep.freeze["label"] = f"已凍結 v{v0}，但成交與凍結時不同"
             I("error", "S18", f"最近一次 verify 的成交與凍結 v{v0} 時不同，而規則單和 strategy.py 都沒改："
                               f"策略依賴的系統代碼改了（{'、'.join(dc) or '無從比較'}）。須升版本重新校驗、凍結")
@@ -598,6 +596,9 @@ def _check_freeze(rep: LintReport, sh, code_dir: Path, I, at):
             rep.freeze["label"] = f"已凍結 v{v0}（凍結後系統代碼改過）"
             I("warning", "S18", f"凍結 v{v0} 之後，策略依賴的系統代碼改過：{'、'.join(dc)}。"
                                 f"請跑 verify 確認成交與凍結時相同（用凍結時的區間；通過後這條警告自動消失，版本不變）")
+        elif simulation_unverified(effective_deps(cur)):
+            rep.freeze["label"] += "（回測結算規則待重驗）"
+            I("warning", "S18", "舊校驗缺少回測結算規則的指紋，請在凍結時的區間重新 verify 核對成交。")
         return
     changed = []
     if cur.get("sheet_sha256") != rep.sheet_sha256:

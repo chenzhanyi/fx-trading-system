@@ -14,8 +14,9 @@
       h("span.seg-key", { style: { background: `var(${FX.LIFECYCLE_COLOR[r.lifecycle]})`, margin: 0 } }), r.lifecycle_label);
   }
   function freezeBadge(f) {
-    const cls = f.status === "frozen" ? (f.deps_changed && f.deps_changed.length ? ".warn" : ".ok") : f.status === "mismatch" ? ".fault" : ".idle";
-    return h("span.badge" + cls, { title: f.label }, f.status === "frozen" ? `v${f.version}` + (f.deps_changed && f.deps_changed.length ? " ⚠" : "")
+    const pending = f.deps_changed?.length || f.simulation_unverified;
+    const cls = f.status === "frozen" ? (pending ? ".warn" : ".ok") : f.status === "mismatch" ? ".fault" : ".idle";
+    return h("span.badge" + cls, { title: f.label }, f.status === "frozen" ? `v${f.version}` + (pending ? " ⚠" : "")
       : f.status === "mismatch" ? `≠ v${f.version}` : f.status === "builtin" ? "內置" : "未凍結");
   }
   function lintCell(l) {
@@ -348,7 +349,9 @@
 
       if (d.load_error) box.appendChild(h("p.warn", null, "策略載入失敗，暫時不能回測。詳情見進階診斷。"));
       if (d.freeze.status === "mismatch") box.appendChild(h("p.warn", null, "策略已改動，須重新校驗和凍結。"));
-      if (d.freeze.deps_changed?.length) box.appendChild(h("p.warn", null, "系統程式已更新，請先重新校驗。"));
+      if (d.freeze.trades_conflict) box.appendChild(h("p.warn", null, "同區間重驗的成交與凍結時不同，請升版後重新校驗。"));
+      else if (d.freeze.deps_changed?.length) box.appendChild(h("p.warn", null, "系統程式已更新，請先重新校驗。"));
+      else if (d.freeze.simulation_unverified) box.appendChild(h("p.warn", null, "舊版未記錄回測結算規則，請用原校驗區間重新核對成交。指令見進階診斷。"));
       const results = FX.strategyResults?.(d);
       if (results) box.appendChild(results);
       const links = h("nav.catalog-tools", { "aria-label": "策略相關操作" });

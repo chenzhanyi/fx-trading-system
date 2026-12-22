@@ -878,8 +878,8 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
         raise ValueError("遠端優化暖機天數不合法")
     warm = start - pd.Timedelta(days=warm_days)
     configured_days = config.settings()["backtest"]["warmup_days"]
-    permitted = market_cache.permitted_window(app.segments, "tune", configured_days, warm=warm)
-    files = market_cache.market_objects(app.data_dir, symbol, warm, end, permitted, cancel_event)
+    policy = market_cache.MarketWindows.from_segments(app.segments, configured_days)
+    files = policy.assigned(app.data_dir, symbol, warm, end, cancel_event)
     if not files:
         raise ValueError(f"本機沒有 {symbol} 回測區間所需的 M1 數據")
     transfer = market_cache.PayloadTransferAccounting(files)
@@ -942,7 +942,8 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
 
         cleanup.callback(cleanup_job)
         market_cache.prepare_workspace(host, remote, cancel_event, client=client)
-        market_cache.stage_objects(host, remote, files, cancel_event, progress=record_staged, client=client)
+        market_cache.stage_objects(host, remote, files, cancel_event, progress=record_staged,
+                                   client=client, cache_only=True)
         transfer.plan_artifact_uploads(artifact_paths)
         telemetry["details"].update(transfer.snapshot())
         artifact_state = {}

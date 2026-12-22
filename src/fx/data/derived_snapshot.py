@@ -114,8 +114,8 @@ class SnapshotBusy(RuntimeError):
     """整個查詢多次遇上發布。讀者可稍後重試。"""
 
 
-def read_snapshot(data_dir, symbol, read, *, include_m1=False):
-    """一次跨年／跨週期查詢只回傳同一份完整版本。read 須唯讀，發布交錯時會重讀。"""
+def read_snapshot(data_dir, symbol, read, *, include_m1=False, m1_only=False):
+    """跨年查詢遇發布交錯會重讀。純 M1 只依賴年度底檔和月增量，混合查詢另核對派生發布。"""
     root = Path(data_dir) / "derived"
     monthly = store.delta_dir(data_dir, symbol) / ".writer.lock"
     annual = store.m1_dir(data_dir, symbol) / ".writer.lock"
@@ -124,14 +124,14 @@ def read_snapshot(data_dir, symbol, read, *, include_m1=False):
             missing = []
             if not locks.enter_context(share_existing(monthly)):
                 missing.append(monthly)
-            if include_m1 or monthly.parent.is_dir():
+            if m1_only or include_m1 or monthly.parent.is_dir():
                 if not locks.enter_context(share_existing(annual)):
                     missing.append(annual)
-            snapshot = current(root, symbol)
+            snapshot = Publication(root, symbol) if m1_only else current(root, symbol)
 
             def unchanged():
                 # 新品種的第一個寫者可能才剛建立鎖；這次必須重新取得它。
-                return snapshot == current(root, symbol) and not any(path.exists() for path in missing)
+                return (m1_only or snapshot == current(root, symbol)) and not any(path.exists() for path in missing)
 
             try:
                 snapshot.verify()

@@ -241,6 +241,22 @@ def test_strategy_lifecycle(site):
     json.dumps(d, allow_nan=False)
 
 
+def test_frozen_verification_command_replays_original_range(site):
+    from fx.stratgen.freeze import deps_sha256
+    path = site["c"].app.strategies_dir / "fresh" / "凍結.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    span = {"start": "2017-01-01T00:00:00+00:00", "end": "2020-01-01T00:00:00+00:00"}
+    record["current"].update(deps=deps_sha256(), data_range=span)
+    path.write_text(json.dumps(record), encoding="utf-8")
+    _, detail = site["c"].strategy_detail("fresh")
+    assert detail["freeze"]["simulation_unverified"]
+    cmd = next(x["cmd"] for x in detail["commands"] if "strategy verify" in x["cmd"])
+    assert cmd.endswith(f" --start {span['start']} --end {span['end']}")
+    for bad in ("2020-01-01 && echo invalid", None, "2016-01-01", "2016-01-01T00:00:00Z"):
+        commands = con._commands("fresh", verify_range={**span, "end": bad})
+        assert next(x["cmd"] for x in commands if "strategy verify" in x["cmd"]) == "python -m fx strategy verify fresh"
+
+
 def test_strategy_detail(site):
     st, d = site["c"].strategy_detail("fresh")
     assert st == 200 and d["sheet"].startswith("# 測試優勢策略") and d["params"]

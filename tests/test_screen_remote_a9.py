@@ -205,7 +205,7 @@ def test_remote_worker_compute_checks_bundle_against_installed_registry(tmp_path
         warmup_days=0, data_dir=str(project / "data"), segments=segments, initial_balance=10000.0,
         system_combined=system["combined"])
     request = {key: value for key, value in asdict(spec).items() if key not in ("code_dir", "data_dir")}
-    market = b"isolated M1 placeholder"
+    market = pd.DataFrame({"time": [start]}).to_parquet(index=False)
     digest = hashlib.sha256(market).hexdigest()
     cache_file = worker_root / "cache" / f"{digest}.parquet"
     cache_file.parent.mkdir(parents=True)
@@ -213,8 +213,6 @@ def test_remote_worker_compute_checks_bundle_against_installed_registry(tmp_path
     manifest = {"protocol": "screen-v1", "request": request, "freeze": {"test": True},
                 "data_files": [{"year": start.year, "sha256": digest}]}
     monkeypatch.setattr(worker, "frozen_identity", lambda _spec: {"test": True})
-    monkeypatch.setattr(worker, "link_verified", lambda _cache, target, _sha: (
-        target.parent.mkdir(parents=True, exist_ok=True), target.write_bytes(market)))
     monkeypatch.setattr(runs, "execute", lambda *_args, **_kwargs: {
         "trades": [], "n_rejects": 0, "n_decisions": 0, "seconds": 0.0})
 
@@ -437,6 +435,52 @@ def test_a9_sender_refuses_missing_full_year_before_staging(tmp_path, monkeypatc
         remote_module.run_remote(host, spec, cancel_event=threading.Event())
 
 
+def test_a9_worker_sees_only_the_authorized_warmup_and_tune_rows(tmp_path, monkeypatch, m1_factory):
+    from dataclasses import asdict
+    import shutil
+    from fx.data import store
+    from fx.screen import runs
+    from fx.screen.remote_worker import a9_required_years
+    from fx.web import market_prewarm
+
+    spec = _a9_spec(tmp_path)
+    spec = replace(spec, warmup_days=283, screen_authorization={**spec.screen_authorization, "warmup_days": 283})
+    settings = {**config.settings(), "screen_v2": {"remote_a9_enabled": True}}
+    monkeypatch.setattr(config, "settings", lambda: settings)
+    warm, end = validate_spec(spec, settings["segments"], config.symbols(), a9_enabled=True)
+    local = store.m1_dir(spec.data_dir, spec.symbol)
+    local.mkdir(parents=True)
+    for year in spec.data_years():
+        rows = [pd.Timestamp(year=year, month=1, day=2, tz="UTC")]
+        if year == warm.year:
+            rows.append(warm)
+        if year == end.year - 1:
+            rows.extend([end - pd.Timedelta(minutes=1), end])
+        m1_factory(rows).to_parquet(local / f"{year}.parquet", index=False)
+    root = tmp_path / "station" / "jobs" / "case"
+    cache = root.parent.parent / "cache"
+    cache.mkdir(parents=True)
+    with monkeypatch.context() as local_cache:
+        local_cache.setattr(config, "ROOT", tmp_path)
+        files = remote._assigned_files(spec, settings, warm, end, threading.Event())
+        policy = market_prewarm._windows(settings)
+        prewarmed, _ = market_prewarm._objects(spec.data_dir, [spec.symbol], policy, threading.Event())
+        for item in prewarmed:
+            shutil.copyfile(item.path, cache / f"{item.sha256}.parquet")
+    shutil.copytree(spec.code_dir, root / "project" / "strategies" / spec.code)
+    manifest = {"protocol": "screen-v1", "request": {key: value for key, value in asdict(spec).items()
+                if key not in ("code_dir", "data_dir")}, "freeze": frozen_identity(spec),
+                "data_files": [item.manifest_item() for item in files]}
+    def check_rows(worker_spec, *, market_workspace):
+        actual = store.read_m1(worker_spec.data_dir, worker_spec.symbol)
+        assert actual.time.min() == warm and actual.time.max() == end - pd.Timedelta(minutes=1)
+        assert set(actual.time.dt.year) == set(spec.data_years())
+        return {"trades": [], "n_rejects": 0, "n_decisions": 0, "seconds": 0.0}
+    monkeypatch.setattr(runs, "execute", check_rows)
+    assert compute(root, manifest, "f" * 64)["manifest_sha256"] == "f" * 64
+    assert end.year in a9_required_years(replace(spec, end=(end + pd.Timedelta(days=1)).isoformat()))
+
+
 def test_a9_cache_only_stage_uses_sha_hit_without_m1_upload(tmp_path, monkeypatch):
     from fx.shadow.hosts import Host
     from fx.web import market_cache, optimize_remote
@@ -460,6 +504,39 @@ def test_a9_cache_only_stage_uses_sha_hit_without_m1_upload(tmp_path, monkeypatc
     assert staged == [(digest, True)]
     assert transfer.data_bytes_uploaded == transfer.data_objects_uploaded == 0
     assert transfer.data_cache_hit_bytes == len(payload)
+
+
+@pytest.mark.parametrize("kind", ["A", "B"])
+def test_class_validation_missing_cache_leaves_qualification_unused(tmp_path, monkeypatch,
+                                                                   historical_class_a_screening, kind):
+    from fx.screen import v2
+    from fx.shadow.hosts import Host
+    from fx.web import market_cache
+
+    directory = make_strategy(tmp_path / "strategies", "preflight_case")
+    frozen = _freeze_v2(directory, "cache-family", kind)
+    settings = {**config.settings(), "screen_v2": {
+        "family_ledger": str(tmp_path / "families.sqlite3"), "remote_a9_enabled": True}}
+    monkeypatch.setattr(config, "settings", lambda: settings)
+    data = tmp_path / "data"
+    year = data / "m1" / "EURUSD" / "2021.parquet"
+    year.parent.mkdir(parents=True)
+    pd.DataFrame({"time": [pd.Timestamp("2021-01-04", tz="UTC")]}).to_parquet(year, index=False)
+    host = Host("synthetic", "example.invalid", "worker", tmp_path / "identity", tmp_path / "known",
+                market_cache_only=True)
+    monkeypatch.setenv("FX_SCREEN_WORKER", host.id)
+    monkeypatch.setattr(remote, "assigned_host", lambda worker: host)
+    monkeypatch.setattr(market_cache, "_existing", lambda *_args: set())
+    def after_gates(targets, ctx, *, authorize_validation_fn, **kw):
+        authorize_validation_fn(targets)
+        pytest.fail("validation cannot start with a missing market object")
+    monkeypatch.setattr(v2, "screen_v2", after_gates)
+    log = tmp_path / "validation.log"
+    ctx = core.make_ctx(data_dir=data, cache_dir=tmp_path / "cache", workers=1, progress=lambda *_: None)
+    with pytest.raises(RuntimeError, match="快取缺少.*EURUSD/2021"):
+        core.screen([directory], ctx=ctx, rules_submission=_v2_snapshot(), validation_log=log, request_id="test")
+    assert not log.exists()
+    assert not core.validation_pending_path(log, directory.name, frozen["sheet_sha256"], frozen["code_sha256"]).exists()
 
 
 def test_remote_result_verifies_opt_in_full_trades_against_compact_result(tmp_path):

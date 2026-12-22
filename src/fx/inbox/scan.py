@@ -2,7 +2,7 @@
 
 步驟：
 1. 遍歷收件目錄下所有 .docx / .md / .txt（跳過隱藏文件、Word 的 ~$ 鎖文件、索引自己）。
-2. 增量：文件大小和修改時間都沒變的，沿用上次索引裡的解析結果，不重讀。
+2. 增量：同一檔案的大小、修改時間與狀態變更時間都沒變，才沿用上次解析結果。
 3. 每個文件取文字、解析成交接包，記內容指紋（統一後文字的 sha256）。
 4. 分類：空文件（取不出文字）、`无效废料归档/` 下的、不是交接包的（例如格式說明、清單）、取不出的（壞文件）⟹ 無效；
    其餘按視頻 ID 歸組（正文鏈接優先，其次文件名；兩者都沒有就按內容指紋自成一組）。
@@ -130,8 +130,10 @@ def scan(dirs: list[Path], index_path: Path | None = None, *, prev: dict | None 
             continue
         abs_ = str(p)
         hit = old.get(abs_)
-        if hit and hit[0].get("size") == st.st_size and hit[0].get("mtime_ns") == st.st_mtime_ns and \
-                (hit[0].get("sha") is None or hit[1] is not None):
+        file_stat = {"dev": st.st_dev, "ino": st.st_ino, "size": st.st_size,
+                     "mtime_ns": st.st_mtime_ns, "ctime_ns": st.st_ctime_ns}
+        if (hit and all(hit[0].get(k) == v for k, v in file_stat.items())
+                and (hit[0].get("sha") is None or hit[1] is not None)):
             f = dict(hit[0])
             pk = hit[1]
             reused += 1
@@ -139,8 +141,7 @@ def scan(dirs: list[Path], index_path: Path | None = None, *, prev: dict | None 
             r = parse_file(p)
             parsed += 1
             pk = r["packet"]
-            f = {"abs": abs_, "size": st.st_size, "mtime_ns": st.st_mtime_ns, "sha": r["sha"], "error": r["error"],
-                 "text_len": r["text_len"]}
+            f = {"abs": abs_, **file_stat, "sha": r["sha"], "error": r["error"], "text_len": r["text_len"]}
         f["rel"] = str(p.relative_to(root.parent)) if root.parent in p.parents else abs_
         if pk is not None and f.get("sha"):
             packets[f["sha"]] = pk

@@ -231,38 +231,65 @@ def test_optimizer_rejects_cost_mismatch_on_cached_and_local_results(
 
 
 @pytest.mark.parametrize("reported_trade_through", [0.4, 0.5])
-def test_optimize_worker_compute_passes_captured_costs_to_cli(tmp_path, monkeypatch, reported_trade_through):
+def test_optimize_worker_compute_passes_captured_costs_to_cli(tmp_path, monkeypatch, reported_trade_through,
+                                                              m1_factory):
     import json
     import os
     import sys
     import zipfile
 
     from fx import cli
-    from fx.data import config as data_config
+    from fx.data import config as data_config, store
+    from fx.web import market_cache, market_prewarm
     from fx.web.optimize_worker import _execute_compute
-    from stratgen_util import SYNTH_TUNE
+    import shutil
+    import threading
+    import pandas as pd
 
-    root = tmp_path / "stage"
-    root.mkdir()
+    root = tmp_path / "station" / "jobs" / "stage"
+    root.mkdir(parents=True)
     manifest_path = root / "manifest.json"
     request = {"strategy": "synthetic", "symbol": "EURUSD", "tf": "H1",
                "start": "2024-01-02", "end": "2024-01-03", "params": {},
                "cost": "data", "spread": None, "slippage": 0.0,
                "sizing": "fixed", "size": 0.1,
-               "balance": 10000.0, "warmup_days": 0,
+               "balance": 10000.0, "warmup_days": 283,
                "commission_usd_per_lot": 7.25, "trade_through_pips": 0.4}
+    segments = {"tune": ["2024-01-01", "2024-01-03"], "validate": ["2024-01-03", "2024-01-04"],
+                "holdout": ["2024-01-04", None]}
+    start, end = pd.Timestamp(request["start"], tz="UTC"), pd.Timestamp(request["end"], tz="UTC")
+    warm = start - pd.Timedelta(days=request["warmup_days"])
+    minute = pd.Timedelta(minutes=1)
+    source = tmp_path / "local"
+    directory = store.m1_dir(source, "EURUSD")
+    directory.mkdir(parents=True)
+    rows = m1_factory([warm - minute, warm, start, end - minute, end, end + pd.Timedelta(days=1)])
+    for year, frame in rows.groupby(rows.time.dt.year):
+        frame.to_parquet(directory / f"{year}.parquet", index=False)
+    monkeypatch.setattr(data_config, "ROOT", tmp_path)
+    policy = market_cache.MarketWindows.from_segments(segments, 30)
+    required = policy.assigned(source, "EURUSD", warm, end, threading.Event())
+    cache = root.parent.parent / "cache"
+    cache.mkdir()
+    prewarmed, _ = market_prewarm._objects(source, ["EURUSD"], policy, threading.Event())
+    for item in prewarmed:
+        shutil.copyfile(item.path, cache / f"{item.sha256}.parquet")
+        assert (pd.read_parquet(item.path).time < end + pd.Timedelta(days=1)).all()
     manifest_path.write_text(json.dumps({"tag": "opt-worker", "request": request,
-                                         "data_files": []}), encoding="utf-8")
+                                         "data_files": [item.manifest_item() for item in required]}), encoding="utf-8")
     with zipfile.ZipFile(root / "input.zip", "w") as archive:
         archive.writestr("config/settings.yaml", "segments: {}\n")
         archive.writestr("config/symbols.yaml", "{}\n")
-    monkeypatch.setattr(data_config, "settings", lambda: {"segments": SYNTH_TUNE})
+    monkeypatch.setattr(data_config, "settings", lambda: {"segments": segments})
     monkeypatch.setattr(sys, "path", list(sys.path))
     for key in ("FX_DATA_DIR", "FX_RUNS_DIR", "FX_STRATEGIES_DIR"):
         monkeypatch.setenv(key, str(tmp_path / f"original-{key}"))
     seen = {}
 
     def fake_backtest(args):
+        assert args.warmup_days == 283
+        actual = store.read_m1(os.environ["FX_DATA_DIR"], args.symbol)
+        pd.testing.assert_frame_equal(actual, rows[rows.time.between(warm, end - minute)].reset_index(drop=True))
         seen.update(commission=args.commission, trade_through=args.trade_through,
                     use_spread_floor=args.use_spread_floor)
         run_dir = Path(os.environ["FX_RUNS_DIR"]) / "worker-run"

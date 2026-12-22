@@ -26,6 +26,7 @@ from . import codex as cx
 from . import agents, data_gap, prompts, questions as qs, sandbox, state as stt, review_calc
 from .tools import ProcTools, git_commit
 from .flow_support import COPY_MAX, FlowError
+from .source_capture import _json_canon, _manual_cot_gate, prepared_archive_text, verified_source_bytes
 from .flow_read import FlowReadMixin as _FlowReadMixin
 from .flow_queue import FlowQueueMixin as _FlowQueueMixin
 
@@ -57,14 +58,6 @@ AI_BUDGET_RESET = {"rule_fill_rounds": 0, "mismatch_rounds": 0, "auto_retries": 
 SUPPLEMENT_STATES = ("impl_blocked", "review_mismatch", "review_unclear", "engine_gap", "impl_failed", "zero_trades")
 
 
-def _manual_cot_gate(*views):
-    """Fail closed if either original manual text or its scrubbed view needs COT."""
-    from ..inbox.dependencies import classify_manual
-
-    results = [classify_manual(str(view or "")) for view in views]
-    return next((result for result in results if result.get("blocked") is True), results[-1] if results else {})
-
-
 def check_models(models) -> dict:
     """各環節的模型與力度：{"sheet": {"model": "sonnet", "effort": "low"}, …}；缺的環節沿用全局設置。"""
     if models in (None, {}):
@@ -88,11 +81,6 @@ def check_models(models) -> dict:
         if rec:
             out[role] = rec
     return out
-
-
-def _json_canon(value):
-    """以 JSON 正規形式比較（狀態檔讀回後 tuple 變 list，鍵序不同）；內容任何差異仍判不同。"""
-    return json.dumps(value, ensure_ascii=False, sort_keys=True)
 
 
 @dataclass
@@ -438,7 +426,8 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         return d
 
     # ── 導入 ─────────────────────────────────────────────
-    def import_items(self, items, auto_freeze: bool = False, ruling_mode: str = "manual") -> dict:
+    def import_items(self, items, auto_freeze: bool = False, ruling_mode: str = "manual", *,
+                     expected_source: dict | None = None) -> dict:
         if not isinstance(items, list) or not items:
             raise FlowError(400, "沒有要導入的內容")
         if len(items) > self.cfg.upload_max_files:
@@ -545,6 +534,8 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                     sym = it.get("symbol") or "EURUSD"
                     tf = it.get("tf_hint") or None
                     source_filename = safe_fname
+                if expected_source and any(source_capture.get(k) != v for k, v in expected_source.items()):
+                    raise stt.ImportError_("重新生成所取得的原件或想法與已登記的家族來源不同，請核對原稿")
                 if not sym:
                     sym = it.get("symbol") or "EURUSD"
                 if sym not in self.symbols:
@@ -1002,30 +993,7 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         shutil.rmtree(base, ignore_errors=True)
 
     def _verified_source_bytes(self, d: Path, capture: dict) -> bytes:
-        """Verify the archive and the exact prepared copy registered at import."""
-        from ..inbox.ingest import IngestError, SourceArchive
-
-        try:
-            raw = SourceArchive(self.data_dir / "source_archive").verify(capture.get("archive"))
-        except IngestError as exc:
-            raise FlowError(409, f"原始來源封存驗證失敗：{exc}") from None
-        digest = hashlib.sha256(raw).hexdigest()
-        if (digest != capture.get("raw_sha256")
-                or capture.get("received_utf8_sha256", digest) != digest):
-            raise FlowError(409, "原始來源封存摘要不一致，請核對原件")
-        primary = d / stt.SOURCE_DIR / stt.ORIGINAL_NAME
-        if primary.parent.is_symlink() or primary.is_symlink() or not primary.is_file():
-            raise FlowError(409, "原始來源的安全副本不存在，請核對原件")
-        try:
-            if primary.stat().st_size != capture.get("prepared_size_bytes"):
-                raise FlowError(409, "已準備來源在導入後改變，請核對原件")
-            current = primary.read_bytes()
-        except OSError:
-            raise FlowError(409, "讀取已準備來源失敗，請核對原件") from None
-        if (len(current) != capture.get("prepared_size_bytes") or
-                hashlib.sha256(current).hexdigest() != capture.get("prepared_sha256")):
-            raise FlowError(409, "已準備來源在導入後改變，請核對原件")
-        return raw
+        return verified_source_bytes(d, capture, self.data_dir)
 
     def _copy_safe_sources(self, d: Path, dst: Path) -> tuple[set[str], list[dict]]:
         """Stage only sanitized UTF-8 source text; never copy archived raw bytes."""
@@ -1037,65 +1005,9 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         primary_override = None
         cot_verified_primary = False     # 收件原件的 COT 依賴剛按資格清單逐鍵核實且綁定未變
         if isinstance(capture, dict):
-            receipt = capture.get("archive")
             raw = self._verified_source_bytes(d, capture)
-            # Recompute the one-idea/manual-safe view from the immutable archive.
-            if capture.get("kind") == "manual":
-                try:
-                    raw_text = raw.decode("utf-8")
-                except UnicodeDecodeError:
-                    raise FlowError(409, "手動來源封存不是 UTF-8，已阻止重試") from None
-                expected = stt.check_text(scrub(raw_text), int(self.cfg.upload_max_kb) * 1024)
-                from ..inbox.dependencies import COT_LABEL as _COT_LABEL
-                cot = _manual_cot_gate(raw_text, expected)
-                if cot.get("blocked") is True:
-                    raise FlowError(422, f"{cot.get('label') or _COT_LABEL}：{cot.get('reason')}")
-                primary_override = expected
-            elif capture.get("kind") == "inbox":
-                from ..inbox import extract, packet, render, scan
-                source_ref = {"key": capture.get("key"), "fingerprint": capture.get("fingerprint")}
-                group, idea_id = str(source_ref["key"]).rsplit(":", 1)
-                blocks = extract.extract_bytes(raw, receipt.get("suffix"))
-                parsed_text = extract.blocks_to_text(blocks)
-                parsed_sha = hashlib.sha256(parsed_text.encode("utf-8")).hexdigest()
-                if parsed_sha != capture.get("normalized_sha256"):
-                    raise FlowError(409, "收件原件與封存解析摘要不一致，已阻止重試")
-                parsed = packet.parse(blocks)
-                video_id, _ = scan.file_video_id(Path(receipt.get("filename") or ""), parsed)
-                if (video_id or f"doc-{parsed_sha[:10]}") != group:
-                    raise FlowError(409, "封存原件的 inbox key 不一致，已阻止重試")
-                ideas = [idea for idea in parsed.get("ideas", []) if idea.get("id") == idea_id]
-                if len(ideas) != 1 or scan.idea_fingerprint(parsed, ideas[0]) != capture.get("fingerprint"):
-                    raise FlowError(409, "封存原件的想法 fingerprint 不一致，已阻止重試")
-                cot = __import__("fx.inbox.dependencies", fromlist=["classify_idea"]).classify_idea(ideas[0], parsed)
-                cot_required = cot.get("label") == COT_LABEL
-                if cot.get("blocked") is True:
-                    from ..inbox import cot_eligibility
-                    try:
-                        cot = cot_eligibility.apply_dependency(cot, key=source_ref["key"],
-                            fingerprint=capture.get("fingerprint"), idea=ideas[0], packet=parsed,
-                            manifest=cot_eligibility.load_manifest())
-                    except cot_eligibility.CotEligibilityError:
-                        pass
-                from ..inbox.service import Inbox
-                cot = Inbox._retail_gate(cot, ideas[0], parsed, required=cot_required)
-                if cot.get("blocked") is True:
-                    raise FlowError(422, f"{cot.get('label') or COT_LABEL}：{cot.get('reason')}")
-                if _json_canon(cot.get("cot_binding")) != _json_canon(capture.get("cot_binding")):   # 存檔後 tuple→list，內容須逐字相同
-                    raise FlowError(409, "收件來源的 COT 授權綁定已變更，已阻止重試")
-                cot_verified_primary = cot.get("cot_binding") is not None
-                expected = None
-                if parsed.get("material", {}).get("实际输入") == "我方自寫的策略測試說明。":
-                    expected = render.render_user_authored_single_idea(parsed, ideas[0])
-                if expected is None:
-                    expected = render.render_source(parsed, ideas[0], video_id=video_id,
-                        url=f"https://www.youtube.com/watch?v={video_id}" if video_id else None,
-                        version=capture.get("version"), fingerprint=capture.get("fingerprint"),
-                        source_path="")
-                expected = scrub(expected)
-                primary_override = expected
-            else:
-                raise FlowError(409, "未知原始來源類型，已阻止重試")
+            primary_override, cot_verified_primary = prepared_archive_text(
+                raw, capture, int(self.cfg.upload_max_kb) * 1024)
 
         src = d / stt.SOURCE_DIR
         before = set()

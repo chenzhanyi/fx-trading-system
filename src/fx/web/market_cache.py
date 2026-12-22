@@ -3,18 +3,21 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
+import json
 import os
 import re
 import tempfile
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
 import pandas as pd
 
+from .._atomic import replacement_path
 from ..backtest.segments import overlaps_holdout, segment_range
 from ..data import config, store
+from ..data.cache_files import clip_m1, timestamps_within
 
 _CHECK_CHUNK = 20
 
@@ -117,9 +120,81 @@ def permitted_window(segments, phase, warmup_days, *, warm=None):
     return first, end
 
 
-def source_files(data_dir, symbol, warm, end):
-    if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,31}", symbol):
+def _merge_windows(windows):
+    merged = []
+    for first, limit in sorted(windows):
+        if merged and first <= merged[-1][1]:
+            merged[-1] = merged[-1][0], max(limit, merged[-1][1])
+        else:
+            merged.append((first, limit))
+    return tuple(merged)
+
+
+def _check_symbol(symbol):
+    if not isinstance(symbol, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{0,31}", symbol):
         raise ValueError("歷史資料品種代號不合法")
+
+
+@dataclass(frozen=True)
+class MarketWindows:
+    """Contiguous permitted periods. Gaps and the configured holdout stay fenced."""
+    periods: tuple
+    holdout: tuple
+
+    @classmethod
+    def from_segments(cls, segments, warmup_days):
+        windows = [permitted_window(segments, phase, warmup_days) for phase in ("tune", "validate")]
+        return cls(_merge_windows(windows), segment_range(segments, "holdout"))
+
+    def for_symbol(self, data_dir, symbol, *, required=None, stop=None):
+        # Assigned lookbacks outside the usual windows must be discoverable by the
+        # independent sync process. Pin just the earliest authorized start for
+        # this source, symbol and split. Ordinary jobs never write a request.
+        _check_symbol(symbol)
+        scope = json.dumps([str(Path(data_dir).resolve()), symbol, self.periods, self.holdout], default=str)
+        root = config.ROOT / ".cache" / "workstation-market" / "warmups"
+        key = hashlib.sha256(scope.encode()).hexdigest()
+        windows = []
+        for i, (first, limit) in enumerate(self.periods):
+            path = root / f"{key}-{i}.json"
+
+            def current_start():
+                try:
+                    saved = pd.Timestamp(json.loads(path.read_text(encoding="utf-8")))
+                except FileNotFoundError:
+                    return first
+                if (saved.tzinfo is None or saved > first
+                        or overlaps_holdout({"holdout": self.holdout}, saved, limit)):
+                    raise ValueError("工作站暖機需求與允許區間不符")
+                return saved
+
+            lower = current_start()
+            if required is not None:
+                warm, end = required
+                if first < end <= limit and warm < lower:
+                    if overlaps_holdout({"holdout": self.holdout}, warm, limit):
+                        raise ValueError("工作站歷史資料暖機觸及保留段")
+                    with _exclusive(path.with_suffix(".lock"), stop):
+                        lower = current_start()
+                        if warm < lower:
+                            with replacement_path(path) as tmp:
+                                tmp.write_text(json.dumps(warm.isoformat()), encoding="utf-8")
+                            lower = warm
+            windows.append((lower, limit))
+        return _merge_windows(windows)
+
+    def assigned(self, data_dir, symbol, warm, end, stop):
+        if not warm < end or overlaps_holdout({"holdout": self.holdout}, warm, end):
+            raise ValueError("工作站歷史資料區間無效或觸及保留段")
+        windows = self.for_symbol(data_dir, symbol, required=(warm, end), stop=stop)
+        for first, limit in windows:
+            if first <= warm < end <= limit:
+                return market_objects(data_dir, symbol, warm, end, (first, limit), stop)
+        raise ValueError("工作站歷史資料區間超出允許範圍")
+
+
+def source_files(data_dir, symbol, warm, end):
+    _check_symbol(symbol)
     last = end - pd.Timedelta(minutes=1)
     result = []
     for year in range(warm.year, last.year + 1):
@@ -151,22 +226,13 @@ def _digest(path, identity: tuple) -> str:
 
 
 def _clip(source, target, start, end, stop):
-    import pyarrow.dataset as ds
-    from pyarrow.parquet import ParquetWriter
-
     if isinstance(source, tuple):
         _stop_if_requested(stop)
-        frame = store.merge_parts(source)
-        selected = (frame.time >= start) & (frame.time <= end - pd.Timedelta(minutes=1))
-        frame.loc[selected].to_parquet(target, index=False, compression="zstd")
+        frame = store.merge_parts(source, filters=[("time", ">=", start),
+                                                   ("time", "<=", end - pd.Timedelta(minutes=1))])
+        frame.to_parquet(target, index=False, compression="zstd")
         return
-    data = ds.dataset(source, format="parquet")
-    step = pd.Timedelta(minutes=1)
-    bounds = (ds.field("time") >= start.to_pydatetime()) & (ds.field("time") <= (end - step).to_pydatetime())
-    with ParquetWriter(target, data.schema) as writer:
-        for batch in data.to_batches(filter=bounds, batch_size=65536):
-            _stop_if_requested(stop)
-            writer.write_batch(batch)
+    clip_m1(source, target, start, end, check=lambda: _stop_if_requested(stop))
 
 
 @contextmanager
@@ -213,6 +279,11 @@ def _cached_slice(source, identity, source_sha, lower, upper, stop):
             staged_sidecar.unlink(missing_ok=True)
 
 
+@lru_cache(maxsize=256)
+def _within_year(source, identity, first, limit):
+    return timestamps_within(source, first, limit)
+
+
 def market_objects(data_dir, symbol, warm, end, permitted, stop) -> list[MarketObject]:
     """Choose the same yearly objects for prewarm and narrower assigned jobs."""
     first, limit = permitted
@@ -227,7 +298,8 @@ def market_objects(data_dir, symbol, warm, end, permitted, stop) -> list[MarketO
         next_year = year_start + pd.offsets.YearBegin()
         lower, upper = max(first, year_start), min(limit, next_year)
         path, size, digest = source, identity[2], source_sha
-        if isinstance(source, tuple) or lower > year_start or upper < next_year:
+        if (isinstance(source, tuple) or lower > year_start or upper < next_year
+                or not _within_year(source, identity, year_start, next_year)):
             path, size, digest = _cached_slice(source, identity, source_sha, lower, upper, stop)
         if _identity(source) != identity:
             raise RuntimeError("建立工作站行情清單時，本機行情檔案已變更")
@@ -334,12 +406,12 @@ def _prewarm_upload(host, remote, item, stop):
              f"if ($sum -eq '{digest}' -and $f.Length -eq {int(item.size)}) {{ "
              f"[IO.File]::Move($p,(Join-Path $job '{digest}.parquet')); Write-Output 'ready' "
              "} else { Write-Output ($f.Length.ToString()+' '+$sum) }")
-    previous = None
+    previous = initial_offset = None
     for attempt in range(13):
         _stop_if_requested(stop)
         reply = transport._ps(host, check, timeout=60, cancel_event=stop, mux=True).stdout.strip()
         if reply == "ready":
-            return
+            return 0 if initial_offset is None else item.size - initial_offset
         offset = 0
         if reply != "empty":
             match = re.fullmatch(r"(\d+) ([0-9a-f]{64})", reply)
@@ -352,6 +424,8 @@ def _prewarm_upload(host, remote, item, stop):
                         offset = length
         if attempt == 12 or (previous is not None and offset <= previous):
             raise RuntimeError("行情檔傳輸未完成，已保留可核對的部分供下次續傳")
+        if initial_offset is None:
+            initial_offset = offset
         previous = offset
         command = "reput" if offset else "put"
         batch = f"{command} {transport._sftp_quote(str(item.path))} {transport._sftp_quote(partial)}\nquit\n"
@@ -366,43 +440,59 @@ def _prewarm_upload(host, remote, item, stop):
             raise transport.RemoteUploadError(result.returncode, transport._scp_failure_kind(result.stderr))
 
 
-def stage_objects(host, remote, objects, stop, *, progress=None, client=False, prewarm=False):
+def _verified_objects(host, objects, stop):
+    existing = set()
+    # Windows OpenSSH's UTF-16/base64 PowerShell commands must fit cmd.exe.
+    for offset in range(0, len(objects), _CHECK_CHUNK):
+        existing.update(_existing(host, objects[offset:offset + _CHECK_CHUNK], stop))
+    return existing
+
+
+def require_cached(host, objects, stop, *, progress=None):
+    """Check the exact content hashes without creating a remote job or sending market data."""
+    unique = list({item.sha256: item for item in objects}.values())
+    existing = _verified_objects(host, unique, stop)
+    missing = []
+    for item in unique:
+        _stop_if_requested(stop)
+        hit = item.sha256 in existing
+        if not hit:
+            missing.append(item)
+        if progress is not None:
+            progress(item, True if hit else None)
+    if missing:
+        missing_label = ", ".join(f"{item.symbol}/{item.year}" for item in missing)
+        missing_bytes = sum(int(item.size) for item in missing)
+        raise RuntimeError(f"工作站行情快取缺少 {len(missing)} 份（{missing_label}，共 {missing_bytes} bytes）；"
+                           "研究派工禁止上傳 M1，請先核對工作站歷史資料同步狀態")
+
+
+def stage_objects(host, remote, objects, stop, *, progress=None, client=False, prewarm=False, cache_only=False):
     """Check hashes in bounded groups and atomically publish missing objects."""
     from . import optimize_remote as transport
 
     if prewarm and not re.fullmatch(r"jobs/prewarm-[0-9a-f]{16}", remote):
         raise ValueError("歷史同步只能使用獨立的預同步目錄")
+    # Cache-only readers see only atomically published objects and recheck SHA.
+    # A slow upload must not block research that uses unrelated, complete files.
+    if cache_only or (getattr(host, "market_cache_only", False) and not prewarm):
+        return require_cached(host, objects, stop, progress=progress)
     unique = list({item.sha256: item for item in objects}.values())
     if not unique:
         return
-    # Cache-only readers see only atomically published objects and recheck SHA.
-    # A slow upload must not block research that uses unrelated, complete files.
-    read_only = getattr(host, "market_cache_only", False) and not prewarm
-    with nullcontext() if read_only else _transfer_lock(host, stop):
-        existing = set()
-        # Windows OpenSSH launches PowerShell through cmd.exe. Its command
-        # length limit also applies to the UTF-16/base64 encoded command.
-        for offset in range(0, len(unique), _CHECK_CHUNK):
-            existing.update(_existing(host, unique[offset:offset + _CHECK_CHUNK], stop))
-        missing = [item for item in unique if item.sha256 not in existing]
-        if read_only and missing:
-            if progress is not None:
-                for item in unique:
-                    progress(item, True if item.sha256 in existing else None)
-            missing_label = ", ".join(f"{item.symbol}/{item.year}" for item in missing)
-            missing_bytes = sum(int(item.size) for item in missing)
-            raise RuntimeError(f"工作站行情快取缺少 {len(missing)} 份（{missing_label}，共 {missing_bytes} bytes）；"
-                               "研究派工禁止上傳 M1，請先核對工作站歷史資料同步狀態")
+    with _transfer_lock(host, stop):
+        existing = _verified_objects(host, unique, stop)
         worker_root = host.powershell_worker_root
         # Report the verified hits first, before the first slow transfer.
         for item in (sorted(unique, key=lambda obj: obj.sha256 not in existing) if prewarm else unique):
             _stop_if_requested(stop)
             digest = item.sha256
             hit = digest in existing
+            uploaded = 0
             if not hit:
                 upload = f"{remote}/{digest}.parquet"
                 if prewarm:
-                    _prewarm_upload(host, remote, item, stop)
+                    uploaded = _prewarm_upload(host, remote, item, stop)
                 else:
                     transport._upload(host, item.path, f"{host.remote_root}/{upload}", 600, cancel_event=stop, mux=True)
                 if client:
@@ -417,4 +507,7 @@ def stage_objects(host, remote, objects, stop, *, progress=None, client=False, p
                                  "else { [IO.File]::Move($s,$p) }")
                     transport._ps(host, operation, timeout=60, cancel_event=stop, mux=True)
             if progress is not None:
-                progress(item, hit)
+                if prewarm:
+                    progress(item, hit, uploaded_bytes=uploaded)
+                else:
+                    progress(item, hit)

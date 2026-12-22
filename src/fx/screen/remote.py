@@ -27,8 +27,8 @@ from ..stratgen.freeze import FREEZE_NAME
 from ..stratgen.sheet import CODE_NAME, SHEET_NAME
 from ..web import market_cache, optimize_remote as transport
 from .. import remote_timeout as timeout_policy
-from .remote_worker import (frozen_identity, frozen_snapshot_bytes, json_bytes, pinned_identity_unchanged,
-                            validate_spec)
+from .remote_worker import (a9_required_years, frozen_identity, frozen_snapshot_bytes, json_bytes,
+                            pinned_identity_unchanged, validate_spec)
 from .runs import RunSpec
 
 
@@ -370,6 +370,35 @@ def _end_use(host: Host, remote: str) -> None:
               "不影響本次結果，工作站會稍後自動清理過期租約", flush=True)
 
 
+def _assigned_files(spec, settings, warm, end, stop):
+    days = settings.get("backtest", {}).get("warmup_days", spec.warmup_days)
+    policy = market_cache.MarketWindows.from_segments(settings["segments"], days)
+    files = policy.assigned(spec.data_dir, spec.symbol, warm, end, stop)
+    if spec.screen_authorization is not None:
+        missing_years = sorted(a9_required_years(spec) - {item.year for item in files})
+        if missing_years:
+            raise ValueError(f"A9 本機缺少 A 類第一批區間的正式行情年度：{missing_years}")
+    if not files:
+        raise ValueError(f"本機沒有 {spec.symbol} 遠端篩選所需的 M1 數據")
+    return files
+
+
+def preflight_validation(worker, specs):
+    """Verify only the approved candidates' exact files before reserving gate 5."""
+    if not specs:
+        return
+    host = assigned_host(worker)
+    settings = config.settings()
+    files = []
+    with cancellation() as stop:
+        for spec in specs:
+            if spec.cacheable or spec.screen_authorization is not None:
+                raise ValueError("工作站驗證預檢須使用已獲准的驗證區間")
+            warm, end = validate_spec(spec, settings["segments"], config.symbols())
+            files.extend(_assigned_files(spec, settings, warm, end, stop))
+        market_cache.require_cached(host, files, stop)
+
+
 def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: _Laps, proof: dict,
                 telemetry: dict) -> dict:
     _check_cancelled(cancel_event)
@@ -386,10 +415,6 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
         warm, end = validate_spec(spec, settings["segments"], config.symbols())
     if a9 and not host.market_cache_only:
         raise ValueError("A9 只允許市場快取唯讀工作站，禁止上傳 M1")
-    phase = "tune" if spec.cacheable else "validate"
-    permitted = market_cache.permitted_window(spec.segments, phase,
-                                              settings.get("backtest", {}).get("warmup_days", spec.warmup_days),
-                                              warm=warm)
     freeze = frozen_identity(spec)
     initial_data = spec.data_fingerprint()
     request = {k: v for k, v in asdict(spec).items()
@@ -400,14 +425,7 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
     laps.lap("remote_prepare")
     with tempfile.TemporaryDirectory(prefix="fx-screen-remote-") as tmp_dir:
         tmp = Path(tmp_dir)
-        files = market_cache.market_objects(spec.data_dir, spec.symbol, warm, end, permitted, cancel_event)
-        if a9:
-            required_years = set(range(pd.Timestamp(spec.start).year, pd.Timestamp(spec.end).year))
-            missing_years = sorted(required_years - {item.year for item in files})
-            if missing_years:
-                raise ValueError(f"A9 本機缺少 A 類第一批區間的正式行情年度：{missing_years}")
-        if not files:
-            raise ValueError(f"本機沒有 {spec.symbol} 遠端篩選所需的 M1 數據")
+        files = _assigned_files(spec, settings, warm, end, cancel_event)
         transfer = market_cache.PayloadTransferAccounting(files)
         estimated_rtt_ms = getattr(host, "estimated_rtt_ms", 0)
 
@@ -444,7 +462,8 @@ def _run_remote(host: Host, spec: RunSpec, cancel_event: threading.Event, laps: 
         client = market_cache.begin_use(host, remote, "screen", cancel_event)
         try:
             market_cache.prepare_workspace(host, remote, cancel_event, client=client)
-            market_cache.stage_objects(host, remote, files, cancel_event, progress=record_staged, client=client)
+            market_cache.stage_objects(host, remote, files, cancel_event, progress=record_staged,
+                                       client=client, cache_only=True)
             transfer.plan_artifact_uploads(artifact_paths)
             telemetry["details"].update(transfer.snapshot())
             artifact_state = {}

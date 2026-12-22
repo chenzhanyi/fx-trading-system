@@ -93,6 +93,19 @@ assert.equal(document.activeElement, top);
 """)
 
 
+def test_legacy_selection_requiring_review_is_not_presented_as_current():
+    run_dom("common.js", "strategy_results.js", code="const d = " + json.dumps(detail()) + ";\n" + r"""
+const chart = d.results.charts[0];
+chart.status = "review_required";
+Object.assign(chart.points[0], {historical_selected: true, selected: false});
+chart.points[1].depleted = true;
+const pane = FX.strategyResults(d);
+assert.ok(text(pane).includes("有組合耗盡餘額，原選中心待核實"));
+assert.ok(text(pane.querySelector(".result-sample-readout")).includes("原選中心"));
+assert.ok(!text(pane).includes("已選定高原中心"));
+""")
+
+
 def test_formal_slices_name_the_fixed_setting_and_keep_the_recorded_decision():
     run_dom("common.js", "strategy_results.js", code="const d = " + json.dumps(detail()) + ";\n" + r"""
 const chart = {...d.results.charts[0], status:"first_batch_fail"};

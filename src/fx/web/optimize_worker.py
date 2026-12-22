@@ -237,20 +237,33 @@ def _execute_compute(manifest_path: Path) -> dict:
     from types import SimpleNamespace
     from fx.backtest.segments import _ts, overlaps_holdout, segment_range
     from fx.data.config import settings
-    from fx.data.cache_files import link_verified
+    from fx.data.cache_files import materialize_year
+    from datetime import timedelta
 
     req = manifest["request"]
-    segments = settings()["segments"]
+    worker_settings = settings()
+    segments = worker_settings["segments"]
     first, limit = segment_range(segments, "tune")
     start, end = _ts(req["start"]), _ts(req["end"])
     if (req.get("segment") is not None or req.get("holdout") or limit is None
             or start is None or end is None or not first <= start < end <= limit
             or overlaps_holdout(segments, start, end)):
         raise ValueError("遠端優化只允許調參段日期")
+    warm_days = req.get("warmup_days", worker_settings.get("backtest", {}).get("warmup_days", 30))
+    if type(warm_days) is not int or warm_days < 0:
+        raise ValueError("遠端優化暖機天數不合法")
+    warm = start - timedelta(days=warm_days)
+    if overlaps_holdout(segments, warm, end):
+        raise ValueError("遠端優化暖機觸及保留段")
     cache = root.parent.parent / "cache"
+    years = set()
     for item in manifest.get("data_files", []):
-        target = project / "data" / "m1" / item["symbol"] / f"{item['year']}.parquet"
-        link_verified(cache, target, item["sha256"])
+        year = item["year"]
+        if type(year) is not int or year in years or item.get("symbol") != req["symbol"]:
+            raise ValueError("遠端優化行情清單無效")
+        years.add(year)
+        target = project / "data" / "m1" / req["symbol"] / f"{year}.parquet"
+        materialize_year(cache, target, item["sha256"], year, warm, end)
     market_workspace = root / "market"
     market_workspace.mkdir()
     args = SimpleNamespace(strategy=req["strategy"], symbol=req["symbol"], tf=req["tf"],
@@ -260,7 +273,7 @@ def _execute_compute(manifest_path: Path) -> dict:
                             spread=req.get("spread"), slippage=req.get("slippage"),
                             lots=req.get("size") if req.get("sizing") == "fixed" else None,
                             risk=req.get("size") if req.get("sizing") == "risk" else None,
-                            balance=req.get("balance"), warmup_days=req.get("warmup_days"),
+                            balance=req.get("balance"), warmup_days=warm_days,
                             commission=req.get("commission_usd_per_lot", 0.0),
                             trade_through=req.get("trade_through_pips", 0.0),
                             use_spread_floor=False,

@@ -91,6 +91,46 @@ def test_cut_points_partial_and_order():
     assert set(base) < set(cuts)
 
 
+@pytest.mark.parametrize("legacy", [True, False])
+def test_simulation_evidence_is_confirmed_only_on_original_trades_and_range(d, m1, legacy):
+    from fx.stratgen.freeze import SIMULATION_FILE, deps_sha256
+    from fx.stratgen.sheet import file_sha256
+
+    verified = run_verify(d, m1)
+    assert verified["deps"]["simulation_sha256"] == file_sha256(config.ROOT / SIMULATION_FILE)
+    assert verified["deps"]["combined"] == deps_sha256()["combined"]
+    freeze(d)
+    path = d / "凍結.json"
+    frozen = read_freeze(d)
+    for record in (frozen["current"], frozen["history"][-1]):
+        if legacy:
+            del record["deps"]["simulation_sha256"]
+        else:
+            record["deps"]["simulation_sha256"] = "0" * 64
+    path.write_text(json.dumps(frozen))
+    status = freeze_status(d)
+    assert bool(status.get("simulation_unverified")) == legacy
+    assert status["deps_changed"] == ([] if legacy else [SIMULATION_FILE])
+    assert warns(lint(d), "S18")
+    other = verify(d, START, "2024-03-21", m1=m1, segments=SYNTH_TUNE, spec=SPEC, progress=lambda *_: None)
+    assert "deps_confirmed" not in other and read_freeze(d) == frozen
+    assert run_verify(d, m1)["deps_confirmed"] == [SIMULATION_FILE]
+    current = read_freeze(d)["current"]
+    assert current["deps"] == frozen["current"]["deps"] and current["version"] == 1
+    assert current["deps_confirmed"]["deps"] == verified["deps"]
+    assert freeze_status(d)["label"] == "已凍結 v1" and not warns(lint(d), "S18")
+
+
+def test_freeze_rejects_outdated_simulation_receipt(d, m1):
+    from fx.stratgen.freeze import FreezeRefused, VERIFY_NAME, freeze_eligibility
+    verified = run_verify(d, m1)
+    verified["deps"]["simulation_sha256"] = "0" * 64
+    (d / VERIFY_NAME).write_text(json.dumps(verified))
+    assert not freeze_eligibility(d)["eligible"]
+    with pytest.raises(FreezeRefused, match="回測規則"):
+        freeze(d)
+
+
 def test_verify_confirms_changed_deps_without_version_bump(d, m1):
     run_verify(d, m1)
     freeze(d)
@@ -115,18 +155,23 @@ def test_verify_confirms_changed_deps_without_version_bump(d, m1):
     assert rec2["passed"] and "deps_confirmed" not in rec2
 
 
-def test_verify_does_not_confirm_when_trades_differ(d, m1, monkeypatch):
+@pytest.mark.parametrize("legacy", [True, False])
+def test_verify_does_not_confirm_when_trades_differ(d, m1, monkeypatch, legacy):
     from fx.backtest.strategy import Context
     run_verify(d, m1)
     freeze(d)
     p = d / "凍結.json"
     fz = json.loads(p.read_text(encoding="utf-8"))
-    fz["current"]["deps"]["files"]["src/fx/indicators.py"] = "0" * 64
+    if legacy:
+        del fz["current"]["deps"]["simulation_sha256"]
+    else:
+        fz["current"]["deps"]["files"]["src/fx/indicators.py"] = "0" * 64
     p.write_text(json.dumps(fz), encoding="utf-8")
     monkeypatch.setattr(Context, "round_price", lambda self, x: float(x))
     rec = run_verify(d, m1)
     assert not rec["passed"] and "deps_confirmed" not in rec
     assert "deps_confirmed" not in read_freeze(d)["current"]
+    assert freeze_status(d)["deps_changed"]
 
 
 def test_ctx_attribute_whitelist(d):

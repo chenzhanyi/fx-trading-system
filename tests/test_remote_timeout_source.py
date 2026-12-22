@@ -36,18 +36,16 @@ def test_remote_timeout_source_can_be_previewed_and_approved_once(tmp_path, monk
         symbol="EURUSD", spec={}, timeframe="H1", start="2024-01-01T00:00:00+00:00",
         end="2024-01-02T00:00:00+00:00", params={}, cost_mode="fixed", spread_pips=1.2,
         slippage_pips=0.2, lots=1.0, warmup_days=1, data_dir=str(tmp_path / "data"),
-        segments={"tune": ["2023-12-31", "2024-01-03"], "validate": ["2024-01-03", "2024-01-04"],
+        segments={"tune": ["2023-12-31", "2024-01-01"], "validate": ["2024-01-01", "2024-01-04"],
                   "holdout": ["2024-01-04", None]}, initial_balance=10000, cacheable=False,
     )
     host = Host("timeout-worker", "windows.example", "worker", tmp_path / "identity",
                 tmp_path / "known-hosts")
     monkeypatch.setattr(remote, "assigned_host", lambda _worker: host)
-    monkeypatch.setattr(remote, "validate_spec", lambda *_args: ("2023-12-31", "2024-01-02"))
     monkeypatch.setattr(remote, "frozen_identity", lambda _spec: {"code_sha256": "2" * 64,
                                                                     "freeze_sha256": "5" * 64})
     monkeypatch.setattr(remote.config, "settings", lambda: {"segments": spec.segments})
     monkeypatch.setattr(remote.config, "symbols", lambda: {"EURUSD": {}})
-    monkeypatch.setattr(market_cache, "permitted_window", lambda *_args, **_kwargs: None)
     files = [type("DataFile", (), {"size": 123, "manifest_item": lambda self: {"path": "EURUSD/2024.parquet",
                                                                                    "sha256": "6" * 64}})()]
     monkeypatch.setattr(market_cache, "market_objects", lambda *_args, **_kwargs: files)

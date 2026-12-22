@@ -147,13 +147,13 @@ def _context(symbol, tf, window):
     return {"symbol": symbol, "timeframe": tf, "start": window[0], "end": window[1]}
 
 
-def _point(params, value, count, *, baseline=False, selected=False, run_id=None, depleted=False):
+def _point(params, value, count, *, baseline=False, run_id=None, depleted=False):
     if not isinstance(params, dict) or not all(type(v) is bool or _num(v) for v in params.values()):
         return None
     if not _num(value) or type(count) is not int or count < 0:
         return None
     return {"params": params, "value": value, "n_trades": count, "baseline": baseline is True,
-            "selected": selected is True and not depleted, "run_id": run_id,
+            "selected": False, "run_id": run_id,
             **({"depleted": True} if depleted else {})}
 
 
@@ -206,7 +206,7 @@ def _chart_slices(points, context, label, metric, labels, decision=None):
                                                       set((decision or {}).get("core", {}).get(k, ())))} for k in active],
                            "fixed": fixed, "points": visible})
         if charts:
-            return sorted(charts, key=lambda ch: (not any(p["selected"] for p in ch["points"]),
+            return sorted(charts, key=lambda ch: (not any(p["selected"] or p.get("historical_selected") for p in ch["points"]),
                                                  not any(p["baseline"] for p in ch["points"])))
     return []
 
@@ -391,9 +391,27 @@ def _registered_decision(app, directory, batch, ident, successor=None):
         if successor and (plateau["status"] != "selected" or not _selected_for_version(
                 root, code, successor, stage, entry, chosen, rel, digest)):
             return None
-        return {"status": plateau["status"], "params": chosen, "core": entry["core"]}
+        return {"status": plateau["status"], "params": chosen, "core": entry["core"],
+                "cases": grid["cases"], "defaults": stage["preflight"]["defaults"],
+                "rules": tune_batch.manifest_rules(plan)}
     except (*_READ_ERRORS, StopIteration):
         return None
+
+
+def _centre_still_supported(decision, depleted):
+    """只在找到耗盡證據時核對原中心。沿用登記門檻，不採用替代中心或改寫收據。"""
+    from ..tuning.plateau import select_registered
+
+    rules = decision["rules"]
+    rows = [{**row, "balance_depletion": row.get("balance_depletion") or row["id"] in depleted}
+            for row in decision["cases"] if row["status"] == "done"]
+    try:
+        result = select_registered(decision["core"], rows, default=decision["defaults"],
+                                   min_trades=rules["min_trades"], radius=rules["radius"],
+                                   min_fraction=rules["min_fraction"])
+    except _READ_ERRORS:
+        return False
+    return result["status"] == "selected" and _same_params(result["params"], decision["params"])
 
 
 def _signature(obj):
@@ -467,6 +485,7 @@ def _batch_results(app, directory, ident, symbol, batch, window, labels, *, succ
     if successor and not decision:
         return None, [], False
     groups, contexts = defaultdict(list), {}
+    depleted = {row["id"] for row in (decision or {}).get("cases", []) if row.get("balance_depletion")}
     baseline = None
     for case in cases:
         if not isinstance(case, dict) or case.get("status") != "done":
@@ -484,7 +503,7 @@ def _batch_results(app, directory, ident, symbol, batch, window, labels, *, succ
         if source is None:
             continue
         basis, run_id, aligned = source
-        depletion = case_depletion(app.runs_dir, batch, case)
+        depletion = case_depletion(app.runs_dir, batch, case) or bool(decision and case["id"] in depleted)
         context = _context(symbol, case["tf"], window)
         if case.get("baseline") is True:
             baseline = _summary("調優基準回測", context, {**scores, "balance_depletion": depletion},
@@ -495,23 +514,24 @@ def _batch_results(app, directory, ident, symbol, batch, window, labels, *, succ
             continue
         key = _signature(basis)
         contexts[key] = context
-        chosen = (decision or {}).get("params")
-        selected = bool(chosen) and all(params.get(k) == v for k, v in chosen.items())
-        if selected and depletion:
-            decision = None
+        if decision and depletion:
+            depleted.add(case["id"])
         groups[key].append(_point(params, scores.get(metric["key"]), scores.get("n_trades"),
-                                  baseline=case.get("baseline"), selected=selected, run_id=run_id, depleted=depletion))
+                                  baseline=case.get("baseline"), run_id=run_id, depleted=depletion))
 
     completed = sum(isinstance(c, dict) and c.get("status") == "done" for c in cases)
     if len(groups) != 1 or sum(map(len, groups.values())) != completed:
         decision = None
+    elif decision and decision["status"] == "selected":
+        if depleted and not _centre_still_supported(decision, depleted):
+            decision["status"] = "review_required"
+        marker = "selected" if decision["status"] == "selected" else "historical_selected"
+        for p in next(iter(groups.values())):
+            if p and all(p["params"].get(k) == v for k, v in decision["params"].items()):
+                p[marker] = True
     label = ("正式高原" if decision else "參數試算") + " · " + batch["id"]
     charts = []
     for key, points in groups.items():
-        if decision is None:
-            for p in points:
-                if p:
-                    p["selected"] = False
         chart_label = label
         if len(groups) > 1:
             example = next((p["run_id"] for p in points if p and p["run_id"]), None)
@@ -586,7 +606,8 @@ def _results(app, directory, row, ident, runs, history):
         elif upgrade and _batch_matches(app, path, code, batch, upgrade["source"]):
             _, source_charts, _ = _batch_results(app, directory, upgrade["source"], symbol, batch, window, labels,
                                                   successor=upgrade)
-            if any(c["formal"] and any(p["selected"] for p in c["points"]) for c in source_charts):
+            if any(c["formal"] and any(p["selected"] or p.get("historical_selected") for p in c["points"])
+                   for c in source_charts):
                 predecessors.append(source_charts)
     charts, fixed_baseline = [], False
     for batch, window in sorted(batches, key=lambda item: str(item[0].get("created") or ""), reverse=True):

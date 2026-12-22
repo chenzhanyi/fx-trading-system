@@ -544,7 +544,7 @@ class Console:
 
     def _lint_signature(self, d: Path) -> tuple | None:
         from ..data.config import ROOT
-        from ..stratgen.freeze import DEP_FILES
+        from ..stratgen.freeze import DEP_FILES, SIMULATION_FILE
         from ..stratgen.lint import VAGUE_FILE
 
         def identity(path):
@@ -558,7 +558,7 @@ class Console:
         try:
             # 來源/ 的新增與刪除會改變 S17。品種順序也會顯示在 S02 的錯誤說明。
             files = tuple((p.name, identity(p)) for p in sorted(d.iterdir()) if p.name == "來源" or p.is_file())
-            return (files, tuple((f, identity(ROOT / f)) for f in DEP_FILES), identity(Path(VAGUE_FILE)),
+            return (files, tuple((f, identity(ROOT / f)) for f in (*DEP_FILES, SIMULATION_FILE)), identity(Path(VAGUE_FILE)),
                     deepcopy(tuple(self.app.symbols.items())))
         except OSError:
             return None
@@ -656,6 +656,9 @@ class Console:
         fz = freeze_status(d)
         freeze = {"status": fz["status"], "label": fz["label"], "version": fz.get("version"),
                   "deps_changed": fz.get("deps_changed") or []}
+        for flag in ("simulation_unverified", "trades_conflict"):
+            if fz.get(flag):
+                freeze[flag] = True
         lint_row = None if lint is None else {
             "ok": lint.get("ok"), "freezable": lint.get("freezable"), "n_errors": len(lint.get("errors") or []),
             "n_warnings": len(lint.get("warnings") or []), "reasons": lint.get("not_freezable_reasons") or [],
@@ -915,7 +918,9 @@ class Console:
                 "verify_record": verify_record, "screen_record": screen_record, "samples": samples,
                 "runs": runs_by.get(code) or [], "lint_detail": lint,
                 "results": strategy_results(self.app, d, row, current_freeze, runs_by.get(code) or [], history=hist),
-                "commands": _commands(code, symbol=row.get("symbol"), tf=row.get("timeframe"))}
+                "commands": _commands(code, symbol=row.get("symbol"), tf=row.get("timeframe"),
+                                      verify_range=current_freeze.get("data_range")
+                                      if row["freeze"]["status"] == "frozen" else None)}
 
     def sample_report(self, code: str, name: str) -> tuple[int, dict]:
         d = self.strategy_dir(code)
@@ -1344,7 +1349,8 @@ def attention(rows: list, gen: dict, road: dict, data: dict, usage: dict, qs: di
     return sorted(out, key=lambda x: order[x["level"]])
 
 
-def _commands(code: str, *, symbol: str | None = None, tf: str | None = None, builtin: bool = False) -> list[dict]:
+def _commands(code: str, *, symbol: str | None = None, tf: str | None = None, builtin: bool = False,
+              verify_range: dict | None = None) -> list[dict]:
     if builtin:
         return [{"cmd": f"python -m fx backtest --strategy {code} --segment tune", "what": "在調參段跑一次回測"}]
     bt = f"python -m fx backtest --strategy {code} --segment tune"
@@ -1352,9 +1358,18 @@ def _commands(code: str, *, symbol: str | None = None, tf: str | None = None, bu
         bt += f" --symbol {symbol}"
     if tf and tf in TIMEFRAMES:
         bt += f" --tf {tf}"
+    verify = f"python -m fx strategy verify {code}"
+    if isinstance(verify_range, dict):
+        # 只用重新格式化的日期。凍結檔中的文字不能直接拼入可複製的命令。
+        try:
+            start, end = (datetime.fromisoformat(verify_range.get(key)) for key in ("start", "end"))
+            if start < end:
+                verify += f" --start {start.isoformat()} --end {end.isoformat()}"
+        except (TypeError, ValueError):
+            pass
     return [
         {"cmd": f"python -m fx strategy lint {code}", "what": "查規則單格式，並靜態查實現"},
-        {"cmd": f"python -m fx strategy verify {code}", "what": "動態查實現（截斷測試、重跑一致；不看成績）"},
+        {"cmd": verify, "what": "動態查實現（截斷測試、重跑一致；不看成績）"},
         {"cmd": f"python -m fx strategy sample {code} --n 5", "what": "抽 5 筆成交連同 K 線，供人工抽查"},
         {"cmd": f"python -m fx strategy freeze {code}", "what": "凍結當前版本"},
         {"cmd": f"python -m fx screen {code}", "what": "篩選（耗時長；全部通過前四道才會動用驗證段）"},

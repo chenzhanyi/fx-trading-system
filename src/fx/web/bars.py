@@ -34,7 +34,7 @@ class BarStore:
         self._lock = threading.Lock()
 
     def _read(self, tf, symbol, read):
-        return derived.read_snapshot(self.data_dir, symbol, read, include_m1=tf == "M1")
+        return derived.read_snapshot(self.data_dir, symbol, read, m1_only=tf == "M1")
 
     def _load_year(self, tf: str, symbol: str, year: int, *, snapshot=None) -> dict | None:
         if snapshot is None:

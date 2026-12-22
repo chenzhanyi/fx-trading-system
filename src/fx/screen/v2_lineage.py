@@ -100,8 +100,11 @@ def _validated_evidence(classification, family_source, version_source):
 class LineageLedger:
     """SQLite ledger. The database path is injectable for isolated testing/deployment."""
 
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, *, read_only: bool = False):
         self.path = Path(path)
+        self.read_only = read_only
+        if read_only:
+            return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as db, db:
             db.executescript("""
@@ -169,7 +172,8 @@ class LineageLedger:
             """)
 
     def _connect(self) -> sqlite3.Connection:
-        db = sqlite3.connect(self.path, timeout=30, isolation_level=None)
+        source = self.path.resolve().as_uri() + "?mode=ro" if self.read_only else self.path
+        db = sqlite3.connect(source, uri=self.read_only, timeout=30, isolation_level=None)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("PRAGMA busy_timeout=30000")
@@ -488,6 +492,16 @@ class LineageLedger:
             rows = db.execute("SELECT DISTINCT symbol FROM versions WHERE strategy_code=? ORDER BY symbol",
                               (strategy_code,)).fetchall()
             return [row["symbol"] for row in rows]
+
+    def families_for_strategy_code(self, strategy_code: str) -> set[str]:
+        with closing(self._connect()) as db:
+            return {row[0] for row in db.execute("SELECT DISTINCT family_id FROM versions WHERE strategy_code=?",
+                                                 (strategy_code,))}
+
+    def family_has_holdout(self, symbol: str, family_id: str) -> bool:
+        with closing(self._connect()) as db:
+            return db.execute("SELECT 1 FROM holdout_reservations WHERE symbol=? AND family_id=?",
+                              (symbol, family_id)).fetchone() is not None
 
     def has_first_round_strategy(self, symbol: str, strategy_code: str) -> bool:
         with closing(self._connect()) as db:

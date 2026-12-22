@@ -87,17 +87,34 @@ def assert_real_roundtrip(tmp_path, host_id):
                                   for trade in result["trades"])}
 
 
-@pytest.mark.parametrize("calibration_fails", [False, True])
-def test_mock_transport_invokes_real_worker(tmp_path, monkeypatch, capsys, calibration_fails):
+@pytest.mark.parametrize(("calibration_fails", "tune"), [(False, False), (True, False), (False, True)])
+def test_mock_transport_invokes_real_worker(tmp_path, monkeypatch, capsys, calibration_fails, tune):
+    from fx.data import store
+    from fx.web import market_prewarm
+
     spec = synthetic_spec(tmp_path, boundary=True)
     spec = replace(spec, start="2020-12-31T00:00:00+00:00", end="2021-01-04T00:00:00+00:00",
                    cacheable=False, include_trade_costs=True)
+    if tune:
+        make_data(Path(spec.data_dir), EDGE, start="2020-06-01", end="2020-06-10")
+        segments = {"tune": ["2020-06-02", "2020-06-05"], "validate": ["2020-06-05", "2020-06-08"],
+                    "holdout": ["2020-06-08", None]}
+        spec = replace(spec, start="2020-06-03T00:00:00+00:00", end="2020-06-05T00:00:00+00:00",
+                       cacheable=True, segments=segments)
     monkeypatch.setattr(remote.config, "settings", lambda: {"segments": spec.segments})
     host = Host("test-worker", "windows.example", "worker", tmp_path / "identity", tmp_path / "known-hosts")
     monkeypatch.setattr(remote, "load_hosts", lambda _: {host.id: host})
     worker_root = tmp_path / host.remote_root
     cache = worker_root / "cache"
     cache.mkdir(parents=True)
+    policy = market_prewarm._windows({"segments": spec.segments, "backtest": {"warmup_days": 1}})
+    objects, _ = market_prewarm._objects(spec.data_dir, [spec.symbol], policy, threading.Event())
+    for item in objects:
+        shutil.copyfile(item.path, cache / f"{item.sha256}.parquet")
+    full = store.read_m1(spec.data_dir, spec.symbol, spec.data_years())
+    first = pd.Timestamp(spec.start) - pd.Timedelta(days=spec.warmup_days)
+    last = pd.Timestamp(spec.end) - pd.Timedelta(minutes=1)
+    expected_rows = full[full.time.between(first, last)].reset_index(drop=True)
     copied = []
     cleaned = []
     context = {}
@@ -152,6 +169,7 @@ def test_mock_transport_invokes_real_worker(tmp_path, monkeypatch, capsys, calib
         return subprocess.CompletedProcess([], 0, "", "")
 
     def upload(_host, path, remote_path, *args, **kwargs):
+        assert not remote_path.endswith(".parquet")
         copied.append(remote_path)
         shutil.copyfile(path, tmp_path / remote_path)
 
@@ -162,8 +180,14 @@ def test_mock_transport_invokes_real_worker(tmp_path, monkeypatch, capsys, calib
     monkeypatch.setattr(optimize_remote, "_ps", ps)
     monkeypatch.setattr(optimize_remote, "_upload", upload)
     monkeypatch.setattr(optimize_remote, "_communicate_cancelable", download)
-    monkeypatch.setattr(optimize_remote, "_remove_workspace",
-                        lambda _host, path, **kwargs: (cleaned.append(kwargs), shutil.rmtree(worker_root / path)))
+    def cleanup(_host, path, **kwargs):
+        job = worker_root / path
+        rows = store.read_m1(job / "project" / "data", spec.symbol)
+        pd.testing.assert_frame_equal(rows, expected_rows)
+        cleaned.append(kwargs)
+        shutil.rmtree(job)
+
+    monkeypatch.setattr(optimize_remote, "_remove_workspace", cleanup)
 
     result = remote.run_remote(host, spec, cancel_event=threading.Event())
     timing = [json.loads(line.removeprefix(remote.TIMING_PREFIX))["phases"]
@@ -179,9 +203,12 @@ def test_mock_transport_invokes_real_worker(tmp_path, monkeypatch, capsys, calib
     # A half lot pays $5/pip on a 1.2-pip spread plus two 0.2-pip market slippages.
     n = len(result["trades"])
     assert result["closed_trade_costs"] == pytest.approx({"n_trades": n, "total_usd": n * 8.0})
-    assert sum(path.endswith(".parquet") for path in copied) == 2
+    assert not any(path.endswith(".parquet") for path in copied)
     assert cleaned == [{"keep_cancel_sentinel": False}]
-    assert max(pd.read_parquet(path).time.max() for path in cache.glob("*.parquet")) < pd.Timestamp(spec.end)
+    cached_end = max(pd.read_parquet(path).time.max() for path in cache.glob("*.parquet"))
+    assert cached_end < pd.Timestamp(spec.segments["holdout"][0], tz="UTC")
+    if tune:
+        assert cached_end > pd.Timestamp(spec.end)
     assert observed_timeouts == ([3600] if calibration_fails else [14400])
     copied.clear()
     result = remote.run_remote(host, spec, cancel_event=threading.Event())
@@ -303,6 +330,8 @@ def test_coordinator_signal_requests_bounded_transport_cleanup():
 
 
 def test_cancelled_start_preserves_tombstone_before_pid_exists(tmp_path, monkeypatch):
+    from fx.web import market_cache
+    monkeypatch.setattr(market_cache, "_existing", lambda _host, items, stop: {item.sha256 for item in items})
     spec = synthetic_spec(tmp_path)
     stop = threading.Event()
     host = Host("test-worker", "windows.example", "worker", tmp_path / "identity", tmp_path / "known-hosts")
@@ -367,9 +396,11 @@ def test_admission_refusal_recognises_only_pre_compute_worker_codes():
 
 
 def test_worker_admission_refusal_raises_structured_error_and_cleans_up(tmp_path, monkeypatch, capsys):
+    from fx.web import market_cache
     spec = synthetic_spec(tmp_path)
     host = Host("test-worker", "windows.example", "worker", tmp_path / "identity", tmp_path / "known-hosts")
     monkeypatch.setattr(remote, "load_hosts", lambda _: {host.id: host})
+    monkeypatch.setattr(market_cache, "_existing", lambda _host, items, stop: {item.sha256 for item in items})
     monkeypatch.setattr(optimize_remote, "_upload", lambda *args, **kwargs: None)
     cleaned = []
     monkeypatch.setattr(optimize_remote, "_remove_workspace", lambda *args, **kwargs: cleaned.append(kwargs))

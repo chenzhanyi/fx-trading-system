@@ -211,7 +211,7 @@ def test_archived_optimizer_scores_and_boolean_axis_have_no_dead_links(setup):
     assert detail(setup)["results"]["charts"] == []
 
 
-def test_formal_decision_requires_its_original_grid_and_committed_freeze(setup, monkeypatch):
+def _registered_batch(setup):
     con, d = setup
     path = mark_tuned(d)
     state = json.loads(path.read_text())
@@ -226,6 +226,30 @@ def test_formal_decision_requires_its_original_grid_and_committed_freeze(setup, 
         case["baseline"] = row["baseline"]
     write(receipt, doc)
     write(path, state)
+    return path, state, receipt, doc
+
+
+@pytest.mark.parametrize("exhausted", [{7, 9}, {8}, {7}])
+def test_depleted_grid_keeps_original_centre_for_history_only(setup, exhausted):
+    con, _ = setup
+    path, _, receipt, doc = _registered_batch(setup)
+    for case in doc["cases"]:
+        if case["params"]["entry_hour"] in exhausted:
+            write(con.app.runs_dir / case["run_id"] / "trades.json", [
+                {"trade_id": n, "balance_after": 0 if n == 2 else 10001}
+                for n in range(1, case["summary"]["n_trades"] + 1)])
+    before = (path.read_bytes(), receipt.read_bytes())
+    chart, = detail(setup)["results"]["charts"]
+    assert chart["formal"] and chart["status"] == "review_required"
+    assert [p["coords"] for p in chart["points"] if p.get("historical_selected")] == [[8]]
+    assert not any(p["selected"] for p in chart["points"])
+    assert {p["coords"][0] for p in chart["points"] if p.get("depleted")} == exhausted
+    assert (path.read_bytes(), receipt.read_bytes()) == before
+
+
+def test_formal_decision_requires_its_original_grid_and_committed_freeze(setup, monkeypatch):
+    path, state, _, _ = _registered_batch(setup)
+    stage = state["strategies"][setup[1].name]
     from fx.tuning import plateau
     monkeypatch.setattr(plateau, "select_registered", lambda *a, **k: pytest.fail("must not rerun selection"))
     result = detail(setup)["results"]

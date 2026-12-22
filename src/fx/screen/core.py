@@ -228,11 +228,23 @@ def _validation_lock_dir(path: Path) -> Path:
 
 
 @contextmanager
-def _file_lock(path: Path, *, shared: bool = False):
+def _file_lock(path: Path, *, shared: bool = False, read_only: bool = False):
     import fcntl
 
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a") as stream:
+    if read_only:
+        try:
+            handle = path.open("rb")
+        except FileNotFoundError:
+            # Every writer creates this lock before changing its ledger. A
+            # first writer during this read makes the preview stale.
+            yield
+            if path.exists():
+                raise OSError("驗證使用紀錄正在更新，請重新核對")
+            return
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handle = path.open("a")
+    with handle as stream:
         fcntl.flock(stream, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
         yield
 
@@ -241,8 +253,8 @@ def _log_uses(path: Path, t: Target) -> int:
     return validation_use_count(path, t.code, t.sheet_sha256, t.code_sha256)
 
 
-def validation_use_count(path: Path, code: str, sheet_sha256: str, code_sha256: str) -> int:
-    with _file_lock(_validation_lock_dir(path) / "ledger.lock", shared=True):
+def validation_use_count(path: Path, code: str, sheet_sha256: str, code_sha256: str, *, read_only=False) -> int:
+    with _file_lock(_validation_lock_dir(path) / "ledger.lock", shared=True, read_only=read_only):
         lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
     n = 0
     for line in lines:
@@ -589,18 +601,20 @@ def screen_targets(targets: list[Target], ctx: Ctx, *, rerun: bool = False, vali
                 raise ScreenRefused(f"{t.code}：上一次工作站驗證已開始，結果未確認；請先確認工作站狀態，"
                                     "確定要再動用驗證段才使用 --rerun")
             to_run.append(t)
-        remote_run = os.environ.get("FX_SCREEN_WORKER", "local") != "local"
+        worker = os.environ.get("FX_SCREEN_WORKER", "local")
+        specs = [_spec(ctx, t, "validate", t.defaults, "data", None, 0.0, "驗證段", cacheable=False)
+                 for t in to_run]
         created = set()
-        if remote_run:
-            # Created before anything is sent, so a killed controller still leaves it behind.
+        if worker != "local":
+            from .remote import preflight_validation
+            preflight_validation(worker, specs)
             for t in to_run:
                 if _mark_validation_pending(log, t):
                     created.add(t.code)
         try:
-            res = run_many([_spec(ctx, t, "validate", t.defaults, "data", None, 0.0, "驗證段", cacheable=False)
-                            for t in to_run], workers=ctx.workers, cache_dir=None, progress=P)
+            res = run_many(specs, workers=ctx.workers, cache_dir=None, progress=P)
         except BaseException as exc:
-            if remote_run and created:
+            if created:
                 _release_unstarted_markers(log, to_run, created, exc, P)
             raise
         for t, r in zip(to_run, res):
@@ -1577,6 +1591,13 @@ def _screen_v2_locked(code_dirs: list[Path], *, ctx: Ctx, rerun=False, validatio
             marker = validation_pending_path(log, target.code, target.sheet_sha256, target.code_sha256)
             if marker.exists():
                 continue
+            worker = os.environ.get("FX_SCREEN_WORKER", "local")
+            if worker != "local":
+                from .remote import preflight_validation
+                vctx = class_ctx["A_validation"] if classifications[target.code] == "A" else class_ctx["B"]
+                spec = _spec(vctx, target, "validate", target.defaults, "data", None, 0.0,
+                             "驗證段", cacheable=False)
+                preflight_validation(worker, [spec])
             if _mark_validation_pending(log, target):
                 pending_created.add(target.code)
             else:

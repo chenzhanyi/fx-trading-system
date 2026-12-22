@@ -376,3 +376,54 @@ def test_far_apart_remote_drift_checks_repair_one_symbol_per_worker(world, monke
     assert checked["recheck"] is True and checked["bytes_uploaded"] > 0
     _tick(manager)
     assert len(world.calls) == 3
+
+
+def test_future_recheck_after_owner_clock_rollback_is_reissued_once(world, monkeypatch):
+    world.workers[:] = ["home"]
+    world.write("EURUSD")
+    manager = world.manager()
+    _tick(manager)
+    manager._jobs[-1]["recheck"] = True
+    now = time.time() - 20 * 86400
+    monkeypatch.setattr(prewarm, "time", SimpleNamespace(time=lambda: now, monotonic=time.monotonic))
+    monkeypatch.setattr(prewarm, "_now", lambda: datetime.fromtimestamp(now, tz=timezone.utc).isoformat())
+    assert manager.listing()["jobs"][0]["recheck_due"]
+    _tick(manager)
+    checked = manager.listing()["jobs"][0]
+    assert checked["recheck"] and not checked.get("recheck_due")
+    _tick(manager)
+    assert world.calls == [("home", ("EURUSD",))] * 2
+
+
+def test_early_warmup_changes_auto_and_manual_prewarm_after_restart(world):
+    world.workers[:] = ["home"]
+    for year in (2017, 2018, 2019, 2020):
+        world.write("EURUSD", year)
+    manager = world.manager()
+    _tick(manager)
+    initial, = manager.listing()["jobs"]
+    assert initial["files_total"] == 1
+    policy = prewarm._windows(config.settings())
+    warm, end = pd.Timestamp("2018-05-01", tz="UTC"), pd.Timestamp("2021-01-01", tz="UTC")
+    requested = policy.assigned(world.data, "EURUSD", warm, end, threading.Event())
+    assert [item.year for item in requested] == [2018, 2019, 2020]
+    assert not all(("home", item.sha256) in world.cache for item in requested)
+    assert policy.for_symbol(world.data, "EURUSD")[0][0] == warm
+    assert policy.for_symbol(world.data, "XAUUSD") == policy.periods
+    assert policy.for_symbol(world.root / "other-data", "EURUSD") == policy.periods
+    with pytest.raises(ValueError, match="保留段"):
+        policy.assigned(world.data, "EURUSD", warm - pd.Timedelta(days=365),
+                        pd.Timestamp("2022-01-02", tz="UTC"), threading.Event())
+    assert policy.for_symbol(world.data, "EURUSD")[0][0] == warm
+    assert manager.listing()["symbols"][0]["revision"] != initial["verified_revisions"]["EURUSD"]
+    manager.shutdown()
+    restarted = world.manager()
+    _tick(restarted)
+    synced = restarted.listing()["jobs"][0]
+    assert synced["state"] == "done" and synced["trigger"] == "auto" and synced["files_total"] == 3
+    assert all(("home", item.sha256) in world.cache for item in requested)
+    restarted.submit({"workers": ["home"], "symbols": ["EURUSD"]})
+    _idle(restarted)
+    manual = restarted.listing()["jobs"][0]
+    assert manual["state"] == "done" and manual["cache_hits"] == 3 and manual["bytes_uploaded"] == 0
+    assert manual["verified_revisions"] == synced["verified_revisions"]

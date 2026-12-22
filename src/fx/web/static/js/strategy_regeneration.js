@@ -26,6 +26,12 @@
         panel.appendChild(FX.errorBox(problem || "無法核對重新生成的來源。", () => FX.load(panel, path, render)));
         return;
       }
+      if (view.blocked_reason) {
+        panel.append(h("h3", null, "目前不能重新生成"), h("p.warn", { role: "status" }, view.blocked_reason),
+          h("div.toolbar", null, h("button.btn", { type: "button", onclick: () => FX.load(panel, path, render) }, "重新核對"),
+            h("button.btn", { type: "button", onclick: toggle }, "關閉")));
+        return;
+      }
       const models = [...new Set(Object.values(view.models || {}).filter(Boolean))];
       const modelText = models.length === 1 ? models[0] : ["sheet", "impl", "review"]
         .map((k) => FX.genTool.ROLE_LABEL[k] + " " + (view.models?.[k] || "按目前設定")).join(" · ");

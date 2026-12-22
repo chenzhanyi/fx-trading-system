@@ -12,7 +12,7 @@ import pandas as pd
 
 from ..backtest.segments import overlaps_holdout, segment_range
 from ..data import config
-from ..data.cache_files import link_verified
+from ..data.cache_files import materialize_year
 from ..strategies.loader import CODE_RE
 from ..stratgen.freeze import FREEZE_NAME, freeze_status
 from .core import ScreenRefused, system_sha256
@@ -103,6 +103,12 @@ def verify_worker_eligibility_authority(root: Path, project: Path, code_dir: Pat
 def json_bytes(value) -> bytes:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
                       allow_nan=False).encode()
+
+
+def a9_required_years(spec):
+    first = pd.Timestamp(spec.start)
+    last = pd.Timestamp(spec.end) - pd.Timedelta(minutes=1)
+    return set(range(first.year, last.year + 1))
 
 
 def _validate_a9_spec(spec: RunSpec, segments: dict, *, enabled: bool) -> tuple[pd.Timestamp, pd.Timestamp]:
@@ -315,8 +321,8 @@ def compute(root: Path, manifest: dict, manifest_sha256: str) -> dict:
     request = manifest["request"]
     spec = RunSpec(**request, code_dir="", data_dir="")
     settings = config.settings()
-    validate_spec(spec, settings["segments"], config.symbols(),
-                  a9_enabled=(settings.get("screen_v2") or {}).get("remote_a9_enabled") is True)
+    warm, end = validate_spec(spec, settings["segments"], config.symbols(),
+                              a9_enabled=(settings.get("screen_v2") or {}).get("remote_a9_enabled") is True)
     spec = replace(spec, code_dir=str(project / "strategies" / spec.code), data_dir=str(project / "data"))
     configure_worker_cot_cache(root, Path(spec.code_dir))
     verify_worker_eligibility_authority(root, project, Path(spec.code_dir))
@@ -329,17 +335,16 @@ def compute(root: Path, manifest: dict, manifest_sha256: str) -> dict:
     years = set()
     for item in data:
         digest, year = item["sha256"], item["year"]
-        if (not re.fullmatch("[0-9a-f]{64}", digest) or type(year) is not int
-                or year not in spec.data_years() or year in years):
+        if (item.get("symbol", spec.symbol) != spec.symbol or not re.fullmatch("[0-9a-f]{64}", digest)
+                or type(year) is not int or year not in spec.data_years() or year in years):
             raise ValueError("遠端篩選行情清單無效")
         years.add(year)
         target = Path(spec.data_dir) / "m1" / spec.symbol / f"{year}.parquet"
-        link_verified(cache, target, digest)
+        materialize_year(cache, target, digest, year, warm, end)
     if not years:
         raise ValueError("遠端篩選沒有派發行情資料")
     if spec.screen_authorization is not None:
-        required_years = set(range(pd.Timestamp(spec.start).year, pd.Timestamp(spec.end).year))
-        missing_years = sorted(required_years - years)
+        missing_years = sorted(a9_required_years(spec) - years)
         if missing_years:
             raise ValueError(f"遠端 A9 缺少 A 類第一批區間的正式行情年度：{missing_years}")
 

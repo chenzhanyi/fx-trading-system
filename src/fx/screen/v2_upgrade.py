@@ -166,7 +166,8 @@ def upgrade_block_reason(family: dict, symbol: str, *, strategies_dir: Path,
         ident = SimpleNamespace(code=version.get("strategy_code"),
                                 sheet_sha256=fingerprints.get("sheet_sha256"),
                                 code_sha256=fingerprints.get("code_sha256"))
-        if core._log_uses(log, ident) or core.validation_pending_path(
+        if core.validation_use_count(log, ident.code, ident.sheet_sha256, ident.code_sha256,
+                                     read_only=ledger.read_only) or core.validation_pending_path(
                 log, ident.code, ident.sheet_sha256, ident.code_sha256).exists():
             return f"{version_id} 已動用驗證段；按 11-23 裁定，此家族不得再升版"
         record = _version_record(strategies_dir, version)
@@ -195,6 +196,114 @@ def _refuse_if_upgrade_blocked(family: dict, symbol: str, code_dir: Path, ledger
                                   validation_log=validation_log)
     if reason is not None:
         raise LineageError(f"拒絕升版：{reason}")
+
+
+def _regeneration_reason_commit(ledger, family, symbol, parent, prior, target, started_at):
+    from ..stratgen.freeze import current_hashes
+
+    intent = ledger.upgrade_intent(symbol, family["family_id"], target)
+    if intent is None:
+        if family["upgrades"] >= 2:
+            raise LineageError(f"{symbol} 家族的兩次升版額度已用完")
+        raise LineageError(f"請先用 screen-upgrade 為 {symbol} 的 {parent.name} 申報升版理由和測試變體，"
+                           f"指定 --version-id {target}，並將理由文件提交 Git")
+    if intent["bound"] and started_at is None:
+        raise LineageError(f"目標版本 {target} 已凍結登記，不能重用這個代號")
+    declaration = intent["source_evidence"].get("upgrade_declaration") or {}
+    parent_id = prior["version_id"]
+    fp = prior["freeze_fingerprints"]
+    if (declaration.get("from_strategy_code") != parent.name or declaration.get("from_version_id") != parent_id
+            or any(declaration.get("from_" + k) != fp.get(k) for k in ("sheet_sha256", "code_sha256"))):
+        raise LineageError(f"{target} 的升版申報對應其他原策略或版本，不能沿用")
+    if started_at is None and current_hashes(parent) != (fp["sheet_sha256"], fp["code_sha256"]):
+        raise LineageError("原策略已改動，與事前申報的凍結版本不同")
+    cutoff = _utc(started_at) if started_at is not None else datetime.now(timezone.utc)
+    if _utc(intent["created_at"]) >= cutoff:
+        raise LineageError("升版理由必須在建立重新生成任務前申報")
+    reason = _validate_committed_reason(intent)
+    if _utc(reason["committed_at"]) >= cutoff:
+        raise LineageError("升版理由的 Git 提交必須早於重新生成任務")
+    return reason["commit"]
+
+
+def regeneration_family_source(parent: Path, family_hint: str | None, parent_version: int | None,
+                               *, target: str | None = None, started_at: str | None = None) -> dict | None:
+    """Look up the selected parent's immutable source. A new child also needs its own committed intent."""
+    from ..genflow import state
+    from ..genflow.source_capture import capture_identity, original_idea_reference
+    from .v2_holdout_status import configured_paths
+    from .v2_lineage import default_family_id
+
+    path, _ = configured_paths()
+    if path is None:
+        return None
+    try:
+        path.stat()
+    except FileNotFoundError:
+        if path.is_symlink():
+            raise LineageError("已設定的家族帳本連結無法讀取，請核對帳本位置") from None
+        return None
+    if not state.CODE_RE.fullmatch(parent.name) or parent.is_symlink():
+        raise LineageError("無法核對重新生成的原策略")
+    # Consult the registered code as well as the intake hint. An older qualified
+    # strategy may have acquired its durable family name after it was imported.
+    ledger = LineageLedger(path, read_only=True)
+    registered = ledger.families_for_strategy_code(parent.name)
+    if len(registered) > 1 or (registered and family_hint and family_hint not in registered):
+        raise LineageError("原策略的家族與家族帳本不一致，請核對來源")
+    family_id = next(iter(registered), family_hint or default_family_id(parent.name))
+    symbols = ledger.symbols_for_family(family_id)
+    if not symbols:
+        return None
+    family_source, classification, capture_verified = None, None, False
+    parent_capture = capture_identity((state.read(parent) or {}).get("source_capture"))
+    parent_id = f"{parent.name}:v{parent_version}"
+    for symbol in symbols:  # freeze() binds every symbol already registered under this family.
+        family = ledger.get_family(symbol, family_id)
+        if target:
+            if ledger.family_has_holdout(symbol, family_id):
+                raise LineageError(f"{symbol} 家族已有保留段預約或使用紀錄，不能再升版")
+            _refuse_if_upgrade_blocked(family, symbol, parent, ledger, None)
+        versions = family["versions"]
+        prior = next((v for v in versions if v["version_id"] == parent_id and v["strategy_code"] == parent.name), None)
+        if prior is None:
+            raise LineageError(f"{symbol} 家族未登記這個原策略的凍結版本，無法從它申報重新生成")
+        expected_capture = prior["source_evidence"].get("original_input")
+        if target:
+            commit = _regeneration_reason_commit(ledger, family, symbol, parent, prior, target, started_at)
+            if expected_capture is None:
+                # Older freezes only hashed the prepared original. The user's
+                # pre-edit Git commit can additionally attest the archived raw input.
+                root = _repo_root()
+                relative = (parent.resolve().relative_to(root) / state.STATE_NAME).as_posix()
+                raw = _git(root, "show", f"{commit}:{relative}", check=False)
+                if raw:
+                    snapshot = json.loads(raw)
+                    if not isinstance(snapshot, dict):
+                        raise LineageError("升版理由提交中的原策略生成紀錄無法核實")
+                    expected_capture = capture_identity(snapshot.get("source_capture"))
+        if expected_capture is not None:
+            if parent_capture != expected_capture:
+                raise LineageError("原策略的封存身分與凍結或升版申報紀錄不同，請核對原件")
+            capture_verified = True
+        # Family references stay exactly as registered. Each version also has
+        # its own original-idea copy, which may live under a different code.
+        member_codes = {v["strategy_code"] for v in versions}
+        originals = [original_idea_reference(parent.parent / name) for name in member_codes
+                     if isinstance(name, str) and state.CODE_RE.fullmatch(name)]
+        copy_ref = original_idea_reference(parent)
+        source = family["source_evidence"]
+        refs = [r for r in source["references"] if r["uri"].startswith("original-idea:")]
+        if (not refs or any(ref not in originals for ref in refs)
+                or copy_ref is None or copy_ref not in prior["source_evidence"].get("references", [])
+                or (family_source is not None and source != family_source)):
+            raise LineageError("原策略或家族原稿與登記的來源指紋不一致，請核對原件")
+        if classification and classification != family["classification"]:
+            raise LineageError("各品種已登記的家族分類不同，無法核對同一份重新生成版本")
+        family_source = source
+        classification = family["classification"]
+    return {"family_id": family_id, "source_evidence": family_source, "classification": classification,
+            "capture_verified": capture_verified}
 
 
 def ensure_family_registered(code_dir: str | Path, symbol: str, *,

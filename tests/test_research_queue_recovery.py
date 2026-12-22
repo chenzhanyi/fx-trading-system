@@ -409,7 +409,6 @@ def test_optimizer_recovers_guarded_and_pauses_unverified_legacy_cases(tmp_path)
 def test_prewarm_replays_old_job_id_and_observes_admission(tmp_path, monkeypatch):
     host = SimpleNamespace(id="sandbox", enabled=True, research_enabled=True)
     monkeypatch.setattr(market_prewarm, "load_hosts", lambda *_: {host.id: host})
-    monkeypatch.setattr(market_prewarm, "_windows", lambda *_: ())
     monkeypatch.setattr(market_prewarm, "_objects", lambda *_: ([SimpleNamespace(size=3)], {"EURUSD": "r1"}))
     monkeypatch.setattr(market_prewarm, "_source_inventory", lambda *_: ("r1", {}))
     calls = []

@@ -444,6 +444,17 @@ class FlowQueueMixin:
                 if state:
                     facade_global('stt').update(d, state=state, last_step=step, running_step=None, queued_step=None, state_note=note)
                     return
-                facade_global('stt').update(d, state="running", running_step=step, queued_step=None, queued_at=None,
-                                           handoff_step=None, recovery_hold=False, last_step=step, state_note="")
+                task = facade_global('stt').update(d, state="running", running_step=step, queued_step=None, queued_at=None,
+                                                  handoff_step=None, recovery_hold=False, last_step=step, state_note="")
+            # A family can enter validation while a regeneration is paused or
+            # waiting for a worker. Recheck before starting a paid generation step.
+            if ((task.get("origin") or {}).get("regeneration_source") and step in ("sheet", "ruling", "impl", "review")
+                    and not (d / "凍結.json").is_file()):
+                from .regeneration import registered_copy_source
+                try:
+                    registered_copy_source(d, task, target=f"{code}:v1", data_dir=self.data_dir,
+                                           max_bytes=self.cfg.upload_max_kb * 1024)
+                except _flow_error() as exc:
+                    facade_global('stt').update(d, state="error", running_step=None, state_note=exc.message)
+                    return
             step = getattr(self, "_step_" + step)(d)

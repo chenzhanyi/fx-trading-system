@@ -32,22 +32,38 @@ class FreezeRefused(Exception):
 # 並記下校驗區間上的成交指紋，之後「依賴變了」至少看得見（lint 警告、verify 對照成交）。
 DEP_FILES = ["src/fx/indicators.py", "src/fx/backtest/strategy.py", "src/fx/backtest/engine.py",
              "src/fx/backtest/gate.py", "src/fx/backtest/costs.py", "src/fx/data/resample.py"]
+SIMULATION_FILE = "src/fx/backtest/simulation.py"
 
 
 def deps_sha256() -> dict:
-    from ..data.config import ROOT, path as configured_path
+    from ..data.config import ROOT
     files = {f: file_sha256(ROOT / f) for f in DEP_FILES}
     combined = hashlib.sha256("".join(f"{k}={v}\n" for k, v in files.items()).encode()).hexdigest()
     return {"files": files, "combined": combined}
+
+
+def verification_deps_sha256() -> dict:
+    """回測多一層模擬結算規則。保留工作站、影子與執行包共用的撮合引擎 combined。"""
+    from ..data.config import ROOT
+    return {**deps_sha256(), "simulation_sha256": file_sha256(ROOT / SIMULATION_FILE)}
+
+
+def simulation_unverified(deps: dict | None) -> bool:
+    """舊版只記錄了引擎指紋。提示在原區間重驗，不能推定既有成交已改變。"""
+    return bool(isinstance(deps, dict) and deps.get("files") and "simulation_sha256" not in deps)
 
 
 def changed_deps(old: dict | None, new: dict | None = None) -> list[str]:
     """凍結時記的依賴指紋與現在相比，改過的文件；舊凍結記錄沒有這一項 ⟹ 空列表（無從比較）。"""
     if not old or "files" not in old:
         return []
-    new = new or deps_sha256()
-    return [f for f in sorted(set(old["files"]) | set(new["files"]))
-            if old["files"].get(f) != new["files"].get(f)]
+    simulation_recorded = "simulation_sha256" in old
+    new = new or (verification_deps_sha256() if simulation_recorded else deps_sha256())
+    changed = [f for f in set(old["files"]) | set(new["files"])
+               if old["files"].get(f) != new["files"].get(f)]
+    if simulation_recorded and old["simulation_sha256"] != new.get("simulation_sha256"):
+        changed.append(SIMULATION_FILE)
+    return sorted(changed)
 
 
 def effective_deps(cur: dict | None) -> dict | None:
@@ -75,6 +91,14 @@ def confirm_deps(code_dir: Path, verify_record: dict, *, changed: list[str]) -> 
 
 def same_range(a: dict | None, b: dict | None) -> bool:
     return bool(a and b) and a.get("start") == b.get("start") and a.get("end") == b.get("end")
+
+
+def trades_conflict(cur: dict, verification: dict | None) -> bool:
+    """只有同一份規則、實現和校驗區間的成交才可相互否定。"""
+    return bool(verification and cur.get("trades_sha256") and verification.get("trades_sha256")
+                and all(verification.get(k) == cur.get(k) for k in ("sheet_sha256", "code_sha256"))
+                and same_range(verification.get("data_range"), cur.get("data_range"))
+                and verification["trades_sha256"] != cur["trades_sha256"])
 
 
 def read_freeze(code_dir: Path) -> dict | None:
@@ -115,8 +139,18 @@ def freeze_status(code_dir: Path) -> dict:
         return {"status": "unfrozen", "label": "未凍結", "version": None, **out}
     v = cur.get("version")
     if cur.get("sheet_sha256") == sh and cur.get("code_sha256") == cs:
-        dc = changed_deps(effective_deps(cur))
+        deps = effective_deps(cur)
+        dc = changed_deps(deps)
         label = f"已凍結 v{v}" + ("（凍結後系統代碼改過，成交待 verify 確認）" if dc else "")
+        if simulation_unverified(deps):
+            out["simulation_unverified"] = True
+            if trades_conflict(cur, read_verify(code_dir)):
+                # 同區間已重驗且成交真的不同，不能再以舊版缺少證據為由放行。
+                out["trades_conflict"] = True
+                dc.append(SIMULATION_FILE)
+                label = f"已凍結 v{v}（重驗成交與凍結時不同，須升版）"
+            elif not dc:
+                label += "（回測結算規則待重驗）"
         return {"status": "frozen", "label": label, "version": v, "deps_changed": dc, **out}
     return {"status": "mismatch", "label": f"與凍結版本 v{v} 不一致", "version": v, **out}
 
@@ -156,6 +190,8 @@ def freeze_eligibility(code_dir: Path, *, lint_report=None, _verify_record=_READ
         if not vr.get("passed"):
             bad = [c["name"] for c in vr.get("checks", []) if not c.get("passed")]
             reasons.append("校驗記錄沒有全部通過" + (f"：{'、'.join(bad)}" if bad else ""))
+        elif isinstance(deps := vr.get("deps"), dict) and (simulation_unverified(deps) or changed_deps(deps)):
+            reasons.append("校驗尚未確認目前的回測規則，請先重新 verify")
     fz = read_freeze(code_dir) or {}
     if fz.get("corrupt"):
         reasons.append(f"{FREEZE_NAME} 讀不出來，請人工檢查")
@@ -383,7 +419,18 @@ def _build_v2_provenance(code_dir: Path, sheet, sheet_hash: str, code_hash: str)
                       and all(isinstance(v, dict) and v.get("verdict") == "符合" for v in verdicts))
         if controlled:
             classification = "A"
+    registered_family = None
+    if isinstance(origin, dict) and origin.get("regeneration_source"):
+        from ..genflow.flow_support import FlowError
+        from ..genflow.regeneration import registered_copy_source
+        try:
+            target = None if (code_dir / FREEZE_NAME).is_file() else f"{code_dir.name}:v{sheet.version}"
+            registered_family = registered_copy_source(code_dir, st, target=target)
+        except (FlowError, OSError, ValueError) as exc:
+            raise FreezeRefused([str(exc)]) from exc
     if classification is None:
+        if registered_family:
+            raise FreezeRefused(["重新生成的版本缺少兩輪制分類證據，請核對本版的參數、校驗與抽查紀錄"])
         return None
 
     refs: list[dict] = []
@@ -399,8 +446,9 @@ def _build_v2_provenance(code_dir: Path, sheet, sheet_hash: str, code_hash: str)
     add_ref(code_dir / SHEET_NAME, "rule-sheet")
     add_ref(code_dir / CODE_NAME, "strategy")
     add_ref(code_dir / gen_state.STATE_NAME, "generation-state")
-    original_idea = code_dir / gen_state.SOURCE_DIR / gen_state.ORIGINAL_NAME
-    add_ref(original_idea, "original-idea")
+    from ..genflow.source_capture import capture_identity, original_idea_reference
+    if original := original_idea_reference(code_dir):
+        refs.append(original)
     add_ref(code_dir / VERIFY_NAME, "verify-record")
     family_refs = [ref for ref in refs if ref["uri"].startswith("original-idea:")]
     if not refs or not family_refs:
@@ -436,6 +484,14 @@ def _build_v2_provenance(code_dir: Path, sheet, sheet_hash: str, code_hash: str)
     family_evidence = {"references": family_refs,
                        "source_type": "generated_original_idea",
                        "family_id": family_id.strip()}
+    if registered_family:
+        if registered_family["family_id"] != family_id.strip():
+            raise FreezeRefused(["重新生成版本與已登記的家族代號不同，請核對來源"])
+        if registered_family["classification"] != classification:
+            raise FreezeRefused(["重新生成版本的 A/B 分類與已登記家族不同，請核對本版規則與分類證據"])
+        if original_input := capture_identity(st.get("source_capture")):
+            evidence["original_input"] = original_input
+        family_evidence = registered_family["source_evidence"]
     return {"family_id": family_id.strip(), "classification": classification,
             "family_source_evidence": family_evidence,
             "source_evidence": evidence, "source_evidence_sha256": hashlib.sha256(

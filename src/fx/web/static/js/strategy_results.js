@@ -85,11 +85,14 @@
       const tint = v === 0 ? 0 : near ? 12 + 38 * relative : 50 * relative;
       return `color-mix(in srgb, var(${v < 0 ? "--neg" : "--pos"}) ${tint}%, var(--panel-2))`;
     }
-    const centre = (p) => chart.formal === true && chart.status === "selected" && p.selected === true;
+    const review = chart.formal === true && chart.status === "review_required";
+    const centre = (p) => review ? p.historical_selected === true
+      : chart.formal === true && chart.status === "selected" && p.selected === true;
+    const centreLabel = review ? "原選中心" : "高原中心";
     const coordText = (p) => chart.axes.map((a, i) => axisName(a) + " = " + paramValue(p.coords[i])).join("、");
     const valueText = (p) => p.depleted ? "餘額耗盡，僅供查閱" : reading(p.value, metric) + (metric.unit ? " " + metric.unit : "");
     const tradeText = (p) => Number.isFinite(p.n_trades) ? "成交 " + FX.num(p.n_trades, 0) + " 筆" : "";
-    const markText = (p) => [centre(p) ? "高原中心" : "", p.baseline ? "預設基準" : ""].filter(Boolean).join("、");
+    const markText = (p) => [centre(p) ? centreLabel : "", p.baseline ? "預設基準" : ""].filter(Boolean).join("、");
     const missing = samples.size < nx * ny;
     const grid = h("div.result-sample-grid", { role: "group", "aria-label": chart.label + "，用方向鍵檢視相鄰樣本",
       style: {
@@ -176,7 +179,7 @@
       h("div.result-legend", null, h("b", null, metric.label + (metric.unit ? "（" + metric.unit + "）" : "")), values.length ? scale : null,
         options.some((p) => p.depleted) ? h("span.result-key", null, "耗盡組不計入色階") : null,
         missing ? h("span.result-key", null, h("i.result-unsampled", { "aria-hidden": "true" }), "無數值") : null,
-        options.some(centre) ? h("span.result-key", null, "◆ 高原中心") : null,
+        options.some(centre) ? h("span.result-key", null, "◆ " + centreLabel) : null,
         options.some((p) => p.baseline && !centre(p)) ? h("span.result-key", null, "○ 預設基準") : null),
       readout);
   }
@@ -210,7 +213,9 @@
     function draw(prepared) {
       const { chart } = prepared, fixed = fixedText(chart);
       const selected = chart.formal && chart.status === "selected", failed = chart.formal && chart.status === "first_batch_fail";
-      FX.fill(verdict, selected ? status("ok", "本批已選定高原中心") : failed ? status("warn", "本批未找到合格高原") : status("idle", "正式高原待確認"));
+      const review = chart.formal && chart.status === "review_required";
+      FX.fill(verdict, review ? status("warn", "有組合耗盡餘額，原選中心待核實")
+        : selected ? status("ok", "本批已選定高原中心") : failed ? status("warn", "本批未找到合格高原") : status("idle", "正式高原待確認"));
       FX.fill(source, h("p.result-source", { title: chart.label }, caption(chart)), scope(chart));
       const count = Object.keys(chart.fixed || {}).length;
       let conditions = null;
@@ -230,7 +235,7 @@
     const current = d.freeze?.version;
     if (d.unstable || d.freeze?.status !== "frozen" || !Number.isInteger(past?.version) || past.version < 1 ||
         d.results.version !== current || d.version !== current || past.version >= current || !Array.isArray(past.charts)) return null;
-    const charts = past.charts.filter((c) => c?.formal === true && c.status === "selected").map(prepareChart).filter(Boolean);
+    const charts = past.charts.filter((c) => c?.formal === true && ["selected", "review_required"].includes(c.status)).map(prepareChart).filter(Boolean);
     if (!charts.length) return null;
     const section = h("details.panel.catalog-fold", null, h("summary", null, "查看選參來源版 v" + past.version + " 的高原圖"));
     section.addEventListener("toggle", () => {

@@ -37,7 +37,12 @@ def test_repo_demo_passes_lint(monkeypatch):
 
     monkeypatch.setattr(freeze, "changed_deps", changed_deps_except_engine)
     rep = lint(DEMO)
-    assert rep.ok and not rep.warnings, [i.msg for i in rep.issues]
+    # The repository demo predates the simulation fingerprint. Keep that warning
+    # visible until the demo has been verified on its original dates.
+    old = freeze.simulation_unverified(freeze.effective_deps(freeze.read_freeze(DEMO)["current"]))
+    assert rep.ok and len(rep.warnings) == int(old), [i.msg for i in rep.issues]
+    if old:
+        assert "回測結算規則" in warns(rep, "S18")[0]
     assert rep.freezable and rep.has_code and not rep.skipped
 
 
