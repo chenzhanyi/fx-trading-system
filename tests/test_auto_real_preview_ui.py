@@ -32,3 +32,26 @@ def test_read_candidate_and_expanded_diff_at_both_widths(console, width):
     section.get_by_role("button", name="重新讀取評估").click()
     expect(section.get_by_text("等待每日評估。")).to_be_visible()
     assert not writes
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_same_login_conflict_does_not_label_old_mode_or_hide_stop(console, width):
+    from playwright.sync_api import expect
+    from fx.web.packages import gateway_view
+
+    page, reads, _, writes = console
+    page.set_viewport_size({"width": width, "height": 820})
+    reads["/api/live-mounts"] = {"accounts": [], "mounts": [], "candidates": []}
+    reads["/api/diag/auto-real-preview"] = {"cutoff": None, "errors": [], "candidates": []}
+    gateway = gateway_view({"current": True, "login": 123456, "trade_mode": "demo",
+                            "gate_reasons": ["最近一份 EA 快照帳戶身份不符：EA 的服務器 Other 不在白名單（Demo）"]})
+    reads["/api/packages"] = {"has_key": False, "workstations": [
+        {"id": "windows-office", "label": "辦公室工作站", "gateway": gateway,
+         "alerts": [gateway["new_risk_block"]], "entries": [], "checks": [], "events": [], "drafts": []}]}
+    page.goto(ORIGIN + "/#/real")
+    expect(page.get_by_text("已停止送單", exact=True)).to_be_visible()
+    expect(page.get_by_text("伺服器不符 123456", exact=True)).to_be_visible()
+    expect(page.get_by_text("模擬帳戶 123456", exact=True)).to_have_count(0)
+    expect(page.get_by_text("請切回原伺服器", exact=False)).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert not writes

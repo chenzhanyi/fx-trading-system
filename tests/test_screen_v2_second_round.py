@@ -608,7 +608,7 @@ def test_completed_second_round_is_read_back_as_passed_and_failed_as_not(tmp_pat
                             version_id="alpha_i01:v1", strategy_code="alpha_i01")
         return {"n_trades": 30, "expectancy_pips": -0.2}
 
-    with pytest.raises(Exception):
+    with pytest.raises(Exception, match="每筆期望必須為正"):
         _execute_family("alpha", "EURUSD", settings={}, rules=_rules(True), ledger=db2, ledger_path=other_ledger,
                         audit_path=other_audit, qualification_provider=lambda *a, **k: qualification,
                         holdout_provider=losing, now=datetime(2026, 11, 19, tzinfo=timezone.utc))

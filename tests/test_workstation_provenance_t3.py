@@ -189,6 +189,7 @@ def test_feed_provenance_workstation_primary_aligns_legacy_shadow_without_confli
     assert row["takeover_at"] is None
     assert row["differing_sources"] == []
     assert set(row["basis"]) == {"published", "shadow"}
+    assert row["unverified_sources"] == ["fxcm-usddemo02"]
 
 
 def test_feed_provenance_workstation_transition_first_60s_avoids_false_backup(tmp_path, monkeypatch):
@@ -198,9 +199,16 @@ def test_feed_provenance_workstation_transition_first_60s_avoids_false_backup(tm
     _make_shadow(desk.shadow, "formal", configured_source="fxcm-usdreal03",
                  rows=[(11, "fxcm-usddemo02")], cursor=12)
     row = provenance.market_report(desk.server, now=desk.now)["routes"][0]
-    assert row["state"] == "primary"
-    assert row["current_source"] == "windows-office"
-    assert row["reason"] is None
+    # Both devices report Demo02. The old server-only receipt cannot identify the workstation.
+    assert row["state"] == "unknown" and row["reason"] == "unverified_device"
+    assert row["current_source"] is None and row["last_source"] is None
+    assert row["unverified_sources"] == ["fxcm-usddemo02"]
+    # A verified station on the old source itself is stronger evidence than a shared server name.
+    desk.bridge["sources"].append({"id": "fxcm-usddemo02", "server": "FXCM-USDDemo02",
+                                   "workstation": "windows-office", "state": "online"})
+    row = provenance.market_report(desk.server, now=desk.now)["routes"][0]
+    assert row["state"] == "primary" and row["current_source"] == "windows-office"
+    assert row["reason"] is None and "unverified_sources" not in row
 
 
 def test_feed_provenance_workstation_real_failover_reports_backup_and_heartbeat_timeout(tmp_path, monkeypatch):
@@ -234,6 +242,21 @@ def test_feed_provenance_workstation_genuine_conflict_still_detected(tmp_path, m
 
 
 # ── 3. device_links：工作站鍵合併 bridge 心跳 ───────────────────────────────
+def test_legacy_quote_requires_device_evidence_and_preserves_terminal_identity():
+    from fx.bridge.livestore import source_id
+    host, server = "windows-office", "FXCM-USDDemo02"
+    key = source_id(server)
+    rows = {host: {"server": server, "workstation": host, "state": "online"}}
+    # An online MT4 alone cannot identify the device behind a server-only receipt.
+    assert provenance._legacy_hosts(rows, {host}, {})[key] is None
+    registry = {}
+    for terminal in ("east", "west"):
+        rows[source_id(host, terminal)] = dict(rows[host], instance=terminal)
+        registry[source_id(server, terminal)] = host
+    mapping = provenance._legacy_hosts(rows, {host}, registry)
+    assert {mapping[k] for k in registry} == {source_id(host, t) for t in ("east", "west")}
+
+
 def test_device_links_merges_workstation_keyed_bridge_heartbeat(tmp_path):
     now = START + timedelta(minutes=12, seconds=5)
     edge = tmp_path / "edge"
@@ -388,7 +411,7 @@ assert.ok(summaryText.includes("辦公室工作站"), summaryText);
 assert.ok(!summaryText.includes("FXCM-USDDemo02"), summaryText);
 const panels = [...host.querySelectorAll(".live-source-panel")].map(text);
 assert.ok(panels[0].includes("來源 · 辦公室工作站 · FXCM-USDDemo02"), panels[0]);
-assert.ok(panels[0].includes("最近切換帳戶伺服器：FXCM-USDReal03 → FXCM-USDDemo02"), panels[0]);
+assert.ok(panels[0].includes("最近切換券商伺服器：FXCM-USDReal03 → FXCM-USDDemo02"), panels[0]);
 assert.ok(panels[1].includes("來源 · 家用工作站 · FXCM-USDDemo02"), panels[1]);
 const chartBtns = [...host.querySelectorAll(".seg-btns button")].map((b) => b.textContent);
 assert.deepEqual(chartBtns, ["EURUSD · 辦公室工作站", "EURUSD · 家用工作站"]);

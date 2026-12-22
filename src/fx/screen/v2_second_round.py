@@ -355,7 +355,9 @@ def _production_holdout_provider(qualification: dict, reservation: HoldoutReserv
         strategy_class = module.Strategy
     strategy = strategy_class(**dict(module.DEFAULTS))
     start, end = _datetime(reservation.start), _datetime(reservation.end_exclusive)
-    warmup = int(settings["backtest"]["warmup_days"])
+    from ..stratgen.warmup import resolve
+    warmup = resolve(code_dir, start, int(settings["backtest"]["warmup_days"]),
+                     data_dir=data_config.data_dir(), symbol=symbol, variants=[module.DEFAULTS]).days
     warm = pd.Timestamp(start) - pd.Timedelta(days=warmup)
     years = range(warm.year, (pd.Timestamp(end) - pd.Timedelta(minutes=1)).year + 1)
     m1 = store.read_m1(data_config.data_dir(), symbol, years=years)
@@ -414,7 +416,8 @@ def _production_holdout_provider(qualification: dict, reservation: HoldoutReserv
     costs = np.asarray([float(t["cost_usd"]) / denom for t in trades], dtype=float)
     summary = summarize(trades, float(settings["backtest"]["initial_balance"]))
     # 成本另列：成交筆數、毛點數（未扣成本）、成本點數；淨點數＝毛－成本。
-    return {"n_trades": len(trades), "expectancy_pips": float(values.mean()) if len(values) else None,
+    evidence = {"balance_depletion": summary["balance_depletion"]} if summary.get("balance_depletion") else {}
+    return {**evidence, "n_trades": len(trades), "expectancy_pips": float(values.mean()) if len(values) else None,
             "net_pips": float(values.sum()), "cost_pips": float(costs.sum()),
             "gross_pips": float(values.sum() + costs.sum()),
             "cost_usd": summary.get("cost_usd", {}), "net_pnl_usd": summary.get("net_pnl_usd"),
@@ -660,6 +663,8 @@ def _execute_family(family_id: str, symbol: str, *, settings: dict, rules: Rules
         required = minimum_holdout_trades(rules.config, reservation.start, reservation.end_exclusive)
         n_trades = result.get("n_trades")
         expectancy = result.get("expectancy_pips")
+        if result.get("balance_depletion"):
+            raise SecondRoundError("保留段模擬餘額已耗盡")
         if isinstance(n_trades, bool) or not isinstance(n_trades, int) or n_trades < required:
             raise SecondRoundError(f"保留段成交不足：{n_trades!r} / {required}")
         if isinstance(expectancy, bool) or not isinstance(expectancy, (int, float)) or not math.isfinite(expectancy) or expectancy <= 0:

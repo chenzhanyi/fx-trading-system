@@ -214,3 +214,93 @@ def test_free_form_note_is_moved_but_reported_as_not_a_packet(tmp_path):
     scanned = _log(tmp_path)[-1]
     assert scanned["action"] == "scanned" and len(scanned["not_packets"]) == 1
     assert "不是交接包" in scanned["reason"]
+
+
+def test_zip_archive_unpacks_nested_docs_deduplicates_skips_macos_meta_and_deletes_zip(tmp_path):
+    import zipfile
+
+    inbox = FakeInbox(tmp_path / "收件")
+    (inbox.directory / "既有.md").write_text(_packet_text(), encoding="utf-8")
+    inbox.rescan()
+
+    intake = _intake(inbox, tmp_path)
+    zpath = intake.drop_dir / "drive-download-batch.zip"
+    text_a = _packet_text(multi_timeframe=False)
+    text_b = "# 第二份不同內容\n\n另一份獨立交接筆記。\n"
+    with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("__MACOSX/._a.md", b"appledouble")
+        zf.writestr("sub/.DS_Store", b"dsstore")
+        zf.writestr("sub/~$lock.docx", b"wordlock")
+        zf.writestr("sub1/同名.md", text_a.encode("utf-8"))
+        zf.writestr("sub2/同名.md", text_b.encode("utf-8"))
+        zf.writestr("dup/重複.md", (_packet_text() + "\n").encode("utf-8"))
+
+    # 第一輪僅觀察穩定度，不提前解包或刪檔
+    assert intake.process_once()["moved"] == [] and zpath.exists()
+    out = intake.process_once()
+    assert not zpath.exists()
+    assert len(out["moved"]) == 2 and len(out["duplicates"]) == 1
+    delivered = _delivered(inbox)
+    assert [p.name for p in delivered] == ["同名 (2).md", "同名.md"]
+    contents = {p.read_text(encoding="utf-8") for p in delivered}
+    assert contents == {text_a, text_b}
+    logs = _log(tmp_path)
+    unpacked = next(r for r in logs if r["action"] == "unpacked")
+    assert unpacked["members"] == 3 and unpacked["moved_count"] == 2 and unpacked["duplicate_count"] == 1
+    assert inbox.scans == 2
+
+
+def test_zip_fail_closed_on_unsupported_member_traversal_or_verify_failure(tmp_path, monkeypatch):
+    import zipfile
+    import fx.inbox.drop as drop_mod
+
+    inbox = FakeInbox(tmp_path / "收件")
+    intake = _intake(inbox, tmp_path)
+
+    # 1) 含非文件格式（如 .mp4）時為防遺漏，整包不動、不刪除原 zip
+    mixed = intake.drop_dir / "mixed.zip"
+    with zipfile.ZipFile(mixed, "w") as zf:
+        zf.writestr("ok.md", _packet_text())
+        zf.writestr("clip.mp4", b"video")
+    intake.process_once()
+    intake.process_once()
+    assert mixed.exists() and _delivered(inbox) == []
+    assert any(r["action"] == "ignored" and r["file"] == "mixed.zip" for r in _log(tmp_path))
+    mixed.unlink()
+
+    # 2) 路徑穿越 ../ 條目：整包拒絕並保留原 zip
+    trav = intake.drop_dir / "traversal.zip"
+    with zipfile.ZipFile(trav, "w") as zf:
+        zf.writestr("../escape.md", "bad")
+    intake.process_once()
+    intake.process_once()
+    assert trav.exists() and not (tmp_path / "escape.md").exists() and _delivered(inbox) == []
+    trav.unlink()
+
+    # 3) 落盤校驗失敗或超過解壓上限：已寫出的前序檔案全數回滾，原 zip 保留
+    def bad_second_copy(n_holder):
+        def _cp(a, b):
+            n_holder[0] += 1
+            data = Path(a).read_bytes()
+            Path(b).write_bytes(data + (b"corrupt" if n_holder[0] == 2 else b""))
+        return _cp
+
+    bad_intake = _intake(inbox, tmp_path, copy=bad_second_copy([0]))
+    good_zip = bad_intake.drop_dir / "rollback.zip"
+    with zipfile.ZipFile(good_zip, "w") as zf:
+        zf.writestr("first.md", "first doc")
+        zf.writestr("second.md", "second doc")
+    bad_intake.process_once()
+    bad_intake.process_once()
+    assert good_zip.exists() and _delivered(inbox) == []
+    good_zip.unlink()
+
+    # 4) 壓縮炸彈防護（流式解壓超過實際位元組上限時回滾並保留原 zip）
+    monkeypatch.setattr(drop_mod, "ZIP_MAX_ENTRY_BYTES", 32)
+    bomb_intake = _intake(inbox, tmp_path)
+    bomb = bomb_intake.drop_dir / "bomb.zip"
+    with zipfile.ZipFile(bomb, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("huge.txt", "A" * 200)
+    bomb_intake.process_once()
+    bomb_intake.process_once()
+    assert bomb.exists() and _delivered(inbox) == []

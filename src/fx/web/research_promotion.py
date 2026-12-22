@@ -28,6 +28,8 @@ from ..stratgen.freeze import freeze_status, read_freeze, read_verify
 from ..stratgen.sheet import CODE_NAME, SHEET_NAME, parse
 from .api import ApiError, RUN_ID_RE
 from .optimize import MANUAL_DEEP_MAX_CASES
+from .optimize_balance import case_depletion
+from ..backtest.simulation import DEPLETION_MESSAGE, first_balance_depletion
 
 IDENTITY = ("version", *tune_batch.HASH_FIELDS)
 LABEL = {
@@ -211,6 +213,7 @@ def _research(root, optimizer, batch, case_id):
     )
     c = next((c for c in completed if c["id"] == case_id), None)
     _check(c is not None, "只能提名已完成的研究案例")
+    _check(not (c.get("summary") or {}).get("balance_depletion"), DEPLETION_MESSAGE)
     snapshot = _file(root, Path("runs/_optimization") / batch_id / "strategies" / code)
     frozen = freeze_status(snapshot)
     _check(
@@ -244,6 +247,7 @@ def _research(root, optimizer, batch, case_id):
     _check(actual and actual == batch.get("market_files"), "研究行情不存在或已更新")
     run = _file(root, Path("runs") / c["run_id"])
     params, summary = _load(_file(run, "params.json")), _load(_file(run, "summary.json"))
+    _check(not summary.get("balance_depletion"), DEPLETION_MESSAGE)
     tag = f"opt-{batch_id}-{case_id}"
     _check(
         params.get("run_id") == c["run_id"]
@@ -293,6 +297,8 @@ def _research(root, optimizer, batch, case_id):
                 and (count not in summary or len(rows) == summary[count]),
                 "交易、排除或掛單數量與摘要不符",
             )
+            if name == "trades.json":
+                _check(first_balance_depletion(rows) is None, DEPLETION_MESSAGE)
         artifacts[name] = _hash(raw)
     try:
         updated = (
@@ -724,6 +730,11 @@ class ResearchPromotions:
             case_reasons.update(
                 {case["id"]: "案例的判定週期與原規則單不同" for case in completed if case.get("tf") != tf}
             )
+            for case in candidates:
+                if case_depletion(self.root / "runs", batch, case) is not None:
+                    case_reasons[case["id"]] = DEPLETION_MESSAGE
+                    failures.append(DEPLETION_MESSAGE)
+            candidates = [case for case in candidates if case["id"] not in case_reasons]
             if nomination:
                 case_reasons.update(
                     {case["id"]: "請繼續完成同一來源版本的原提名"

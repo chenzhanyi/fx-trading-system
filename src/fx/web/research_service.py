@@ -289,6 +289,8 @@ def run(runs_dir, stop, *, workstation_checks=False, auto_screen=False, batches=
             updates = runtime.console.history_updates
             updates.start(runtime.admission_gate)
             cleanup.callback(updates.close)
+            runtime.market_prewarm.start_auto()
+            cleanup.callback(runtime.market_prewarm.request_stop)
         dispatcher.listen(listener)
 
 

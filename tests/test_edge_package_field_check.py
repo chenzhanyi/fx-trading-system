@@ -147,3 +147,31 @@ def test_empty_or_wrong_scope_and_corrupted_mirror_never_pass(returned, capsys):
     lines = file.read_bytes().splitlines(keepends=True)
     file.write_bytes(b"".join(lines[0:2] + lines[3:]))
     assert check(returned.directory)["result"] == "未驗"
+
+
+def test_observation_since_restart_keeps_prior_failures_and_old_position_evidence(returned, capsys):
+    returned.scenario(fault="adopted")
+    original = check(returned.directory)
+    boundary = original["rules"]["added"]["cases"][0]["effective_event_seq"]
+    assert cli.main(["--host", HOST, "--edge-dir", str(returned.directory.parent),
+                     "--after-seq", str(boundary)]) == 1
+    after = json.loads(capsys.readouterr().out)
+    window = after.pop("observation")
+    assert after == original and after["result"] == "未通過"
+    assert window["rules"]["added"]["changes"] == 0
+    assert window["rules"]["removed"] == {"changes": 1, "passed": 1, "failed": 0, "unverified": 0}
+
+
+def test_empty_or_unavailable_observation_never_claims_a_new_handoff(returned):
+    returned.scenario(fault="missing_snapshot")
+    tail = returned.outbox.last_seq
+    for cursor in (-1, True, tail + 1):
+        invalid = check(returned.directory, after_seq=cursor)
+        assert invalid["result"] == "未驗" and "observation" not in invalid
+    report = check(returned.directory, after_seq=tail)
+    assert report["result"] == "未驗"
+    assert all(row["changes"] == 0 for row in report["observation"]["rules"].values())
+    file = next((returned.directory / "outbox").glob("*.jsonl"))
+    file.write_bytes(b"".join(file.read_bytes().splitlines(keepends=True)[2:]))
+    trimmed = check(returned.directory, after_seq=0)
+    assert trimmed["result"] == "未驗" and "觀察起點" in trimmed["reason"]

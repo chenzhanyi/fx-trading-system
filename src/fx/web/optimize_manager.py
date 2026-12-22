@@ -5,6 +5,7 @@ import contextlib
 import copy
 import fcntl
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -21,8 +22,10 @@ from .. import remote_timeout
 from .._atomic import replacement_path
 from ..backtest.segments import segment_range
 from ..backtest.costs import backtest_overrides_mismatch
+from ..backtest.simulation import BALANCE_POLICY, DEPLETION_MESSAGE
 from ..data.config import settings
 from ..data.store import m1_files
+from ..operations.tune_batch import CASE_RETRY_LIMIT
 from ..shadow.hosts import load_hosts, probe
 from ..stratgen.freeze import freeze_status
 from ..stratgen.sheet import param_range, parse
@@ -30,7 +33,8 @@ from ..strategies.loader import CODE_RE, StrategyLoadError, load_module
 from .api import ApiError, _file_stat_signature, clean
 from .jobs import OPTIMIZE_TFS, validate
 from .optimize import MANUAL_DEEP_MAX_CASES, MAX_CASES, make_cases
-from .optimize_remote import RemoteUploadError, WorkerMemoryError
+from .optimize_balance import case_depletion
+from .optimize_remote import RemoteUploadError, RemoteUploadTimeout, WorkerMemoryError, _pending_cancel_entries
 
 BATCH_RE = re.compile(r"[a-f0-9]{12}")
 CLIENT_REF_RE = re.compile(r"[A-Za-z0-9_.:-]{1,160}")
@@ -41,6 +45,13 @@ STRATEGY_FILES = ("規則單.md", "strategy.py", "凍結.json")
 METRICS = ("n_trades", "net_pnl_usd", "max_drawdown_pct", "expectancy_usd", "win_rate")
 WAITING_FOR_WORKER = "等待 Windows 工作站就緒"
 CONTRACT_KIND = "contract"
+MARKET_CHANGED = "調參行情已更新，請用新版行情重新執行整批調優。原有結果會保留。"
+UPLOAD_NOT_STARTED = "upload_not_started"
+UPLOAD_FAILURES = {(255, "connection_timeout"), (255, "sftp_failure"), (1, "scp_failure")}
+UPLOAD_MESSAGES = {str(RemoteUploadError(rc, kind)): ("scp_upload_failure", rc, kind)
+                   for rc, kind in UPLOAD_FAILURES}
+UPLOAD_MESSAGES["遠端SCP傳檔逾時"] = ("scp_upload_timeout", None, "transfer_timeout")
+MEMORY_PROBE_MAX_AGE = 60
 
 
 class CaseContractError(RuntimeError):
@@ -52,7 +63,7 @@ WAITING_FOR_ADMISSION = "控制台維護中，暫不開始新的調優案例；�
 
 
 class Optimizer:
-    def __init__(self, jobs, *, worker_slots=None, admission=None):
+    def __init__(self, jobs, *, worker_slots=None, admission=None, worker_inventory=None, retry_scope=None):
         from .worker_slots import WorkerSlots
 
         self.jobs, self.app = jobs, jobs.app
@@ -61,6 +72,8 @@ class Optimizer:
         # Console admission gate (operations.admission.AdmissionGate). Every case start takes
         # a bounded work lease; a closed gate leaves the case queued instead of starting it.
         self.admission = admission
+        self.worker_inventory = worker_inventory
+        self.retry_scope = retry_scope
         self.root = self.app.runs_dir / "_optimization"
         self._batch_cache: dict[Path, tuple[tuple, object]] = {}
         self._batch_cache_lock = threading.Lock()
@@ -96,7 +109,9 @@ class Optimizer:
     def _requeue_interrupted(self, *, crash=False):
         with self.lock:
             for batch in self._batches():
-                if batch.get("status") != "running" and not any(
+                if batch.get("status") not in ("queued", "running"):
+                    continue
+                if batch["status"] != "running" and not any(
                         case.get("status") == "running" for case in batch.get("cases", [])):
                     continue
                 batch = copy.deepcopy(batch)
@@ -195,7 +210,11 @@ class Optimizer:
         """Stations already assigned a queued, running, or paused optimization."""
         with self.lock:
             return {b.get("worker") or "local" for b in self._batches()
-                    if b.get("status") in ("queued", "running", "paused")}
+                    if self._occupies_worker(b)}
+
+    @staticmethod
+    def _occupies_worker(batch):
+        return batch.get("status") in ("queued", "running", "paused") and batch.get("pause_reason") != "source_control"
 
     def summary(self):
         """HUD 用的輕量摘要：執行中與排隊中的調優批次。讀檔失敗時回零，不拋錯。"""
@@ -215,7 +234,7 @@ class Optimizer:
                     "cases_total": len(cases), "message": b.get("message"),
                 })
             return clean({"running": sum(a["status"] == "running" for a in active),
-                          "queued": sum(a["status"] != "running" for a in active), "active": active})
+                          "queued": sum(a["status"] == "queued" for a in active), "active": active})
         except Exception:
             return empty
 
@@ -250,6 +269,102 @@ class Optimizer:
             files[path.stem] = [stat.st_size, stat.st_mtime_ns]
         return files
 
+    def _retry_blocked_reason(self, batch):
+        # All candidates share the same registered input files, including monthly deltas.
+        # Keep the original snapshot intact. The worker must check again at execution.
+        saved = batch.get("market_files")
+        code = batch.get("strategy")
+        formal = self._formal_ref(code, batch.get("client_ref"))
+        try:
+            if saved is not None and self._market_files(batch["cases"][0]["request"]) != saved:
+                return MARKET_CHANGED
+        except (OSError, ValueError, TypeError, KeyError, IndexError, OverflowError):
+            return "暫時無法核對調參行情，請稍後再查。"
+        try:
+            if any(c["status"] == "running" for c in batch["cases"]):
+                return "原批次仍有執行中的候選，請先核對其結果。"
+            if batch.get("worker"):
+                prefix = f"opt-{batch['id']}-"
+                diagnostic = self.app.strategies_dir.parent / ".cache/service-manager/remote-cancel-uncertain.json"
+                if any(row["tag"].startswith(prefix) or row.get("reservation_id") == "optimize:" + batch["id"]
+                       for row in _pending_cancel_entries(diagnostic)):
+                    return "正在核對原工作站是否已停止計算，確認後才能重試。"
+                failed = [c for c in batch["cases"] if c["status"] == "failed"]
+                ids = {c["id"] for c in failed}
+                tag = re.compile(re.escape("_" + prefix) + r"(\d+)(?:\D|$)")
+                if (any(c.get("run_id") or c.get("summary") is not None for c in failed)
+                        or any(m[1] in ids for p in self.app.runs_dir.glob(f"*_{prefix}*") if (m := tag.search(p.name)))):
+                    return "失敗候選已有回測產物，請先核對原結果。"
+            if formal:
+                if not self._registered_inputs_match(batch):
+                    return "原批次的凍結版本、調參區間或回測條件無法核對，請查看原批次。"
+                if sum(b.get("client_ref") == batch["client_ref"] for b in self._batches()) != 1:
+                    return "同一調優收據對應的原批次無法核對。"
+                return self._retry_controls(batch, formal)
+        except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, OverflowError):
+            return "無法核對原工作或其執行條件，請查看原批次。"
+        return None
+
+    def _retry_controls(self, batch, ref):
+        state = self.app.strategies_dir.parent / ".cache/tune-batch" / ref[1]
+        if (state / "pause.json").exists():
+            return "原調優清單已由操作員暫停。"
+        return self.retry_scope(batch) if self.retry_scope else None
+
+    def _hold_recovered_batch(self, batch):
+        if not batch.get("last_case_retry"):
+            return False
+        ref = self._formal_ref(batch["strategy"], batch.get("client_ref"))
+        if ref and (reason := self._retry_controls(batch, ref)):
+            with self.lock:
+                if batch.get("pause_reason") != "source_control" or batch.get("message") != reason:
+                    self._write({**batch, "status": "paused", "pause_reason": "source_control", "message": reason})
+            return True
+        return False
+
+    @staticmethod
+    def _formal_ref(code, ref):
+        if isinstance(code, str) and CODE_RE.fullmatch(code) and isinstance(ref, str):
+            return re.fullmatch(rf"tb-([0-9a-f]{{12}})-{re.escape(code)}-(?:grid|scan-[A-Za-z_][A-Za-z0-9_]*)", ref)
+        return None
+
+    def _registered_inputs_match(self, batch):
+        code = batch["strategy"]
+        if (batch.get("basis") != "screen" or batch.get("mode") != "manual"
+                or not isinstance(batch.get("market_files"), dict) or not batch["market_files"]
+                or not 1 <= len(batch["cases"]) <= MAX_CASES):
+            return False
+        hashes = self._batch_hashes(batch)
+        if (type(batch["version"]) is not int or batch["version"] < 1 or
+                not all(isinstance(hashes.get(k), str) and re.fullmatch("[a-f0-9]{64}", hashes[k])
+                        for k in ("sheet_sha256", "code_sha256"))):
+            return False
+        for directory in (self.app.strategies_dir / code, self.root / batch["id"] / "strategies" / code):
+            if directory.is_symlink() or any((directory / name).is_symlink() for name in STRATEGY_FILES):
+                return False
+            frozen = freeze_status(directory)
+            if (frozen["status"] != "frozen" or frozen.get("deps_changed") or frozen["version"] != batch["version"]
+                    or any(frozen.get(k) != v for k, v in hashes.items())):
+                return False
+        start, end = (str(t.date()) for t in segment_range(self.app.segments, "tune"))
+        first = batch["cases"][0]["request"]
+        sheet = parse(self.app.strategies_dir / code / STRATEGY_FILES[0])
+        if ((batch["start"], batch["end"]) != (start, end) or (first["start"], first["end"]) != (start, end)
+                or first["symbol"] not in self.app.symbols or first["symbol"] != sheet.info_value("品種")
+                or first["tf"] != sheet.info_value("判定週期") or first["tf"] not in OPTIMIZE_TFS
+                or type(first["warmup_days"]) is not int or first["warmup_days"] < 0
+                or first["strategy"] != code or first.get("segment") is not None or first.get("holdout")
+                or first["cost"] != "data" or first["slippage"] != 0 or first["sizing"] != "fixed"
+                or first["size"] != batch["lots"] or first["spread"] is not None or first.get("base_run") is not None
+                or any(first.get(k, 0) != 0 for k in ("commission_usd_per_lot", "trade_through_pips"))):
+            return False
+        shared = {k: v for k, v in first.items() if k != "params"}
+        return all(c["id"] == f"{idx:02}" and c["baseline"] is (idx == 1) and c["tf"] == first["tf"]
+                   and isinstance(c["params"], dict)
+                   and json.dumps(c["params"], sort_keys=True) == json.dumps(c["request"]["params"], sort_keys=True)
+                   and {k: v for k, v in c["request"].items() if k != "params"} == shared
+                   for idx, c in enumerate(batch["cases"], 1))
+
     def _batch_hashes(self, batch):
         keys = ("sheet_sha256", "code_sha256")
         if any(k in batch for k in keys):
@@ -270,8 +385,33 @@ class Optimizer:
         out["total"] = len(batch["cases"])
         out["completed"] = sum(c["status"] in ("done", "failed") for c in batch["cases"])
         out["failed"] = sum(c["status"] == "failed" for c in batch["cases"])
-        out["can_retry_memory"] = bool(batch["worker"] and batch["status"] in ("failed", "done", "paused")
-                                       and any(Optimizer._memory_failure(c) for c in batch["cases"]))
+        out["can_retry_failed"] = out["can_retry_memory"] = False
+        if out["failed"] and batch["status"] in ("failed", "done", "paused"):
+            if issue := self._retry_blocked_reason(batch):
+                out["retry_blocked_reason"] = issue
+            else:
+                failed = [c for c in batch["cases"] if c["status"] == "failed"]
+                # Old resource pauses had only the worker's error message. An explicit operator
+                # retry can adopt that pause; automatic recovery requires the newer stamped reason.
+                memory = self._memory_retry_cases(batch)
+                memory_pause = batch.get("pause_reason") == "out_of_memory" or (
+                    "pause_reason" not in batch and any(batch.get("message") == c["message"] for c in memory))
+                out["can_retry_memory"] = bool(batch.get("worker") and memory
+                                              and (batch["status"] != "paused" or memory_pause))
+                retries = batch.get("case_retries", 0)
+                if (batch["status"] in ("failed", "done") and type(retries) is int and 0 <= retries < CASE_RETRY_LIMIT
+                        and self._formal_ref(batch["strategy"], batch.get("client_ref"))
+                        and all(c["status"] in ("done", "failed") for c in batch["cases"])):
+                    out["can_retry_failed"] = self._retryable_failures(batch, failed)
+                if (batch["status"] in ("failed", "done") and not out["can_retry_failed"] and not out["can_retry_memory"]
+                        and self._formal_ref(batch["strategy"], batch.get("client_ref"))):
+                    contract = next((c.get("message") for c in failed if c.get("error_kind") == CONTRACT_KIND), None)
+                    out["retry_blocked_reason"] = contract or (
+                        "原批次已用完候選的自動重試次數，已保留完成的成績。"
+                        if type(retries) is int and retries >= CASE_RETRY_LIMIT else
+                        "失敗候選缺少可安全重試的執行收據，請先核對原結果。")
+                elif batch["status"] == "paused" and not memory and any(self._memory_failure(c) for c in failed):
+                    out["retry_blocked_reason"] = "原工作站的記憶體異常缺少可核對的結束收據，請先確認原工作。"
         if include_cases:
             out["cases"] = [
                 {**{k: v for k, v in c.items() if k != "request"},
@@ -284,234 +424,314 @@ class Optimizer:
     @staticmethod
     def _memory_failure(case):
         return case["status"] == "failed" and (
-            case.get("error_kind") == "out_of_memory" or "MemoryError:" in case.get("message", "")
+            case.get("error_kind") == "out_of_memory" or
+            not case.get("error_kind") and "MemoryError:" in case.get("message", "")
         )
 
-    def retry_memory(self, code, batch_id):
+    def _memory_retry_cases(self, batch):
+        cases = [c for c in batch["cases"] if self._memory_failure(c)]
+        known = [c for c in cases if c.get("error_kind") == "out_of_memory" and c.get("worker_exit_confirmed") is True]
+        legacy = [c for c in cases if c not in known]
+        if not legacy:
+            return known
+        try:
+            rows = self._single_remote_attempts(batch, legacy)
+            for case in legacy:
+                row = rows.get(f"opt-{batch['id']}-{case['id']}") or {}
+                if (row.get("status") in ("memory_error", "admission_refused") and row.get("stage") == "verify"
+                        and row["details"].get("result_download_state") == "not_started"):
+                    known.append(case)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
+            pass
+        return known
+
+    def _retryable_failures(self, batch, failed):
+        if not batch.get("worker"):
+            return False
+        memory_ids = {c["id"] for c in self._memory_retry_cases(batch)}
+        unclassified = [c for c in failed if c["id"] not in memory_ids and c.get("error_kind") != UPLOAD_NOT_STARTED]
+        if not unclassified:
+            return True
+        if any(c.get("error_kind") or c.get("message") not in UPLOAD_MESSAGES for c in unclassified):
+            return False
+        # Older queues only saved text. A matching pre-launch receipt, including station
+        # and case tag, is required before treating those rows as transport failures.
+        try:
+            return bool(self._unstarted_upload_evidence(batch, unclassified))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
+            return False
+
+    @contextmanager
+    def _locked_retry(self, code, batch_id):
+        if (not isinstance(code, str) or not CODE_RE.fullmatch(code) or not isinstance(batch_id, str)
+                or not BATCH_RE.fullmatch(batch_id)):
+            raise ApiError(404, "找不到調優批次")
+        directory = self.root / batch_id
+        path = directory / "batch.json"
         with self.lock:
-            self.get(code, batch_id)
-            path = self.root / batch_id / "batch.json"
-            batch = json.loads(path.read_text(encoding="utf-8"))
-            if not self._public(batch, include_cases=False)["can_retry_memory"]:
+            # batch.json is atomically replaced. The directory inode is stable across writes and
+            # shared by CLI, HTTP and the dispatcher. A lost reply cannot requeue the same state twice.
+            try:
+                fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            except FileNotFoundError:
+                raise ApiError(404, "找不到調優批次") from None
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                if path.is_symlink():
+                    raise ApiError(409, "無法核對原調優批次")
+                batch = json.loads(path.read_bytes())
+                if batch.get("id") != batch_id or batch.get("strategy") != code:
+                    raise ApiError(404, "找不到調優批次")
+                yield batch
+            finally:
+                os.close(fd)
+
+    def retry_memory(self, code, batch_id):
+        with self._locked_retry(code, batch_id) as batch:
+            view = self._public(batch, include_cases=False)
+            if view.get("retry_blocked_reason"):
+                raise ApiError(409, view["retry_blocked_reason"])
+            memory = self._memory_retry_cases(batch) if view["can_retry_memory"] else []
+            if not memory:
                 raise ApiError(409, "目前沒有可重試的記憶體不足任務")
-            if batch["status"] != "paused" and sum(
-                b["status"] in ("queued", "running", "paused") for b in self._batches()
-            ) >= 16:
-                raise ApiError(409, "調優隊列已滿")
-            for case in batch["cases"]:
-                if self._memory_failure(case):
-                    case.update(status="queued", message="")
-                    case.pop("error_kind", None)
-            batch.update(status="queued", message="")
+            return self._requeue_cases(batch, memory)
+
+    def _requeue_cases(self, batch, failed, *, counted=False):
+        if self.stop.is_set() or self._admission_closed():
+            raise ApiError(409, "控制台暫不接受新作業")
+        if batch["status"] != "paused" and sum(self._occupies_worker(b) for b in self._batches()) >= 16:
+            raise ApiError(409, "調優隊列已滿")
+        batch["last_case_retry"] = {"at": datetime.now(timezone.utc).isoformat(),
+                                    "cases": [{k: c.get(k) for k in ("id", "message", "error_kind")} for c in failed]}
+        if counted and batch["status"] == "paused":
+            batch["last_case_retry"]["require_memory_report"] = True
+        for case in failed:
+            case.update(status="queued", message="")
+            case.pop("error_kind", None)
+            case.pop("worker_exit_confirmed", None)
+        if counted:
+            batch["case_retries"] = batch.get("case_retries", 0) + 1
+        batch.pop("pause_reason", None)
+        batch.pop("paused_at", None)
+        batch.update(status="queued", message="暫時失敗的候選已排回原批次")
+        try:
             self._write(batch)
-            self.wake.set()
-            return self._public(batch)
+        except OSError:
+            raise ApiError(503, "暫時無法保存原調優批次的重試收據") from None
+        self._ensure_thread()
+        self.wake.set()
+        return self._public(batch)
+
+    def _memory_ready(self, batch):
+        if self.worker_inventory is None or not batch.get("worker") or batch.get("pause_reason") != "out_of_memory":
+            return False
+        rows = [r for r in self.worker_inventory() if r.get("id") == batch["worker"]]
+        if len(rows) != 1:
+            return False
+        row = rows[0]
+        try:
+            checked = datetime.fromisoformat(row["last_checked"])
+            paused = datetime.fromisoformat(batch["paused_at"])
+            if (checked.tzinfo is None or paused.tzinfo is None or checked <= paused
+                    or not 0 <= time.time() - checked.timestamp() <= MEMORY_PROBE_MAX_AGE):
+                return False
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return False
+        if (row.get("state") != "ready" or row.get("enabled") is not True or row.get("research_enabled") is not True
+                or (row.get("client") or {}).get("accepting") is False or not self._memory_report_ok(row)):
+            return False
+        return self.worker_slots.can_start(batch["worker"], "optimize", probe=row)
+
+    @staticmethod
+    def _memory_report_ok(row):
+        report = row.get("admission")
+        if not isinstance(report, dict) or report.get("ok") is not True:
+            return False
+        for resource in ("physical", "commit"):
+            free, required = report.get(f"{resource}_available_bytes"), report.get(f"required_{resource}_bytes")
+            if type(free) is not int or type(required) is not int or free <= 0 or not 0 <= required <= free:
+                return False
+        return True
 
     def retry_failed_cases(self, code, batch_id, client_ref):
-        """Requeue transient failed candidates of one finished formal grid (memory, remote crash).
-
-        Contract violations are never requeued. Returns None when nothing can be retried.
-        """
-        if (not isinstance(code, str) or not CODE_RE.fullmatch(code)
-                or not isinstance(batch_id, str) or not BATCH_RE.fullmatch(batch_id)
-                or not isinstance(client_ref, str) or not re.fullmatch(
-                    rf"tb-[0-9a-f]{{12}}-{re.escape(code)}-(?:grid|scan-[A-Za-z_][A-Za-z0-9_]*)", client_ref)):
+        """Requeue verified transient failures under the original batch's durable retry budget."""
+        if (not self._formal_ref(code, client_ref) or not isinstance(batch_id, str) or not BATCH_RE.fullmatch(batch_id)):
             return None
-        with self.lock:
-            path = self.root / batch_id / "batch.json"
-            try:
-                if path.is_symlink() or path.parent.is_symlink():
+        try:
+            with self._locked_retry(code, batch_id) as batch:
+                if batch.get("client_ref") != client_ref or batch["status"] not in ("done", "failed", "paused"):
                     return None
-                batch = json.loads(path.read_text(encoding="utf-8"))
-                if (batch["id"] != batch_id or batch["strategy"] != code or batch.get("client_ref") != client_ref
-                        or batch.get("basis") != "screen" or batch.get("mode") != "manual"
-                        or batch["status"] not in ("done", "failed")):
+                retries = batch.get("case_retries", 0)
+                if type(retries) is not int or not 0 <= retries < CASE_RETRY_LIMIT or self._retry_blocked_reason(batch):
                     return None
                 failed = [c for c in batch["cases"] if c["status"] == "failed"]
-            except (OSError, ValueError, KeyError, TypeError, AttributeError):
-                return None
-            if not failed or any(c.get("error_kind") == CONTRACT_KIND for c in failed):
-                return None
-            if self.stop.is_set() or sum(
-                    b.get("status") in ("queued", "running", "paused") for b in self._batches()) >= 16:
-                raise ApiError(409, "調優隊列已滿，稍後重試暫時失敗的候選")
-            for case in failed:
-                case.update(status="queued", message="")
-                case.pop("error_kind", None)
-            batch["case_retries"] = int(batch.get("case_retries") or 0) + 1
-            batch.update(status="queued", message="暫時失敗的候選已排回隊列重試")
-            self._write(batch)
-            self._ensure_thread()
-            self.wake.set()
-            return self._public(batch)
+                if not failed:
+                    return None
+                if batch["status"] == "paused":
+                    if (any(c.get("error_kind") == CONTRACT_KIND for c in failed) or not self._memory_ready(batch)
+                            or any(c["status"] not in ("queued", "done", "failed") for c in batch["cases"])):
+                        return None
+                    failed = [c for c in failed if c.get("error_kind") == "out_of_memory"
+                              and c.get("worker_exit_confirmed") is True]
+                    if not failed:
+                        return None
+                elif (any(c["status"] not in ("done", "failed") for c in batch["cases"])
+                      or not self._retryable_failures(batch, failed)):
+                    return None
+                return self._requeue_cases(batch, failed, counted=True)
+        except ApiError as exc:
+            if exc.status != 404:
+                raise
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass
+        return None
 
-    def _unstarted_upload_evidence(self, batch):
-        """Prove that every original case failed before any remote worker was launched."""
-        code, worker = batch["strategy"], batch["worker"]
+    def _single_remote_attempts(self, batch, cases):
+        """Read the full log; the estimator's bounded tail can omit an earlier launch with the same tag."""
         prefix = f"opt-{batch['id']}-"
-        cases = batch["cases"]
-        if not isinstance(cases, list) or not 1 <= len(cases) <= MAX_CASES:
-            return None
-        first = cases[0]["request"]
-        shared = {k: v for k, v in first.items() if k != "params"}
         created = datetime.fromisoformat(batch["created"])
         if created.tzinfo is None:
-            return None
+            return {}
         earliest, latest = int(created.timestamp()), int(time.time())
-        tune_start, tune_end = (str(t.date()) for t in segment_range(self.app.segments, "tune"))
-        market = batch.get("market_files")
-        sheet = parse(self.app.strategies_dir / code / STRATEGY_FILES[0])
-        if ((batch["start"], batch["end"]) != (tune_start, tune_end)
-                or (first["start"], first["end"]) != (tune_start, tune_end)
-                or first["symbol"] not in self.app.symbols or first["symbol"] != sheet.info_value("品種")
-                or first["tf"] != sheet.info_value("判定週期") or first["tf"] not in OPTIMIZE_TFS
-                or type(first["warmup_days"]) is not int or first["warmup_days"] < 0
-                or not isinstance(market, dict) or not market or self._market_files(first) != market
-                or first["strategy"] != code or first["cost"] != "data" or first["slippage"] != 0
-                or first["sizing"] != "fixed" or first["size"] != batch["lots"]
-                or first["spread"] is not None or first.get("base_run") is not None
-                or any(first[k] != 0 for k in ("commission_usd_per_lot", "trade_through_pips"))):
-            return None
-        expected_message = str(RemoteUploadError(255, "connection_timeout"))
-        expected = {}
-        for index, case in enumerate(cases, 1):
-            request = case["request"]
-            if (case["id"] != f"{index:02}" or case["baseline"] is not (index == 1)
-                    or case["status"] != "failed" or case["message"] != expected_message or case.get("error_kind")
-                    or case["run_id"] is not None or case["summary"] is not None
-                    or case.get("pips") is not None or case.get("costs") is not None
-                    or case["tf"] != first["tf"] or not isinstance(case["params"], dict)
-                    or json.dumps(case["params"], sort_keys=True) != json.dumps(request["params"], sort_keys=True)
-                    or {k: v for k, v in request.items() if k != "params"} != shared):
-                return None
-            expected[prefix + case["id"]] = case
-        # Even a partial result directory or an unsettled cancellation contradicts a safe retry.
-        if any(self.app.runs_dir.glob(f"*_{prefix}*")):
-            return None
-        cache = self.app.strategies_dir.parent / ".cache"
-        diagnostic = cache / "service-manager" / "remote-cancel-uncertain.json"
-        if diagnostic.exists():
-            pending = json.loads(diagnostic.read_text(encoding="utf-8"))["pending"]
-            if not isinstance(pending, list) or any(p["tag"].startswith(prefix) for p in pending):
-                return None
-
+        expected = {prefix + c["id"] for c in cases}
+        original_tags = {prefix + c["id"] for c in batch["cases"]}
         path = remote_timeout.telemetry_path(self.app.strategies_dir.parent)
         found = {}
         tag_bytes = prefix.encode()
-        # The estimator's bounded tail drops malformed rows. Recovery needs the entire history
-        # so a second dispatch or an unreadable record bearing this tag cannot be overlooked.
-        with path.open("rb") as stream, remote_timeout._file_lock(path.with_suffix(path.suffix + ".lock")):
+        with path.with_suffix(path.suffix + ".lock").open("rb") as lock, path.open("rb") as stream:
+            fcntl.flock(lock, fcntl.LOCK_SH)
             for line in stream:
                 if tag_bytes not in line:
                     continue
                 row = json.loads(line)
                 tag = row["run_id"]
-                if not tag.startswith(prefix):
+                if not tag.startswith(prefix) or tag in original_tags and tag not in expected:
                     continue
-                details = row["details"]
                 if (tag not in expected or tag in found or type(row["schema"]) is not int
-                        or row["schema"] != remote_timeout.SCHEMA or row["reason"] != "preflight_failed"
-                        or row["status"] != "scp_upload_failure" or row["stage"] != "preflight"
-                        or row["identity_match"] is not False or row.get("error_kind") not in (None, "scp_upload_failure")
-                        or details["worker_id"] != worker or details["strategy_key"] != code
-                        or details["artifact_upload_failure"] != "connection_timeout"
-                        or type(details["artifact_upload_returncode"]) is not int or details["artifact_upload_returncode"] != 255
-                        or type(details["artifact_bytes_uploaded"]) is not int or details["artifact_bytes_uploaded"] != 0
-                        or details["result_download_state"] != "not_started"
-                        or any(details.get(k, 0) != 0 for k in ("result_bytes_downloaded", "result_download_attempts"))
-                        or any(row[k] is not None for k in ("compute_seconds", "launch_seconds", "n_decisions",
-                                                           "identity", "workload"))
-                        or type(row["at"]) is not int or not earliest <= row["at"] <= latest):
-                    return None
-                found[tag] = {"id": expected[tag]["id"], "tag": tag, "message": expected[tag]["message"],
-                              "at": row["at"], "status": row["status"], "stage": row["stage"],
-                              "cleanup_failed": row.get("cleanup_failed"),
-                              "details": {k: details[k] for k in (
-                                  "worker_id", "strategy_key", "artifact_upload_failure", "artifact_upload_returncode",
-                                  "artifact_bytes_uploaded", "result_download_state")}}
-        return [found[tag] for tag in expected] if found.keys() == expected.keys() else None
+                        or row["schema"] != remote_timeout.SCHEMA
+                        or type(row["at"]) is not int or not earliest <= row["at"] <= latest
+                        or row["details"]["worker_id"] != batch["worker"]
+                        or row["details"]["strategy_key"] != batch["strategy"]):
+                    return {}
+                found[tag] = row
+        return found if found.keys() == expected else {}
+
+    def _unstarted_upload_evidence(self, batch, failed):
+        """Prove each failed candidate stopped before launch; preserve every completed result."""
+        if any(c["status"] != "failed" or c["message"] not in UPLOAD_MESSAGES
+               or c.get("error_kind") not in (None, UPLOAD_NOT_STARTED)
+               or any(c.get(k) is not None for k in ("run_id", "summary", "pips", "costs")) for c in failed):
+            return None
+        rows = self._single_remote_attempts(batch, failed)
+        if not rows:
+            return None
+        evidence = []
+        for case in failed:
+            tag = f"opt-{batch['id']}-{case['id']}"
+            row = rows[tag]
+            details = row["details"]
+            status, rc, kind = UPLOAD_MESSAGES[case["message"]]
+            if (row["reason"] != "preflight_failed" or row["status"] != status or row["stage"] != "preflight"
+                    or row["identity_match"] is not False or row.get("error_kind") not in (None, status)
+                    or details["artifact_upload_failure"] != kind or details.get("artifact_upload_returncode") != rc
+                    or rc is not None and type(details["artifact_upload_returncode"]) is not int
+                    or type(details["artifact_bytes_uploaded"]) is not int or details["artifact_bytes_uploaded"] != 0
+                    or details["result_download_state"] != "not_started"
+                    or any(details.get(k, 0) != 0 for k in ("result_bytes_downloaded", "result_download_attempts"))
+                    or any(row[k] is not None for k in ("compute_seconds", "launch_seconds", "n_decisions",
+                                                       "identity", "workload"))):
+                return None
+            evidence.append({"id": case["id"], "tag": tag, "message": case["message"], "at": row["at"],
+                             "status": status, "stage": row["stage"], "cleanup_failed": row.get("cleanup_failed"),
+                             "details": {k: details.get(k) for k in (
+                                 "worker_id", "strategy_key", "artifact_upload_failure", "artifact_upload_returncode",
+                                 "artifact_bytes_uploaded", "result_download_state")}})
+        return evidence
 
     def retry_unstarted_uploads(self, code, batch_id, client_ref):
         """Resume the grid whose registered manifest and local permission the formal runner just verified."""
-        if (not isinstance(code, str) or not CODE_RE.fullmatch(code)
-                or not isinstance(batch_id, str) or not BATCH_RE.fullmatch(batch_id)
-                or not isinstance(client_ref, str) or not re.fullmatch(
-                    rf"tb-[0-9a-f]{{12}}-{re.escape(code)}-(?:grid|scan-[A-Za-z_][A-Za-z0-9_]*)", client_ref)):
+        if (not self._formal_ref(code, client_ref) or not isinstance(batch_id, str) or not BATCH_RE.fullmatch(batch_id)):
             return None
-        with self.lock, ExitStack() as held:
-            path = self.root / batch_id / "batch.json"
-            try:
-                # The frozen copy has a stable inode across atomic replacements of batch.json.
-                # A second manager adopting the same receipt must see the first manager's write.
-                snapshot = path.parent / "strategies" / code / "凍結.json"
-                if path.is_symlink() or path.parent.is_symlink() or snapshot.is_symlink():
-                    return None
-                lock = held.enter_context(snapshot.open("rb"))
-                fcntl.flock(lock, fcntl.LOCK_EX)
-                batch = json.loads(path.read_text(encoding="utf-8"))
-                if (batch["id"] != batch_id or batch["strategy"] != code or batch.get("client_ref") != client_ref
-                        or batch.get("basis") != "screen" or batch.get("mode") != "manual"):
+        try:
+            with self._locked_retry(code, batch_id) as batch:
+                if (batch.get("client_ref") != client_ref or batch.get("basis") != "screen"
+                        or batch.get("mode") != "manual"):
                     return None
                 identity = {"version": batch["version"], **self._batch_hashes(batch)}
-                if (type(identity["version"]) is not int or identity["version"] < 1
-                        or any(not re.fullmatch("[a-f0-9]{64}", identity[k]) for k in ("sheet_sha256", "code_sha256"))):
-                    return None
                 receipt = batch.get("upload_recovery")
                 if receipt is not None:
+                    ids = [e["id"] for e in receipt["cases"]]
                     if (batch["worker"] is None and receipt["kind"] == "unstarted_scp_uploads"
                             and receipt["batch_id"] == batch_id and receipt["client_ref"] == client_ref
                             and receipt["identity"] == identity and receipt["to_worker"] == "local"
                             and isinstance(receipt["from_worker"], str) and receipt["from_worker"] not in ("", "local")
-                            and [e["id"] for e in receipt["cases"]] == [c["id"] for c in batch["cases"]]):
+                            and ids and len(set(ids)) == len(ids) and set(ids) <= {c["id"] for c in batch["cases"]}):
                         return self._public(batch)
                     return None
-                if (batch["status"] != "failed" or not isinstance(batch["worker"], str)
-                        or batch["worker"] in ("", "local")):
+                retries = batch.get("case_retries", 0)
+                if (batch["status"] not in ("done", "failed") or not isinstance(batch["worker"], str)
+                        or batch["worker"] in ("", "local") or type(retries) is not int
+                        or not 0 <= retries < CASE_RETRY_LIMIT or self._retry_blocked_reason(batch)):
                     return None
-                for directory in (self.app.strategies_dir / code, path.parent / "strategies" / code):
-                    if directory.is_symlink() or any((directory / name).is_symlink() for name in STRATEGY_FILES):
-                        return None
-                    frozen = freeze_status(directory)
-                    if (frozen["status"] != "frozen" or frozen.get("deps_changed")
-                            or any(frozen.get(k) != v for k, v in identity.items())):
-                        return None
-                evidence = self._unstarted_upload_evidence(batch)
+                failed = [c for c in batch["cases"] if c["status"] == "failed"]
+                if not failed or any(c["status"] != "failed" and not (
+                        c["status"] == "done" and isinstance(c.get("run_id"), str)
+                        and c["run_id"].endswith(f"_opt-{batch_id}-{c['id']}")
+                        and isinstance(c.get("summary"), dict) and isinstance(c.get("pips"), dict))
+                        for c in batch["cases"]):
+                    return None
+                evidence = self._unstarted_upload_evidence(batch, failed)
                 if not evidence:
                     return None
                 batches = list(self._batches())
-                if [b["id"] for b in batches if b.get("client_ref") == client_ref] != [batch_id]:
-                    return None
-            except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
-                return None
-            busy = [b for b in batches if b.get("status") in ("queued", "running", "paused")]
-            if (self.stop.is_set() or None in self.active or len(busy) >= 16 or any(not b.get("worker") for b in busy)
-                    or not self.worker_slots.can_start("local", "optimize")):
-                raise ApiError(409, "調優隊列已滿，等待本機安全接續原網格")
-            batch["upload_recovery"] = {
-                "kind": "unstarted_scp_uploads", "at": datetime.now(timezone.utc).isoformat(),
-                "batch_id": batch_id, "client_ref": client_ref, "identity": identity,
-                "from_worker": batch["worker"], "to_worker": "local", "cases": evidence,
-            }
-            for case in batch["cases"]:
-                case.update(status="queued", message="")
-            batch.update(identity, worker=None, status="queued", message="遠端傳檔逾時，原網格已轉入本機隊列")
-            self._write(batch)
-            self._ensure_thread()
-            self.wake.set()
-            return self._public(batch)
+                busy = [b for b in batches if self._occupies_worker(b)]
+                if (None in self.active or any(not b.get("worker") for b in busy)
+                        or not self.worker_slots.can_start("local", "optimize")):
+                    raise ApiError(409, "調優隊列已滿，等待本機安全接續原網格")
+                batch["upload_recovery"] = {
+                    "kind": "unstarted_scp_uploads", "at": datetime.now(timezone.utc).isoformat(),
+                    "batch_id": batch_id, "client_ref": client_ref, "identity": identity,
+                    "from_worker": batch["worker"], "to_worker": "local", "cases": evidence,
+                }
+                batch.update(identity, worker=None)
+                return self._requeue_cases(batch, failed, counted=True)
+        except ApiError as exc:
+            if exc.status != 404:
+                raise
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
+            pass
+        return None
 
-    def get(self, code, batch_id):
+    def _read_batch(self, code, batch_id):
         if not BATCH_RE.fullmatch(batch_id):
             raise ApiError(404, "找不到調優批次")
+        try:
+            batch = self.app.load_json(self.root / batch_id / "batch.json")
+        except FileNotFoundError:
+            raise ApiError(404, "找不到調優批次") from None
+        if batch["strategy"] != code:
+            raise ApiError(404, "找不到調優批次")
+        return batch
+
+    def peek(self, code, batch_id):
+        """Read an original grid for the catalog without launching a dispatcher."""
         with self.lock:
-            try:
-                batch = self.app.load_json(self.root / batch_id / "batch.json")
-            except FileNotFoundError:
-                raise ApiError(404, "找不到調優批次") from None
-            if batch["strategy"] != code:
-                raise ApiError(404, "找不到調優批次")
+            return self._public(self._read_batch(code, batch_id), include_cases=False)
+
+    def get(self, code, batch_id):
+        with self.lock:
+            batch = self._read_batch(code, batch_id)
             self._ensure_thread()
-            return self._public(batch)
+            out = self._public(batch)
+        # Historical evidence belongs on the requested detail only. Reading original
+        # ledgers must not hold the dispatcher lock or alter the persisted batch.
+        for row, case in zip(out["cases"], batch["cases"]):
+            if isinstance(case.get("summary"), dict) and "balance_depletion" not in case["summary"]:
+                depletion = case_depletion(self.app.runs_dir, batch, case)
+                if depletion is not None:
+                    row["summary"] = {**case["summary"], "balance_depletion": depletion}
+                    row["message"] = "舊回測曾出現已實現餘額歸零或負數，此組不可採用。"
+        return out
 
     @staticmethod
     def _check_expected_freeze(body, frozen):
@@ -606,7 +826,6 @@ class Optimizer:
                 form[cost_key] = 0.0 if basis == "screen" else bt.get(cost_key, 0.0)
             try:
                 case["request"] = validate(self.app, form, strategy_factory=factory, allowed_timeframes=OPTIMIZE_TFS)
-                case["request"]["warmup_days"] = bt["warmup_days"]
             except ApiError as exc:
                 if deep:
                     raise ApiError(400, f"第 {idx} 組未通過策略參數檢查：{exc.message}") from None
@@ -615,6 +834,12 @@ class Optimizer:
                 case.update(status="failed", message=exc.message)
         if not baseline_only and not any(case["status"] == "queued" and not case["baseline"] for case in cases):
             raise ApiError(400, "候選組合均未通過策略參數檢查")
+        from ..stratgen.warmup import resolve
+        requests = [case["request"] for case in cases if case.get("request")]
+        warmup = resolve(directory, a, bt["warmup_days"], data_dir=self.app.data_dir, symbol=info["symbol"],
+                         variants=[request["params"] for request in requests])
+        for request in requests:
+            request["warmup_days"] = warmup.days
         batch = {"id": batch_id, "strategy": code, "version": frozen["version"], "worker": worker,
                  "sheet_sha256": frozen["sheet_sha256"], "code_sha256": frozen["code_sha256"],
                  "mode": body.get("mode", "manual"), "status": "queued",
@@ -622,6 +847,8 @@ class Optimizer:
                  "start": body["start"], "end": body["end"], "cases": cases, "message": "",
                  "basis": basis, "lots": lots, "client_ref": client_ref,
                  "market_files": self._market_files(cases[0]["request"])}
+        if warmup.warning:
+            batch["warmup_warning"] = warmup.warning
         with self.lock, ExitStack() as held:
             if client_ref is not None:
                 # Deep research and registered grids both adopt an earlier submit after a lost reply.
@@ -635,7 +862,7 @@ class Optimizer:
                     if len(matching) != 1 or not self._same_submission(matching[0], batch):
                         raise ApiError(409, "client_ref 已用於不同或重複的調優批次")
                     return self._public(matching[0])
-            if sum(b["status"] in ("queued", "running", "paused") for b in batches) >= 16:
+            if sum(self._occupies_worker(b) for b in batches) >= 16:
                 raise ApiError(409, "調優隊列已滿")
             target = self.root / batch_id / "strategies" / code
             target.mkdir(parents=True)
@@ -715,10 +942,22 @@ class Optimizer:
             closed = None                  # read the gate only when a batch could start
             with self.lock:
                 batches = sorted(self._batches(), key=lambda b: b["created"])
+                occupied = sum(self._occupies_worker(b) for b in batches)
                 for batch in batches:
                     worker = batch["worker"]
-                    if batch["status"] not in ("queued", "running") or worker in self.active:
+                    source_hold = (batch["status"] == "paused" and batch.get("pause_reason") == "source_control"
+                                   and batch.get("last_case_retry") and self._formal_ref(batch["strategy"], batch.get("client_ref")))
+                    if (not source_hold and batch["status"] not in ("queued", "running")) or worker in self.active:
                         continue
+                    if self._hold_recovered_batch(batch):
+                        continue
+                    if source_hold:
+                        if occupied >= 16:
+                            continue
+                        occupied += 1
+                        batch = dict(batch, status="queued", message="")
+                        batch.pop("pause_reason")
+                        self._write(batch)
                     if closed is None:
                         closed = self._admission_closed()
                     if closed:
@@ -757,6 +996,8 @@ class Optimizer:
         batch = json.loads(json.dumps(batch))
         worker = batch["worker"]
         try:
+            if self._hold_recovered_batch(batch):
+                return
             host = load_hosts(settings()).get(worker) if worker else None
             if host is not None and not getattr(host, "research_enabled", True):
                 batch.update(status="paused", message="此工作站僅供影子行情運行；請選擇家裡工作站或本機")
@@ -770,6 +1011,8 @@ class Optimizer:
                     waiting = WAITING_FOR_WORKER
                 elif (readiness.get("client") or {}).get("accepting") is False:
                     waiting = WAITING_FOR_ACCEPTANCE
+                elif (batch.get("last_case_retry") or {}).get("require_memory_report") and not self._memory_report_ok(readiness):
+                    waiting = "等待工作站確認記憶體餘量足夠，再接續原批次"
                 if waiting:
                     if batch["message"] != waiting or batch["status"] != "queued":
                         self._wait_for_worker(batch, waiting)
@@ -784,6 +1027,8 @@ class Optimizer:
                 try:
                     with self._admission_lease(f"optimize-case:{batch['id']}-{case['id']}"):
                         with self.lock:
+                            if self._hold_recovered_batch(batch):
+                                return
                             case["status"] = "running"
                             if self.service_owned:
                                 case["supervised"] = True
@@ -812,7 +1057,7 @@ class Optimizer:
                         raise CaseContractError("調參段設定已變更，請在目前調參段內重新送出")
                     market_files = batch.get("market_files")
                     if market_files is not None and self._market_files(request) != market_files:
-                        raise CaseContractError("調參行情已更新，請用同一份行情重新送出整批調優")
+                        raise CaseContractError(MARKET_CHANGED)
                     tag = f"opt-{batch['id']}-{case['id']}"
                     run_id = (self.jobs.completed_run(tag, request, "optimize") if self.service_owned
                               else self.jobs._find_run("", tag))
@@ -860,7 +1105,7 @@ class Optimizer:
                     if not isinstance(summary, dict):
                         raise CaseContractError("結果 summary 格式不正確，未接受此案例")
                     if market_files is not None and self._market_files(request) != market_files:
-                        raise CaseContractError("調參行情已更新，請用同一份行情重新送出整批調優")
+                        raise CaseContractError(MARKET_CHANGED)
                     metrics = {k: summary.get(k) for k in METRICS}
                     if metrics["n_trades"] == 0:
                         metrics.update(net_pnl_usd=0, max_drawdown_pct=0)
@@ -868,6 +1113,10 @@ class Optimizer:
                     if batch.get("basis") == "screen":
                         pips = clean(self._pip_metrics(run_id, request["symbol"], batch["lots"], summary))
                     case.update(status="done", run_id=run_id, summary=clean(metrics))
+                    if params.get("balance_policy") == BALANCE_POLICY or summary.get("balance_depletion"):
+                        case["summary"]["balance_depletion"] = summary.get("balance_depletion")
+                        if summary.get("balance_depletion"):
+                            case["message"] = DEPLETION_MESSAGE
                     if pips is not None:
                         case["pips"] = pips
                     if batch.get("basis") == "screen":
@@ -875,14 +1124,24 @@ class Optimizer:
                                          "trade_through_pips": request.get("trade_through_pips", 0.0)}
                 except WorkerMemoryError as exc:
                     with self.lock:
-                        case.update(status="failed", error_kind="out_of_memory", message=str(exc))
-                        batch.update(status="paused", message=str(exc))
+                        case.update(status="failed", error_kind="out_of_memory", worker_exit_confirmed=True, message=str(exc))
+                        batch.update(status="paused", pause_reason="out_of_memory",
+                                     paused_at=datetime.now(timezone.utc).isoformat(), message=str(exc))
                         self._write(batch)
                     return
                 except (OSError, ValueError, RuntimeError, ApiError, subprocess.SubprocessError) as exc:
                     if host and self.service_owned:
                         from .optimize_remote import pending_remote_reservations
                         if (worker, "optimize", "optimize:" + batch["id"]) in pending_remote_reservations():
+                            if self._formal_ref(batch["strategy"], batch.get("client_ref")):
+                                case["interruptions"] = case.get("interruptions", 0) + 1
+                                if case["interruptions"] > CASE_RETRY_LIMIT:
+                                    with self.lock:
+                                        case.update(status="failed", message="工作站結果仍待核對")
+                                        batch.update(status="paused", pause_reason="remote_uncertain",
+                                                     message="同一候選多次未收到工作站結果，請核對原工作。")
+                                        self._write(batch)
+                                    return
                             self._wait_for_worker(batch, "正在核對工作站是否已停止計算，確認後續跑")
                             return
                     if self.stop.is_set():
@@ -891,12 +1150,16 @@ class Optimizer:
                         with self.lock:
                             self._write(batch)
                         return
-                    if host and probe(host, mux=True)["status"] != "worker_ready":
+                    formal = self._formal_ref(batch["strategy"], batch.get("client_ref"))
+                    if host and not formal and probe(host, mux=True)["status"] != "worker_ready":
                         self._wait_for_worker(batch)
                         return
                     case.update(status="failed", message=str(exc)[-500:])
                     if isinstance(exc, CaseContractError):
                         case["error_kind"] = CONTRACT_KIND
+                    elif isinstance(exc, RemoteUploadTimeout) or (isinstance(exc, RemoteUploadError)
+                            and (exc.returncode, exc.failure_kind) in UPLOAD_FAILURES):
+                        case["error_kind"] = UPLOAD_NOT_STARTED
                 with self.lock:
                     self._write(batch)
             if not self.stop.is_set():
@@ -927,6 +1190,8 @@ class Optimizer:
                               "size_factor": float(t.get("size_factor", 1.0)),
                               "n_partials": len(t.get("partial_exits") or ())} for t in trades],
                   "n_rejects": summary.get("n_rejects", 0)}
+        if summary.get("balance_depletion"):
+            result["balance_depletion"] = summary["balance_depletion"]
         return screen_metrics(result, self.app.symbols[symbol], float(lots))
 
     def _wait_for_worker(self, batch, message=WAITING_FOR_WORKER):

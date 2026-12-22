@@ -114,12 +114,23 @@
     return next;
   }
 
+  function tuneStatus(batch) {
+    if (batch.status === "paused") return "已暫停";
+    if (batch.status === "running") return batch.cases_total ? `${batch.cases_done || 0}/${batch.cases_total} 組` : "執行中";
+    return batch.status === "queued" ? "排隊中" : "待確認";
+  }
+
+  function tunePauseLabel(tune) {
+    const paused = (tune.active || []).filter((batch) => batch.status === "paused").length;
+    return paused ? `・暫停 ${paused}` : "";
+  }
+
   // 策略調優遙測條：[比例, 文字]
   function tuneBar(tune) {
     const t = tune || {}, run = t.running || 0, q = t.queued || 0;
     const cur = (t.active || []).find((a) => a.status === "running");
     const part = cur && cur.cases_total ? `（${cur.cases_done || 0}/${cur.cases_total}）` : "";
-    return [cur && cur.cases_total ? clamp((cur.cases_done || 0) / cur.cases_total, 0, 1) : (q ? 0.1 : 0), `執行 ${run}・排隊 ${q}${part}`];
+    return [cur && cur.cases_total ? clamp((cur.cases_done || 0) / cur.cases_total, 0, 1) : (q ? 0.1 : 0), `執行 ${run}・排隊 ${q}${part}${tunePauseLabel(t)}`];
   }
 
   function buildMessages(st, ops, unreachable) {
@@ -132,7 +143,7 @@
       m.push(`「篩選 ${a.name || a.code}：${a.progress || a.message || "運行中"}${prog}」`);
     });
     ((st && st.tune && st.tune.active) || []).forEach((a) => {
-      m.push(a.status === "running" && a.cases_total ? `「調優 ${a.name || a.strategy}：${a.cases_done || 0}/${a.cases_total} 組」` : `「調優 ${a.name || a.strategy}：排隊中」`);
+      m.push(`「調優 ${a.name || a.strategy}：${tuneStatus(a)}」`);
     });
     if (gen.running) m.push(`「策略生成運行中：${gen.running} 個並行，排隊 ${gen.queued || 0} 個」`);
     if (gen.paused) m.push(`「生成隊列已暫停${gen.pause_reason ? "：" + gen.pause_reason : ""}」`);
@@ -195,7 +206,8 @@
       list.push({ level: "normal", source: "策略篩選", title: `篩選 ${a.name || a.code}`, detail: `${a.progress || a.message || "運行中"}${prog}`, tab: "research", stage: "screen", href: "#/screen" });
     });
     ((tune.active) || []).forEach((a) => {
-      list.push({ level: "normal", source: "參數調優", title: `調優 ${a.name || a.strategy}`, detail: a.status === "running" && a.cases_total ? `${a.cases_done || 0}/${a.cases_total} 組` : "排隊中", tab: "research", stage: "tune", href: a.strategy ? "#/strategies/" + encodeURIComponent(a.strategy) : "#/strategies" });
+      list.push({ level: a.status === "paused" ? "warning" : "normal", source: "參數調優", title: `調優 ${a.name || a.strategy}`,
+        detail: tuneStatus(a), tab: "research", stage: "tune", href: a.strategy ? "#/strategies/" + encodeURIComponent(a.strategy) : "#/strategies" });
     });
     if (bridge.level) {
       const src = (bridge.sources || []).map((x) => `${x.server || x.id}: ${x.state_label || x.state}`).join("、");
@@ -1173,7 +1185,7 @@
           inbox: counts.ideas == null ? "等待收件統計" : counts.ideas + " 個想法",
           gen: `運行 ${gen.running || 0}・排隊 ${gen.queued || 0}`,
           screen: `運行 ${sc.running || 0}・排隊 ${sc.queued || 0}`,
-          tune: `運行 ${tune.running || 0}・排隊 ${tune.queued || 0}`,
+          tune: `運行 ${tune.running || 0}・排隊 ${tune.queued || 0}${tunePauseLabel(tune)}`,
           frozen: `${gen.frozen || 0}／${gen.total || 0}`,
         };
         modalBody.appendChild(h("div.core-pipe-flow", null,
@@ -1210,7 +1222,7 @@
           const active = tune.active || [];
           detailKids.push(active.length
             ? h("ul.core-mod-list", null, ...active.map((a) => h("li", null,
-              `${a.name || a.strategy}：${a.status === "running" && a.cases_total ? `${a.cases_done || 0}/${a.cases_total} 組` : "排隊中"}`)))
+              `${a.name || a.strategy}：${tuneStatus(a)}`)))
             : h("p.core-mod-empty", null, "目前沒有執行中的參數調優任務。"));
         } else if (curStage.key === "frozen") {
           detailKids.push(h("div.core-mod-grid", null,

@@ -18,7 +18,7 @@ from ..shadow.feed import load_routes
 from ..shadow.readonly import LedgerReadError, pipeline_ids
 from ..shadow.runner import ID_RE
 from ..shadow.source_history import source_history
-from .device_links import quote_source_key, simulated_source
+from .device_links import CLOCK_SKEW_S, quote_source_key, simulated_source
 from .live_mounts import workstation_of
 from .projection_shadow import SHADOW_STALE_SECONDS
 
@@ -51,8 +51,8 @@ def _stamp(value):
         return None
 
 
-def _fresh(when, now, age):
-    return when is not None and 0 <= (now - when).total_seconds() <= age
+def _fresh(when, now, age, *, max_ahead_s=0):
+    return when is not None and -max_ahead_s <= (now - when).total_seconds() <= age
 
 
 @lru_cache(maxsize=64)
@@ -124,63 +124,70 @@ def _account_server(root, host, now, age):
     return None
 
 
-def _align_ws_newest(newest, primary, known_ws, ws_online, ws_server_id, workstations):
-    """過渡期來源對齊：當主來源為工作站時，將同一分鐘的舊券商代號觀測對齊到所屬工作站。"""
-    if not newest:
-        return newest
-    ws_server_id = ws_server_id or {}
-    workstations = workstations or {}
-    pub_ws = {obs.get("last_source") for obs in newest
-              if obs.get("basis") == "published" and obs.get("last_source") in known_ws}
-    if len(pub_ws) == 1:
-        ws = next(iter(pub_ws))
-        aligned = []
-        for obs in newest:
-            src = obs.get("last_source")
-            if (obs.get("basis") == "shadow" and src and src not in known_ws
-                    and (ws_server_id.get(ws) == src or workstation_of(src, workstations) == ws)):
-                obs = {**obs, "last_source": ws,
-                       "takeover_at": None if ws == primary else obs.get("takeover_at")}
-            aligned.append(obs)
-        return aligned
-    if any(obs.get("last_source") in known_ws for obs in newest):
-        return newest
+def _align_ws_newest(newest, primary, known_ws, legacy_hosts):
+    """舊來源缺少設備證據時保留原紀錄，不能從同名伺服器猜出發送設備。"""
     aligned = []
     for obs in newest:
         src = obs.get("last_source")
-        if not src:
-            aligned.append(obs)
-            continue
-        target = None
-        if primary in ws_online and (ws_server_id.get(primary) == src or workstation_of(src, workstations) == primary):
-            target = primary
-        else:
-            online_matches = [w for w in ws_online if ws_server_id.get(w) == src]
-            if len(online_matches) == 1:
-                target = online_matches[0]
+        if src and src not in known_ws and src in legacy_hosts:
+            target = legacy_hosts[src]
+            if target:
+                obs = {**obs, "last_source": target,
+                       "takeover_at": None if target == primary else obs.get("takeover_at")}
             else:
-                mapped = workstation_of(src, workstations)
-                if mapped and mapped in known_ws and (mapped in ws_online or not ws_online):
-                    target = mapped
-        if target:
-            obs = {**obs, "last_source": target,
-                   "takeover_at": None if target == primary else obs.get("takeover_at")}
+                obs = {**obs, "unverified_device": True}
         aligned.append(obs)
     return aligned
 
 
+def _legacy_hosts(sources, known_ws, registered):
+    """只接受明確的設備或舊目錄登記。伺服器名用來排除歧義，不能單獨作為歸屬依據。"""
+    observed = {}
+    explicit = {}
+    instances = {}
+    for sid, entry in sources.items():
+        host = entry.get("workstation") or (sid if sid in known_ws else None)
+        server, instance = entry.get("server"), entry.get("instance")
+        if host not in known_ws or not isinstance(server, str) or not server:
+            continue
+        key = source_id(server, instance)
+        observed.setdefault(key, set()).add(host)
+        if instance:
+            instances[key] = instance
+        if sid == key and entry.get("workstation") == host:
+            explicit[key] = source_id(host, instance)
+    result = {}
+    for key in set(registered) | set(observed):
+        if key in explicit:
+            result[key] = explicit[key]
+            continue
+        host = registered.get(key)
+        if host not in known_ws or observed.get(key, set()) - {host}:
+            result[key] = None
+        elif "-i-" in key and key not in instances:
+            result[key] = None
+        else:
+            result[key] = source_id(host, instances.get(key))
+    return result
+
+
 def _market_row(symbol, primary, observations, raw, account, now, age, *,
-                is_ws_primary=False, known_ws=(), ws_online=(), ws_server_id=None, workstations=None):
+                is_ws_primary=False, known_ws=(), legacy_hosts=None):
     # Prefer the newest observed market minute. A tie with differing actual sources is ambiguous.
     dated = [(at, obs) for obs in observations if (at := _stamp(obs.get("last_bar_at"))) is not None
              and at + MINUTE <= now]
     at = max((t for t, _ in dated), default=None)
     newest = [obs for t, obs in dated if t == at]
     if is_ws_primary:
-        newest = _align_ws_newest(newest, primary, known_ws, ws_online, ws_server_id, workstations)
-    selected = {obs.get("last_source") for obs in newest}
+        newest = _align_ws_newest(newest, primary, known_ws, legacy_hosts or {})
+    # 已發布的明確設備可獨立證明主行情。舊影子收據不能冒充該設備或抹去已知的設備衝突。
+    selected = {obs.get("last_source") for obs in newest if not obs.get("unverified_device")}
+    unresolved = [obs for obs in newest if obs.get("unverified_device")]
+    if any(obs["basis"] == "published" for obs in unresolved):
+        selected.clear()
     source = next(iter(selected)) if len(selected) == 1 else None
-    takeover = min((t for obs in newest if (t := _stamp(obs.get("takeover_at"))) is not None), default=None)
+    takeover = min((t for obs in newest if not obs.get("unverified_device")
+                    and (t := _stamp(obs.get("takeover_at"))) is not None), default=None)
     symbol_view = next((s for s in raw.get("symbols", []) if s.get("symbol") == symbol), {})
     last_primary = _stamp(symbol_view.get("last_bar"))
     link = raw.get("state")
@@ -197,13 +204,16 @@ def _market_row(symbol, primary, observations, raw, account, now, age, *,
         state = "closed"
     # A valid primary quote for the same minute can lose selection for quality reasons.
     primary_supplied = last_primary is not None and at is not None and last_primary >= at
-    other_account = False if is_ws_primary else (account and primary != account and not primary.startswith(account + "-i-"))
+    # other_account 是舊 API 的原因碼，來源只證明券商伺服器不符。
+    other_server = False if is_ws_primary else (account and primary != account and not primary.startswith(account + "-i-"))
     if state != "primary" and not is_closed:
-        if state == "backup" and primary_supplied:
+        if state == "unknown" and unresolved:
+            reason = "unverified_device"
+        elif state == "backup" and primary_supplied:
             reason = "primary_not_selected"
         elif link == "broker_down":
             reason = "broker_disconnected"
-        elif other_account and link != "online":
+        elif other_server and link != "online":
             reason = "other_account"
         elif link == "offline":
             reason = "heartbeat_timeout"
@@ -224,6 +234,7 @@ def _market_row(symbol, primary, observations, raw, account, now, age, *,
             "stopped_at": stopped_at, "takeover_at": takeover.isoformat() if takeover and state == "backup" else None,
             "account_source": account if reason == "other_account" else None,
             "basis": sorted({obs["basis"] for obs in newest}),
+            **({"unverified_sources": sorted({obs["last_source"] for obs in unresolved})} if unresolved else {}),
             "differing_sources": [{"basis": obs["basis"], "pipeline": obs.get("id"), "source": obs.get("last_source")}
                                   for obs in newest] if len(selected) > 1 else []}
 
@@ -309,20 +320,7 @@ def _report(server, bridge, now):
             accounts[host] = _account_server(edge, host, now, age)
         return accounts[host]
 
-    ws_server_id = {}
-    ws_online = set()
-    for ws in known_ws:
-        entry = sources.get(ws) or next(
-            (s for sid, s in sources.items() if s.get("workstation") == ws or sid.startswith(ws + "-i-")), None)
-        if entry:
-            if entry.get("state") == "online":
-                ws_online.add(ws)
-            if entry.get("server"):
-                ws_server_id[ws] = source_id(entry["server"])
-        if ws not in ws_server_id:
-            acc_srv = account_for(ws)
-            if acc_srv:
-                ws_server_id[ws] = acc_srv
+    legacy_hosts = _legacy_hosts(sources, known_ws, workstations)
     result = []
     for symbol, primary in sorted(routes.items()):
         host = workstation_of(primary, workstations)
@@ -331,9 +329,8 @@ def _report(server, bridge, now):
         if raw_primary is None and is_ws_primary:
             raw_primary = next((s for sid, s in sources.items()
                                 if s.get("workstation") == primary or sid.startswith(primary + "-i-")), {})
-        result.append(_market_row(symbol, primary, observed[symbol], raw_primary or {}, account_for(host), now, age,
-                                  is_ws_primary=is_ws_primary, known_ws=known_ws, ws_online=ws_online,
-                                  ws_server_id=ws_server_id, workstations=workstations))
+        result.append(_market_row(symbol, primary, observed[symbol], raw_primary or {}, None if is_ws_primary else account_for(host), now, age,
+                                  is_ws_primary=is_ws_primary, known_ws=known_ws, legacy_hosts=legacy_hosts))
     return {"routes": result, "partial": partial}
 
 
@@ -366,7 +363,7 @@ def _collection_state(bridge, settings, symbols, now):
         online = (quote_source_key(settings, sid, source) and not simulated_source(sid, source)
                   and bridge.get("running") is True
                   and source.get("state") == "online" and source.get("connected") is True
-                  and _fresh(_stamp(source.get("last_heartbeat")), now, timeout))
+                  and _fresh(_stamp(source.get("last_heartbeat")), now, timeout, max_ahead_s=CLOCK_SKEW_S))
         for item in source.get("symbols", []):
             symbol = item.get("symbol")
             if not isinstance(symbol, str) or not SYMBOL_RE.fullmatch(symbol):

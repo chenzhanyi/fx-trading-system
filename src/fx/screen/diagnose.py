@@ -19,8 +19,10 @@ NEAR_ZERO_PIPS = 1.0  # Presentation window only. Never used to decide a gate.
 UNKNOWN = "未知"
 COHORTS = {"current": "目前版本", "stale": "舊版本", "unknown": "版本待核"}
 REASONS = {"net": "期望值不為正", "trades": "筆數不足", "lower": "下界不為正", "data": "資料或程式問題",
+           "depleted": "模擬餘額耗盡",
            "other_gate": "其他首輪關卡未過"}
 BACKLOG = {"waiting_tune": "等調參", "tuning_failed": "調參未過", "stale": "記錄屬舊版本待重篩",
+           "tune_upload": "調參傳檔中斷", "tune_memory": "調參記憶體不足",
            "handoff_gap": "自動送篩沒接上", "excluded": "被規則排除", "waiting_screen": "已選參待送篩",
            "dispatched": "已有本版派工", "unknown": "資料待核"}
 DIMENSIONS = {"symbol": "品種", "timeframe": "週期", "strategy_type": "策略類型", "source": "收件來源"}
@@ -95,22 +97,52 @@ def _empty_record(code, rec, cohort, matched):
             "lower_pips": None, "gap_to_zero_pips": None, "verified_range": False}
 
 
+def baseline_costs(rec):
+    """Only compare costs from one baseline. Never explain a validation failure with tuning costs."""
+    if rec.get("ruleset_id") != "two_round_v2" or not _safe_ranges(rec):
+        return None
+    gates, first = _obj(rec.get("gates")), _obj(rec.get("round1"))
+    base_id = "A1" if "A1" in gates else "1"
+    base = _obj(gates.get(base_id))
+    if not base or (base_id == "1" and "tune" not in rec["ranges"]):
+        return None
+    net = _number(first.get("expectancy_pips", base.get("expectancy_pips")))
+    fields = ("gross_expectancy_pips", "cost_per_trade_pips")
+    source = first if any(k in first for k in fields) else base
+    gross, cost = (_number(source.get(k)) for k in fields)
+    n = base.get("n_trades", first.get("sample_size"))
+    result = {"net_pips": net, "gross_pips": gross, "cost_pips": cost, "cost_state": "unknown",
+              "cost_effect": None}
+    if None in (net, gross, cost) or type(n) is not int or n <= 0:
+        return result
+    # Preserve recorded fields for audit, but don't infer a cause from inconsistent receipts.
+    samples = first.get("sample_size", n)
+    if (cost < 0 or type(samples) is not int or samples != n or _number(base.get("expectancy_pips", net)) != net
+            or not math.isclose(float(net) + float(cost), gross, rel_tol=1e-10, abs_tol=1e-10)):
+        result["cost_state"] = "inconsistent"
+        return result
+    result["cost_state"] = "verified"
+    gate_id = str(rec.get("stopped_at") or "")
+    minimum = base.get("threshold_trades")
+    if (rec.get("passed") is not True and rec.get("first_round_passed") is not True
+            and gate_id in (base_id, "2") and _obj(gates.get(gate_id)).get("status") == "fail"
+            and not base.get("balance_depletion") and type(minimum) is int and 0 < minimum <= n and net <= 0):
+        result["cost_effect"] = "offset" if gross > 0 else "nonpositive"
+    return result
+
+
 def _evaluate(row, rec):
     if rec.get("code") != row["code"] or not identity(rec) or rec.get("ruleset_id") != "two_round_v2":
         return
-    if not _safe_ranges(rec):
-        row["detail"] = "首輪區間未能核對，略過成績。"
+    costs = baseline_costs(rec)
+    if costs is None:
+        row["detail"] = "首輪基準或區間未能核對，略過成績。"
         return
     gates, first = _obj(rec.get("gates")), _obj(rec.get("round1"))
     base_id = "A1" if "A1" in gates else "1"
     base = _obj(gates.get(base_id))
-    if (base_id == "1" and "tune" not in rec["ranges"]) or not base:
-        return
     row["verified_range"] = True
-    row["net_pips"] = _number(first.get("expectancy_pips", base.get("expectancy_pips")))
-    # Only explicitly recorded, per-trade, same-baseline quantities are reported.
-    row["gross_pips"] = _number(first.get("gross_expectancy_pips", base.get("gross_expectancy_pips")))
-    row["cost_pips"] = _number(first.get("cost_per_trade_pips", base.get("cost_per_trade_pips")))
+    row.update(costs)
     gate_id = str(rec.get("stopped_at") or "")
     cohort = _obj(rec.get("cohort")).get("status")
     if gate_id in ("5", "A5") and "validate" not in rec["ranges"]:
@@ -119,6 +151,9 @@ def _evaluate(row, rec):
     gate = _obj(gates.get(gate_id))
     if gate.get("status") == "fail":
         row.update(gate=gate_id, outcome="failed")
+        if gate.get("balance_depletion"):
+            row.update(reason="depleted", detail=REASONS["depleted"])
+            return
     elif cohort == "redundant":
         row.update(gate="A4" if base_id == "A1" else "correlation", outcome="failed", reason="other_gate", detail="去重落選")
         return
@@ -184,6 +219,10 @@ def _backlog(row, current, verified, receipt_rows, jobs, auto_enabled):
             return result("tuning_failed", "正式調參未選出穩定參數。")
         if t["phase"] == "candidate_not_selected":
             return result("tuning_failed", "正式調參選擇與提名參數不符。")
+        if t.get("interruption") == "tune_upload":
+            return result("tune_upload", "上傳工作站時曾中斷，請查看原調優批次。")
+        if t.get("interruption") == "tune_memory":
+            return result("tune_memory", "工作站曾因記憶體不足暫停，請查看原調優批次。")
         if t["phase"] in ("screen", "done"):
             if t["target"] != identity(current) or t["plateau"] != "selected":
                 return result("unknown", "選參與送篩版本未能核對。")
@@ -229,7 +268,7 @@ def diagnose(strategies_dir: Path, runs_dir: Path, *, tuning_dir=None) -> dict:
     except READ_ERRORS:
         head = None
     receipts = tuning_receipts(root.parent, tuning_dir or root.parent / ".cache/tune-batch", warnings)
-    jobs, errors, auto_enabled = job_receipts(Path(runs_dir), warnings)
+    jobs, errors, auto_enabled = job_receipts(Path(runs_dir), warnings, project_root=root.parent)
     if root.is_symlink() or not root.is_dir():
         warnings.add("未能讀取策略目錄。")
         directories = []
@@ -289,6 +328,8 @@ def diagnose(strategies_dir: Path, runs_dir: Path, *, tuning_dir=None) -> dict:
                 row.update(reason=None, outcome="other_rules", detail="屬舊制記錄，沒有兩輪制首輪結果。")
             else:
                 _evaluate(row, rec)
+            if row.get("cost_state") == "inconsistent":
+                warnings.add(f"{code} 的首輪成本和期望值無法核對。")
             if row["reason"] == "data":
                 warnings.add(f"{code} 的首輪判定或數值未能完整核對。")
             rows.append(row)
@@ -304,7 +345,7 @@ def diagnose(strategies_dir: Path, runs_dir: Path, *, tuning_dir=None) -> dict:
             "job_errors": job_errors(errors, jobs, freezes, recorded), "reason_labels": REASONS, "cohort_labels": COHORTS,
             "near_zero_pips": NEAR_ZERO_PIPS, "tune_range": list(TUNE_RANGE),
             "tune_only_review": [{"code": r["code"], "version": r["version"], "cohort": r["cohort"]} for r in rows
-                                 if r["verified_range"] and (r["gross_pips"] is None or r["cost_pips"] is None)],
+                                 if r["verified_range"] and r.get("cost_state") != "verified"],
             "warnings": sorted(warnings)}
 
 
@@ -318,7 +359,8 @@ def render(data):
         for r in data["records"]:
             if r["cohort"] == key:
                 lines.append(f"{r['code']} v{r['version'] or '?'}  {r['gate'] or '—'}  {r['detail']}  "
-                             f"毛 {pips(r['gross_pips'])}  成本 {pips(r['cost_pips'])}  首輪基準淨值 {pips(r['net_pips'])}")
+                             f"毛 {pips(r['gross_pips'])}  成本 {pips(r['cost_pips'])}  首輪淨期望 {pips(r['net_pips'])}"
+                             + {"offset": "  成本抵銷毛利", "nonpositive": "  扣成本前已無盈利"}.get(r.get("cost_effect"), ""))
         for axis, groups in c["groups"].items():
             for value, g in groups.items():
                 rate = "未知" if g["failure_rate"] is None else f"{g['failure_rate']:.1%}"

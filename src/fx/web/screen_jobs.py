@@ -18,6 +18,7 @@ from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ..screen.worker_failure import worker_failure_kind
 from .api import ApiError, CODE_RE, _record_state, _sheet_info
 from .worker_slots import WorkerSlots
 
@@ -611,14 +612,15 @@ class ScreenJobManager:
         self._jobs[jid] = job
         self._latest.setdefault(job["code"], []).append(jid)
 
-    @staticmethod
-    def _view(job):
+    def _view(self, job):
         value = {k: copy.deepcopy(v) if isinstance(v, (dict, list)) else v
-                 for k, v in job.items() if k not in FINGERPRINT}
+                 for k, v in job.items() if k not in FINGERPRINT and k != "failure_kind"}
         if job.get("state") == "error" and _needs_diagnostic_migration(job.get("message", "")):
             value["message"] = _failure_message(job["message"])
             if not job.get("diagnostic"):
                 value["message"] = "篩選失敗，診斷檔無法寫入"
+        if kind := worker_failure_kind(self.cwd, job):
+            value["failure_kind"] = kind
         return value
 
     def _delete_diagnostic(self, job):

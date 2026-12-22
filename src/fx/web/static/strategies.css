@@ -1,0 +1,103 @@
+/* 策略庫沿用控制台主題。頁面窄時把同列的判定與操作留在一起。 */
+.catalog-head { gap: 6px 20px; align-items: baseline; }
+.catalog-summary:not(:empty) { margin-top: 5px; color: var(--text-2); }
+.catalog-head .list-read-status { margin: 0; }
+.catalog-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.catalog-controls .strategy-filter-list { flex: 1 1 auto; }
+.catalog-controls :is(select, input) { height: 40px; min-width: 0; max-width: 100%; border-radius: var(--r-md); padding-inline: 11px; background: var(--panel); }
+.catalog-controls input { width: min(268px, 100%); }
+.catalog-controls select { max-width: min(216px, 100%); }
+.catalog-section { margin: var(--sp-4) 0 var(--sp-5); }
+.catalog-section h3 { display: flex; gap: 9px; align-items: baseline; margin: 0 0 9px; font-size: var(--fs-lg); }
+.catalog-section h3 span { color: var(--muted); font: 500 var(--fs-sm) var(--font-mono); }
+.catalog-section .table-wrap { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); }
+.catalog-section table.grid { table-layout: fixed; }
+.catalog-section table.grid th:first-child { width: 35%; }
+.catalog-section table.grid th:nth-child(2) { width: 16%; }
+.catalog-section table.grid th:last-child { width: 17%; }
+.catalog-section table.grid :is(th, td) { vertical-align: middle; overflow-wrap: anywhere; }
+.catalog-section table.grid td { padding: 7px 12px; }
+.catalog-section table.grid tbody tr:last-child td { border-bottom: 0; }
+.catalog-section .strategy-list-table td:first-child .strategy-table-link { width: 100%; max-width: none; overflow: visible; }
+.catalog-section .strategy-list-name { display: block; overflow: visible; }
+.catalog-section .strategy-list-code { display: none; }
+.catalog-section td:nth-child(2) { color: var(--text-2); font-size: var(--fs-sm); }
+.catalog-verdict { min-width: 0; display: grid; gap: 2px; }
+.catalog-status { display: inline-flex; gap: 8px; align-items: center; font-weight: 600; color: var(--text-2); }
+.catalog-status.ok { color: var(--ok); }
+.catalog-status.run { color: var(--run); }
+.catalog-status.warn { color: var(--warn); }
+.catalog-status i { flex: 0 0 7px; height: 7px; background: currentColor; border-radius: 50%; }
+.catalog-status.idle i { background: var(--idle); }
+.catalog-reason { color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+.catalog-action { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-weight: 550; }
+.catalog-action span { font-size: var(--fs-lg); }
+.catalog-switch { margin-block: 12px; }
+.catalog-diagnostics { display: block; width: fit-content; color: var(--muted); font-size: var(--fs-sm); padding-block: var(--sp-3); }
+.catalog-empty { padding: clamp(24px, 5vw, 60px) 16px; background: var(--panel); border-radius: var(--r-lg); margin-top: var(--sp-4); text-align: center; }
+.catalog-empty h3 { margin: 0; }
+.catalog-empty p { margin: 8px 0 18px; color: var(--muted); }
+.catalog-empty .btn { margin: 4px; }
+.strategy-detail-head { align-items: flex-start; gap: 12px; }
+.strategy-detail-head > div:first-child { flex: 1 1 390px; overflow-wrap: anywhere; }
+.strategy-detail-head h2 { line-height: 1.32; }
+.strategy-detail-head .sub, .strategy-detail-head .catalog-verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.strategy-detail-head .sub { margin-top: 8px; }
+.strategy-detail-head .catalog-reason { font-size: var(--fs-md); }
+.strategy-detail, .strategy-detail .panel { min-width: 0; overflow-wrap: anywhere; }
+.strategy-detail .catalog-tools { display: flex; gap: 5px 20px; flex-wrap: wrap; align-items: center; margin: -8px 0 10px; }
+.catalog-tools a { display: inline-flex; min-height: 44px; align-items: center; }
+.catalog-fold { margin-bottom: 10px; padding-block: 0; }
+.catalog-fold > summary { padding: 13px 0; cursor: pointer; font-weight: 550; color: var(--text-2); }
+.catalog-fold > summary::marker { color: var(--muted); }
+.catalog-fold[open] { padding-bottom: var(--sp-3); }
+.catalog-fold[open] > summary { margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+.catalog-fold > .toolbar { margin: 0 0 14px; }
+.catalog-fold :is(.grid-2, .cards) > * { min-width: 0; }
+.strategy-regenerate { margin-bottom: var(--sp-4); border-color: var(--accent-line); }
+.strategy-regenerate h3 { margin: 0; }
+.strategy-regenerate p { margin: 5px 0; }
+.strategy-regenerate textarea { width: 100%; }
+.strategy-regenerate .toolbar { margin-top: 12px; }
+.strategy-regenerate [role=status]:not(:empty) { margin-top: 8px; }
+@media (max-width: 960px) {
+  .catalog-controls .strategy-filter-list { flex-basis: 100%; }
+  .catalog-controls input { flex: 1 1 140px; }
+  .catalog-controls select { flex: 0 1 140px; }
+  .catalog-controls :is(input, select), .catalog-content .btn, .strategy-detail-head .btn, .strategy-detail .btn { min-height: 44px; }
+}
+@media (max-width: 760px) {
+  .catalog-head { margin-bottom: 12px; }
+  .catalog-section .table-wrap { overflow: visible; }
+  .catalog-section table.grid, .catalog-section table.grid tbody { display: block; }
+  .catalog-section table.grid thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .catalog-section table.grid thead:focus-within { position: static; width: 100%; height: auto; clip-path: none; display: block; }
+  .catalog-section table.grid thead tr { display: grid; grid-template-columns: repeat(3, 1fr); }
+  .catalog-section table.grid thead th { width: auto; }
+  .catalog-section table.grid thead th:last-child { display: none; }
+  .catalog-section table.grid tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); column-gap: 10px; padding: 10px 13px; align-items: center; }
+  .catalog-section table.grid tbody tr + tr { border-top: 1px solid var(--line); }
+  .catalog-section table.grid tbody td { min-width: 0; padding: 0; border: none; }
+  .catalog-section table.grid tbody td:first-child { grid-column: 1 / -1; }
+  .catalog-section .strategy-list-table td:first-child .strategy-table-link { min-height: 44px; padding-inline: 0; }
+  .catalog-section .strategy-list-name { font-size: var(--fs-lg); }
+  .catalog-section td:nth-child(2) { grid-row: 2; }
+  .catalog-section td:nth-child(3) { grid-row: 3; }
+  .catalog-section td:last-child { grid-row: 2 / 4; grid-column: 2; justify-self: end; max-width: 112px; }
+  .catalog-reason { margin-top: 2px; }
+  .strategy-detail-head .toolbar { gap: 6px; }
+  .strategy-detail-head .btn { padding-inline: 11px; }
+  .strategy-detail .btn { height: auto; padding-block: 7px; white-space: normal; }
+  .strategy-detail .grid-2 { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 410px) {
+  .shell:has(.catalog-head, .strategy-detail-head) .tz-sel { padding-inline: 5px; }
+  .shell:has(.catalog-head, .strategy-detail-head) .lamps { gap: 2px; }
+  .shell:has(.catalog-head, .strategy-detail-head) .lamp-chip { padding-inline: 4px; }
+}
+@media (max-width: 380px) {
+  .shell:has(.catalog-head, .strategy-detail-head) .top-title { display: none; }
+  .shell:has(.catalog-head, .strategy-detail-head) .top { padding-inline: 2px; gap: 2px; }
+  .catalog-controls select { flex: 1 1 100%; max-width: 100%; }
+  .strategy-detail-head .btn { font-size: var(--fs-sm); padding-inline: 9px; }
+}

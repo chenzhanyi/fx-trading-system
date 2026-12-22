@@ -21,7 +21,10 @@ def _returned(directory, end, pipeline):
     """目標可能先於同輪生效事件入寄件匣；以工作站記錄的時刻劃分，不依到達順序。"""
     events, books = defaultdict(list), defaultdict(dict)
     seen = set()
+    first_seq = None
     for rec in records(directory, end):
+        if first_seq is None:
+            first_seq = rec["seq"]
         if rec["kind"] == "package_event":
             raw = decode_body(rec)
             event = json.loads(raw)
@@ -50,7 +53,7 @@ def _returned(directory, end, pipeline):
                 if pipe_books and index != next(reversed(pipe_books)) + 1:
                     raise EvidenceError(f"{rec['path']} 的目標單序號不連續")
                 pipe_books[index] = book
-    return events, books
+    return events, books, first_seq
 
 
 def _shadow(directory, end, books):
@@ -236,11 +239,15 @@ def _case(pipe, event, stop_at, done_events, books, snaps, exits, interim):
     return {**case, "reason": "缺少相符的原倉出場成交、空目標、執行快照或最後退役回執"}
 
 
-def check(directory, *, pipeline=None, version=None, rule=None):
+def check(directory, *, pipeline=None, version=None, rule=None, after_seq=None):
     selected = {k: [] for k in CHANGES if rule is None or k == rule}
     try:
         end = cursor_at(directory / "cursor.json")
-        events, books = _returned(directory, end, pipeline)
+        if after_seq is not None and (type(after_seq) is not int or not 0 <= after_seq <= end["seq"]):
+            raise EvidenceError("觀察起點須介於零與已回傳的尾號之間")
+        events, books, first_seq = _returned(directory, end, pipeline)
+        if after_seq is not None and first_seq is not None and first_seq > after_seq + 1:
+            raise EvidenceError("觀察起點早於現存回傳紀錄，無法確認期間的全部交接")
         snaps, exits, interim = _shadow(directory, end, books)
         for pipe, audit_events in events.items():
             changes = sorted((e for e in audit_events if e["event"] == "entry_effective" and
@@ -264,5 +271,17 @@ def check(directory, *, pipeline=None, version=None, rule=None):
         if not cases:
             rules[key]["reason"] = "缺少符合條件的正式條目生效事件"
     outcomes = {r["result"] for r in rules.values()}
-    return {"host": directory.name, "through_seq": end["seq"], "rules": rules,
-            "result": "未通過" if "未通過" in outcomes else "通過" if outcomes == {"通過"} else "未驗"}
+    report = {"host": directory.name, "through_seq": end["seq"], "rules": rules,
+              "result": "未通過" if "未通過" in outcomes else "通過" if outcomes == {"通過"} else "未驗"}
+    if after_seq is not None:
+        # Keep the historical verdict and the complete evidence chain, including
+        # positions held before the restart. A new segment is not a fresh pass.
+        counts = {}
+        for key, group in rules.items():
+            cases = [c for c in group["cases"] if c["effective_event_seq"] > after_seq]
+            counts[key] = {"changes": len(cases),
+                           "passed": sum(c["result"] == "通過" for c in cases),
+                           "failed": sum(c["result"] == "未通過" for c in cases),
+                           "unverified": sum(c["result"] == "未驗" for c in cases)}
+        report["observation"] = {"after_seq": after_seq, "through_seq": end["seq"], "rules": counts}
+    return report

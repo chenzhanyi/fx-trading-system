@@ -1,7 +1,8 @@
 """回測引擎：時鐘閘口、成交模擬、賬本。"""
 from .costs import CostModel, Sizing
-from .engine import Result, run_backtest
+from .engine import Result
 from .segments import HoldoutError, HoldoutPass
+from .simulation import run_backtest
 from .strategy import (CancelOrder, Close, ClosedTradeView, Context, Modify, Open, OrderView, PartialExitView,
                        PlaceOrder, PositionView, Strategy)
 

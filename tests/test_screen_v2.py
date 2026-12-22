@@ -270,6 +270,116 @@ def _admit_all(candidates):
     return {t.code for t in candidates}
 
 
+def test_cost_addback_matches_long_short_and_partial_fill_ledger(m1_factory):
+    from conftest import SPEC
+    from fx.backtest import Close, CostModel, Open, Sizing
+    from fx.screen import core, runs
+    from test_bt_fills import run
+
+    times = pd.date_range("2020-01-06T10:00Z", periods=31, freq="min")
+    mids = np.full(len(times), 1.1000)
+    mids[[10, 15, 20, 25]] = [1.1010, 1.1004, 1.1008, 1.1002]
+    spreads = np.full(len(times), 2.0)
+    spreads[[10, 15, 20]] = [4.0, 1.0, 3.0]
+    market = m1_factory(times, mids=mids, spread=spreads * SPEC["pip_size"])
+    plan = {times[5]: Open("long", stop=1.08, size_factor=0.5),
+            times[10]: Close(fraction=0.5), times[15]: Close(),
+            times[20]: Open("short", stop=1.13), times[25]: Close()}
+    lots = 0.2
+    ledger = run(market, plan, sizing=Sizing("fixed", lots=lots),
+                 cost=CostModel(slippage_pips=0.25, commission_usd_per_lot=5)).trades
+    assert [t["direction"] for t in ledger] == ["long", "short"]
+    assert [t["lots"] for t in ledger] == pytest.approx([0.1, 0.2])
+    assert len(ledger[0]["partial_exits"]) == 1
+    assert [t["spread_cost_usd"] for t in ledger] == pytest.approx([2.25, 5.0])
+    assert [t["slippage_usd"] for t in ledger] == pytest.approx([0.5, 1.0])
+    assert [t["commission_usd"] for t in ledger] == pytest.approx([0.5, 1.0])
+    costs = runs._closed_trade_costs(ledger)
+    assert costs == pytest.approx({"n_trades": 2, "total_usd": 10.25})
+
+    rows = [dict(t, n_partials=len(t.get("partial_exits", []))) for t in ledger]
+    metrics = core.metrics({"trades": rows}, SPEC, lots)
+    observed = v2._first_round_cost_metrics(costs, metrics, SPEC, lots)
+    # Gross midpoint moves: half-size long averaged over exits (+10, +4), full-size short +6.
+    assert observed["gross_expectancy_pips"] == pytest.approx((0.5 * (10 + 4) / 2 + 6) / 2)
+    assert observed["cost_per_trade_pips"] == pytest.approx(10.25 / (2.0 * 2))
+    assert observed["gross_expectancy_pips"] - observed["cost_per_trade_pips"] == pytest.approx(metrics["expectancy_pips"])
+
+
+@pytest.mark.parametrize("classification", ["A", "B"])
+def test_only_first_round_baseline_requests_and_records_realized_costs(rules, classification):
+    calls = []
+    def runner(specs, **kwargs):
+        results = _fake_run_many(specs, **kwargs)
+        for spec, result in zip(specs, results):
+            calls.append(spec)
+            n = len(result["trades"])
+            result["closed_trade_costs"] = {"n_trades": n, "total_usd": n * (2 if spec.include_trade_costs else 100)}
+        return results
+
+    ctx = _fake_context()
+    ctx.symbols["EURUSD"] = {"pip_size": 0.0001, "contract_size": 100000}
+    ctx.cfg["lots"] = 0.5
+    rec, _ = v2.screen_v2([_fake_target("s")], ctx, config=rules, family_n=1,
+                           ruleset_snapshot={"config": rules}, classifications={"s": classification},
+                           run_many_fn=runner, authorize_validation_fn=_admit_all)["s"]
+    assert len(calls) > 1
+    assert [s.label for s in calls if s.include_trade_costs] == ["s v2 first-round baseline"]
+    first = rec["round1"]
+    assert first["cost_per_trade_pips"] == pytest.approx(2 / 5)
+    assert first["gross_expectancy_pips"] == pytest.approx(first["expectancy_pips"] + 2 / 5)
+
+
+@pytest.mark.parametrize("bad", [{}, {"cost_usd": None}, {"cost_usd": float("nan")}, {"cost_usd": -1},
+                                 {"cost_usd": float("inf")}, {"cost_usd": True}, {"cost_usd": "3"}])
+def test_any_trade_without_valid_recorded_cost_makes_whole_sample_unknown(bad):
+    from fx.screen import runs
+    assert runs._closed_trade_costs([{"cost_usd": 3}, bad]) is None
+
+
+def test_missing_mismatched_empty_or_zero_cost_evidence(rules):
+    from fx.screen import runs
+
+    def first_round(n, summary):
+        def runner(specs, **kwargs):
+            results = _fake_run_count(tune_n=n, validate_n=0)(specs, **kwargs)
+            if summary is not None:
+                results[0]["closed_trade_costs"] = summary
+            return results
+        rec, _ = v2.screen_v2([_fake_target("s")], _fake_context(), config=rules, family_n=1,
+                               ruleset_snapshot={"config": rules}, classifications={"s": "B"},
+                               run_many_fn=runner)["s"]
+        return rec["round1"]
+
+    for summary in (None, {"total_usd": 2}, {"n_trades": 1}, {"n_trades": 2, "total_usd": 2},
+                    {"n_trades": True, "total_usd": 2}, {"n_trades": 1, "total_usd": -2}):
+        first = first_round(1, summary)
+        assert first["expectancy_pips"] == 1
+        assert first["gross_expectancy_pips"] is first["cost_per_trade_pips"] is None
+    assert runs._closed_trade_costs([]) is None
+    empty = first_round(0, {"n_trades": 0, "total_usd": 0})
+    assert empty["expectancy_pips"] is empty["gross_expectancy_pips"] is empty["cost_per_trade_pips"] is None
+    free = first_round(1, runs._closed_trade_costs([{"cost_usd": 0}]))
+    assert free["gross_expectancy_pips"] == free["expectancy_pips"] == 1
+    assert free["cost_per_trade_pips"] == 0
+
+
+@pytest.mark.parametrize("classification,gate", [("A", "A1"), ("B", "1")])
+def test_depleted_run_cannot_pass_a_positive_first_batch_score(rules, classification, gate):
+    event = {"balance": -1, "trade_id": 1, "time": "2019-03-01T09:01:00+00:00", "partial_exit": False}
+
+    def runner(specs, **kwargs):
+        return [dict(row, balance_depletion=event) for row in _fake_run_many(specs, **kwargs)]
+
+    result = v2.screen_v2([_fake_target("s")], _fake_context(), config=rules, family_n={"s": 1},
+                          ruleset_snapshot={"ruleset_id": "two_round_v2", "config_sha256": "hash", "config": rules},
+                          classifications={"s": classification}, family_ids={"s": "family"},
+                          run_many_fn=runner)
+    scored = result["s"][0]["gates"][gate]
+    assert scored["expectancy_pips"] > 0 and scored["status"] == "fail"
+    assert scored["balance_depletion"] == event
+
+
 def _tune_years_then_validate(validate_n, *, pnl=None):
     """Passing six-year first batch; `validate_n` validation trades (optional pnl override)."""
     def run(specs, **kw):

@@ -6,9 +6,9 @@
  "auto_freeze": true,
  "source_file": "yt_pvgkg9yrwna_3f78_i01.md",
  "created": "2026-12-03T00:39:05+00:00",
- "state": "freezable",
- "state_note": "不能凍結：已經凍結為 v1，文件沒有改動，不需要重複凍結",
- "last_step": "freeze",
+ "state": "frozen",
+ "state_note": "已凍結 v1，沿用原版本。轉調參未通過，保留原有參數。",
+ "last_step": null,
  "steps": [
   {
    "n": 1,
@@ -786,10 +786,10 @@
   "prepared_sha256": "9a954fac211c571ee9af89760358430302a2291ec20805c382d364098a4c1229",
   "prepared_size_bytes": 15072
  },
- "updated": "2026-12-20T09:42:54+00:00",
+ "updated": "2026-12-20T09:54:52+00:00",
  "queued_step": null,
- "resume_state": "freezable",
- "resume_note": "不能凍結：已經凍結為 v1，文件沒有改動，不需要重複凍結",
+ "resume_state": null,
+ "resume_note": null,
  "retry_plan_id": null,
  "running_step": null,
  "rerun_note": null,
@@ -797,7 +797,12 @@
  "pending_extra": "- D3 要求價格比較前取整，S4 在引擎尚未把止損設到成交價時才發出保本指令，X3 則從該次改單判定時刻起算。若原始止損與成交價取整相同、原值不同，應按原值判定仍須改單，等改單生效後啟動 X3，還是按取整結果視為已保本？若採後者，X3 應從開倉指令判定時刻、首次觸及浮盈門檻的判定時刻，還是其他時刻起算？",
  "impl_fill_used": true,
  "auto_next_at": null,
- "tunable_blocked": null,
+ "tunable_blocked": {
+  "version": 1,
+  "code_sha256": "02c9cb5e6ab5bf8ea9cae2e790dac28dfc536b2892f3467c08c0d36ba07709c2",
+  "reason": "預設值下的成交與 v1 凍結時不同；轉換只能改允許範圍，不能改交易行為",
+  "at": "2026-12-08T19:43:13+00:00"
+ },
  "tunable_migration": null,
  "manual_verify_range": null,
  "repair_pending_verify": false,

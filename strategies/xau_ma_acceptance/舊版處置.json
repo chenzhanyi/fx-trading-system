@@ -1,0 +1,57 @@
+{
+  "code": "xau_ma_acceptance",
+  "history": [
+    {
+      "action": "review",
+      "at": "2026-12-04T11:17:07.901403+00:00",
+      "basis": "cff80914736b0105832e3f25fa1f102c9157e0fa2d3394ceaaf701a5f6b967a0",
+      "category": "manual",
+      "classification": null,
+      "code": "xau_ma_acceptance",
+      "code_sha256": "2466516378e809749958dc9cb61d56b94f8e58954f50b6a7168c2d9f3fdde386",
+      "evidence": {
+        "family_id": null,
+        "files": {
+          "strategy.py": "2466516378e809749958dc9cb61d56b94f8e58954f50b6a7168c2d9f3fdde386",
+          "來源/01-原始說明.md": null,
+          "凍結.json": "f619cdeb0f4f8317c7124675ab39750370cbd940371bf51232a1f4a019ea0404",
+          "校驗記錄.json": "1a29a7bdec4bcbfe221ea363a9c668a606bee941df25160f58d0d61e0b475b57",
+          "流程狀態.json": null,
+          "規則單.md": "2cfe8a8e4ec9a6dc22499b35a92dcbae0eb354ecef4f1aaa9039279cc1d29146"
+        },
+        "historical": {
+          "anchor_reference": null,
+          "archive_available": true,
+          "archived_record": null,
+          "current_record": null,
+          "fixed_anchor": false,
+          "holdout_uses": [],
+          "issues": [],
+          "validation_pending": false,
+          "validation_uses": []
+        },
+        "source_fingerprint": null,
+        "source_key": null,
+        "trade_count": 60,
+        "trades_sha256": "4c50c33105fbf2b953a11d5bc9f3d185a625e220aaa5ab8b56349a269622e4c0",
+        "validation_used": false,
+        "verify_end": "2019-02-01T00:00:00+00:00",
+        "verify_passed": true,
+        "verify_start": "2019-01-01T00:00:00+00:00",
+        "verify_time": "2026-11-26T02:37:51+00:00"
+      },
+      "family_id": null,
+      "note": "這是手工驗收範例，請依原規則與來源作人工複核。",
+      "previous": null,
+      "reason": "手工或示例策略缺少可核實的受控生成來源，需人工複核",
+      "revision": "a66f045a37ba46bef10ed89669c62700e53e64ddb77e16fd181a82d9fcb251f5",
+      "sha256": "14b3ebc53ba909cb090b08b72e6840a7553d9cf01ae49a49c27cbfbd27fd65da",
+      "sheet_sha256": "8ac75592a025b9ddcb70a0c191a6bb7aedf0c88e9662f850fc8fbd7320362873",
+      "source_fingerprint": null,
+      "source_key": null,
+      "status": "review",
+      "version": 1
+    }
+  ],
+  "schema": 1
+}

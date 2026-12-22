@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import inspect
 import json
+import math
 import os
 import re
 import sqlite3
@@ -115,6 +116,7 @@ def cmd_backtest(args):
                                   write_run)
     from .backtest.segments import (_ts, _v2_strategy_metadata, overlaps_holdout,
                                    requires_v2_holdout_receipt, segment_range)
+    from .backtest.simulation import BALANCE_POLICY
     from .data import store
     from .data.resample import NY, DAY_START_HOUR
     from .strategies import BUILTIN, LOAD_ERRORS, REGISTRY
@@ -203,12 +205,27 @@ def cmd_backtest(args):
     spec = config.symbol(args.symbol)
     data_root = config.data_dir()
 
-    warm = start - pd.Timedelta(days=args.warmup_days if args.warmup_days is not None else bt["warmup_days"])
+    initial_balance = bt["initial_balance"] if args.balance is None else args.balance
+    if not math.isfinite(initial_balance) or initial_balance <= 0:
+        sys.exit("初始資金必須為正")
+    warmup_days = args.warmup_days if args.warmup_days is not None else bt["warmup_days"]
+    if warmup_days < 0:
+        sys.exit("暖機天數不能為負")
+    warmup_warning = (rerun_audit or {}).get("warmup_warning", "")
+    # 明確指定的天數也用於重現舊回測、工作站已釘住的行情快照。
+    if args.warmup_days is None and args.strategy not in BUILTIN:
+        from .stratgen.warmup import resolve
+        plan = resolve(loader.STRATEGIES_DIR / args.strategy, start, warmup_days,
+                       data_dir=data_root, symbol=args.symbol, variants=[getattr(strategy, "params", {})])
+        warmup_days, warmup_warning = plan.days, plan.warning
+        if warmup_warning:
+            print(warmup_warning, flush=True)
+    warm = start - pd.Timedelta(days=warmup_days)
     last = end - pd.Timedelta(minutes=1)
     years = range(warm.year, last.year + 1)
     t0 = datetime.now(timezone.utc)
     options = dict(symbol=args.symbol, spec=spec, timeframe=args.tf, start=start, end=end,
-                   cost=cost, sizing=sizing, initial_balance=args.balance or bt["initial_balance"], segments=segs)
+                   cost=cost, sizing=sizing, initial_balance=initial_balance, segments=segs)
     disk_market = getattr(args, "disk_market", None)
     if disk_market is not None:
         from .backtest.disk_market import run_disk_backtest
@@ -264,12 +281,15 @@ def cmd_backtest(args):
         "spread_source": "data" if cost.mode == "data" else "fixed",
         "quote_digits": spec.get("digits"),
         "deps_sha256": dependency_hash,
+        "balance_policy": BALANCE_POLICY,
         "pnl_units": ["USD", "pips"],
         "entrypoint": entrypoint,
         "day_boundary": f"{NY} {DAY_START_HOUR:02d}:00",
     }
     if rerun_audit is not None:
         extra_params["rerun_audit"] = rerun_audit
+    if warmup_warning:
+        extra_params["warmup_warning"] = warmup_warning
     declared_symbol = _declared_symbol(args.strategy, BUILTIN)
     if declared_symbol and declared_symbol != args.symbol:
         # 研究用跨品種試跑：照請求品種的規格執行，只在記錄上標明，策略本身的篩選／凍結狀態不受影響
@@ -280,6 +300,8 @@ def cmd_backtest(args):
     if data_fingerprint is not None:
         extra_params["data_fingerprint"] = data_fingerprint
     summary = write_run(run_dir, res, extra_params)
+    if summary.get("balance_depletion"):
+        print("模擬餘額已耗盡，已停止交易並保留實際虧損。")
     print(f"已寫 {run_dir}（讀數據 {(t1 - t0).total_seconds():.1f}s，回測 {(t2 - t1).total_seconds():.1f}s）")
     keys = ["n_trades", "win_rate", "payoff_ratio", "expectancy_pips", "expectancy_usd", "net_pnl_usd",
             "max_drawdown_usd", "max_drawdown_pct", "n_rejects"]

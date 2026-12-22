@@ -114,7 +114,7 @@ def test_idle_screens_do_not_pause_generation_and_operator_screens_still_take_pr
     monkeypatch.setattr(coordinator, "batch_quota", lambda _: {"used_percent": 5})
     assert coordinator.active_development_work() == []
     assert coordinator.wait_for_dispatch_window({"number": 1}) == {"used_percent": 5}
-    assert coordinator._managed_dispatch_guard({"number": 1}) == ({"used_percent": 5}, None)
+    assert coordinator._managed_dispatch_guard({"number": 1}) == (({"used_percent": 5}, gen), None)
     jobs.append({"code": "manual", "state": "queued"})
     assert coordinator.active_development_work() == ["manual"]
     assert coordinator._managed_dispatch_guard({"number": 1}) == (None, "development_work")
@@ -745,7 +745,8 @@ def test_uncertain_post_reconciles_only_matching_receipt_without_resubmission(mo
     manifest = {"plan_settings": {"auto_freeze": True}}
     candidate = {"id": "p-existing", "created": "2026-11-20T00:00:01+00:00",
                  "items": [{"key": "k1", "code": "A1"}],
-                 "settings": coordinator.expected_plan_settings(manifest, batch, model="gpt-6.1-sol")}
+                 "settings": {**coordinator.expected_plan_settings(manifest, batch),
+                              "models": {role: {"model": "gpt-6.1-sol"} for role in ("sheet", "impl", "review")}}}
     responses = {"/api/inbox/plan": {"plan": None, "last": candidate},
                  "/api/gen/A1": {"origin": {"key": "k1", "family_id": "f1", "fingerprint": "fp1"}}}
     calls = []
@@ -804,7 +805,8 @@ def test_reconcile_uncertain_post_before_validating_imported_keys(monkeypatch, t
     manifest["plan_settings"] = {"auto_freeze": True}
     candidate = {"id": "p-reconciled", "created": "2026-11-20T00:00:01+00:00",
         "items": [{"key": "k1", "code": "A1"}],
-        "settings": coordinator.expected_plan_settings(manifest, batch)}
+        "settings": {**coordinator.expected_plan_settings(manifest, batch),
+                     "models": {role: {"model": "gpt-6.2-sol"} for role in ("sheet", "impl", "review")}}}
     fixtures = {"/api/inbox/plan": {"plan": None, "last": candidate},
         "/api/gen/A1": {"origin": {"key": "k1", "family_id": "f1", "fingerprint": "fp1"}}}
     calls = []
@@ -905,9 +907,9 @@ def test_preflight_matches_live_api_fixture_schema(monkeypatch):
         "/api/inbox/plan": {"plan": {"id": "p-fixture", "state": "running"}, "last": None},
         "/api/gen": {"queue": {"queued": [], "running": {}, "paused": False},
                       "settings": {"provider": "codex", "agent_roles": {
-                          "sheet": "codex-sol", "impl": "codex-sol", "review": "codex-sol"},
-                          "agents": {"codex-sol": {"provider": "codex", "model": "gpt-6.2-sol",
-                                                      "available": True}}}},
+                          "sheet": "codex-astra", "impl": "codex-astra", "review": "codex-astra"},
+                          "agents": {"codex-astra": {"provider": "codex", "model": "gpt-6.3-astra",
+                                                     "effort": "high", "available": True}}}},
         "/api/screen/jobs": {"summary": {"running": 0}, "jobs": [], "workers": []},
     }
     monkeypatch.setattr(coordinator, "json_request", lambda route: fixture[route])
@@ -927,35 +929,101 @@ def test_quota_app_server_read_failure_is_unknown(monkeypatch):
     assert not coordinator.quota_has_capacity(None)
 
 
-def test_project_codex_profile_and_new_batch_stages_use_the_same_model():
+def test_project_codex_profile_and_fallback_apply_astra_high_to_each_stage(monkeypatch, tmp_path):
     from fx.data.config import settings
+    from fx.genflow import codex
+    from fx.genflow.flow import Flow, GenConfig
+    from fx.genflow.state import ROLES
 
     generation = settings()["gen"]
-    model = generation["agent_profiles"]["codex-sol"]["model"]
+    flow = Flow(tmp_path / "strategies", cfg=GenConfig.from_settings(generation), log_root=tmp_path / "logs",
+                symbols={}, start_workers=False)
+    monkeypatch.setattr(flow, "_resolve_provider", lambda _provider, binary: binary)
+    assert "codex-sol" not in flow.agent_profiles
+    for agent in (None, "codex-astra"):
+        flow.select_agents(dict.fromkeys(ROLES, agent))
+        for role in ROLES:
+            provider, binary, model, effort, selected = flow._execution(flow.root / "sample", role, None)
+            assert (provider, model, effort, selected) == ("codex", "gpt-6.3-astra", "high", agent)
+            argv = codex.build_argv(binary, instructions="", task="", writable=[], model=model, effort=effort, role=role)
+            assert argv[argv.index("--model") + 1] == "gpt-6.3-astra"
+            assert 'model_reasoning_effort="high"' in argv
     batch = {"keys": [], "family_ids": {}, "idea_snapshots": {}}
     planned = coordinator.expected_plan_settings({"plan_settings": {}}, batch)
-    assert generation["provider"] == "codex"
-    assert model == generation["codex_model"] == "gpt-6.2-sol"
-    assert planned["models"] == {role: {"model": model} for role in ("sheet", "impl", "review")}
-    assert coordinator.APPROVED_GENERATION_AGENTS["codex-sol"] == ("codex", model)
+    assert planned["models"] == {role: {"model": "gpt-6.3-astra", "effort": "high"} for role in ROLES}
 
 
 def test_model_policy_accepts_only_uniform_approved_agents():
-    """2026-11-22：主批核准 codex-sol 或 claude-sonnet-high，三階段必須一致且 CLI 可用。"""
-    agents = {"codex-sol": {"provider": "codex", "model": "gpt-6.2-sol", "available": True},
-              "claude-sonnet-high": {"provider": "claude", "model": "sonnet", "available": True},
-              "claude-opus": {"provider": "claude", "model": "opus", "available": True}}
+    agents = {"codex-astra": {"provider": "codex", "model": "gpt-6.3-astra", "effort": "high", "available": True},
+              "codex-sol": {"provider": "codex", "model": "gpt-6.2-sol", "effort": "xhigh", "available": True},
+              "claude-sonnet-high": {"provider": "claude", "model": "sonnet", "effort": "high", "available": True},
+              "claude-opus": {"provider": "claude", "model": "opus", "effort": "medium", "available": True}}
     def gen(provider, roles, **over):
-        return {"settings": {"provider": provider, "agents": {**agents, **over},
+        return {"settings": {"provider": provider, "model": "gpt-6.3-astra", "effort": "high", "agents": {**agents, **over},
                              "agent_roles": dict(zip(("sheet", "impl", "review"), roles))}}
-    assert coordinator.model_policy_ok(gen("codex", ["codex-sol"] * 3))
-    assert not coordinator.model_policy_ok(gen("codex", ["codex-sol"] * 3,
-        **{"codex-sol": {"provider": "codex", "model": "gpt-6.1-sol", "available": True}}))
+    assert coordinator.model_policy_ok(gen("codex", ["codex-astra"] * 3))
+    assert not coordinator.model_policy_ok(gen("codex", ["codex-sol"] * 3))
+    for changed in ({"model": "gpt-6.2-sol"}, {"effort": "medium"}, {"effort": None}, {"available": False}):
+        assert not coordinator.model_policy_ok(gen("codex", ["codex-astra"] * 3,
+            **{"codex-astra": {**agents["codex-astra"], **changed}}))
     assert coordinator.model_policy_ok(gen("claude", ["claude-sonnet-high"] * 3))
     assert not coordinator.model_policy_ok(gen("claude", ["claude-opus"] * 3))
-    assert not coordinator.model_policy_ok(gen("claude", ["claude-sonnet-high", "claude-sonnet-high", "codex-sol"]))
+    assert not coordinator.model_policy_ok(gen("claude", ["claude-sonnet-high", "claude-sonnet-high", "codex-astra"]))
     assert not coordinator.model_policy_ok(gen("codex", ["claude-sonnet-high"] * 3))
     assert not coordinator.model_policy_ok(gen("claude", ["claude-sonnet-high"] * 3,
-        **{"claude-sonnet-high": {"provider": "claude", "model": "sonnet", "available": False}}))
+        **{"claude-sonnet-high": {**agents["claude-sonnet-high"], "effort": "low"}}))
     assert coordinator.quota_has_capacity({"provider": "claude", "untracked": True})
     assert not coordinator.quota_has_capacity({"provider": "claude"})
+
+
+@pytest.mark.parametrize("agent,provider,model", [
+    ("codex-astra", "codex", "gpt-6.3-astra"), ("claude-sonnet-high", "claude", "sonnet"),
+])
+def test_batch_submits_and_reconciles_the_approved_model_and_effort(monkeypatch, agent, provider, model):
+    roles = dict.fromkeys(("sheet", "impl", "review"), agent)
+    profile = {"provider": provider, "model": model, "effort": "high", "available": True}
+    expected = {"owner": "fixture", "queue": {"provider": provider, "roles": roles}}
+    gen = {"settings": {"provider": provider, "agent_roles": roles, "agents": {agent: profile}},
+           "expected": expected}
+    plan = {"plan": None, "last": None, "expected": expected}
+    manifest = {"manifest_sha256": "manifest", "plan_settings": {}}
+    batch = {"number": 1, "sha256": "batch", "keys": ["k"], "family_ids": {"k": "f"},
+             "idea_snapshots": {"k": {"fingerprint": "fp"}}}
+    posts = []
+
+    def request(route, body=None):
+        if body is None:
+            return {"/api/gen": gen, "/api/screen/jobs": {"jobs": []}, "/api/inbox/plan": plan}[route]
+        assert route == "/api/inbox/plan"
+        posts.append(body)
+        plan["last"] = {"id": "p1", "items": [{"key": "k"}], "created": coordinator.now(),
+                        "settings": body["settings"]}
+        raise TimeoutError("reply lost")
+
+    quota = {"provider": "claude", "untracked": True} if provider == "claude" else {"used_percent": 10}
+    monkeypatch.setattr(coordinator, "json_request", request)
+    monkeypatch.setattr(coordinator, "batch_quota", lambda _batch: quota)
+    monkeypatch.setattr(coordinator, "verify_batch_still_eligible", lambda _batch: None)
+    monkeypatch.setattr(coordinator, "snapshot_old_ledgers", lambda: {})
+    checkpoint = coordinator.load_checkpoint()
+
+    plan["expected"] = {**expected, "queue": {"provider": provider, "roles": {**roles, "review": None}}}
+    with pytest.raises(RuntimeError, match="階段代理已切換"):
+        coordinator.start_batch(manifest, batch, checkpoint, quota=quota, gen=gen)
+    assert not posts and checkpoint["active_batch"] is None
+    plan["expected"] = expected
+
+    with pytest.raises(TimeoutError, match="reply lost"):
+        coordinator.start_batch(manifest, batch, checkpoint)
+    assert len(posts) == 1
+    assert posts[0]["settings"]["models"] == {role: {"model": model, "effort": "high"} for role in roles}
+    restored = coordinator.load_checkpoint()
+    active = restored["active_batch"]
+    assert (active["state"], active["plan_model"], active["plan_effort"]) == ("submission_uncertain", model, "high")
+    review = plan["last"]["settings"]["models"]["review"]
+    review["effort"] = "medium"
+    with pytest.raises(RuntimeError, match="no matching API receipt"):
+        coordinator.reconcile_uncertain_submission(manifest, batch, restored)
+    review["effort"] = "high"
+    assert coordinator.reconcile_uncertain_submission(manifest, batch, restored)["id"] == "p1"
+    assert len(posts) == 1

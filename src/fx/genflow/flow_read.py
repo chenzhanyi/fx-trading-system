@@ -56,6 +56,9 @@ class FlowReadMixin:
 
     def _row(self, d: pathlib.Path, superseded_map: dict | None = None, sizing_default=None, *, state=None) -> dict:
         st = (facade_global("stt").read(d) or {}) if state is None else state
+        stored = st
+        if st.get("state") == "freezable" and (current := self._confirmed_freeze(d, st)):
+            st = {**st, **self._retained_version(st, current)}
         qn = qr = 0
         actions = self.actions(st)
         if st.get("state") in ("awaiting_ruling", "engine_gap") or actions["rule"]:
@@ -69,9 +72,11 @@ class FlowReadMixin:
         if review_invalid:
             lbl = "抽查待核實"
             note = "抽查含未核實或無效結論，請重新抽查；不能凍結"
+        sizing_issue = None
         if effective_state == "freezable" and not actions["freeze"]:
-            lbl = "待人工重新校驗倉位"
-            note = self._verification_sizing_issue(d, st) or note
+            sizing_issue = self._verification_sizing_issue(d, st)
+            lbl = "待人工重新校驗倉位" if sizing_issue else "凍結待核實"
+            note = actions.get("freeze_issue") or note
         if effective_state == "awaiting_ruling":
             lbl = f"等裁定（{qn} 題，其中必答 {qr}）"
         if replaced:
@@ -102,14 +107,14 @@ class FlowReadMixin:
             row["sizing_review_candidate"] = self._sizing_review(d, st) is not None
         else:
             row["sizing_review_candidate"] = not replaced and (
-                (effective_state == "freezable" and not actions["freeze"])
+                bool(sizing_issue)
                 or sizing_review.list_hint(st, parsed_sheet, sizing_default, self.symbols.get(st.get("symbol"))))
         if effective_state != st.get("state"):
             row["stored_state"] = st.get("state")
         if st.get("state") == "interrupted" and st.get("recovery_hold"):
             row["recovery_hold"] = True
         if hasattr(self, "task_version"):
-            row["_expected"] = self.task_version(st)
+            row["_expected"] = self.task_version(stored)
         return row
 
     def list(self) -> dict:
@@ -167,10 +172,12 @@ class FlowReadMixin:
         s = st.get("state")
         nxt = self.next_step(st)
         can_freeze = s == "freezable" and self._review_freeze_eligible(st)
+        freeze_issue = None
         if can_freeze:
             try:
                 directory = self.code_dir(st.get("code"))
-                can_freeze = self._verification_sizing_issue(directory, st) is None
+                freeze_issue = self._freeze_issue(directory, st)
+                can_freeze = freeze_issue is None
             except _flow_error():
                 can_freeze = False
         start_label = facade_global("stt").STEPS.get(nxt) if nxt else None
@@ -182,6 +189,7 @@ class FlowReadMixin:
                                                                    and bool((st.get("lint") or {}).get("open_questions"))),
                 "supplement": s in facade_global("SUPPLEMENT_STATES"),
                 "freeze": can_freeze,
+                **({"freeze_issue": freeze_issue} if freeze_issue else {}),
                 "rerun": self.rerun_steps(st),
                 "screen_hint": f"python -m fx screen {st.get('code')}" if s == "frozen" else None}
 

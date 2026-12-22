@@ -51,7 +51,8 @@ COALESCED_COT_PARENTS = (
     (4, "cot-main-batch-004-942711fd0d7c.json", "942711fd0d7cd9beee663c38e32dd8feaeee788b2c06112b5b4a6a3b261fb44b"),
 )
 QUOTA_USED_STOP_PERCENT = 75  # retain 25% of the live weekly quota for development
-GENERATION_CODEX_MODEL = "gpt-6.2-sol"
+GENERATION_CODEX_MODEL = "gpt-6.3-astra"
+GENERATION_CODEX_EFFORT = "high"
 POLL_SECONDS = 5
 SHADOW_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
 CASE_ANNOTATIONS = {
@@ -671,14 +672,17 @@ def verify_batch_still_eligible(batch, *, allow_imported_plan_id=None):
             "index_sha256": hashlib.sha256(index_path.read_bytes()).hexdigest()}
 
 
-def expected_plan_settings(manifest, batch, *, model=GENERATION_CODEX_MODEL):
+def expected_plan_settings(manifest, batch, *, model=GENERATION_CODEX_MODEL, effort=GENERATION_CODEX_EFFORT):
     settings = dict(manifest["plan_settings"])
     settings["max_items"] = len(batch["keys"])
     settings["parallel"] = 1
     settings["origin_family_ids"] = batch["family_ids"]
     settings["source_fingerprints"] = {key: row["fingerprint"]
                                         for key, row in batch["idea_snapshots"].items()}
-    settings["models"] = {role: {"model": model} for role in ("sheet", "impl", "review")}
+    stage = {"model": model}
+    if effort is not None:
+        stage["effort"] = effort
+    settings["models"] = {role: stage.copy() for role in ("sheet", "impl", "review")}
     return settings
 
 
@@ -719,10 +723,10 @@ def terminal_hold_reason(final, batch, screen):
     return _policy.terminal_hold_reason(final, batch, screen, _g)
 
 
-# 主批核准的生成組合（三階段必須同一個）：代號 → (provider, model)。
+# 主批核准的生成組合（三階段必須同一個）：代號 → (provider, model, effort)。
 # claude-sonnet-high 於 2026-11-22 由用戶指示加入（Codex 額度用盡期間）。
-APPROVED_GENERATION_AGENTS = {"codex-sol": ("codex", GENERATION_CODEX_MODEL),
-                              "claude-sonnet-high": ("claude", "sonnet")}
+APPROVED_GENERATION_AGENTS = {"codex-astra": ("codex", GENERATION_CODEX_MODEL, GENERATION_CODEX_EFFORT),
+                              "claude-sonnet-high": ("claude", "sonnet", "high")}
 
 
 def _approved_agent(gen):
@@ -734,6 +738,11 @@ def model_policy_ok(gen):
 
 
 def wait_for_dispatch_window(batch=None):
+    quota, _ = _wait_for_dispatch_window(batch)
+    return quota
+
+
+def _wait_for_dispatch_window(batch):
     while True:
         cohort = cohort_control_dir(batch) if batch is not None else None
         if PAUSE_FILE.exists() or (cohort is not None and (cohort / "PAUSE").exists()):
@@ -761,7 +770,7 @@ def wait_for_dispatch_window(batch=None):
         if not quota_has_capacity(quota):
             time.sleep(60)
             continue
-        return quota
+        return quota, gen
 
 
 def cohort_control_dir(batch):
@@ -777,27 +786,42 @@ def batch_quota(batch):
     return read_quota()
 
 
-def start_batch(manifest, batch, checkpoint, *, quota=None):
+def start_batch(manifest, batch, checkpoint, *, quota=None, gen=None):
     verify_cot_registration_not_superseded(manifest)
     cohort = cohort_control_dir(batch)
     if (STATE_DIR / "PAUSE").exists() or (cohort / "PAUSE").exists():
         raise RuntimeError("batch dispatch is paused")
     if (cohort / "CANCEL").exists():
         raise RuntimeError("batch is cancelled before dispatch")
-    quota = quota if quota is not None else wait_for_dispatch_window(batch)
+    if quota is None:
+        quota, gen = _wait_for_dispatch_window(batch)
+    elif gen is None:
+        gen = json_request("/api/gen")
     # Recheck after waits: an older process may have acquired the global lock
     # before the aggregate registration was committed.
     verify_cot_registration_not_superseded(manifest)
     verify_batch_still_eligible(batch)
     ledgers_before = snapshot_old_ledgers()
-    settings = expected_plan_settings(manifest, batch)
+    agent = _approved_agent(gen)
+    if agent is None:
+        raise RuntimeError("生成代理、模型或推理強度與批次核准設定不符")
+    provider, model, effort = APPROVED_GENERATION_AGENTS[agent]
+    if (quota or {}).get("provider") == "claude" and provider != "claude":
+        raise RuntimeError("生成代理已切換，請重新讀取 Codex 額度")
     before = json_request("/api/inbox/plan")
     if before.get("plan"):
         raise RuntimeError("已有收件計畫，請重新查看")
+    expected = before.get("expected") or {}
+    if expected:
+        queue = expected.get("queue") or {}
+        if (expected.get("owner") != (gen.get("expected") or {}).get("owner")
+                or queue.get("provider") != provider or queue.get("roles") != gen["settings"]["agent_roles"]):
+            raise RuntimeError("生成服務或階段代理已切換，請重新查看")
+    settings = expected_plan_settings(manifest, batch, model=model, effort=effort)
     checkpoint["manifest_sha256"] = manifest["manifest_sha256"]
     checkpoint["active_batch"] = {"number": batch["number"], "batch_sha256": batch["sha256"],
                                    "state": "submitting", "started_at": now(),
-                                   "plan_model": settings["models"]["sheet"]["model"],
+                                   "plan_model": model, "plan_effort": effort,
                                    "quota_before": quota, "old_ledgers_before": ledgers_before,
                                    "keys": list(batch["keys"]), "origin_family_ids": batch["family_ids"],
                                    "fingerprints": {k: v["fingerprint"] for k, v in batch["idea_snapshots"].items()}}
@@ -1100,9 +1124,10 @@ def reconcile_uncertain_submission(manifest, batch, checkpoint):
     candidates = [x for x in (response.get("plan"), response.get("last")) if isinstance(x, dict)]
     expected_map = batch.get("family_ids", {})
     expected_keys = batch["keys"]
-    # Check the model submitted with this POST. Older checkpoints predate the
-    # model field and were submitted with the fixed 6.1 Sol plan settings.
-    expected_settings = expected_plan_settings(manifest, batch, model=active.get("plan_model", "gpt-6.1-sol"))
+    # Rebuild the original POST. Older plans omitted effort, and checkpoints
+    # from before the model was recorded were submitted with the fixed 6.1 Sol.
+    expected_settings = expected_plan_settings(manifest, batch, model=active.get("plan_model", "gpt-6.1-sol"),
+                                               effort=active.get("plan_effort"))
     for candidate in candidates:
         if [row.get("key") for row in candidate.get("items", [])] != expected_keys:
             continue
@@ -1289,7 +1314,7 @@ def _managed_dispatch_guard(batch):
     quota = batch_quota(batch)
     if not quota_has_capacity(quota):
         return None, "quota_unknown_or_below_25_percent_reserve"
-    return quota, None
+    return (quota, gen), None
 
 
 def managed_tick(namespace="main", manifest_path=None, *, expected_sha256=None, poll_seconds=POLL_SECONDS):
@@ -1350,7 +1375,7 @@ def managed_tick(namespace="main", manifest_path=None, *, expected_sha256=None, 
         if not active:
             if PAUSE_FILE.exists() or (cohort / "PAUSE").exists():
                 return {"state": "paused", "batch": batch["number"]}
-            quota, guard = _managed_dispatch_guard(batch)
+            window, guard = _managed_dispatch_guard(batch)
             if guard:
                 if guard == "cancelled_before_dispatch":
                     checkpoint.setdefault("cancelled_batches", {})[str(batch["number"])] = {
@@ -1359,7 +1384,8 @@ def managed_tick(namespace="main", manifest_path=None, *, expected_sha256=None, 
                     save_checkpoint(checkpoint)
                     return {"state": "cancelled", "batch": batch["number"]}
                 return {"state": "waiting_guard", "batch": batch["number"], "reason": guard}
-            plan_id = start_batch(manifest, batch, checkpoint, quota=quota)
+            quota, gen = window
+            plan_id = start_batch(manifest, batch, checkpoint, quota=quota, gen=gen)
             return {"state": "running", "batch": batch["number"], "plan_id": plan_id,
                     "manifest_sha256": manifest["manifest_sha256"]}
         if not active.get("plan_id"):

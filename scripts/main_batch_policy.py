@@ -108,7 +108,7 @@ def approved_agent(gen, global_getter):
     expected = global_getter("APPROVED_GENERATION_AGENTS").get(agent_id)
     profile = agents.get(agent_id) or {}
     if (expected is None or settings.get("provider") != expected[0]
-            or (profile.get("provider"), profile.get("model")) != expected
+            or (profile.get("provider"), profile.get("model"), profile.get("effort")) != expected
             or profile.get("available") is not True):
         return None
     return agent_id

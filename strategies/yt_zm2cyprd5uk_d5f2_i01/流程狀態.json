@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_zm2cyprd5uk_d5f2_i01.md",
  "created": "2026-11-16T14:44:19+00:00",
- "state": "tunable_failed",
- "state_note": "預設值下的成交與 v1 凍結時不同；轉換只能改允許範圍，不能改交易行為",
+ "state": "frozen",
+ "state_note": "轉調參已自動重試 2 次仍未成功，原凍結版本保留：預設值下的成交與 v1 凍結時不同；轉換只能改允許範圍，不能改交易行為",
  "last_step": "tunable",
  "steps": [
   {
@@ -1007,6 +1007,11 @@
  "eliminated": null,
  "rule_fill_rounds": 0,
  "mismatch_rounds": 0,
- "tunable_blocked": null,
+ "tunable_blocked": {
+  "version": 1,
+  "code_sha256": "12759e75d7571ccfc50c9b5cb6bfb863f9817fe6d9c32e8572d97c64f4ac4edd",
+  "reason": "預設值下的成交與 v1 凍結時不同；轉換只能改允許範圍，不能改交易行為",
+  "at": "2026-12-09T06:20:24+00:00"
+ },
  "tunable_migration": null
 }

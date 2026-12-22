@@ -19,6 +19,7 @@ import pandas as pd
 
 from ..backtest.segments import segment_range
 from ..backtest.compare_basis import derive_comparison_basis, compare_bases
+from ..data.derived_snapshot import SnapshotBusy
 from .bars import TF_SECONDS, TIMEFRAMES, BarStore
 
 RUN_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
@@ -359,6 +360,18 @@ def list_runs(app: App) -> tuple[int, dict]:
     return 200, {"runs": rows}
 
 
+def saved_depletion(app: App, directory: Path, params, summary):
+    """Read one requested ledger only when its summary predates the stop policy."""
+    from ..backtest.simulation import BALANCE_POLICY, first_balance_depletion
+
+    if summary.get("balance_depletion") or params.get("balance_policy") == BALANCE_POLICY:
+        return summary.get("balance_depletion")
+    ledger = directory / "trades.json"
+    if ledger.is_file() and not ledger.is_symlink():
+        return first_balance_depletion(app.load_json(ledger))
+    return None
+
+
 def compare_runs(app: App, ids) -> tuple[int, dict]:
     """Compare saved run bases. ids may be the query string's comma-separated value."""
     if isinstance(ids, str):
@@ -366,12 +379,18 @@ def compare_runs(app: App, ids) -> tuple[int, dict]:
     if not isinstance(ids, (list, tuple)) or not all(isinstance(x, str) for x in ids) or not 2 <= len(ids) <= 4 or len(set(ids)) != len(ids):
         raise ApiError(400, "比較需選擇 2 至 4 次不同回測")
     bases = []
+    depleted = []
     for run_id in ids:
         d = app.run_dir(run_id)
         params = app.load_json(d / "params.json")
         summary = app.load_json(d / "summary.json") if (d / "summary.json").is_file() else {}
+        if saved_depletion(app, d, params, summary):
+            depleted.append(run_id)
         bases.append(derive_comparison_basis(params, summary))
     result = compare_bases(bases)
+    if depleted:
+        result.update(status="reference_only", comparable=False, depleted_runs=depleted,
+                      ui={"rank": False, "deltas": False, "overlay_default": False})
     return 200, {"run_ids": list(ids), **result}
 
 
@@ -398,15 +417,20 @@ def _groups(trades: list[dict]) -> dict:
 
 
 def run_detail(app: App, run_id: str) -> tuple[int, dict]:
+    from ..backtest.simulation import first_balance_depletion
+
     d = app.run_dir(run_id)
     params = app.load_json(d / "params.json")
     summary = app.load_json(d / "summary.json") if (d / "summary.json").is_file() else {}
     trades = app.load_json(d / "trades.json") if (d / "trades.json").is_file() else []
+    # 舊程式曾在已實現餘額耗盡後繼續交易。只提示原帳本中的證據，不改寫原成績。
+    legacy = None if summary.get("balance_depletion") else first_balance_depletion(trades)
     key = app.strategy_key(params, d.name)
     info = app.strategy_info(key, params.get("strategy_params") or {})
     seg = app.segment_of(params)
     return 200, {"run_id": d.name, "params": params, "summary": summary, "comparison_basis": derive_comparison_basis(params, summary), "groups": _groups(trades),
                  "strategy": info, "segment": seg, "holdout": bool(params.get("holdout")),
+                 "legacy_balance_depletion": legacy,
                  "rerun_allowed": key is not None, "rerun_timeframes": app.rerun_timeframes(key) if key else []}
 
 
@@ -479,9 +503,12 @@ def bars(app: App, q: dict) -> tuple[int, dict]:
         return ok
 
     digits = int(app.symbols[symbol].get("digits") or 5)
-    out = app.bars.window(tf, symbol, t_from, t_to, allow=allow, limit=limit, keep=keep, digits=digits)
+    try:
+        out = app.bars.window(tf, symbol, t_from, t_to, allow=allow, limit=limit, keep=keep, digits=digits,
+                              include_data_start=True)
+    except SnapshotBusy as exc:
+        raise ApiError(503, str(exc)) from exc
     out.update({"symbol": symbol, "tf": tf, "tf_seconds": TF_SECONDS[tf],
-                "data_start": app.bars.data_start(tf, symbol),
                 "limit_end": max(cutoff, run_hi) if run_hi is not None else cutoff})
     return 200, out
 
@@ -709,6 +736,9 @@ def screen_detail(app: App, code: str) -> tuple[int, dict]:
                                         "correlation", "cohort", "stopped_at",
                                         "ranges", "weighting", "config")}
         keep["system_sha256"] = sys_sha
+        if rec.get("ruleset_id") == "two_round_v2" and rec.get("code") == code:
+            from ..screen.diagnose import baseline_costs
+            keep["baseline_costs"] = baseline_costs(rec)
         keep["history_chart"] = {"available": None, "endpoint": f"/api/screen/{code}/chart"}
         gate_rows = rec.get("gates") or {}
         keep["gates"] = {i: _safe_gate(g, i) for i, g in gate_rows.items()}

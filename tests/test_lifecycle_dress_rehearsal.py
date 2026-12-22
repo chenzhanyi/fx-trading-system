@@ -164,7 +164,8 @@ def test_loss_in_second_round_closes_family(candidate, monkeypatch):
     for _ in range(2):
         outcome = track(root, settings, run_cli=run_guarded)[CODE]
         assert outcome["state"] == "failed_closed", outcome
-        assert "每筆期望必須為正" in outcome["native_result"]["reason"]
+        # The steep synthetic loss now stops the simulation before the expectancy gate.
+        assert "保留段模擬餘額已耗盡" in outcome["native_result"]["reason"]
         assert outcome["retry_allowed"] is False
     assert second_round_verdict(CODE, 1)["state"] == "failed"
     assert not scan(settings)["auto"] and reads == [SYMBOL]

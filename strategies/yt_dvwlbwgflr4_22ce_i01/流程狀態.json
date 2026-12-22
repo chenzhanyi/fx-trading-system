@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_dvwlbwgflr4_22ce_i01.md",
  "created": "2026-11-16T10:45:09+00:00",
- "state": "tunable_failed",
- "state_note": "轉換申報沒有登記：此版本已存在不同升級理由文件，理由不可覆寫",
+ "state": "frozen",
+ "state_note": "轉調參已自動重試 2 次仍未成功，原凍結版本保留：轉換申報沒有登記：此版本已存在不同升級理由文件，理由不可覆寫",
  "last_step": "tunable",
  "steps": [
   {
@@ -485,13 +485,18 @@
   "plan": "p20261116-063416-037343",
   "title": "XAUUSD 前日 K 线极值 Fib 突破策略"
  },
- "updated": "2026-12-08T18:30:56+00:00",
+ "updated": "2026-12-08T18:30:57+00:00",
  "queued_step": null,
  "resume_state": "tunable_failed",
  "resume_note": "轉換申報沒有登記：此版本已存在不同升級理由文件，理由不可覆寫",
  "running_step": null,
  "rerun_note": null,
  "auto_next_at": null,
- "tunable_blocked": null,
+ "tunable_blocked": {
+  "version": 2,
+  "code_sha256": "ea5cced488fbb653f0e75df71f95f8306278044329b868d9e699fb72b33a6332",
+  "reason": "轉換申報沒有登記：此版本已存在不同升級理由文件，理由不可覆寫",
+  "at": "2026-12-08T18:30:57+00:00"
+ },
  "tunable_migration": null
 }

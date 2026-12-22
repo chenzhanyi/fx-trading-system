@@ -218,3 +218,28 @@ def test_overview_shows_workstation_logged_in_account(pk_site):
     texts = " ".join([*wp.TRADE_LABELS.values(), *wp.EVENT_LABELS.values()])
     for word in ("/api/", "§", "magic", "sha", "SSH", "寄件匣"):
         assert word not in texts
+
+
+def test_packages_current_server_conflict_hides_previous_account_and_clears_on_recovery(pk_site):
+    srv, env = pk_site
+    env.pipe("p-eur", "yt_alpha")
+    latest = env.tmp / "edge" / WS / "gateway" / "latest.json"
+    latest.parent.mkdir(parents=True)
+    conflict = "最近一份 EA 快照帳戶身份不符：EA 的服務器 B 不在白名單（A）"
+    account = {"login": 7000123, "trade_mode": "demo", "current": True, "armed": True,
+               "send_state": "no_book", "funds": {"equity": 5000}, "positions": [{"ticket": 1}],
+               "gate_reasons": [conflict], "alerts": [conflict]}
+
+    def read():
+        latest.write_text(json.dumps(account), encoding="utf-8")
+        return req(srv, "GET", "/api/packages")[1]["workstations"][0]
+
+    blocked = read()
+    gateway = blocked["gateway"]
+    assert gateway["send_state"] == "account_conflict" and gateway["send_tone"] == "fault"
+    assert all(gateway[k] is None for k in ("trade_mode", "equity", "positions", "armed"))
+    assert gateway["new_risk_block"] in blocked["alerts"]
+    account.update(gate_reasons=[], send_state="sending", armed=False)
+    recovered = read()
+    assert recovered["gateway"]["send_tone"] == "ok"
+    assert gateway["new_risk_block"] not in recovered["alerts"]

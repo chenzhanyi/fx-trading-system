@@ -1,0 +1,132 @@
+{
+  "code": "cz1",
+  "history": [
+    {
+      "action": "preserve",
+      "at": "2026-12-04T11:17:08.708976+00:00",
+      "basis": "191bd46229ce73d7cecfa3215826c2844769d4301e27629dd8dd2f4dd297da3e",
+      "category": "historical",
+      "classification": null,
+      "code": "cz1",
+      "code_sha256": "cbf2bd2d3d32f627b417f20dd9a34c8ffd31981b1b318e7785fe2676a0c2ac0b",
+      "evidence": {
+        "family_id": null,
+        "files": {
+          "strategy.py": "cbf2bd2d3d32f627b417f20dd9a34c8ffd31981b1b318e7785fe2676a0c2ac0b",
+          "來源/01-原始說明.md": null,
+          "凍結.json": "1351e7a6cfb627ec660c80ea69412d233952093a465edaf88fd4c918b387b574",
+          "校驗記錄.json": "20103e02251191c895c245ea2082f4025fa68a563b056db9d4c357d1aa8ab9c0",
+          "流程狀態.json": null,
+          "規則單.md": "ea9609460ddd58b3b627391e6ed050bdb4ef7946139fb57e5f29264709e2f4ac"
+        },
+        "historical": {
+          "anchor_reference": null,
+          "archive_available": true,
+          "archived_record": {
+            "code": "cz1",
+            "code_sha256": "cbf2bd2d3d32f627b417f20dd9a34c8ffd31981b1b318e7785fe2676a0c2ac0b",
+            "passed": false,
+            "ruleset_id": null,
+            "screened_at": "2026-11-11T10:36:33+00:00",
+            "sha256": "7e775f8866c0ce09d4e67fdf8bc898fe9c123a22a5fe042315d8ac62c2ef4a6f",
+            "sheet_sha256": "d8cbe763dc4d77f6b5e20beff0ddc59d3984adb702895afa3d7fcbab41d75830",
+            "source": "old-screening-20261123.tar.gz/strategies/cz1/篩選記錄.json",
+            "stopped_at": 2,
+            "symbol": "EURUSD",
+            "version": 1
+          },
+          "current_record": null,
+          "fixed_anchor": false,
+          "holdout_uses": [],
+          "issues": [],
+          "validation_pending": false,
+          "validation_uses": []
+        },
+        "source_fingerprint": null,
+        "source_key": null,
+        "trade_count": 56,
+        "trades_sha256": "7e7e9a62613dbb20c31660f24735f2bfff2c3dd3b53301648f13f752af233860",
+        "validation_used": false,
+        "verify_end": "2020-01-01T00:00:00+00:00",
+        "verify_passed": true,
+        "verify_start": "2017-01-01T00:00:00+00:00",
+        "verify_time": "2026-11-26T02:37:05+00:00"
+      },
+      "family_id": null,
+      "note": "已核對封存原件，保留原判。此凍結版本已有封存篩選紀錄：未通過（止於第 2 門），保留原判",
+      "previous": null,
+      "reason": "此凍結版本已有封存篩選紀錄：未通過（止於第 2 門），保留原判",
+      "revision": "268209223931833970b1663895aae0b57666b7cdb5cf1b280a761924ece4f94a",
+      "sha256": "3bb2e741c953b441c0fa7bbe8a88cf6887b012935ae8389dff0c918b0c565f70",
+      "sheet_sha256": "d8cbe763dc4d77f6b5e20beff0ddc59d3984adb702895afa3d7fcbab41d75830",
+      "source_fingerprint": null,
+      "source_key": null,
+      "status": "preserved",
+      "version": 1
+    },
+    {
+      "action": "review",
+      "at": "2026-12-08T06:59:44.513068+00:00",
+      "basis": "42ef3340fa479ed21a2cadfd398a64621e86098ba6a8a1fab3c6b17ff618e1a5",
+      "category": "manual",
+      "classification": null,
+      "code": "cz1",
+      "code_sha256": "cbf2bd2d3d32f627b417f20dd9a34c8ffd31981b1b318e7785fe2676a0c2ac0b",
+      "evidence": {
+        "family_id": null,
+        "files": {
+          "strategy.py": "cbf2bd2d3d32f627b417f20dd9a34c8ffd31981b1b318e7785fe2676a0c2ac0b",
+          "來源/01-原始說明.md": null,
+          "凍結.json": "1351e7a6cfb627ec660c80ea69412d233952093a465edaf88fd4c918b387b574",
+          "校驗記錄.json": "20103e02251191c895c245ea2082f4025fa68a563b056db9d4c357d1aa8ab9c0",
+          "流程狀態.json": null,
+          "規則單.md": "ea9609460ddd58b3b627391e6ed050bdb4ef7946139fb57e5f29264709e2f4ac"
+        },
+        "historical": {
+          "anchor_reference": null,
+          "archive_available": true,
+          "archived_record": {
+            "code": "cz1",
+            "code_sha256": "cbf2bd2d3d32f627b417f20dd9a34c8ffd31981b1b318e7785fe2676a0c2ac0b",
+            "passed": false,
+            "ruleset_id": null,
+            "screened_at": "2026-11-11T10:36:33+00:00",
+            "sha256": "7e775f8866c0ce09d4e67fdf8bc898fe9c123a22a5fe042315d8ac62c2ef4a6f",
+            "sheet_sha256": "d8cbe763dc4d77f6b5e20beff0ddc59d3984adb702895afa3d7fcbab41d75830",
+            "source": "old-screening-20261123.tar.gz/strategies/cz1/篩選記錄.json",
+            "stopped_at": 2,
+            "symbol": "EURUSD",
+            "version": 1
+          },
+          "current_record": null,
+          "fixed_anchor": false,
+          "holdout_uses": [],
+          "issues": [],
+          "validation_pending": false,
+          "validation_uses": []
+        },
+        "source_fingerprint": null,
+        "source_key": null,
+        "trade_count": 56,
+        "trades_sha256": "7e7e9a62613dbb20c31660f24735f2bfff2c3dd3b53301648f13f752af233860",
+        "validation_used": false,
+        "verify_end": "2020-01-01T00:00:00+00:00",
+        "verify_passed": true,
+        "verify_start": "2017-01-01T00:00:00+00:00",
+        "verify_time": "2026-11-26T02:37:05+00:00"
+      },
+      "family_id": null,
+      "note": "按照新版本重新處理",
+      "previous": "3bb2e741c953b441c0fa7bbe8a88cf6887b012935ae8389dff0c918b0c565f70",
+      "reason": "手工或示例策略缺少可核實的受控生成來源，需人工複核",
+      "revision": "131b7dd9745cca5215f36036617a82ce6dfd0c453b73c978ce3f23cf320311a6",
+      "sha256": "44b48951847be64a715895bc83e9818f0311acedfe1f0479793a2de38420cd43",
+      "sheet_sha256": "d8cbe763dc4d77f6b5e20beff0ddc59d3984adb702895afa3d7fcbab41d75830",
+      "source_fingerprint": null,
+      "source_key": null,
+      "status": "review",
+      "version": 1
+    }
+  ],
+  "schema": 1
+}

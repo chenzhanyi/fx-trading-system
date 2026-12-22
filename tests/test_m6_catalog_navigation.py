@@ -44,10 +44,35 @@ const payload = (rows) => ({ strategies: rows, lifecycle: ["builtin", "frozen"].
 '''
 
 
+def test_focus_snapshot_stays_separate_from_diagnostic_history_and_does_not_request_lint():
+    run_dom("common.js", "overview.js", "strategies.js", code=CONTROLLED + STRATEGIES + r'''
+const pathFocus = path + "?view=focus";
+const catalog = {strategies: [{...strategy(0), focus: {group:"screen", label:"待篩選", action:"查看篩選",
+  href:"#/screen/s0000"}}, {...strategy(1), focus: {group:"other", label:"已淘汰"}}]};
+visit("#/strategies");
+assert.deepEqual(reads.map(r => r.path), [pathFocus]);
+latest(pathFocus).resolve(catalog);
+await flush();
+assert.deepEqual(tableLinks().map(a => a.getAttribute("href")), ["#/strategies/s0000"]);
+assert.equal(main.querySelectorAll("tbody tr")[0].querySelectorAll("td").length, 4);
+visit("#/strategies?view=diagnostics");
+assert.equal(tableLinks().length, 0);
+latest(preview).resolve(payload([strategy(99)]));
+await flush();
+assert.equal(tableLinks()[0].getAttribute("href"), "#/strategies/s0099");
+visit("#/strategies");
+assert.equal(tableLinks()[0].getAttribute("href"), "#/strategies/s0000");
+assert.equal(calls(pathFocus).length, 2);
+assert.equal(calls(path).length, 0);
+assert.equal(posts, 0);
+''')
+
+
+# 細項排序、分頁及格式檢查的原有行為由「查看完整進度與技術檢查」入口提供。
 def test_strategy_revisit_preserves_global_sort_and_filter_and_discards_departed_reads():
     run_dom("common.js", "overview.js", "strategies.js", code=CONTROLLED + STRATEGIES + r'''
 const rows = Array.from({ length: 1003 }, (_, i) => strategy(i));
-visit("#/strategies");
+visit("#/strategies?view=diagnostics");
 assert.match(text(notice()), /讀取中/);
 latest(preview).reject(new Error("初次離線"));
 await flush();
@@ -111,7 +136,7 @@ latest(path).resolve(payload([]));
 await flush();
 assert.match(text(main), /還沒有策略/);
 assert.equal(pagePicker(), null);
-visit("#/strategies");
+visit("#/strategies?view=diagnostics");
 assert.match(text(main), /還沒有策略/);
 assert.match(text(notice()), /更新中/);
 assert.equal(posts, 0);
@@ -127,7 +152,7 @@ const rows = Array.from({ length: 120 }, (_, i) => ({ ...strategy(i), lint: i ==
   { ok: i % 7 === 0, freezable: true, n_errors: i % 7 === 0 ? 0 : 1 } }));
 const partial = { ...payload(rows.map((r, i) => i % 3 ? r : { ...r, lint: null, lint_pending: true })), lint_pending: true };
 const lint = (code) => text(main.querySelector('tr[data-list-row="' + code + '"]').querySelectorAll("td")[4]);
-visit("#/strategies");
+visit("#/strategies?view=diagnostics");
 assert.equal(calls(preview).length, 1);
 assert.equal(calls(path).length, 0);
 latest(preview).resolve(partial);
@@ -183,7 +208,7 @@ assert.equal(posts, 0);
 def test_abandoned_strategy_preview_is_never_promoted_and_resume_fetches_full_results():
     run_dom("common.js", "overview.js", "strategies.js", code=CONTROLLED + STRATEGIES + r'''
 const partial = { ...payload([{ ...strategy(1), lint_pending: true, lint: null }]), lint_pending: true };
-visit("#/strategies");
+visit("#/strategies?view=diagnostics");
 latest(preview).resolve(partial);
 await flush();
 findText(main, ".grid-sort", "格式檢查").click();
@@ -191,7 +216,7 @@ const left = latest(path);
 visit("#/strategies/s0001");
 assert.ok(left.signal.aborted);
 assert.equal(main.querySelector("form,button"), null);
-visit("#/strategies");
+visit("#/strategies?view=diagnostics");
 assert.equal(calls(preview).length, 2);
 assert.equal(tableLinks().length, 0);
 left.resolve(payload([strategy(99)]));
@@ -220,7 +245,7 @@ latest(path).resolve(payload([]));
 await flush();
 assert.match(text(main), /還沒有策略/);
 assert.doesNotMatch(text(notice()), /預覽|更新失敗/);
-visit("#/strategies");
+visit("#/strategies?view=diagnostics");
 assert.match(text(main), /還沒有策略/);
 assert.equal(calls(preview).length, 2);
 assert.equal(posts, 0);

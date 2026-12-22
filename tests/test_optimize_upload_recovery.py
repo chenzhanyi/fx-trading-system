@@ -1,5 +1,6 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from threading import Barrier
 from types import SimpleNamespace
 
@@ -47,6 +48,41 @@ def failed(tmp_path, monkeypatch):
     q._write(batch)
     q.wake.clear()
     return q, batch, log
+
+
+def record_legacy_memory_exit(log, case):
+    rows = [json.loads(line) for line in log.read_text().splitlines()]
+    row, = [r for r in rows if r["run_id"].endswith("-" + case["id"])]
+    row.update(stage="verify", status="memory_error", error_kind="memory_error")
+    log.write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+
+@pytest.mark.parametrize("paused", [True, False])
+def test_incremental_history_change_blocks_retry_without_mutating_original_cases(failed, paused):
+    q, batch, log = failed
+    batch["status"] = "paused" if paused else "done"
+    batch["cases"][0].update(status="done", run_id="prior", message="")
+    batch["cases"][1].update(error_kind="out_of_memory", message="記憶體不足")
+    record_legacy_memory_exit(log, batch["cases"][1])
+    if paused:
+        batch["message"] = batch["cases"][1]["message"]
+        batch["cases"][2].update(status="queued", message="")
+    q._write(batch)
+    before = (q.root / batch["id"] / "batch.json").read_bytes()
+    assert q.peek(CODE, batch["id"])["can_retry_memory"]
+    assert q.summary()["queued"] == 0
+    new = q.app.data_dir / "history_updates" / "m1" / "EURUSD" / "2024-05.parquet"
+    new.parent.mkdir(parents=True)
+    new.write_bytes(b"newly filled minutes")
+    view = q.get(CODE, batch["id"])
+    assert not view["can_retry_memory"] and "行情已更新" in view["retry_blocked_reason"]
+    assert q.peek(CODE, batch["id"])["retry_blocked_reason"] == view["retry_blocked_reason"]
+    with pytest.raises(ApiError, match="行情已更新") as error:
+        q.retry_memory(CODE, batch["id"])
+    assert error.value.status == 409
+    assert q.retry_failed_cases(CODE, batch["id"], REF) is None
+    assert (q.root / batch["id"] / "batch.json").read_bytes() == before
+    assert not q.wake.is_set()
 
 
 def test_original_batch_requeued_once_even_when_concurrent_or_restarted(failed, monkeypatch):
@@ -191,7 +227,8 @@ def test_formal_grid_requeues_transient_failures_but_never_contract_violations(f
     batch = json.loads(path.read_text())
     batch["status"] = "done"
     batch["cases"][0].update(status="done", message="")
-    batch["cases"][1].update(status="failed", message="MemoryError: 記憶體不足", error_kind="out_of_memory")
+    batch["cases"][1].update(status="failed", message="MemoryError: 記憶體不足", error_kind="out_of_memory",
+                             worker_exit_confirmed=True)
     q._write(batch)
     assert q.retry_failed_cases(CODE, original["id"], "tb-012345fedcba-other-grid") is None
     retried = q.retry_failed_cases(CODE, original["id"], REF)
@@ -203,3 +240,173 @@ def test_formal_grid_requeues_transient_failures_but_never_contract_violations(f
     batch["cases"][1].update(status="failed", message="調參行情已更新", error_kind="contract")
     q._write(batch)
     assert q.retry_failed_cases(CODE, original["id"], REF) is None
+
+
+def test_partial_prelaunch_failure_requeues_only_the_missing_candidate_locally(failed):
+    q, batch, log = failed
+    first, missing, last = batch["cases"]
+    for case in (first, last):
+        run_id = f"original_opt-{batch['id']}-{case['id']}"
+        (q.app.runs_dir / run_id).mkdir()
+        case.update(status="done", run_id=run_id, message="", summary={"n_trades": 9}, pips={"n_trades": 9})
+    batch.update(status="done")
+    missing["message"] = str(RemoteUploadError(1, "scp_failure"))
+    rows = [json.loads(line) for line in log.read_text().splitlines()]
+    rows[1]["details"].update(artifact_upload_failure="scp_failure", artifact_upload_returncode=1)
+    log.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    q._write(batch)
+    assert q.peek(CODE, batch["id"])["can_retry_failed"]
+    result = q.retry_unstarted_uploads(CODE, batch["id"], REF)
+    stored, = q._batches()
+    assert result["status"] == "queued" and result["worker"] is None and result["case_retries"] == 1
+    assert stored["cases"][0] == first and stored["cases"][2] == last
+    assert stored["cases"][1]["status"] == "queued" and stored["cases"][1]["request"] == missing["request"]
+    assert [row["id"] for row in result["upload_recovery"]["cases"]] == [missing["id"]]
+    assert q.retry_unstarted_uploads(CODE, batch["id"], REF) == result
+
+
+@pytest.mark.parametrize("problem", ["unknown_error", "old_compute", "running", "pending", "pause", "validation",
+                                     "cancelled", "limit", "wrong_market"])
+def test_generic_entry_refuses_unproven_or_held_work(failed, problem):
+    q, batch, log = failed
+    if problem == "unknown_error":
+        batch["cases"][0]["message"] = "network problem"
+    elif problem == "old_compute":
+        row = json.loads(log.read_text().splitlines()[0])
+        row.update(stage="worker", status="ssh_timeout")
+        with log.open("a") as f:
+            f.write(json.dumps(row) + "\n")
+    elif problem == "running":
+        batch["cases"][1]["status"] = "running"
+    elif problem == "pending":
+        p = log.parent / "service-manager/remote-cancel-uncertain.json"
+        p.parent.mkdir()
+        tag = f"opt-{batch['id']}-01"
+        p.write_text(json.dumps({"pending": [{"tag": tag, "host_id": STATION, "job_dir": "jobs/" + tag}]}))
+    elif problem == "pause":
+        p = log.parent / "tune-batch/012345fedcba/pause.json"
+        p.parent.mkdir(parents=True)
+        p.write_text("{}")
+    elif problem == "validation":
+        batch["cases"][0]["request"]["segment"] = "validation"
+    elif problem == "cancelled":
+        q.retry_scope = lambda _: "所屬批次已取消。"
+    elif problem == "limit":
+        batch["case_retries"] = 2
+    elif problem == "wrong_market":
+        batch["market_files"] = {}
+    q._write(batch)
+    path = q.root / batch["id"] / "batch.json"
+    before = path.read_bytes()
+    assert not q.peek(CODE, batch["id"])["can_retry_failed"]
+    assert q.retry_failed_cases(CODE, batch["id"], REF) is None
+    assert q.retry_unstarted_uploads(CODE, batch["id"], REF) is None
+    assert path.read_bytes() == before and not q.wake.is_set()
+
+
+def test_memory_auto_retry_requires_a_new_measured_recovery_and_stops_at_budget(failed, monkeypatch):
+    q, batch, log = failed
+    now = datetime.now(timezone.utc)
+    case, *remaining = batch["cases"]
+    case.update(error_kind="out_of_memory", status="failed", message="工作站記憶體不足")
+    batch.update(status="paused", message=case["message"])
+    for other in remaining:
+        other.update(status="queued", message="")
+    q._write(batch)
+    admission = {"ok": True, "physical_available_bytes": 100, "commit_available_bytes": 100,
+                 "required_physical_bytes": 50, "required_commit_bytes": 50}
+    row = {"id": STATION, "state": "ready", "enabled": True, "research_enabled": True, "client": {"accepting": True},
+           "last_checked": now.isoformat(), "admission": admission}
+    q.worker_inventory = lambda: [row]
+    q.worker_slots.can_start = lambda *args, **kwargs: True
+    assert not q.peek(CODE, batch["id"])["can_retry_memory"]
+    # The original worker's exit receipt allows an explicit retry. Upgrade alone never resumes an old pause.
+    record_legacy_memory_exit(log, case)
+    assert q.peek(CODE, batch["id"])["can_retry_memory"] and q.retry_failed_cases(CODE, batch["id"], REF) is None
+    batch["pause_reason"] = "operator"
+    q._write(batch)
+    assert not q.peek(CODE, batch["id"])["can_retry_memory"]
+    assert q.retry_failed_cases(CODE, batch["id"], REF) is None
+    batch.update(pause_reason="out_of_memory", paused_at=(now - timedelta(minutes=4)).isoformat())
+    case["worker_exit_confirmed"] = True
+    q._write(batch)
+    for sample in ({**row, "last_checked": (now - timedelta(minutes=5)).isoformat()},
+                   {**row, "last_checked": (now - timedelta(minutes=2)).isoformat()},
+                   {**row, "state": "offline"}, {**row, "client": {"accepting": False}},
+                   {**row, "admission": {"ok": True}}, {**row, "admission": {**admission, "ok": False}},
+                   {**row, "admission": {**admission, "commit_available_bytes": 20}}):
+        q.worker_inventory = lambda: [sample]
+        assert q.retry_failed_cases(CODE, batch["id"], REF) is None
+    q.worker_inventory = lambda: [row]
+    q.worker_slots.can_start = lambda *a, **kw: False
+    assert q.retry_failed_cases(CODE, batch["id"], REF) is None
+    # The second and last retry must survive a dispatcher restart and a missing runner response.
+    batch["case_retries"] = 1
+    q._write(batch)
+    q.worker_slots.can_start = lambda *a, **kw: kw["probe"] is row
+    resumed = q.retry_failed_cases(CODE, batch["id"], REF)
+    assert resumed["status"] == "queued" and resumed["case_retries"] == 2 and "pause_reason" not in resumed
+    assert resumed["last_case_retry"]["cases"] == [{"id": case["id"], "message": case["message"],
+                                                   "error_kind": "out_of_memory"}]
+    stored, = q._batches()
+    assert stored["worker"] == STATION and stored["cases"][1:] == remaining
+    # Memory can fall again between the scheduler's cached check and the on-station start.
+    monkeypatch.setattr("fx.web.optimize_manager.probe", lambda *_a, **_k: {
+        "status": "worker_ready", "admission": {**admission, "commit_available_bytes": 20}})
+    monkeypatch.setattr("fx.web.optimize_remote.run_remote", lambda *_a, **_k: pytest.fail("low memory launch"))
+    q._run_batch(stored)
+    waiting, = q._batches()
+    assert waiting["status"] == "queued" and "記憶體" in waiting["message"] and waiting["case_retries"] == 2
+    batch["case_retries"] = 2
+    q._write(batch)
+    restarted = Optimizer(q.jobs, worker_slots=q.worker_slots, worker_inventory=q.worker_inventory)
+    assert restarted.retry_failed_cases(CODE, batch["id"], REF) is None and not restarted.wake.is_set()
+
+
+def test_recovery_guards_a_cancel_after_requeue_before_worker_start(failed, monkeypatch):
+    q, batch, _ = failed
+    assert q.retry_failed_cases(CODE, batch["id"], REF)["status"] == "queued"
+    queued, = q._batches()
+    q.retry_scope = lambda _: "所屬批次已取消。"
+    monkeypatch.setattr("fx.web.optimize_manager.probe", lambda *a, **kw: pytest.fail("cancelled worker probe"))
+    q._run_batch(queued)
+    stored, = q._batches()
+    assert stored["message"] == "所屬批次已取消。" and all(c["status"] == "queued" for c in stored["cases"])
+    assert stored["status"] == "paused" and not q.occupied_workers()
+    q.retry_scope = lambda _: None
+    q.worker_slots.acquire = lambda *_a, **_k: False
+    q.worker_slots.owners = dict
+    monkeypatch.setattr(q.wake, "wait", lambda _: q.stop.set())
+    q._dispatch_batches()
+    assert q.peek(CODE, batch["id"])["status"] == "queued" and q.occupied_workers() == {STATION}
+
+
+@pytest.mark.parametrize("status", ["paused", "cancelled"])
+def test_restart_preserves_operator_state_even_with_an_old_running_case(failed, status):
+    q, batch, _ = failed
+    batch.update(status=status, message="operator")
+    batch["cases"][1]["status"] = "running"
+    q._write(batch)
+    path = q.root / batch["id"] / "batch.json"
+    before = path.read_bytes()
+    q._requeue_interrupted(crash=True)
+    q._requeue_interrupted()
+    assert path.read_bytes() == before
+
+
+def test_concurrent_remote_retries_share_the_case_budget(failed, monkeypatch):
+    q, batch, _ = failed
+    second = Optimizer(q.jobs, worker_slots=q.worker_slots)
+    monkeypatch.setattr(second, "_ensure_thread", lambda: None)
+    gate = Barrier(4)
+
+    def retry(manager):
+        gate.wait(timeout=5)
+        return manager.retry_failed_cases(CODE, batch["id"], REF)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        replies = list(pool.map(retry, (q, second, q, second)))
+    assert sum(reply is not None for reply in replies) == 1
+    stored, = q._batches()
+    assert stored["case_retries"] == 1 and stored["worker"] == STATION
+    assert all(c["status"] == "queued" for c in stored["cases"])

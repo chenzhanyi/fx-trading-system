@@ -1,4 +1,4 @@
-/* 策略庫：所有策略一張表（可排序、按生命週期過濾），點進去看規則單、參數、凍結歷史、校驗、篩選、抽查、回測。只讀。
+/* 策略庫依本版研究與運行證據分組。回測、生成、凍結及掛載均須另行明確操作。
    規則單和抽查報告是不可信內容：一律經 FX.md（只產生文本節點）渲染。 */
 (function () {
   "use strict";
@@ -57,40 +57,167 @@
     return h("span.badge" + lv, { title: g.label }, g.label);
   }
 
+  const priority = ["live", "shadow", "observing", "screen", "tune"];
+  const level = { live: "ok", shadow: "ok", observing: "run", screen: "run", tune: "run", other: "idle" };
+  const detailLink = (r) => "#/strategies/" + encodeURIComponent(r.code);
+  const focusOf = (r) => r.focus && Object.hasOwn(level, r.focus.group)
+    ? r.focus : { group: "other", label: "待確認", reason: "未取得本版判定" };
+  function conclusion(r, explain = false) {
+    const f = focusOf(r);
+    return h("div.catalog-verdict", { title: f.reason || null },
+      h("span.catalog-status." + (f.attention ? "warn" : level[f.group]), null, h("i", { "aria-hidden": "true" }), f.label || "待確認"),
+      explain && f.reason && f.reason !== f.label ? h("span.catalog-reason", null, f.reason) : null);
+  }
+  function nextLink(r) {
+    const f = focusOf(r);
+    const href = /^#\/(?:strategies|screen|shadow|real|gen)(?:[/?]|$)/.test(f.href) ? f.href : detailLink(r);
+    const action = f.action || "查看詳情";
+    return h("a.catalog-action", { href, "data-focus-key": "next:" + r.code,
+      "aria-label": action + " · " + (r.name || r.code) }, action, h("span", { "aria-hidden": "true" }, "→"));
+  }
+  function nameLink(v, r) {
+    const name = (r.name || "").trim();
+    const hasName = Boolean(name && name !== v);
+    const title = hasName ? name + "（" + v + "）" : v;
+    return h("a.mono.strategy-table-link", { href: "#/strategies/" + encodeURIComponent(v), title,
+      "aria-label": `打開策略 ${v}${hasName ? "：" + name : ""}`, "data-focus-key": "strategy:" + v, onclick: (e) => e.stopPropagation() },
+      h("span.strategy-list-name", null, hasName ? name : v), hasName ? h("span.strategy-list-code", null, v) : null);
+  }
+  let lastCatalog = "#/strategies";
+  const focusTables = { ready: {}, research: {}, other: {} };
+  function focusSection(key, title, rows) {
+    if (!rows.length) return null;
+    const other = key === "other";
+    const rank = (r) => priority.indexOf(focusOf(r).group);
+    rows.sort((a, b) => rank(a) - rank(b) || (a.name || a.code).localeCompare(b.name || b.code, "zh-Hant"));
+    const table = FX.sortableTable([
+      { key: "name", label: "策略名稱", get: (r) => r.name || r.code, fmt: (_, r) => nameLink(r.code, r) },
+      { key: "symbol", label: "品種／週期", get: (r) => [r.symbol, r.timeframe].filter(Boolean).join(" "),
+        fmt: (v) => h("span.mono", null, v || "—") },
+      { key: "verdict", label: "目前結論", get: (r) => other ? focusOf(r).label : rank(r),
+        fmt: (_, r) => conclusion(r, other || focusOf(r).attention) },
+      { key: "action", label: "下一步", sortable: false, fmt: (_, r) => nextLink(r) },
+    ], rows, { tableClass: "strategy-list-table", focusScope: "strategies:" + key, state: focusTables[key],
+      pageSize: 50, rowKey: "code", onRow: (r) => FX.go(detailLink(r)) });
+    return h("section.catalog-section", { "aria-label": title },
+      other ? null : h("h3", null, title, h("span", null, rows.length)), table);
+  }
+
   const tableState = {};
   FX.views.strategies = function (main, q) {
     FX.setTitle("策略庫");
-    let filter = (q && q.get("lifecycle")) || "";
+    let filter = q?.get("lifecycle") || "";
+    const diagnostic = !!filter || q?.get("view") === "diagnostics";
+    let other = q?.get("view") === "other";
+    let verdict = q?.get("status") || "";
+    lastCatalog = location.hash;
     if (tableState.filter !== filter) tableState.page = 0;
     tableState.filter = filter;
-    const bar = h("div.filters.strategy-filters");
+    const bar = h("div.strategy-filters");
     const notice = h("div.list-read-status", { role: "status" });
-    const box = h("div", { tabindex: "-1" });
-    main.append(h("div.page-head", null, h("div", null, h("h2", null, "策略庫"),
-      h("div.sub", null, "查看策略版本、格式檢查與實現校驗狀態；凍結策略詳情可建立調優批次。修改策略規則或代碼請到策略生成。"), notice)), bar, box);
+    const box = h("div.catalog-content", { tabindex: "-1" });
+    const summary = h("div.catalog-summary");
+    const tabs = h("div.strategy-filter-list", { role: "group", "aria-label": "策略清單" });
+    const narrow = h("select", { "aria-label": "按目前結論篩選", onchange: () => {
+      verdict = narrow.value; updateList();
+    } });
+    const search = h("input", { type: "search", placeholder: "搜尋名稱、品種或代號", "aria-label": "搜尋策略",
+      oninput: () => updateList() });
+    search.value = q?.get("q") || "";
+    const controls = h("div.catalog-controls", null, tabs, narrow, search);
+    const head = h("div.page-head.catalog-head", null, h("div", null, h("h2", null, "策略庫"), summary), notice);
+    const fallback = fold("查看原始進度與技術檢查");
+    main.append(head, bar, box);
     let data = null;
+
+    function updateList(nextTab) {
+      if (nextTab !== undefined) { other = nextTab; verdict = ""; }
+      const query = new URLSearchParams();
+      if (other) query.set("view", "other");
+      if (verdict) query.set("status", verdict);
+      if (search.value.trim()) query.set("q", search.value.trim());
+      lastCatalog = "#/strategies" + (query.toString() ? "?" + query : "");
+      try { history.replaceState(null, "", lastCatalog); } catch (_) { /* 保留本頁狀態 */ }
+      for (const state of Object.values(focusTables)) state.page = 0;
+      render(data);
+      if (nextTab !== undefined) tabs.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+    }
+
     function render(next) {
-      const counts = Object.fromEntries(next.lifecycle.map((x) => [x.key, x.n]));
+      data = next;
+      const rows = next.strategies;
+      // 保留總覽的舊進度深連結。舊服務沒有本版判定時，只提供查閱入口。
+      const unavailable = rows.length && !rows.some((r) => r.focus);
+      if (unavailable && !diagnostic && !fallback.parentNode) {
+        main.append(fallback);
+        fallback.append(bar, box);
+      } else if (!unavailable && fallback.parentNode) {
+        main.append(bar, box);
+        fallback.remove();
+      }
+      if (diagnostic || unavailable) {
+        FX.fill(summary, unavailable ? "本版資格待確認，暫時只能查閱原始進度。" : h("a", { href: "#/strategies" }, "← 返回可推進清單"));
+        renderDiagnostics(next);
+        return;
+      }
+      if (!bar.contains(controls)) FX.fill(bar, controls);
+      const active = rows.filter((r) => priority.includes(focusOf(r).group));
+      const rest = rows.filter((r) => focusOf(r).group === "other");
+      const stages = [["live", "可評估實盤"], ["shadow", "可進影子"], ["observing", "正在影子觀察"]]
+        .map(([group, text]) => {
+          const count = active.filter((r) => r.focus.group === group).length;
+          return count && count + " 項" + text;
+        }).filter(Boolean);
+      FX.fill(summary, other ? "點開舊版、草稿或已淘汰策略，可查看結果或重新生成。"
+        : stages.length ? stages.join(" · ") : active.length ? "暫無可進影子或評估實盤的策略。" : "");
+      const tab = (isOther, text, n) => h("button.strategy-filter-option" + (other === isOther ? ".on" : ""), {
+        type: "button", "aria-pressed": String(other === isOther), "data-focus-key": "catalog:" + isOther,
+        onclick: () => updateList(isOther),
+      }, text, h("span.strategy-filter-count", null, n));
+      FX.refreshDetails(tabs, tab(false, "可推進", active.length), tab(true, "其他策略", rest.length));
+      const all = other ? rest : active;
+      const options = Array.from(new Set(all.map((r) => focusOf(r).label))).filter(Boolean);
+      if (!options.includes(verdict)) verdict = "";
+      narrow.hidden = options.length < 2;
+      FX.fill(narrow, h("option", { value: "" }, "全部結論"), options.map((label) => h("option", { value: label }, label)));
+      narrow.value = verdict;
+      const needle = search.value.trim().toLowerCase();
+      const matches = (r) => [r.name, r.code, r.symbol, r.timeframe, r.regenerated_from].join(" ").toLowerCase().includes(needle);
+      const selected = all.filter((r) => matches(r) && (!verdict || focusOf(r).label === verdict));
+      const cross = needle && (other ? active : rest).filter(matches).length;
+      const content = [];
+      if (!rows.length) content.push(FX.empty("還沒有策略", "可從策略生成導入想法。"));
+      else if (!selected.length && (needle || verdict)) content.push(FX.empty("找不到符合條件的策略", "請更換關鍵字或篩選條件。"));
+      else if (!selected.length && !other) {
+        content.push(h("div.catalog-empty", null, h("h3", null, "目前沒有可推進的策略"),
+          h("p", null, "尚無本版符合影子、實盤評估或下一輪研究條件。"),
+          h("button.btn", { type: "button", onclick: () => updateList(true) }, "查看其他策略"),
+          h("a.btn", { href: "#/gen" }, "策略生成")));
+      } else if (!selected.length) content.push(FX.empty("沒有其他策略"));
+      else if (other) content.push(focusSection("other", "其他策略", selected));
+      else content.push(focusSection("ready", "影子與實盤", selected.filter((r) => priority.indexOf(r.focus.group) < 3)),
+        focusSection("research", "待篩選與調優", selected.filter((r) => priority.indexOf(r.focus.group) >= 3)));
+      if (cross) content.push(h("button.btn.catalog-switch", { type: "button", onclick: () => updateList(!other) },
+        (other ? "可推進" : "其他策略") + "中有 " + cross + " 項相符 →"));
+      if (other) content.push(h("a.catalog-diagnostics", { href: "#/strategies?view=diagnostics" }, "查看完整進度與技術檢查"));
+      FX.replaceListTable(box, content);
+    }
+
+    function renderDiagnostics(next) {
+      const counts = Object.fromEntries((next.lifecycle || []).map((x) => [x.key, x.n]));
       const filterButton = (key, label, count) => h("button.strategy-filter-option" + (filter === key ? ".on" : ""), {
         type: "button", "aria-pressed": String(filter === key), "data-filter-key": key || "all",
         "data-focus-key": "filter:" + key, onclick: () => setF(key),
       }, h("span.strategy-filter-label", null, label), h("span.strategy-filter-count", null, count));
       const filters = h("div.strategy-filter-list", { role: "group", "aria-label": "按生命週期過濾" },
         filterButton("", "全部", next.strategies.length),
-        next.lifecycle.filter((x) => x.n || x.key === filter).map((x) => filterButton(x.key, x.label, x.n)));
+        (next.lifecycle || []).filter((x) => x.n || x.key === filter).map((x) => filterButton(x.key, x.label, x.n)));
       const rows = next.strategies.filter((r) => !filter || r.lifecycle === filter);
       let content;
       if (!next.strategies.length) content = FX.empty("還沒有策略", "在「策略生成」頁導入思路說明，或照 README 手動建 strategies/<代號>/。");
       else if (!rows.length) content = FX.empty("這一類沒有策略", counts[filter] === 0 ? "換一個過濾條件。" : "");
       else content = [FX.sortableTable([
-        { key: "code", label: "策略", title: "依策略代號排序", fmt: (v, r) => {
-          const name = (r.name || "").trim();
-          const hasName = Boolean(name && name !== v);
-          const title = hasName ? `${name}（${v}）` : v;
-          return h("a.mono.strategy-table-link", { href: "#/strategies/" + encodeURIComponent(v), title,
-            "aria-label": `打開策略 ${v}${hasName ? "：" + name : ""}`, "data-focus-key": "strategy:" + v, onclick: (e) => e.stopPropagation() },
-          h("span.strategy-list-name", null, hasName ? name : v), hasName ? h("span.strategy-list-code", null, v) : null);
-        } },
+        { key: "code", label: "策略", title: "依策略代號排序", fmt: nameLink },
         { key: "symbol", label: "品種／週期", get: (r) => (r.symbol || "") + (r.timeframe || ""), fmt: (_, r) => h("span.mono.nowrap", null, r.symbol ? `${r.symbol} ${r.timeframe || ""}` : "—") },
         { key: "lifecycle", label: "策略進度", get: (r) => FX.LIFECYCLE_ORDER.indexOf(r.lifecycle), fmt: (_, r) => lifeBadge(r) },
         { key: "freeze", label: "凍結", get: (r) => r.freeze.status + (r.freeze.version || ""), fmt: (_, r) => freezeBadge(r.freeze) },
@@ -114,11 +241,14 @@
       filter = k;
       tableState.filter = k;
       tableState.page = 0;
-      try { history.replaceState(null, "", "#/strategies" + (k ? "?lifecycle=" + k : "")); } catch (e) { /* 忽略 */ }
-      render(data);
+      lastCatalog = "#/strategies" + (k ? "?lifecycle=" + k : "?view=diagnostics");
+      try { history.replaceState(null, "", lastCatalog); } catch (e) { /* 忽略 */ }
+      renderDiagnostics(data);
       bar.querySelector(`[data-filter-key="${k || "all"}"]`)?.focus({ preventScroll: true });
     }
-    return { destroy: FX.mountReadView("/api/strategies", notice, render, { preview: { label: "格式檢查", pending: lintPending } }) };
+    return { destroy: diagnostic
+      ? FX.mountReadView("/api/strategies", notice, render, { preview: { label: "格式檢查", pending: lintPending } })
+      : FX.mountReadView("/api/strategies?view=focus", notice, render) };
   };
   FX.LIFECYCLE_ORDER = ["sheet_only", "load_error", "mismatch", "unfrozen", "frozen", "historical", "pending_cohort",
     "redundant", "batch_cancelled", "undecided", "passed", "eliminated", "builtin"];
@@ -126,11 +256,22 @@
   const sha = (s) => (s ? h("span.mono.small", { title: s }, s.slice(0, 10) + "…") : "—");
   const section = (title, ...kids) => h("section.panel", { style: { marginBottom: "16px" } }, h("div.plate", null, title), ...kids);
 
+  function fold(label, ...kids) {
+    return h("details.panel.catalog-fold", null, h("summary", null, label), ...kids);
+  }
+  function lazyFold(label, create) {
+    const details = fold(label);
+    details.addEventListener("toggle", () => {
+      if (details.open && details.isConnected && details.childElementCount === 1) details.appendChild(create());
+    });
+    return details;
+  }
+
   FX.views.strategy = function (main, code) {
     FX.setTitle(code, "策略庫");
-    const head = h("div.page-head", null, h("div", null, h("h2", null, code), h("div.sub", null, "")),
-      h("div.toolbar", null, h("a.btn", { href: "#/strategies" }, "返回策略庫")));
-    const box = h("div");
+    const head = h("div.page-head.strategy-detail-head", null, h("div", null, h("h2", null, code), h("div.sub", null, "")),
+      h("div.toolbar", null, h("a.btn", { href: lastCatalog }, "返回策略庫")));
+    const box = h("div.strategy-detail");
     let optimize = null;
     let detailTimer = null, destroyed = false, freezeBusy = false, freezeFlash = "";
     main.append(head, box);
@@ -194,59 +335,94 @@
       if (optimize && optimize.destroy) optimize.destroy();
       optimize = null;
       FX.clear(box);
-      FX.setTitle(d.name ? `${d.code} · ${d.name}` : d.code, "策略庫");
-      FX.clear(head.firstChild.lastChild).append(d.name || "（規則單沒寫名稱）");
+      FX.setTitle(d.name || d.code, "策略庫");
+      FX.fill(head.firstChild.firstChild, d.name || d.code);
+      const f = focusOf(d);
+      const stamp = [d.symbol, d.timeframe, d.freeze.status === "frozen" && "v" + d.freeze.version].filter(Boolean).join(" · ");
+      FX.fill(head.firstChild.lastChild, stamp ? h("span.mono", null, stamp) : null, conclusion(d, true));
       const tb = head.lastChild;
       FX.fill(tb,
-        d.screen.state !== "none" || d.screen.archived ? h("a.btn", { href: "#/screen/" + encodeURIComponent(d.code) }, "篩選明細") : null,
-        d.gen ? h("a.btn", { href: "#/gen/" + encodeURIComponent(d.code) }, "生成流程") : null,
         d.has_code && !d.load_error ? h("button.btn.primary", { type: "button", onclick: () => quickRun(d) }, "跑一次回測") : null,
-        h("a.btn", { href: "#/runs?strategy=" + encodeURIComponent(d.code) }, "它的回測"),
-        h("a.btn", { href: "#/strategies" }, "返回策略庫"));
+        FX.regenerationButton?.(box, d),
+        h("a.btn", { href: lastCatalog }, "返回策略庫"));
 
-      // 警示
-      if (d.load_error) box.appendChild(FX.errorBox("加載失敗，暫時不能回測：" + d.load_error));
-      if (d.freeze.status === "mismatch") box.appendChild(h("div.warn", null, `規則單或 strategy.py 在凍結 v${d.freeze.version} 之後改過。改動須升版本：版本號加一、狀態改回草稿，重新校驗、凍結。`));
-      if (d.freeze.deps_changed && d.freeze.deps_changed.length) box.appendChild(h("div.warn", null, "凍結之後系統代碼改過（" + d.freeze.deps_changed.join("、") + "）：跑一次 verify 確認成交不變。"));
+      if (d.load_error) box.appendChild(h("p.warn", null, "策略載入失敗，暫時不能回測。詳情見進階診斷。"));
+      if (d.freeze.status === "mismatch") box.appendChild(h("p.warn", null, "策略已改動，須重新校驗和凍結。"));
+      if (d.freeze.deps_changed?.length) box.appendChild(h("p.warn", null, "系統程式已更新，請先重新校驗。"));
+      const results = FX.strategyResults?.(d);
+      if (results) box.appendChild(results);
+      const links = h("nav.catalog-tools", { "aria-label": "策略相關操作" });
+      const hasLink = (href) => Array.from(results?.querySelectorAll("a") || []).some((a) => a.getAttribute("href") === href);
+      if (f.href && f.href !== detailLink(d) && !hasLink(f.href)) links.appendChild(nextLink(d));
+      if ((d.screen.state !== "none" || d.screen.archived) && !f.href?.startsWith("#/screen/") && !hasLink("#/screen/" + encodeURIComponent(d.code)))
+        links.appendChild(h("a", { href: "#/screen/" + encodeURIComponent(d.code) }, "篩選明細"));
+      if (d.gen?.regenerated_from) links.appendChild(h("a", {
+        href: "#/strategies/" + encodeURIComponent(d.gen.regenerated_from), title: d.gen.regenerated_from,
+      }, "查看原策略"));
+      const historyLink = h("a", { href: "#/runs?strategy=" + encodeURIComponent(d.code) }, "查看全部回測");
+      if (links.childElementCount) box.appendChild(links);
+      const previous = FX.previousSelection?.(d);
+      if (previous) box.appendChild(previous);
 
-      box.appendChild(h("div.cards", { style: { marginBottom: "16px" } },
-        card("策略進度", lifeBadge(d)), card("品種／週期", `${d.symbol || "—"} ${d.timeframe || ""}`),
+      // 表單開啟時才查行情或掛載資格，首頁判定只影響排序與呈現。
+      const frozen = d.freeze.status === "frozen" && !d.freeze.deps_changed?.length && !d.load_error;
+      const pending = freezeBusy || d.gen?.queued_step === "freeze" || d.gen?.step === "freeze";
+      const canFreeze = d.freeze_eligibility?.eligible ?? d.gen?.actions?.freeze;
+      const diagnostics = fold("進階診斷與生成紀錄");
+      diagnostics.appendChild(h("div.toolbar", null, h("code", null, d.code),
+        d.gen ? h("a.btn", { href: "#/gen/" + encodeURIComponent(d.code) }, "生成流程") : null));
+      if (d.load_error) diagnostics.appendChild(FX.errorBox(d.load_error));
+      if (d.freeze.deps_changed?.length) diagnostics.appendChild(h("p.warn", null, d.freeze.deps_changed.join("、")));
+      diagnostics.appendChild(h("div.cards", { style: { marginBottom: "16px" } },
+        card("策略進度", lifeBadge(d)), card("品種／週期", [d.symbol, d.timeframe].filter(Boolean).join(" ") || "—"),
         card("規則單版本", d.version ? "v" + d.version : "—"), card("凍結", freezeBadge(d.freeze), d.freeze.label),
         card("格式檢查", lintCell(d.lint)), card("最近校驗", verifyCell(d.verify)),
         card("篩選", screenCell(d.screen)), card("生成流程", genCell(d.gen))));
-      box.appendChild(nextAction(d));
+      if (frozen) {
+        freezeFlash = "";
+        if (f.group === "shadow") box.appendChild(nextAction(d));
+        else diagnostics.appendChild(lazyFold("手動建立模擬管道", () => nextAction(d)));
+      } else if (!d.builtin) {
+        (canFreeze || pending || freezeFlash ? box : diagnostics).appendChild(nextAction(d));
+      }
       if (!d.builtin && d.has_code && typeof FX.liveMountPanel === "function") {
-        const mountHost = h("div.strategy-live-mount");
-        box.appendChild(mountHost);
-        FX.liveMountPanel(mountHost, d.code);
+        const mount = lazyFold("核對實盤掛載條件", () => {
+          const host = h("div.strategy-live-mount");
+          FX.liveMountPanel(host, d.code);
+          return host;
+        });
+        (f.group === "live" ? box : diagnostics).appendChild(mount);
+      }
+      if (frozen && typeof FX.optimizePanel === "function") {
+        const explore = lazyFold("探索參數與深度回測", () => {
+          optimize = FX.optimizePanel(d.code, d.params);
+          return optimize;
+        });
+        box.appendChild(explore);
+        if (new URLSearchParams(location.hash.split("?")[1]).get("view") === "manual-deep") explore.open = true;
       }
 
       if (d.engines && d.has_code) {
         const fingerprint = (v) => v ? h("code", { style: { overflowWrap: "anywhere" } }, v) : "未記錄";
-        box.appendChild(h("details.panel", { style: { marginBottom: "16px" } },
+        diagnostics.appendChild(h("details.panel", { style: { marginBottom: "16px" } },
           h("summary", { style: { cursor: "pointer" } }, "引擎版本（SHA-256）"),
           h("dl.kv", null,
             h("dt", null, "策略程式生成時"), h("dd", null, fingerprint(d.engines.generation)),
             h("dt", null, d.freeze.version ? `凍結 v${d.freeze.version} 時` : "凍結時"), h("dd", null, fingerprint(d.engines.frozen)),
             h("dt", null, d.verify && !d.verify.current ? "最近校驗（舊實現）" : "最近校驗"), h("dd", null, fingerprint(d.engines.verified)))));
       }
-      if (d.sheet) box.appendChild(h("details.panel", { style: { marginBottom: "16px" } },
+      if (d.sheet) diagnostics.appendChild(h("details.panel", { style: { marginBottom: "16px" } },
         h("summary", { style: { cursor: "pointer" } }, h("span.plate", { style: { display: "inline-flex", margin: 0 } }, "規則單（點開預覽）")),
         h("div", { style: { marginTop: "10px" } }, FX.md(d.sheet))));
-      else if (!d.builtin) box.appendChild(section("規則單", h("p.muted", null, "還沒有規則單。")));
+      else if (!d.builtin) diagnostics.appendChild(section("規則單", h("p.muted", null, "還沒有規則單。")));
 
-      if (d.params.length) box.appendChild(section("參數表", FX.sortableTable([
+      if (d.params.length) diagnostics.appendChild(section("參數表", FX.sortableTable([
         { key: "name", label: "參數", fmt: (v) => h("code", null, v) },
         { key: "default", label: "默認值", fmt: (v) => h("span.mono", null, v) },
         { key: "range", label: "允許範圍", fmt: (v) => h("span.mono", null, v) },
         { key: "meaning", label: "含義" },
         { key: "source", label: "出處", optional: true },
       ], d.params, { tableClass: "small" })));
-      if (d.freeze && d.freeze.status === "frozen" && !(d.freeze.deps_changed || []).length && !d.load_error && typeof FX.optimizePanel === "function") {
-        optimize = FX.optimizePanel(d.code, d.params);
-        box.appendChild(optimize);
-      }
-
       if (d.lint_detail && ((d.lint_detail.errors || []).length || (d.lint_detail.warnings || []).length)) {
         const l = d.lint_detail;
         const issues = section("格式檢查的問題",
@@ -254,9 +430,9 @@
           (l.warnings || []).length ? h("details", null, h("summary.small.muted", null, `提醒 ${l.warnings.length} 條`),
             h("ul.small", null, l.warnings.map((e) => h("li", null, (e.where ? e.where + "：" : "") + e.message)))) : null);
         if (d.gen) issues.appendChild(repairControl(d));
-        box.appendChild(issues);
+        diagnostics.appendChild(issues);
       } else if (d.gen && d.has_sheet) {
-        box.appendChild(repairControl(d));
+        (canFreeze && !frozen ? box : diagnostics).appendChild(repairControl(d));
       }
 
       const grid = h("div.grid-2", { style: { marginBottom: "16px" } });
@@ -280,10 +456,10 @@
           h("dt", null, "截斷點"), h("dd", null, `${v.n_cuts} 個`)),
         verifyChecks.length ? h("ul.small", { style: { paddingLeft: "18px", marginBottom: 0 } }, verifyChecks.map((c) => h("li", { class: c.passed ? "" : "neg" }, (c.passed ? "通過：" : "不通過：") + c.name + (c.detail ? "——" + c.detail : "")))) : null,
         h("p.small.muted", null, "校驗只查對錯，不看成績。"))));
-      box.appendChild(grid);
+      diagnostics.appendChild(grid);
 
       const sr = d.screen_record;
-      if (sr) box.appendChild(section("篩選記錄摘要",
+      if (sr) diagnostics.appendChild(section("篩選記錄摘要",
         h("div.toolbar", null, screenCell({ ...d.screen, archived: null }),
           h("span.muted.small", null, `v${sr.version} · ${FX.fmtTime(sr.screened_at)}`), d.screen.state === "stale" ? h("span.badge.warn", null, "策略已改過，需要重新篩選") : null,
           h("span.grow"), h("a", { href: "#/screen/" + encodeURIComponent(d.code) }, "看每道門的數字")),
@@ -306,29 +482,29 @@
           sbox.appendChild(det);
         }
       } else sbox.appendChild(h("p.muted", null, "還沒有抽查報告。"));
-      box.appendChild(section(`抽查報告 · ${d.samples.length}`, sbox));
+      diagnostics.appendChild(section(`抽查報告 · ${d.samples.length}`, sbox));
 
-      box.appendChild(section(`回測 · ${d.runs.length}`, d.runs.length ? FX.sortableTable([
+      if (d.runs.length) box.appendChild(fold("歷次回測記錄（含舊版）", historyLink, FX.sortableTable([
         { key: "ran_at", label: "運行於", get: (r) => FX.toSec(r.ran_at),
-          fmt: (v, r) => h("a.mono.nowrap.strategy-table-link", { href: "#/run/" + encodeURIComponent(r.run_id), title: d.name || d.code }, FX.fmtTime(v)) },
+          fmt: (v, r) => h("a.mono.nowrap.strategy-table-link", { href: "#/run/" + encodeURIComponent(r.run_id), title: r.run_id }, v == null ? "開啟紀錄" : FX.fmtTime(v)) },
         { key: "symbol", label: "品種" }, { key: "timeframe", label: "週期" },
         { key: "start", label: "區間", get: (r) => FX.toSec(r.start), fmt: (_, r) => h("span.mono.nowrap", null, FX.rangeText(r.start, r.end)), optional: true },
         { key: "segment", label: "段", get: (r) => r.segment && r.segment.label, fmt: (_, r) => FX.segBadge(r.segment, r.holdout) },
         { key: "freeze", label: "凍結", get: (r) => (r.freeze ? r.freeze.status : ""), fmt: (_, r) => FX.freezeBadge(r.freeze), optional: true },
         { key: "n_trades", label: "筆數", num: true, fmt: fmtInt },
-      ], d.runs, { sortKey: "ran_at", asc: false, rowClass: (r) => (r.holdout ? "row-holdout " : ""), onRow: (r) => FX.go("#/run/" + encodeURIComponent(r.run_id)) })
-        : h("p.muted", null, "還沒有這個策略的回測。")));
-
-      box.appendChild(section("在終端機運行", h("div.cmds", null, d.commands.map((c) => h("div", null, h("code", null, ".venv/bin/" + c.cmd), h("span", null, c.what)))),
+      ], d.runs, { sortKey: "ran_at", asc: false, rowClass: (r) => (r.holdout ? "row-holdout " : ""), onRow: (r) => FX.go("#/run/" + encodeURIComponent(r.run_id)) })));
+      else diagnostics.appendChild(historyLink);
+      box.appendChild(diagnostics);
+      diagnostics.appendChild(section("在終端機運行", h("div.cmds", null, d.commands.map((c) => h("div", null, h("code", null, ".venv/bin/" + c.cmd), h("span", null, c.what)))),
         h("p.small.muted", null, "這些命令都在項目根目錄運行。")));
     }
     return { destroy() { destroyed = true; if (detailTimer) clearTimeout(detailTimer); if (optimize && optimize.destroy) optimize.destroy(); } };
 
     function nextAction(d) {
       const body = h("div.strategy-next-action");
-      const title = h("div.strategy-next-head", null, h("div.plate", null, "下一步"));
+      const title = h("div.strategy-next-head", null, h("div.plate", null, d.freeze.status === "frozen" ? "影子運行" : "凍結條件"));
       body.appendChild(title);
-      const frozen = d.freeze?.status === "frozen" && !(d.freeze.deps_changed || []).length && d.freeze.status !== "mismatch";
+      const frozen = d.freeze?.status === "frozen" && !(d.freeze.deps_changed || []).length && !d.load_error;
       const mismatched = d.freeze?.status === "mismatch";
       if (frozen) freezeFlash = "";
       else if (freezeFlash) body.appendChild(h("p.warn", { role: "status" }, freezeFlash));
@@ -418,11 +594,11 @@
     async function refreshDetail() {
       if (detailTimer) clearTimeout(detailTimer); detailTimer = null;
       if (destroyed) return;
-      if (FX.isEditing()) { detailTimer = setTimeout(refreshDetail, 3000); return; }
+      if (FX.isEditing() || box.querySelector(".strategy-regenerate")) { detailTimer = setTimeout(refreshDetail, 3000); return; }
       try {
         const fresh = await FX.get("/api/strategies/" + encodeURIComponent(code));
         if (destroyed) return;
-        if (FX.isEditing()) { detailTimer = setTimeout(refreshDetail, 3000); return; }
+        if (FX.isEditing() || box.querySelector(".strategy-regenerate")) { detailTimer = setTimeout(refreshDetail, 3000); return; }
         const gen = fresh.gen || {};
         const freezing = gen.step === "freeze" || gen.queued_step === "freeze" || gen.live?.step === "freeze";
         if (freezeBusy && ["queued", "running"].includes(gen.state) && freezing) {

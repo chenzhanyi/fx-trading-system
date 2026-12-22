@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_b60b_zn_3ne_639d_i01.md",
  "created": "2026-11-15T13:39:17+00:00",
- "state": "tunable_failed",
- "state_note": "不能凍結：原版不能改列新的兩輪制家族：固定黃金舊制錨點，依現行規則保留原判，永不補作 A/B 或重判",
+ "state": "frozen",
+ "state_note": "轉調參已自動重試 2 次仍未成功，原凍結版本保留：不能凍結：原版不能改列新的兩輪制家族：固定黃金舊制錨點，依現行規則保留原判，永不補作 A/B 或重判",
  "last_step": "tunable",
  "steps": [
   {
@@ -710,6 +710,11 @@
  "running_step": null,
  "rerun_note": null,
  "auto_next_at": null,
- "tunable_blocked": null,
+ "tunable_blocked": {
+  "version": 1,
+  "code_sha256": "c77adc57718bd47a7198e864c888106721bf6b11411313bfcd0933d83ec6ef13",
+  "reason": "不能凍結：原版不能改列新的兩輪制家族：固定黃金舊制錨點，依現行規則保留原判，永不補作 A/B 或重判",
+  "at": "2026-12-08T18:27:51+00:00"
+ },
  "tunable_migration": null
 }

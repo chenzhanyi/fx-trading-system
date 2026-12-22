@@ -13,8 +13,8 @@ from time import perf_counter
 
 import pandas as pd
 
-from .engine import run_backtest
 from .gate import M1_STEP
+from .simulation import run_backtest
 
 
 def _utc(x) -> pd.Timestamp:

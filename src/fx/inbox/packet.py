@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 
 # 表格：種類 → (首格表頭, 編號模式, [(字段, 表頭關鍵字…)])
 TABLES = {
@@ -31,21 +32,26 @@ MATERIAL_KEYS = ["材料名称", "本包材料标签", "原作者／链接", "�
                  "上传者／发布者", "原创归属核对", "来源访问情况", "实际输入", "取得方式", "视频时长", "画面读取", "音频读取",
                  "字幕／转写", "覆盖限制", "用户提供的使用范围"]
 COUNT_KEYS = ["独立主想法数", "研究子问题数", "变体数"]
+COUNT_LABELS = ("主想法", "研究子問題", "變體")
 CORE_KEYS = ["一句话假设", "核心逻辑", "可检验问题", "方法适用品种", "视频演示品种", "方向", "周期及用途"]
 HANDOFF_KEYS = ["整理建议", "材料规则缺口", "FX能力与数据条件", "进入研究规格前需技术侧完成", "原作者声称／演示结果",
                 "实际研究／回测／盈利验证"]
 
 YT_RE = re.compile(r"(?:youtube\.com/(?:watch\?(?:[^\s|]*?&)?v=|shorts/|live/|embed/)|youtu\.be/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])")
+# Word 可能在原章號前再加大綱編號。章號不決定想法歸屬，正文只按獨立想法號切分。
+HEADING_PREFIX = re.compile(r"^(?:\d{1,4}\s*[.、．]\s*)+(?:\d{1,4}\s+)?|^\d{1,4}\s*")
 SEC_RE = [
-    ("material", re.compile(r"^1\s*[.、．]?\s*材料与实际读取")),
-    ("evidence", re.compile(r"^2\s*[.、．]?\s*证据索引")),
-    ("ideas", re.compile(r"^3\s*[.、．]?\s*想法清单")),
-    ("summary", re.compile(r"^5\s*[.、．]?\s*整包")),
+    ("material", re.compile(r"^材料与实际读取")),
+    ("evidence", re.compile(r"^证据索引")),
+    ("ideas", re.compile(r"^想法清单")),
+    ("summary", re.compile(r"^整包(?:人工交接|交接|摘要|小结|总结|$)")),
 ]
-IDEA_RE = re.compile(r"^(?:4(?:\s*[.、．]\s*\d+)?\s*[.、．]?\s*)?单个想法\s*[:：]?\s*(I\d{1,3})\s*[：:、．.\-—]?\s*(.*)$")
+IDEA_RE = re.compile(r"^单个想法\s*[:：]?\s*(I\d{1,3})(?![A-Za-z0-9_]|[-－][A-Za-z]\d)\s*[：:、．.\-—]?\s*(.*)$")
+EXTRA_ID = re.compile(r"(?:I\d{1,3}[-－][VQ]\d{1,3}|Q_SUB\d{1,3}|S\d{1,3})")
+IDEA_REF = re.compile(r"(?<![A-Za-z0-9_])I\d{1,3}(?![A-Za-z0-9_])")
 SUB_RE = [
     ("core", re.compile(r"^(?:[\d.、．]+\s*)?核心想法\s*$")),
-    ("rules", re.compile(r"^(?:[\d.、．]+\s*)?原作者规则\s*$")),
+    ("rules", re.compile(r"^原作者规则(?:[（(][^）)]*[）)])?\s*$")),
     ("questions", re.compile(r"^(?:[\d.、．]+\s*)?未定义[、，,]?\s*歧义")),
     ("hypotheses", re.compile(r"^(?:[\d.、．]+\s*)?模型补充假设\s*$")),
     ("handoff", re.compile(r"^(?:[\d.、．]+\s*)?人工接入交接\s*$")),
@@ -110,6 +116,65 @@ def video_ids_in(text: str) -> list[str]:
     return seen
 
 
+def _separate_shared_notes(pk: dict) -> None:
+    """多策略共用尾段只存一份，避免把整包的假設、規則缺口套給最後一個想法。"""
+    items = pk["ideas"]
+    if len(items) < 2 or any(i["handoff"] for i in items[:-1]) or not items[-1]["handoff"]:
+        return
+    if not all(_type_of(r["type"]) == "main" for r in pk["ideas_table"]):
+        return
+    last = items[-1]
+    ids = {i["id"] for i in items}
+    stated = pk["summary"].get("材料与想法计数", "")
+    refs = set(IDEA_REF.findall(stated + "\n" + "\n".join(last["handoff"].values())))
+    if not ids.issubset(refs):
+        return
+    shared = pk["shared"] = {"handoff": last["handoff"], "questions": [], "hypotheses": []}
+    last["handoff"] = {}
+    by_id = {i["id"]: i for i in items}
+    for key in ("questions", "hypotheses"):
+        rows, last[key] = last[key], []
+        for row in rows:
+            owners = set(IDEA_REF.findall(" ".join(row.values())))
+            owner = by_id.get(next(iter(owners))) if len(owners) == 1 else None
+            (owner or shared)[key].append(row)
+
+
+def _check_counts(pk: dict) -> None:
+    """按清單列的類型核對。附屬列有自己的編號，但不會單獨送入策略生成。"""
+    rows = pk["ideas_table"] + pk.get("variant_rows", []) + pk.get("subquestion_rows", [])
+    counts = Counter(_type_of(row["type"]) for row in rows)
+    pk["parsed_counts"] = {key: counts[kind] for key, kind in zip(COUNT_KEYS, ("main", "sub", "variant"))}
+    if counts["unknown"]:
+        pk["missing"].append("清單內有無法辨識的想法類型")
+    standalone = {r["id"] for r in pk["ideas_table"]}
+    for row in pk.get("variant_rows", []) + pk.get("subquestion_rows", []):
+        parent = IDEA_REF.match(row["id"])
+        if parent and parent.group() not in standalone:
+            pk["missing"].append(f"清單內 {row['id']} 找不到對應主項")
+    for key, label in zip(COUNT_KEYS, COUNT_LABELS):
+        declared = pk["counts"].get(key)
+        if declared is None:
+            pk["missing"].append(f"原稿未寫明{label}數量")
+        elif declared != pk["parsed_counts"][key]:
+            pk["missing"].append(f"{label}數量不符，原稿標示 {declared} 個，清單列出 {pk['parsed_counts'][key]} 個")
+
+
+def _check_parents(items: list) -> None:
+    """A variant cannot use a missing, incomplete or cyclic chain of parent rules."""
+    verified = set()
+    pending = {i["id"]: i for i in items if not i["missing"]}
+    while pending:
+        ready = {key for key, i in pending.items() if set(IDEA_REF.findall(i["parent"])) <= verified}
+        if not ready:
+            for i in pending.values():
+                i["missing"].append("依賴的母項不完整或無法核實")
+            break
+        for key in ready:
+            verified.add(key)
+            pending.pop(key)
+
+
 def parse(blocks: list) -> dict:
     pk = {"header": {}, "material": {}, "evidence": [], "counts": {}, "ideas_table": [], "ideas": [], "summary": {},
           "warnings": [], "missing": [], "is_packet": False, "template": False}
@@ -118,6 +183,8 @@ def parse(blocks: list) -> dict:
     sub = None
     table_kind, table_map, table_ncol = None, None, 0
     seen_secs = set()
+    body_ids = set()
+    table_ids = set()
 
     def target(kind):
         if kind == "evidence":
@@ -133,22 +200,32 @@ def parse(blocks: list) -> dict:
             line = val.strip()
             if "FX视频研究想法人工交接包" in line or "格式版本" in line and "FX_VIDEO_IDEA" in line:
                 pk["is_packet"] = True
-            hit = next((name for name, rx in SEC_RE if rx.match(line)), None)
+            heading = HEADING_PREFIX.sub("", line)
+            hit = next((name for name, rx in SEC_RE if rx.match(heading)), None)
             if hit:
                 sec, sub, idea = hit, None, None
                 seen_secs.add(hit)
                 table_kind = None
                 continue
-            m = IDEA_RE.match(line)
+            m = IDEA_RE.match(heading)
             if m:
+                if m.group(1) in body_ids:
+                    pk["missing"].append(f"{m.group(1)} 的正文編號重複")
+                    sec, sub, idea, table_kind = "unknown", None, None, None
+                    continue
+                body_ids.add(m.group(1))
                 idea = {"id": m.group(1), "name": m.group(2).strip(), "core": {}, "rules": [], "questions": [],
                         "hypotheses": [], "handoff": {}, "extra": [], "missing": []}
                 pk["ideas"].append(idea)
                 sec, sub, table_kind = "idea", None, None
                 seen_secs.add("idea")
                 continue
+            if heading.startswith("单个想法"):
+                pk["missing"].append("有一段正文無法確認想法編號")
+                sec, sub, idea, table_kind = "unknown", None, None, None
+                continue
             if sec == "idea":
-                s = next((name for name, rx in SUB_RE if rx.match(line)), None)
+                s = next((name for name, rx in SUB_RE if rx.match(heading)), None)
                 if s:
                     sub, table_kind = s, None
                     continue
@@ -199,14 +276,15 @@ def parse(blocks: list) -> dict:
             if "id" not in table_map:
                 table_map = _default_map(hk, len(cells))
             continue
+        extra = sec == "ideas" and EXTRA_ID.fullmatch(first)
         m = re.match(r"^([EIRQH])\d+", first)
-        if not m:
+        if not m and not extra:
             if sec == "header" or sec == "material":
                 for c in cells:
                     for k, v in _kv_split(c, MATERIAL_KEYS if sec == "material" else HEADER_KEYS):
                         (pk["material"] if sec == "material" else pk["header"]).setdefault(canon(k) if sec == "material" else k, v)
             continue
-        k_by_id = ID_KIND[m.group(1)]
+        k_by_id = "ideas" if extra else ID_KIND[m.group(1)]
         if table_kind != k_by_id:
             pk["warnings"].append(f"{first} 不在對應的表下（表頭缺失或錯位），按編號歸到{TABLES[k_by_id][0]}表")
             use_map = _default_map(k_by_id, len(cells))
@@ -220,11 +298,19 @@ def parse(blocks: list) -> dict:
         for c, f in zip(cells, use_map):
             if f and not rec.get(f):
                 rec[f] = c
+        if k_by_id == "ideas":
+            if first in table_ids:
+                pk["missing"].append(f"清單內 {first} 的編號重複")
+                continue
+            table_ids.add(first)
         if k_by_id == "ideas" and not re.fullmatch(r"I\d{1,3}", rec.get("id") or ""):
-            # 例如 `I01-V01`：母項正文裡附帶的變體，沒有自己的想法小節，也不符合想法號格式；
-            # 不立成獨立想法（策略代號、收件鍵都只認 I+數字），只留警告與原行供人工查看。
-            pk["warnings"].append(f"{first} 不是獨立想法號（母項內的變體），未單獨列為想法")
-            pk.setdefault("variant_rows", []).append(rec)
+            subtype = _type_of(rec["type"])
+            expected_type = "variant" if re.search(r"[-－]V\d", first) else "sub"
+            if not extra or subtype != expected_type:
+                pk["missing"].append(f"清單內 {first} 的類型或編號無法確認")
+                continue
+            pk["warnings"].append(f"{first} 為附屬項目，未單獨列為想法")
+            pk.setdefault("variant_rows" if subtype == "variant" else "subquestion_rows", []).append(rec)
             continue
         dest = target(k_by_id)
         if dest is None:
@@ -234,12 +320,17 @@ def parse(blocks: list) -> dict:
 
     # ── 收尾：合併想法表與想法小節、檢查完整性 ──
     by_table = {r["id"]: r for r in pk["ideas_table"] if r.get("id")}
+    _separate_shared_notes(pk)
     seen = set()
     for it in pk["ideas"]:
         t = by_table.get(it["id"]) or {}
         it["type"] = _type_of(t.get("type", ""))
         it["type_raw"] = t.get("type", "")
         it["parent"] = t.get("parent", "")
+        # 清單的「母項及依賴」也可能只是在描述兩個獨立主策略互補。
+        if it["type"] == "main" and re.match(r"^[与與和]\s*I\d+", it["parent"]) and not re.search(
+                r"依赖|依賴|共用|共享|承接|沿用", it["parent"]):
+            it["parent"] = ""
         it["refs"] = t.get("refs", "")
         if not it["name"]:
             it["name"] = t.get("name", "")
@@ -247,9 +338,20 @@ def parse(blocks: list) -> dict:
             it["missing"].append("想法清單表裡沒有這一項（類型、母項未知）")
         if not it["rules"]:
             it["missing"].append("原作者規則表")
+        elif len({r["id"] for r in it["rules"]}) != len(it["rules"]):
+            it["missing"].append("規則編號重複，可能混入其他想法")
+        elif any(not r["content"] for r in it["rules"]):
+            it["missing"].append("部分規則缺少內容")
+        else:
+            # 原稿中的 |公式| 有時已把 Word 表格的內容、定義程度、證據號擠錯欄。
+            # 不猜測遺失的公式，也不把合法的「未定義」當作解析錯誤。
+            for rule in it["rules"]:
+                if rule["level"] and level_of(rule["level"]) == "unknown":
+                    it["missing"].append(f"{rule['id']} 定義程度欄內容異常，請核對原稿的規則表")
+                    break
         if not it["core"].get("一句话假设") and not it["core"].get("核心逻辑"):
             it["missing"].append("核心想法")
-        if not it["handoff"]:
+        if not it["handoff"] and not pk.get("shared"):
             it["missing"].append("人工接入交接")
         seen.add(it["id"])
     for iid, t in by_table.items():
@@ -259,6 +361,7 @@ def parse(blocks: list) -> dict:
                                 "core": {}, "rules": [], "questions": [], "hypotheses": [], "handoff": {}, "extra": [],
                                 "missing": ["想法正文（只在想法清單表裡出現）"]})
     pk["ideas"].sort(key=lambda x: int(x["id"][1:]))
+    _check_parents(pk["ideas"])
     if not pk["is_packet"] and (seen_secs & {"material", "ideas"}):
         pk["is_packet"] = True
     holders = sum(1 for v in pk["material"].values() if re.match(r"^\[.*\]$", v or ""))
@@ -269,11 +372,8 @@ def parse(blocks: list) -> dict:
             pk["missing"].append("材料與實際讀取")
         if "ideas" not in seen_secs:
             pk["missing"].append("想法清單與關係")
-        declared = [v for v in pk["counts"].values() if isinstance(v, int)]
-        if len(declared) == len(COUNT_KEYS) and sum(declared) != len(pk["ideas"]):
-            pk["missing"].append(f"聲明 {sum(declared)} 個想法，實際解析到 {len(pk['ideas'])} 個（文件可能被截斷）")
-        elif len(declared) < len(COUNT_KEYS) and "ideas" in seen_secs:
-            pk["missing"].append("想法計數行不完整（文件可能被截斷）")
+        if "ideas" in seen_secs:
+            _check_counts(pk)
     return pk
 
 
@@ -293,3 +393,19 @@ TYPE_LABEL = {"main": "獨立主想法", "sub": "研究子問題", "variant": "�
 
 def complete(pk: dict, idea: dict | None = None) -> bool:
     return not pk.get("missing") and (idea is None or not idea.get("missing"))
+
+
+def review_reason(row: dict) -> str:
+    """One concise reason for readers and queue guards. Keep the full findings on the detail page."""
+    if row.get("complete") is True and not row.get("missing"):
+        return ""
+    issues = row.get("missing") or []
+    if not issues:
+        return "尚未核實原稿，請重新掃描"
+    return {
+        "原作者規則表": "找不到這個想法的規則表",
+        "人工接入交接": "找不到這個想法的交接說明",
+        "核心想法": "缺少核心邏輯",
+        "想法正文（只在想法清單表裡出現）": "清單有名稱，找不到對應正文",
+        "清單內有無法辨識的想法類型": "想法類型無法辨識，請核對原稿的清單欄位",
+    }.get(issues[0], issues[0])

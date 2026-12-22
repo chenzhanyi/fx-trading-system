@@ -8,7 +8,8 @@ import stat
 from pathlib import Path
 
 from ..genflow import state as gstate
-from . import dependencies, extract, packet, render, scan
+from . import dependencies, extract, packet, render, scan, score
+from .claims import scrub
 from .ingest import SourceArchive
 from .plan import PlanError, PlanManager
 from .store import KEY_RE, MARKS, STORE_NAME, Store
@@ -52,6 +53,9 @@ class Inbox:
         self.flow = flow
         self._scanning = threading.Lock()
         self._index = scan.read_index(self.index_path)
+        if self._index is not None and self._index.get("parser_version") != scan.PARSER_VERSION:
+            # Rebuild from the configured inbox only. Never trust paths from an obsolete index.
+            self._index = scan.scan([self.directory], self.index_path)
         flow.inbox_source_resolver = self.resolve_source
         self.plan = PlanManager(flow, self.store, plan_path, self.source)
 
@@ -74,12 +78,13 @@ class Inbox:
         fields = ("key", "title", "name", "type", "symbol", "instrument", "score", "tags",
                   "complete", "n_questions", "elements", "dependency", "blocked", "generation_eligible")
         row = {key: idea[key] for key in fields}
+        row["review_reason"] = packet.review_reason(idea)
+        row["generation_eligible"] = bool(row["generation_eligible"] and not row["review_reason"])
         row.update(variants={sym: v["code"] for sym, v in (record.get("variants") or {}).items()
                              if isinstance(v, dict) and v.get("code") and v.get("imported_at")})
         row.update(mark=record.get("mark"), code=record.get("code") if record.get("imported_at") else None,
                    changed=bool(record.get("fingerprint") and record["fingerprint"] != idea["fingerprint"]),
-                   sampling_eligible=bool(idea.get("generation_eligible", not idea.get("blocked"))
-                                          and not record.get("imported_at")))
+                   sampling_eligible=row["generation_eligible"] and not record.get("imported_at"))
         return row
 
     def _conversions(self, rows):
@@ -112,23 +117,23 @@ class Inbox:
             pass
         rows = []
         for idea in index.get("ideas", []):
-            row = self._row(idea, records.get(idea["key"], {}))
-            dependency = self._dependency(index, idea, manifest=cot_manifest)
-            was_cot_blocked = bool((idea.get("dependency") or {}).get("blocked"))
-            eligible = (bool(idea.get("generation_eligible")) or was_cot_blocked)
-            eligible = eligible and not bool(dependency.get("blocked"))
-            row.update(dependency=dependency, blocked=bool(dependency.get("blocked")),
-                       generation_eligible=eligible,
-                       sampling_eligible=eligible
-                       and not bool(records.get(idea["key"], {}).get("imported_at")))
-            rows.append(row)
+            rows.append(self._qualified_row(index, idea, records.get(idea["key"], {}), manifest=cot_manifest))
+        # An incomplete packet may have no row to select at all.
+        unparsed = [{"path": f["rel"], "reason": "無法讀取原稿" if f["kind"] == "error" else "未找到想法清單或正文"}
+                    for f in index.get("files", ()) if f.get("kind") == "error"
+                    or (f.get("role") == "rep" and not f.get("n_ideas"))]
         self._conversions(rows)
         counts = dict(index.get("counts", {}))
+        # Count files once per source group. Several ideas can share the same files.
+        comparisons = [f.get("same_content") for f in index.get("files", ()) if f.get("role") == "dup"]
+        if len(comparisons) == counts.get("duplicates") and all(type(value) is bool for value in comparisons):
+            counts["same_text_as_rep"] = sum(comparisons)
+            counts["different_text_from_rep"] = len(comparisons) - counts["same_text_as_rep"]
         counts["ideas_cot_blocked"] = sum(bool(row.get("blocked")) for row in rows)
         counts["ideas_generation_eligible"] = sum(bool(row.get("generation_eligible")) for row in rows)
         counts["ideas_sampling_eligible"] = sum(bool(row.get("sampling_eligible")) for row in rows)
         return {"scanned_at": index.get("scanned_at"), "counts": counts,
-                "ideas": rows,
+                "ideas": rows, "unparsed_sources": unparsed,
                 "marks": MARKS, "max_parallel": self.flow.cfg.max_parallel,
                 "symbols": sorted(getattr(self.flow, "symbols", None) or {}),
                 "screen_list": saved["screen_list"]}
@@ -216,14 +221,18 @@ class Inbox:
         dependency = Inbox._dependency(index, idea, manifest=manifest)
         was_cot_blocked = bool((idea.get("dependency") or {}).get("blocked"))
         eligible = (bool(idea.get("generation_eligible")) or was_cot_blocked)
-        eligible = eligible and not bool(dependency.get("blocked"))
+        eligible = eligible and not row["review_reason"] and not bool(dependency.get("blocked"))
         row.update(dependency=dependency, blocked=bool(dependency.get("blocked")),
                    generation_eligible=eligible,
                    sampling_eligible=eligible and not bool(record.get("imported_at")))
         return row
 
     def source(self, key):
-        return self._source(*self._idea(key))
+        index, row = self._idea(key)
+        reason = packet.review_reason(row)
+        if reason:
+            return {"review_reason": reason}
+        return self._source(index, row)
 
     def resolve_source(self, source_ref: dict) -> dict:
         """Resolve a Flow key through the server-owned index and revalidate its bytes."""
@@ -236,6 +245,9 @@ class Inbox:
             raise PlanError(404, "收件庫來源 key 不存在；請重新掃描") from None
         if not isinstance(expected, str) or expected != row.get("fingerprint"):
             raise PlanError(409, "收件庫來源 fingerprint 已變更；請重新掃描並確認想法")
+        reason = packet.review_reason(row)
+        if reason:
+            raise PlanError(409, f"原稿待核實，{reason}")
         # 試跑品種：轉換計劃可指定在別的已接入品種上生成（2026-12-08 用戶：K 線驅動的想法可手動選品種試跑）。
         trial = source_ref.get("symbol")
         if trial in (None, "", row.get("symbol")):
@@ -297,6 +309,8 @@ class Inbox:
         if len(matches) != 1:
             raise PlanError(409, "收件原檔找不到唯一想法；請重新掃描")
         idea = matches[0]
+        if not packet.complete(parsed, idea):
+            raise PlanError(409, "原稿未能完整解析，請先核實來源再生成")
         if scan.idea_fingerprint(parsed, idea) != expected:
             raise PlanError(409, "收件原檔想法 fingerprint 已改變；請重新掃描")
 
@@ -323,7 +337,6 @@ class Inbox:
             source_text = render.render_source(parsed, idea, video_id=video_id,
                 url=f"https://www.youtube.com/watch?v={video_id}" if video_id else None,
                 version=row.get("version"), fingerprint=expected, source_path=row.get("path", ""))
-        from .claims import scrub
         timeframe = row.get("timeframe")
         timeframe_hint = timeframe if timeframe in {"M1", "M5", "M15", "H1", "H4", "D1"} else None
         return {"text": scrub(source_text), "symbol": trial or row["symbol"], "source_symbol": row["symbol"],
@@ -340,13 +353,27 @@ class Inbox:
             raise PlanError(404, "找不到這個策略想法") from None
         saved = self.store.read()["ideas"].get(key, {})
         detail = {key: idea[key] for key in ("url", "path", "version", "score_parts", "missing", "dups", "timeframe")}
+        original = index["packets"][idea["sha"]]
+        item = next(i for i in original["ideas"] if i["id"] == idea["idea_id"])
+        core = item.get("core", {})
+        pairs = dict.fromkeys((a + b).upper() for a, b in score.FX_PAIR_RE.findall(idea.get("instruments", "")))
+        if score.GOLD_RE.search(idea.get("instruments", "")):
+            pairs["XAUUSD"] = None
+        detail["source_check"] = {
+            "idea_id": idea["idea_id"], "shared": bool(original.get("shared")),
+            "parents": render.parent_ids(item, original),
+            "description": scrub(core.get("一句话假设") or core.get("核心逻辑") or ""),
+            "instruments": list(pairs), "rule_count": len(item.get("rules", [])),
+            "counts": [{"name": label, "declared": original["counts"].get(k),
+                        "parsed": (original.get("parsed_counts") or {}).get(k)}
+                       for k, label in zip(packet.COUNT_KEYS, packet.COUNT_LABELS)],
+        }
         manifest = None
         try:
             from .cot_eligibility import load_manifest
             manifest = load_manifest()
         except Exception:
             pass
-        detail["dependency"] = self._dependency(index, idea, manifest=manifest)
         return {**self._qualified_row(index, idea, saved, manifest=manifest), **detail,
                 "preview": self._source(index, idea)["text"]}
 

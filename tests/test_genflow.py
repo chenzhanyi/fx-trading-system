@@ -1649,6 +1649,25 @@ for trade in ('101', '102', '103'):
     assert env.run("back_to_claude")["steps"][-1]["provider"] == "claude"
 
 
+def test_saved_sol_roles_use_astra_high_after_upgrade(tmp_path):
+    from fx.genflow.codex import build_argv
+    cfg = GenConfig.from_settings(config.settings()["gen"])
+    cfg.log_dir = str(tmp_path / "logs")
+    roles_path = Path(cfg.log_dir) / "_agent_roles.json"
+    roles_path.parent.mkdir()
+    roles_path.write_text(json.dumps(dict.fromkeys(stt.ROLES, "codex-sol")))
+    flow = Flow(tmp_path / "strategies", cfg=cfg, start_workers=False)
+    assert flow.agent_roles == dict.fromkeys(stt.ROLES, "codex-astra")
+    for role in stt.ROLES:
+        provider, binary, model, effort, agent = flow._execution(tmp_path, role, None)
+        assert (provider, agent) == ("codex", "codex-astra")
+        argv = build_argv(binary, instructions="", task="test", writable=[], model=model, effort=effort, role=role)
+        assert argv[argv.index("--model") + 1] == "gpt-6.3-astra"
+        assert 'model_reasoning_effort="high"' in argv
+    roles_path.write_text(json.dumps({"sheet": "codex-sol", "impl": None, "review": "claude-opus"}))
+    assert flow._read_agent_roles() == {"sheet": "codex-astra", "impl": None, "review": "claude-opus"}
+
+
 def test_local_agent_roles_run_and_survive_restart(tmp_path):
     from fx.web.server import make_server
     import threading
@@ -1722,6 +1741,7 @@ def test_inbox_scan_mark_and_convert(server, env):
 视频标题: 測試影片
 
 ## 3. 想法清单与关系
+独立主想法数：2  研究子问题数：0  变体数：0
 | 局部想法号 | 名称 | 类型 |
 |---|---|---|
 | I01 | 第一個想法 | 主想法 |
@@ -1731,11 +1751,23 @@ def test_inbox_scan_mark_and_convert(server, env):
 ### 核心想法
 方法适用品种: EURUSD
 核心逻辑: 快線上穿慢線。
+### 原作者规则
+| 规则号 | 环节 | 内容 | 定义程度 | 证据号 |
+|---|---|---|---|---|
+| R01 | 入場 | 快線上穿慢線。 | 明确 | E01 |
+### 人工接入交接
+整理建议: 核對上穿
 
 ## 4. 单个想法 I02：第二個想法
 ### 核心想法
 方法适用品种: EURUSD
 核心逻辑: 快線下穿慢線。
+### 原作者规则
+| 规则号 | 环节 | 内容 | 定义程度 | 证据号 |
+|---|---|---|---|---|
+| R01 | 入場 | 快線下穿慢線。 | 明确 | E02 |
+### 人工接入交接
+整理建议: 核對下穿
 """
     for name in ("packet.md", "duplicate.md"):
         (directory / name).write_text(packet, encoding="utf-8")

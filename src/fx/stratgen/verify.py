@@ -25,7 +25,7 @@ N_CUTS = 6
 N_OPEN_CUTS = 4
 CUT_SEED = 20261111
 REASONS = {"stop": "止損", "both_stop": "同根止損止盈都碰到（按止損）", "target": "止盈",
-           "signal_close": "策略平倉", "end_of_data": "數據結束強平"}
+           "signal_close": "策略平倉", "end_of_data": "數據結束強平", "balance_depleted": "模擬餘額耗盡，結清餘倉"}
 
 
 class VerifyRefused(Exception):
@@ -50,6 +50,7 @@ class RunSetup:
     m1: pd.DataFrame
     kwargs: dict
     sizing_requirement: BaseSizing | None
+    warmup_warning: str = ""
 
     @property
     def sizing_source(self) -> str:
@@ -71,8 +72,22 @@ def tune_range(start=None, end=None, segments: dict | None = None) -> tuple[pd.T
     return s, e
 
 
+def _frozen_warmup(code_dir, start, end):
+    """重現完全相同的凍結校驗時，沿用產生成交指紋的那段預載。"""
+    from .freeze import current_hashes, read_freeze, same_range
+    current = (read_freeze(code_dir) or {}).get("current") or {}
+    span = current.get("data_range") or {}
+    if (current.get("trades_sha256") and span.get("warmup_from")
+            and same_range(span, {"start": start.isoformat(), "end": end.isoformat()})
+            and current_hashes(code_dir) == (current.get("sheet_sha256"), current.get("code_sha256"))):
+        warm = _utc(span["warmup_from"])
+        if warm <= start:
+            return warm
+    return None
+
+
 def prepare(code_dir: Path, start=None, end=None, *, m1: pd.DataFrame | None = None,
-            segments: dict | None = None, spec: dict | None = None) -> RunSetup:
+            segments: dict | None = None, spec: dict | None = None, replay_frozen=False) -> RunSetup:
     """讀規則單上的品種、判定週期，加載策略類，讀 M1（含暖機段）。m1/spec 只供測試注入。"""
     from ..backtest import CostModel
     from ..data import config, store
@@ -93,7 +108,15 @@ def prepare(code_dir: Path, start=None, end=None, *, m1: pd.DataFrame | None = N
         required = sheet_sizing(sh, spec=spec)
     except SizingError as exc:
         raise VerifyRefused(str(exc)) from None
-    warm = s - pd.Timedelta(days=bt["warmup_days"])
+    from .warmup import resolve
+    pinned = _frozen_warmup(code_dir, s, e) if replay_frozen else None
+    warm = pinned
+    warning = ""
+    if warm is None:
+        plan = resolve(code_dir, s, bt["warmup_days"], data_dir=config.data_dir(), symbol=symbol,
+                       sheet=sh, m1=m1)
+        warm = s - pd.Timedelta(days=plan.days)
+        warning = plan.warning
     if m1 is None:
         last = e - pd.Timedelta(minutes=1)
         m1 = store.read_m1(config.data_dir(), symbol, years=range(warm.year, last.year + 1))
@@ -102,6 +125,11 @@ def prepare(code_dir: Path, start=None, end=None, *, m1: pd.DataFrame | None = N
     m1 = m1[(m1["time"] >= warm) & (m1["time"] + pd.Timedelta(minutes=1) <= e)].reset_index(drop=True)
     if m1.empty:
         raise VerifyRefused("區間內沒有 M1 數據")
+    if pinned is not None:
+        history = m1.loc[m1["time"] < s, ["time"]]
+        check = resolve(code_dir, s, 0, data_dir=config.data_dir(), symbol=symbol, sheet=sh, m1=history)
+        if check.missing:
+            warning = "本次重現凍結時的暖機區間。" + check.warning
     floor = bt.get("spread_floor_pips", {}).get(symbol)
     kwargs = dict(symbol=symbol, spec=spec, timeframe=tf, start=s, end=e,
                   cost=CostModel(bt["cost_model"], bt.get("spread_pips"), bt.get("slippage_pips", 0.0),
@@ -110,7 +138,7 @@ def prepare(code_dir: Path, start=None, end=None, *, m1: pd.DataFrame | None = N
                                  spread_floor_pips=floor),
                   sizing=effective_sizing(required, bt),
                   initial_balance=bt["initial_balance"], segments=segments)
-    return RunSetup(code_dir.name, cls, symbol, tf, spec, s, e, warm, m1, kwargs, required)
+    return RunSetup(code_dir.name, cls, symbol, tf, spec, s, e, warm, m1, kwargs, required, warning)
 
 
 def cut_points(m1: pd.DataFrame, tf: str, start: pd.Timestamp, end: pd.Timestamp,
@@ -229,7 +257,9 @@ def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec
     if not rep.has_code:
         raise VerifyRefused("還沒有 strategy.py")
     phase = start_phase("prepare")
-    rs = prepare(code_dir, start, end, m1=m1, segments=segments, spec=spec)
+    rs = prepare(code_dir, start, end, m1=m1, segments=segments, spec=spec, replay_frozen=True)
+    if rs.warmup_warning:
+        emit(rs.warmup_warning)
     end_phase("prepare", phase)
     checks = []
 
@@ -379,6 +409,7 @@ def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec
         "verification_sizing": sizing, "verification_sizing_source": rs.sizing_source,
         "data_range": {"start": rs.start.isoformat(), "end": rs.end.isoformat(),
                        "warmup_from": rs.warm.isoformat(), "m1_rows": len(rs.m1)},
+        "warmup_warning": rs.warmup_warning,
         "n_trades": n, "n_long": longs, "n_short": n - longs, "exit_reasons": reasons,
         "n_rejects": len(res_a.rejects), "zero_trades_need_review": zero,
         "truncation_cuts": trunc_detail, "truncation_open_cuts": n_open, "truncation_pending_cuts": n_pending,
@@ -407,6 +438,8 @@ def verify(code_dir: Path, start=None, end=None, *, m1=None, segments=None, spec
 
 def render(record: dict) -> str:
     out = []
+    if record.get("warmup_warning"):
+        out.append(record["warmup_warning"])
     if record.get("verification_sizing"):
         source = record.get("verification_sizing_source")
         out.append(f"校驗基礎倉位為{sizing_description(record['verification_sizing'])}" + (f"（{source}）。" if source else "。"))

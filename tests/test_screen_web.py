@@ -168,8 +168,8 @@ Node.prototype.querySelector = () => null; Node.prototype.querySelectorAll = () 
 El_.prototype.focus = function () {}; Object.defineProperty(El_.prototype, "dataset", { get() { return this._ds || (this._ds = {}); } });
 El_.prototype.append = function (...cs) { for (const c of cs) this.appendChild(typeof c === "string" ? document.createTextNode(c) : c); };
 globalThis.requestAnimationFrame = () => 0;
-""" + (STATIC_DIR / "js" / "common.js").read_text(encoding="utf-8") + (STATIC_DIR / "js" / "screen.js").read_text(
-        encoding="utf-8") + f"""
+""" + "\n".join((STATIC_DIR / "js" / name).read_text(encoding="utf-8")
+                for name in ("common.js", "market_sync.js", "screen.js")) + f"""
 const ROWS = {json.dumps(rows or [], ensure_ascii=False)}, QUEUE = {json.dumps(queue or {}, ensure_ascii=False)};
 const T = FX.screenTable;
 FX.setTitle = () => {{}}; FX.go = () => {{}};

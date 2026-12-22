@@ -1,0 +1,69 @@
+{
+  "code": "ma_cross_demo",
+  "history": [
+    {
+      "action": "preserve",
+      "at": "2026-12-04T11:17:09.357071+00:00",
+      "basis": "356dbc3041d231eafee13712cda11c5b76e2a986ec7c28c49eae3ee706ceaa5a",
+      "category": "historical",
+      "classification": null,
+      "code": "ma_cross_demo",
+      "code_sha256": "567b7c874427fb777f70bef2e2eaa72b4e30e2b81efddc8b11cc702683246436",
+      "evidence": {
+        "family_id": null,
+        "files": {
+          "strategy.py": "567b7c874427fb777f70bef2e2eaa72b4e30e2b81efddc8b11cc702683246436",
+          "來源/01-原始說明.md": null,
+          "凍結.json": "dedf1b08a8d40040ce3ce3a51ec6955d32c9821258a8f67aa4058d798b6f022d",
+          "校驗記錄.json": "33547da3887435c80c28d0b262fae450700ec415e3b2a88ea92cd896bbeedf43",
+          "流程狀態.json": null,
+          "規則單.md": "8fc9d1ab08164cb06724b2f330e446310da320beb3db302174490122d9c86c42"
+        },
+        "historical": {
+          "anchor_reference": null,
+          "archive_available": true,
+          "archived_record": {
+            "code": "ma_cross_demo",
+            "code_sha256": "567b7c874427fb777f70bef2e2eaa72b4e30e2b81efddc8b11cc702683246436",
+            "passed": false,
+            "ruleset_id": null,
+            "screened_at": "2026-11-11T10:36:33+00:00",
+            "sha256": "188251458b3dc5157b402e8725016057433e18934323b4077ca5f7dc12bf8a4d",
+            "sheet_sha256": "f58164070a36df8b73008bea19486971f4a0956f3508a6c76344211c75750b58",
+            "source": "old-screening-20261123.tar.gz/strategies/ma_cross_demo/篩選記錄.json",
+            "stopped_at": 2,
+            "symbol": "EURUSD",
+            "version": 3
+          },
+          "current_record": null,
+          "fixed_anchor": false,
+          "holdout_uses": [],
+          "issues": [],
+          "validation_pending": false,
+          "validation_uses": []
+        },
+        "source_fingerprint": null,
+        "source_key": null,
+        "trade_count": 375,
+        "trades_sha256": "bf28ba6104789908b616b7c5bdfc9b4270990e76e11ebcc94bf79c3b57605d3b",
+        "validation_used": false,
+        "verify_end": "2019-07-01T00:00:00+00:00",
+        "verify_passed": true,
+        "verify_start": "2019-01-01T00:00:00+00:00",
+        "verify_time": "2026-11-26T02:37:43+00:00"
+      },
+      "family_id": null,
+      "note": "已核對封存原件，保留原判。此凍結版本已有封存篩選紀錄：未通過（止於第 2 門），保留原判",
+      "previous": null,
+      "reason": "此凍結版本已有封存篩選紀錄：未通過（止於第 2 門），保留原判",
+      "revision": "5863993d6bd3ff0a78532a6944fb8a0c5b76bcc997785e9a3ec5f787b04acf2a",
+      "sha256": "794faea73e08c51b837c9b9be1d0ef66e933d17a43411f586c2dc00c2cc7029c",
+      "sheet_sha256": "f58164070a36df8b73008bea19486971f4a0956f3508a6c76344211c75750b58",
+      "source_fingerprint": null,
+      "source_key": null,
+      "status": "preserved",
+      "version": 3
+    }
+  ],
+  "schema": 1
+}

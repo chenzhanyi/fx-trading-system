@@ -303,6 +303,80 @@ def test_cache_only_worker_reuses_all_verified_objects_without_upload(tmp_path, 
     assert observed == [(2020, True)]
 
 
+@pytest.mark.parametrize("station", ["windows-mt4", "windows-office"])
+def test_dedicated_prewarm_only_publishes_missing_objects_and_keeps_jobs_cache_only(station, tmp_path, monkeypatch):
+    from fx.shadow.hosts import load_hosts
+
+    host = load_hosts(config.settings())[station]
+    assert host.market_cache_only and station in market_prewarm._auto_hosts(config.settings())
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    stop = threading.Event()
+    good = market_cache.MarketObject("AUDUSD", 2019, tmp_path / "a", 100, "a" * 64, "a" * 64)
+    missing = market_cache.MarketObject("AUDUSD", 2020, tmp_path / "b", 300, "b" * 64, "b" * 64)
+    mem = {good.sha256}
+    calls = []
+    monkeypatch.setattr(market_cache, "_existing", lambda *_: set(mem))
+    monkeypatch.setattr(market_cache, "begin_use", lambda *_: True)
+    monkeypatch.setattr(market_cache, "end_use", lambda *_: None)
+    monkeypatch.setattr(market_cache, "prepare_workspace", lambda *a, **kw: None)
+    monkeypatch.setattr(optimize_remote, "_remove_workspace", lambda *_: None)
+    def put(station, action, remote, digest, **kwargs):
+        assert action == "cache-put" and remote.startswith("jobs/prewarm-")
+        mem.add(digest)
+        return True
+    monkeypatch.setattr(market_cache, "_client_command", put)
+    monkeypatch.setattr(market_cache, "_prewarm_upload", lambda h, remote, item, stop: calls.append(item.path))
+    monkeypatch.setattr(market_cache, "_transfer_lock", lambda *_: pytest.fail("唯讀派工不應等同步鎖"))
+    with pytest.raises(RuntimeError, match="禁止上傳"):
+        market_cache.stage_objects(host, "jobs/screen-one", [good, missing], stop)
+    with pytest.raises(ValueError):
+        market_cache.stage_objects(host, "jobs/opt-one", [missing], stop, prewarm=True)
+    from contextlib import nullcontext
+    monkeypatch.setattr(market_cache, "_transfer_lock", lambda *_: nullcontext())
+    for _ in range(2):
+        market_prewarm.sync_host(host, [good, missing], stop)
+    assert calls == [missing.path] and host.market_cache_only
+    market_cache.stage_objects(host, "jobs/screen-two", [good, missing], stop)
+    assert calls == [missing.path]
+
+
+@pytest.mark.parametrize("home", [None, "C:/Users/fxoffice"])
+@pytest.mark.parametrize("first,expected", [
+    (b"ab", "reput"), (b"bad", "put"), (b"abcdef", None), (b"", "put"),
+])
+def test_prewarm_resumes_only_verified_prefix_across_jobs(first, expected, home, tmp_path, monkeypatch):
+    host = Host("office", "office.example", "worker", tmp_path / "id", tmp_path / "known", remote_home=home)
+    path = tmp_path / "2020.parquet"
+    path.write_bytes(b"abcdef")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    item = market_cache.MarketObject("AUDUSD", 2020, path, 6, digest, digest)
+    partial = first
+    attempts = []
+
+    def inspect(h, script, **kwargs):
+        assert f".prewarm-{digest}.part" in script and "Get-FileHash" in script
+        assert "transfer.active" in script and "[IO.File]::Move" in script
+        reply = "empty" if not partial else f"{len(partial)} {hashlib.sha256(partial).hexdigest()}"
+        return subprocess.CompletedProcess([], 0, "ready" if partial == path.read_bytes() else reply, "")
+
+    def send(argv, *, input_data, **kwargs):
+        nonlocal partial
+        assert "ControlMaster=auto" not in argv and f".prewarm-{digest}.part" in input_data
+        root = f"/{home}/" if home else ""
+        assert f'"{root}.fx-shadow-worker/.prewarm-{digest}.part"' in input_data
+        attempts.append(input_data.split()[0])
+        if len(attempts) == 1:
+            partial = b"abcd"
+            raise optimize_remote.RemoteSSHTimeout("timeout")
+        partial = path.read_bytes()
+        return subprocess.CompletedProcess([], 0, "", "")
+
+    monkeypatch.setattr(optimize_remote, "_ps", inspect)
+    monkeypatch.setattr(optimize_remote, "_communicate_cancelable", send)
+    market_cache._prewarm_upload(host, "jobs/prewarm-0123456789abcdef", item, threading.Event())
+    assert attempts == ([expected, "reput"] if expected else [])
+
+
 def test_cache_only_prewarm_submit_reports_missing_object_without_counting_it_complete(tmp_path, monkeypatch):
     host = Host("home", "worker.example", "worker", tmp_path / "id", tmp_path / "known",
                 market_cache_only=True)

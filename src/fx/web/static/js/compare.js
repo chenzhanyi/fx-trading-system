@@ -41,6 +41,10 @@
       const status = comparison.status;
       const statusText = status === "aligned" ? "比較基礎一致" : status === "reference_only" ? "僅供參考" : "比較基礎不一致";
       box.appendChild(h("div", { class: status === "aligned" ? "badge" : "warn compare-caveat" }, statusText));
+      if (comparison.depleted_runs?.length) {
+        const numbers = runs.flatMap((run, i) => comparison.depleted_runs.includes(run.run_id) ? [i + 1] : []);
+        box.appendChild(h("p.warn", null, "第 " + numbers.join("、") + " 組曾耗盡模擬餘額，這次比較不排名。"));
+      }
       if (status !== "aligned") {
         const evidence = [...(comparison.mismatched_fields || []).map((x) => ({ ...x, _kind: "不同" })), ...(comparison.missing_fields || []).map((x) => ({ ...x, _kind: "缺失" }))];
         if (evidence.length) {

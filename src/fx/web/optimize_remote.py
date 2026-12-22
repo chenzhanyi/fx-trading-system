@@ -583,9 +583,9 @@ RECONCILE_INTERVAL_S = 300
 RECONCILE_FIRST_DELAY_S = 30
 
 
-def _pending_cancel_entries():
+def _pending_cancel_entries(path=None):
     try:
-        value = json.loads(_CANCEL_DIAGNOSTIC.read_text(encoding="utf-8"))
+        value = json.loads((path or _CANCEL_DIAGNOSTIC).read_text(encoding="utf-8"))
     except FileNotFoundError:
         return []
     pending = value.get("pending") if isinstance(value, dict) else None
@@ -1038,7 +1038,7 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
         remote_call = time.monotonic() - remote_started
         telemetry["stage"] = "verify"
         payload = _parsed_payload(result.stdout)
-        if reservation_id is None and result.returncode and payload is None:
+        if reservation_id is None and result.returncode and (payload is None or result.returncode not in (0, 1)):
             # SSH can disappear while the Windows process keeps running. Ask
             # the identity-checked cancellation endpoint before reporting a
             # plain transport failure.
@@ -1046,7 +1046,7 @@ def _run_remote(host: Host, request: dict, strategy_root: Path, app, tag: str, *
         if payload is None:
             payload = _worker_payload(result, tag=tag, attempt=attempt, host_id=host.id)
         memory_error = _memory_error_message(payload)
-        if memory_error:
+        if memory_error and payload.get("ok") is False and result.returncode == 1:
             raise WorkerMemoryError(memory_error, payload.get("kind", "out_of_memory"))
         if payload.get("ok") is not True or result.returncode:
             raise RuntimeError(str(payload.get("error") or "Windows 工作站回測執行失敗")[:500])

@@ -9,6 +9,7 @@ import time
 import pandas as pd
 import pytest
 
+from fx.bridge.httpd import RECEIVED_AT_MAX_AHEAD_S
 from fx.bridge.receiver import BridgeConfig, Receiver
 from fx.data import config
 from fx.web.server import make_server
@@ -78,6 +79,7 @@ def test_running_with_data(site, monkeypatch):
     rec.write_state(force=True)
     st, v = get(site["srv"], "/api/live")
     assert v["running"] and v["sources"][0]["id"] == "broker-demo01" and v["sources"][0]["state"] == "online"
+    assert v["config"]["received_at_max_ahead_s"] == RECEIVED_AT_MAX_AHEAD_S
     sym = v["sources"][0]["symbols"][0]
     assert sym["symbol"] == "EURUSD" and sym["today"]["spread_close_median"] == 8
     st, s = get(site["srv"], "/api/status")
@@ -102,6 +104,13 @@ def test_live_bars_rejects_bad_params(site, q):
 
 def test_live_bars_unknown_source_404(site):
     assert get(site["srv"], "/api/live/bars?source=nobody&symbol=EURUSD")[0] == 404
+
+
+def test_empty_live_bars_preserve_zero_digits(site, monkeypatch):
+    (site["live"] / "office").mkdir(parents=True)
+    monkeypatch.setitem(site["srv"].console.app.symbols, "EURUSD", {"digits": 0})
+    status, data = get(site["srv"], "/api/live/bars?source=office&symbol=EURUSD")
+    assert status == 200 and not data["bars"] and data["digits"] == 0
 
 
 def test_live_bars_http_remains_valid_when_backfill_ask_is_missing(site, monkeypatch):

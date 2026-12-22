@@ -156,10 +156,6 @@ def read_usage_log(path: Path, cols: list[str]) -> dict:
 
 
 # ── 數據清單 ─────────────────────────────────────────────
-def _tf_dir(data_dir: Path, tf: str, symbol: str) -> Path:
-    return Path(data_dir) / "m1" / symbol if tf == "M1" else Path(data_dir) / "derived" / tf / symbol
-
-
 class DataInventory:
     """每個品種 × 週期的文件覆蓋、起止、根數、來源分佈與分段根數。按文件 (mtime, size) 緩存。"""
 
@@ -171,16 +167,21 @@ class DataInventory:
         self._cache: dict = {}
         self._lock = threading.Lock()
 
-    def _file_summary(self, f: Path, tf: str, changes=()) -> dict | None:
+    def _file_summary(self, f: Path, tf: str, changes=(), *, generation="") -> dict | None:
+        from ..data import derived, store
         try:
             paths = ([f] if f.is_file() else []) + list(changes)
+            if changes and tf != "M1":
+                year = int(f.stem)
+                years = (year, year + 1) if tf in ("D1", "H4") else (year,)
+                paths.extend(p for p in store.m1_files(self.data_dir, f.parent.name, years) if "-" not in p.stem)
             if not paths:
                 return None
             stamps = [(str(p), p.stat()) for p in paths]
             st = max((v for _, v in stamps), key=lambda v: v.st_mtime_ns)
         except OSError:
             return None
-        key = (str(f), tuple((n, v.st_mtime_ns, v.st_size) for n, v in stamps))
+        key = (str(f), generation, tuple((n, v.st_dev, v.st_ino, v.st_mtime_ns, v.st_size) for n, v in stamps))
         with self._lock:
             hit = self._cache.get(key)
         if hit is not None:
@@ -189,14 +190,16 @@ class DataInventory:
         try:
             import pyarrow.parquet as pq
             if changes:
-                from ..data import store, derived
                 if tf == "M1":
                     df = store.merge_parts(paths, [tcol, "source"])
                 else:
-                    df = derived.read_year(self.data_dir, f.parent.name, tf, int(f.stem), [tcol, "source"])
+                    df = derived.read_year(self.data_dir, f.parent.name, tf, int(f.stem), [tcol, "source"],
+                                           directory=f.parent)
             else:
-                names = pq.read_schema(f).names
-                df = pd.read_parquet(f, columns=[tcol] + (["source"] if "source" in names else []))
+                with f.open("rb") as stream:
+                    names = pq.read_schema(stream).names
+                    stream.seek(0)
+                    df = pd.read_parquet(stream, columns=[tcol] + (["source"] if "source" in names else []))
             t = pd.to_datetime(df[tcol], utc=True).sort_values()
             if t.isna().any():
                 raise ValueError("缺少時間戳")
@@ -223,13 +226,15 @@ class DataInventory:
         return out
 
     def summary(self, symbols=None) -> dict:
-        out = {}
-        from ..data import store
-        for sym in (self.symbols if symbols is None else symbols):
+        from ..data import derived, store
+        from ..data.derived_snapshot import SnapshotBusy
+
+        def summarize(snapshot):
+            sym = snapshot.symbol
             changes = [p for p in store.m1_files(self.data_dir, sym) if "-" in p.stem]
             tfs = {}
             for tf in TIMEFRAMES:
-                d = _tf_dir(self.data_dir, tf, sym)
+                d = snapshot.directory(tf)
                 files = sorted(d.glob("[0-9][0-9][0-9][0-9].parquet")) if d.is_dir() else []
                 if changes and (tf == "M1" or files):
                     files = sorted(set(files) | {d / (p.stem[:4] + ".parquet") for p in changes})
@@ -237,7 +242,7 @@ class DataInventory:
                 for f in files:
                     extra = [p for p in changes if p.stem.startswith(f.stem + "-") or
                              (tf in ("H4", "D1") and p.stem == f"{int(f.stem) + 1}-01")]
-                    s = self._file_summary(f, tf, extra)
+                    s = self._file_summary(f, tf, extra, generation="" if tf == "M1" else snapshot.generation)
                     if s is None:
                         continue
                     if not f.is_file() and tf in ("H4", "D1") and s.get("rows") == 0:
@@ -261,8 +266,13 @@ class DataInventory:
                            "last_source": max(lasts)[1] if lasts else None,
                            "sources": srcs, "segments": segs, "bad_files": bad,
                            "updated": _iso(max(mt)) if mt else None}
-            out[sym] = tfs
-        return out
+            return tfs
+
+        selected = self.symbols if symbols is None else symbols
+        try:
+            return {sym: derived.read_snapshot(self.data_dir, sym, summarize, include_m1=True) for sym in selected}
+        except SnapshotBusy as exc:
+            raise ApiError(503, str(exc)) from exc
 
 
 # ── 數據質量（後台任務 + 緩存）─────────────────────────────
@@ -704,6 +714,11 @@ class Console:
                    "queued_step": gs.get("queued_step"),
                    "state_note": review_issue if invalid_freezable else gs.get("state_note") or "",
                    "actions": {"freeze": gs.get("state") == "freezable" and review_issue is None}}
+            origin = gs.get("origin")
+            if isinstance(origin, dict) and origin.get("regeneration_source"):
+                parent = origin.get("parent_code")
+                if isinstance(parent, str) and CODE_RE.fullmatch(parent) and parent != code:
+                    gen["regenerated_from"] = parent
             if gs.get("state") == "awaiting_ruling":
                 gen["label"] = f"等裁定（{qn} 題，其中必答 {qr}）"
         runs = runs_by.get(code) or []
@@ -785,8 +800,11 @@ class Console:
 
     def strategy_detail(self, code: str) -> tuple[int, dict]:
         from ..strategies import BUILTIN
-        runs_by = self._runs_by_strategy()
-        if isinstance(code, str) and code in BUILTIN and code in self.app.registry:
+        from .strategy_results import strategy_runs, unavailable
+        builtin = isinstance(code, str) and code in BUILTIN and code in self.app.registry
+        d = None if builtin else self.strategy_dir(code)
+        runs_by = {code: strategy_runs(self.app, code)}
+        if builtin:
             row = self._builtin_rows(runs_by)
             row = next(r for r in row if r["code"] == code)
             return 200, {**row, "sheet": None, "params": [], "freeze_history": [], "verify_record": None,
@@ -794,9 +812,18 @@ class Console:
                          "freeze_eligibility": {"eligible": False, "reasons": ["內置策略不支持凍結"], "version": None,
                                                  "sheet_sha256": None, "code_sha256": None},
                          "screen_record": None, "samples": [], "runs": runs_by.get(code) or [],
+                         "results": unavailable(reason="內置示例沒有可核對的凍結版本。"),
                          "lint_detail": None, "commands": _commands(code, builtin=True)}
-        d = self.strategy_dir(code)
-        out = self._read_strategy(d, runs_by, detail=True)
+        try:
+            out = self._read_strategy(d, runs_by, detail=True)
+        except (OSError, ValueError, TypeError, AttributeError, KeyError, OverflowError):
+            # Older or damaged receipts may also affect the common row projection.
+            # Keep the detail page and its historical links available for inspection.
+            out = self._unstable_row(d, runs_by, detail=True)
+            out["unstable_note"] = "部分策略收據不完整，資料待確認。"
+            out["results"] = unavailable(reason=out["unstable_note"])
+        if "results" not in out:
+            out["results"] = unavailable(reason="版本資料正在更新，待重新核對。")
         from ..stratgen.trial_symbol import cross_symbol_block
         blocks = {}
         for sym in getattr(self.app, "symbols", None) or {}:
@@ -813,6 +840,7 @@ class Console:
         from ..stratgen.engine_stamp import read_generation_engine
         from ..stratgen.freeze import freeze_eligibility, read_freeze, read_verify
         from ..stratgen.sheet import parse
+        from .strategy_results import strategy_results
         code = d.name
         try:
             freeze_info = freeze_eligibility(d)
@@ -886,6 +914,7 @@ class Console:
                 "engines": engines,
                 "verify_record": verify_record, "screen_record": screen_record, "samples": samples,
                 "runs": runs_by.get(code) or [], "lint_detail": lint,
+                "results": strategy_results(self.app, d, row, current_freeze, runs_by.get(code) or [], history=hist),
                 "commands": _commands(code, symbol=row.get("symbol"), tf=row.get("timeframe"))}
 
     def sample_report(self, code: str, name: str) -> tuple[int, dict]:
@@ -1126,7 +1155,7 @@ class Console:
         history_linked = False
         if enabled is True or (enabled is False and disable_history):
             specs = self._history_snapshot(include=(symbol,))
-            if specs[symbol].get("oanda_instrument"):
+            if (specs.get(symbol) or {}).get("oanda_instrument"):
                 self.history_updates.toggle(symbol, enabled)
                 history_linked = True
         snap = self.live_collection()
@@ -1191,8 +1220,9 @@ class Console:
         bars = [{"time": int(t.timestamp()), "open": o, "high": h, "low": lo, "close": c, "spread": sp, "backfill": bool(bf)}
                 for t, o, h, lo, c, sp, bf in zip(df["time"], df["bid_open"], df["bid_high"], df["bid_low"], df["bid_close"],
                                                   df["spread_close"], df["backfill"])]
+        digits = df["digits"].iloc[-1] if len(df) else syms[sym].get("digits")
         return 200, {"source": src, "symbol": sym, "minutes": minutes, "price": "bid", "bars": bars,
-                     "digits": int(df["digits"].iloc[-1]) if len(df) else (syms[sym].get("digits") or 5)}
+                     "digits": 5 if digits is None else int(digits)}
 
     # ── 總覽 ─────────────────────────────────────────────
     def overview(self) -> tuple[int, dict]:

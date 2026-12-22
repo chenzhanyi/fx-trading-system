@@ -1,0 +1,83 @@
+/* 篩選詳情。讓上次的結論與現在可做的操作並列，與下方的紀錄分開。 */
+.screen-detail-page {
+  max-width: 1140px;
+  margin-inline: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.screen-detail-page [hidden] { display: none !important; }
+.screen-detail-page .screen-detail-head { gap: 14px 24px; margin-bottom: 20px; }
+.screen-detail-page .screen-detail-head > div:first-child { flex: 1 1 320px; }
+.screen-detail-page .screen-detail-head h2 { line-height: 1.35; }
+.screen-detail-page .screen-instrument { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 7px; }
+.screen-instrument > span:first-child { color: var(--text-2); font-size: var(--fs-md); font-weight: 500; }
+.screen-detail-page .toolbar { gap: 8px; }
+.screen-detail-page .screen-outcome,
+.screen-detail-page .screen-tuning-overview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 28px;
+  padding: clamp(16px, 2.1vw, 26px);
+  margin-bottom: var(--sp-4);
+}
+.screen-outcome-text { flex: 1 1 310px; min-width: 0; }
+.screen-outcome > .screen-job-indicator,
+.screen-outcome > p { min-width: 0; flex: 1 0 100%; }
+.screen-outcome-line, .screen-conclusion {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.screen-outcome-line { column-gap: 16px; }
+.screen-detail-page .screen-conclusion {
+  margin: 0;
+  gap: 12px;
+  flex-wrap: nowrap;
+  font-size: var(--fs-xl);
+  font-weight: 650;
+  line-height: 1.45;
+  color: var(--text);
+}
+.screen-conclusion .dot { margin-left: 3px; width: 9px; height: 9px; }
+.screen-last, .screen-tip { color: var(--muted); font-size: var(--fs-sm); }
+.screen-detail-page .screen-reason { margin: 7px 0 0; color: var(--text-2); line-height: 1.65; }
+.screen-detail-page .screen-tip { margin-top: 3px; }
+.screen-detail-page .screen-dispatch { margin: 0; max-width: 100%; align-items: flex-end; gap: 10px; }
+.screen-detail-page .screen-dispatch label { display: grid; gap: 6px; }
+.screen-detail-page .screen-dispatch select { min-width: 0; width: min(215px, 100%); background: var(--panel-2); }
+.screen-detail-page .screen-dispatch :is(select, button) { height: 40px; }
+.screen-detail-page .screen-dispatch button { justify-content: center; padding-inline: 18px; white-space: nowrap; }
+.screen-detail-page .screen-tuning-overview { display: block; }
+.screen-tuning-overview > div:not(:empty) { margin-top: var(--sp-4); }
+.screen-tuning > p:empty { display: none; }
+.screen-detail-page .catalog-fold { border-color: var(--line); box-shadow: none; }
+.screen-detail-page .catalog-fold:not([open]) { background: transparent; border-color: var(--line-strong); }
+.screen-detail-page .catalog-fold > summary { min-height: 46px; line-height: 1.5; }
+.screen-detail-page .catalog-fold > summary:hover { color: var(--text); }
+.screen-tuning-record .btn { margin-top: var(--sp-3); }
+.screen-tuning-batch .optimize-panel, .screen-chart-fold .screen-history {
+  border: 0; padding: 0; box-shadow: none; margin: 0;
+}
+.screen-diagnostics .screen-timings { margin-top: var(--sp-3); }
+.screen-detail-page .screen-chart-fold .cards { grid-template-columns: repeat(auto-fit, minmax(min(156px, 100%), 1fr)); }
+@media (max-width: 760px) {
+  .screen-detail-page .screen-detail-head { margin-bottom: 13px; gap: 10px; }
+  .screen-detail-page .screen-detail-head h2 { font-size: 23px; }
+  .screen-detail-page .screen-detail-head .toolbar { gap: 6px; }
+  .screen-detail-page .btn { min-height: 44px; padding-inline: 12px; }
+  .screen-detail-page .screen-outcome { align-items: flex-start; }
+  .screen-detail-page .screen-outcome-text { flex-basis: 100%; }
+  .screen-detail-page .screen-dispatch { border-top: 1px solid var(--line-strong); padding-top: 12px; width: 100%; }
+  .screen-detail-page .screen-dispatch label { flex: 1 1 130px; }
+  .screen-detail-page .screen-dispatch :is(select, button) { width: 100%; height: 44px; }
+  .screen-detail-page .screen-dispatch button { padding-inline: 14px; flex: 1 0 108px; }
+  .screen-detail-page .screen-conclusion { font-size: 18px; }
+  .screen-detail-page .catalog-fold { padding-inline: 14px; }
+}
+@media (max-width: 359px) {
+  .screen-detail-page .screen-detail-head .btn { padding-inline: 9px; font-size: var(--fs-sm); }
+  .screen-detail-page .screen-dispatch label { flex-basis: 100%; }
+}

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import tempfile
 import time
@@ -51,6 +52,7 @@ class RunSpec:
     screen_authorization: dict | None = None
     audit_full_trades: bool = False
     audit_artifact_path: str | None = None
+    include_trade_costs: bool = False
 
     def data_years(self) -> list[int]:
         warm = pd.Timestamp(self.start) - pd.Timedelta(days=self.warmup_days)
@@ -72,6 +74,8 @@ class RunSpec:
             obj.pop("screen_authorization", None)
         if not self.audit_full_trades:
             obj.pop("audit_full_trades", None)
+        if not self.include_trade_costs:
+            obj.pop("include_trade_costs", None)
         obj["data"] = self.data_fingerprint()
         try:
             frozen = json.loads((Path(self.code_dir) / "凍結.json").read_text(encoding="utf-8"))
@@ -98,6 +102,19 @@ def _read_m1(spec: RunSpec) -> pd.DataFrame:
         _M1_CACHE.clear()                         # 只留一份，控制內存
         _M1_CACHE[k] = store.read_m1(Path(spec.data_dir), spec.symbol, years=spec.data_years())
     return _M1_CACHE[k]
+
+
+def _closed_trade_costs(trades: list[dict]) -> dict | None:
+    """Sum the engine's whole-position cost once, including every partial exit and charged commission."""
+    from ..backtest.costs import validate_cost_value
+
+    if not trades:
+        return None
+    try:
+        total = math.fsum(validate_cost_value(t.get("cost_usd"), "cost_usd") for t in trades)
+    except (ValueError, OverflowError):
+        return None
+    return {"n_trades": len(trades), "total_usd": total}
 
 
 def execute(spec: RunSpec, *, market_workspace: Path | None = None) -> dict:
@@ -136,6 +153,11 @@ def execute(spec: RunSpec, *, market_workspace: Path | None = None) -> dict:
                "exit_reason": t["exit_reason"]} for t in res.trades]
     result = {"trades": trades, "n_rejects": len(res.rejects), "n_decisions": res.n_decisions,
               "seconds": time.perf_counter() - t0}
+    if spec.include_trade_costs:
+        # The bootstrap hashes each compact trade. Keep diagnostic evidence beside those rows.
+        result["closed_trade_costs"] = _closed_trade_costs(res.trades)
+    if res.trades and res.trades[-1].get("balance_depletion"):
+        result["balance_depletion"] = res.trades[-1]["balance_depletion"]
     cot_evidence = strategy.cot_evidence() if callable(getattr(strategy, "cot_evidence", None)) else None
     if cot_evidence is not None:
         from ..stratgen.freeze import read_freeze

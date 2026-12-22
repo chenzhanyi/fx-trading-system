@@ -4,12 +4,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from ..bridge.httpd import RECEIVED_AT_MAX_AHEAD_S as CLOCK_SKEW_S
 from ..bridge.livestore import source_id
 from ..diag.edge_evidence import cursor_at, host_directory
 from ..edge.outbox import SEG_RE, ChainBroken, check_record, decode_body, parse_iso
 from .offnetwork import PROBE_FRESH_S
-
-CLOCK_SKEW_S = 5
 
 
 def simulated_source(sid: str, source: dict) -> bool:
@@ -183,7 +182,7 @@ def device_view(server, settings, edge, bridge, now, paused):
                 current = _edge_terminals(directory) if (directory / "cursor.json").is_file() else {}
             else:
                 current = _relay_terminals(getattr(server.console, "git_root", None), host)
-            # 工作站來源直接依 workstation/sid 合併；舊版固定終端登記維持跨伺服器沿用，僅登記帳戶的設定只用於列出設備。
+            # 工作站來源直接依 workstation/sid 合併；舊版固定終端登記維持跨伺服器沿用，僅登記舊伺服器來源的設定只用於列出設備。
             for sid, src in raw.items():
                 hb_at = src.get("last_heartbeat")
                 if not hb_at:

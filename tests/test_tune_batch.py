@@ -351,7 +351,8 @@ def test_screen_worker_option_routes_screening(tmp_path):
     assert client.screen_workers == ["local"]
 
 
-def test_verified_prelaunch_retry_tracks_original_grid_and_respects_admission(tmp_path):
+@pytest.mark.parametrize("partial", [False, True])
+def test_verified_prelaunch_retry_tracks_original_grid_and_respects_admission(tmp_path, partial):
     root, path = make_repo(tmp_path, [entry("b")], workers=["windows-office", "local"])
     client = FakeClient({"b": losing})
     runner = runner_for(root, path, client, [])
@@ -359,16 +360,17 @@ def test_verified_prelaunch_retry_tracks_original_grid_and_respects_admission(tm
     grid = runner.state["strategies"]["b"]["grid"]
     batch_id = grid["batch_id"]
     batch = client.batches[batch_id]
-    batch.update(status="failed")
-    for case in batch["cases"]:
-        case["status"] = "failed"
+    batch.update(status="done" if partial else "failed")
+    for index, case in enumerate(batch["cases"]):
+        case["status"] = "done" if partial and index % 2 else "failed"
     calls = []
 
     def requeue(code, same_id, ref):
         calls.append((code, same_id, ref))
         batch.update(status="queued", worker=None, upload_recovery={"previous_worker": "windows-office"})
         for case in batch["cases"]:
-            case["status"] = "queued"
+            if case["status"] == "failed":
+                case["status"] = "queued"
         return copy.deepcopy(batch)
 
     client.retry_unstarted_uploads = requeue
@@ -381,6 +383,62 @@ def test_verified_prelaunch_retry_tracks_original_grid_and_respects_admission(tm
     saved = resumed.state["strategies"]["b"]
     assert saved["grid"]["worker"] == "local" and saved["grid"]["batch_id"] == batch_id
     assert saved["phase"] == "first_batch_fail" and len(client.submits) == 1 and not client.screens
+
+
+def test_market_change_does_not_replace_original_memory_pause_when_owner_restarts(tmp_path):
+    root, path = make_repo(tmp_path, [entry("b")])
+    client = FakeClient({"b": losing}, polls=2)
+    runner = runner_for(root, path, client, [])
+    runner.tick()
+    grid = runner.state["strategies"]["b"]["grid"]
+    batch = client.batches[grid["batch_id"]]
+    batch.update(status="paused", message="Windows 工作站記憶體不足，已暫停派發這批調優。",
+                 pause_reason="out_of_memory", retry_blocked_reason="調參行情已更新")
+    batch["cases"][0].update(status="failed", error_kind="out_of_memory", message=batch["message"])
+    client.retry_failed_cases = lambda *_: pytest.fail("changed market cannot be resumed")
+    grid["message"] = batch["retry_blocked_reason"]
+    runner._save()
+    recovered = runner_for(root, path, client, [])
+    recovered.tick()
+    reread = runner_for(root, path, client, []).state["strategies"]["b"]["grid"]
+    assert reread["message"] == batch["message"] and reread["state"] == "submitted"
+    assert len(client.submits) == 1 and not client.screens
+
+
+def test_stamped_memory_pause_observes_permission_and_adopts_persisted_retry_after_lost_reply(tmp_path):
+    root, path = make_repo(tmp_path, [entry("b")])
+    client = FakeClient({"b": losing}, polls=2)
+    runner = runner_for(root, path, client, [])
+    runner.tick()
+    grid = runner.state["strategies"]["b"]["grid"]
+    batch = client.batches[grid["batch_id"]]
+    batch.update(status="paused", message="工作站記憶體不足")
+    batch["cases"][0].update(status="failed", error_kind="out_of_memory", message=batch["message"])
+    attempts = []
+
+    def retry(code, batch_id, ref):
+        assert (code, batch_id, ref) == ("b", batch["id"], grid["client_ref"])
+        attempts.append(ref)
+        batch.update(status="queued", case_retries=2, left=2)
+        batch["cases"][0].update(status="queued", message="")
+        raise TimeoutError("lost reply")
+
+    client.retry_failed_cases = retry
+    runner.tick()
+    batch["pause_reason"] = "operator"
+    runner.tick()
+    batch["pause_reason"] = "out_of_memory"
+    runner.tick(can_submit=lambda *_: False)
+    assert attempts == []
+    runner.tick(can_submit=lambda *_: True)
+    assert attempts == [grid["client_ref"]]
+    recovered = runner_for(root, path, client, [])
+    recovered.tick()
+    assert recovered.state["strategies"]["b"]["grid"]["case_retries"] == 2
+    batch.update(status="paused", message="再次缺少記憶體", pause_reason="out_of_memory")
+    batch["cases"][0].update(status="failed", error_kind="out_of_memory", message=batch["message"])
+    recovered.tick()
+    assert len(attempts) == len(client.submits) == 1 and not client.screens
 
 
 def test_workers_override_changes_only_where_jobs_run(tmp_path):

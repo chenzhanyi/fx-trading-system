@@ -140,6 +140,21 @@ def test_discovery_and_nomination_do_not_run_or_use_validation(project):
         manager.submit(CODE, BID, {**req, "code_sha256": "c" * 64})
 
 
+def test_depleted_case_cannot_be_nominated_after_legacy_recovery(project):
+    manager, batch, ident, _ = project
+    case = batch["cases"][1]
+    path = manager.root / "runs" / case["run_id"] / "trades.json"
+    put(path, [{"trade_id": 1, "balance_after": 500, "partial_exits": [
+        {"time": "2019-01-09T10:00:00+00:00", "balance_after": 0}]},
+               {"trade_id": 2, "balance_after": 12000}])
+    original = path.read_bytes()
+    view = manager.get(CODE, BID)
+    assert view["eligible_case_ids"] == ["01"] and "耗盡" in view["case_block_reasons"]["02"]
+    with pytest.raises(ApiError, match="耗盡"):
+        manager.submit(CODE, BID, {"case_id": "02", **ident})
+    assert path.read_bytes() == original
+
+
 def test_unrelated_final_receipt_cannot_release_a_frozen_nomination(project):
     manager, batch, identity, _ = project
     nomination = manager.submit(CODE, BID, {"case_id": "02", **identity})

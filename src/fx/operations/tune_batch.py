@@ -777,27 +777,57 @@ class TuneBatchRunner:
         self._check_batch(code, version, job, batch)
         if batch["id"] != job["batch_id"]:
             raise TuneBatchError("調優回覆的批次代號與已提交收據不符")
+        attempts = batch.get("case_retries", 0)
+        if type(attempts) is not int or attempts < 0:
+            raise TuneBatchError("無法核對原批次的已重試次數")
+        if attempts > job.get("case_retries", 0):
+            # The queue can persist a retry and lose its reply before this checkpoint is written.
+            job["case_retries"] = attempts
+            self._save()
+        retry_allowed = job.get("case_retries", 0) < CASE_RETRY_LIMIT and not batch.get("retry_blocked_reason")
+        failed = [c for c in batch.get("cases") or [] if c.get("status") == "failed"]
+        defaults = self.state["strategies"][code]["preflight"]["defaults"]
         retry_uploads = getattr(self.client, "retry_unstarted_uploads", None)
-        if (batch.get("status") == "failed" and batch.get("worker") and "local" in self.workers
-                and retry_uploads is not None):
-            if can_submit and not can_submit(code, version):
+        if (retry_allowed and failed and batch.get("status") in ("done", "failed") and batch.get("worker")
+                and "local" in self.workers and retry_uploads is not None
+                and matches_registered_grid(job["values"], batch.get("cases") or [], defaults)):
+            if self.pause_requested() or can_submit and not can_submit(code, version):
                 return False
-            defaults = self.state["strategies"][code]["preflight"]["defaults"]
-            if matches_registered_grid(job["values"], batch.get("cases") or [], defaults):
-                resumed = retry_uploads(code, job["batch_id"], job["client_ref"])
-                if resumed is not None:
-                    self._check_batch(code, version, job, resumed)
-                    if resumed["id"] != job["batch_id"] or resumed.get("worker") is not None:
-                        raise TuneBatchError("本機接續調優的收據與原網格不符")
-                    batch = resumed
+            resumed = retry_uploads(code, job["batch_id"], job["client_ref"])
+            if resumed is not None:
+                self._check_batch(code, version, job, resumed)
+                if resumed["id"] != job["batch_id"] or resumed.get("worker") is not None:
+                    raise TuneBatchError("本機接續調優的收據與原網格不符")
+                batch = resumed
         if batch.get("upload_recovery") and batch.get("worker") is None and job.get("worker") != "local":
             previous = job["worker"]
             job["worker"] = "local"
             self._save()
             self._event(code, "upload_recovery", batch_id=job["batch_id"], previous_worker=previous)
         status = batch.get("status")
+        memory_pause = status == "paused" and batch.get("pause_reason") == "out_of_memory"
+        retry = getattr(self.client, "retry_failed_cases", None)
+        if (retry_allowed and failed and retry is not None and (memory_pause or status in ("done", "failed"))
+                and not any(c.get("error_kind") == CONTRACT_KIND for c in failed)
+                and all(c.get("status") in (("done", "failed", "queued") if memory_pause else ("done", "failed"))
+                        for c in batch["cases"]) and matches_registered_grid(job["values"], batch["cases"], defaults)):
+            if self.pause_requested() or can_submit and not can_submit(code, version):
+                return False
+            resumed = retry(code, job["batch_id"], job["client_ref"])
+            if resumed is not None:
+                self._check_batch(code, version, job, resumed)
+                if resumed["id"] != job["batch_id"] or resumed.get("status") not in ("queued", "running"):
+                    raise TuneBatchError("重試候選的調優收據與原網格不符")
+                job["case_retries"] = resumed.get("case_retries", job.get("case_retries", 0) + 1)
+                job["message"] = f"{len(failed)} 組候選已排回原批次重試（第 {job['case_retries']} 次）"
+                self._save()
+                self._event(code, f"{job['kind']}_cases_retried", batch_id=job["batch_id"],
+                            attempt=job["case_retries"], failed=len(failed))
+                return True
         if status in ("queued", "running", "paused"):
-            message = batch.get("message") or ""
+            # Keep the original execution notice in the checkpoint. The live
+            # optimizer separately reports whether today's inputs permit a retry.
+            message = batch.get("message") or batch.get("retry_blocked_reason") or ""
             if job.get("message") != message:
                 job["message"] = message
                 self._save()
@@ -808,26 +838,9 @@ class TuneBatchRunner:
         if status == "failed" or not self._complete_cases(code, job, cases):
             failed = [c for c in cases if c["status"] == "failed"]
             contract = any(c.get("error_kind") == CONTRACT_KIND for c in failed)
-            retry = getattr(self.client, "retry_failed_cases", None)
-            defaults = self.state["strategies"][code]["preflight"]["defaults"]
-            if (failed and not contract and retry is not None and job.get("case_retries", 0) < CASE_RETRY_LIMIT
-                    and matches_registered_grid(job["values"], cases, defaults)
-                    and all(c["status"] in ("done", "failed") for c in cases)):
-                if can_submit and not can_submit(code, version):
-                    return False
-                resumed = retry(code, job["batch_id"], job["client_ref"])
-                if resumed is not None:
-                    self._check_batch(code, version, job, resumed)
-                    if resumed["id"] != job["batch_id"]:
-                        raise TuneBatchError("重試候選的調優收據與原網格不符")
-                    job["case_retries"] = job.get("case_retries", 0) + 1
-                    job["message"] = f"{len(failed)} 組候選暫時失敗，已排回原批次重試（第 {job['case_retries']} 次）"
-                    self._save()
-                    self._event(code, f"{job['kind']}_cases_retried", batch_id=job["batch_id"],
-                                attempt=job["case_retries"], failed=len(failed))
-                    return True
             message = next((c["message"] for c in cases if c["status"] != "done" and c["message"]), "")
-            job.update(state="failed", cases=cases, message=message or batch.get("message") or "調優計算或網格成績不完整")
+            job.update(state="failed", cases=cases,
+                       message=message or batch.get("message") or batch.get("retry_blocked_reason") or "調優計算或網格成績不完整")
             job["contract"] = contract or not failed
         else:
             job.update(state="done", cases=cases, message="")
@@ -843,6 +856,8 @@ class TuneBatchRunner:
             row = {"id": case.get("id"), "params": case.get("params"), "baseline": bool(case.get("baseline")),
                    "status": case.get("status"), "expectancy_pips": pips.get("expectancy_pips"),
                    "n_trades": pips.get("n_trades"), "message": (case.get("message") or "")[-200:]}
+            if (case.get("summary") or {}).get("balance_depletion"):
+                row["balance_depletion"] = case["summary"]["balance_depletion"]
             if case.get("status") == "failed" and case.get("error_kind"):
                 row["error_kind"] = str(case["error_kind"])[:40]
             cases.append(row)
@@ -854,7 +869,7 @@ class TuneBatchRunner:
             raise TuneBatchError(message)
         raise CaseFailure(message, resume)
 
-    def _resume_retried(self) -> bool:
+    def _resume_retried(self, can_submit=None) -> bool:
         """Adopt a batch whose failed candidates were requeued after the strategy stopped on them."""
         changed = False
         for code, st in self.state["strategies"].items():
@@ -864,6 +879,8 @@ class TuneBatchRunner:
             job = st.get("grid") if resume.get("job") == "grid" else None
             if not isinstance(job, dict) or not isinstance(job.get("batch_id"), str):
                 continue
+            if self.pause_requested() or can_submit and not can_submit(code, self.entries[code]["version"]):
+                continue
             try:
                 batch = self.client.optimize_get(code, job["batch_id"])
                 self._check_batch(code, self.entries[code]["version"], job, batch)
@@ -872,7 +889,7 @@ class TuneBatchRunner:
             if batch.get("id") != job["batch_id"]:
                 continue
             status = batch.get("status")
-            if not (status in ("queued", "running", "paused")
+            if not (status in ("queued", "running")
                     or status == "done" and self._complete_cases(code, job, self._cases(batch))):
                 continue
             previous = st.pop("error", None)
@@ -953,7 +970,8 @@ class TuneBatchRunner:
         if phase == "mark":
             from ..tuning.expand import expand_mark
             defaults = st["preflight"]["defaults"]
-            baseline = next((c for c in st["grid"]["cases"] if c["baseline"] and c["status"] == "done"), None)
+            baseline = next((c for c in st["grid"]["cases"] if c["baseline"] and c["status"] == "done"
+                             and not c.get("balance_depletion")), None)
             scans, unknown = {}, {}
             for name, job in st["scans"].items():
                 if job["state"] != "done":
@@ -961,7 +979,8 @@ class TuneBatchRunner:
                     continue
                 scans[name] = [{"value": c["params"][name], "expectancy_pips": c["expectancy_pips"],
                                 "n_trades": c["n_trades"]}
-                               for c in job["cases"] if c["status"] == "done" and not c["baseline"]]
+                               for c in job["cases"] if c["status"] == "done" and not c["baseline"]
+                               and not c.get("balance_depletion")]
             st["expand"] = expand_mark(baseline, scans, defaults=defaults, ratio=self.rules["expand_ratio"],
                                        min_trades=self.rules["min_trades"])
             if unknown:
@@ -1269,7 +1288,7 @@ class TuneBatchRunner:
         """Advance available work once, without waiting for capacity or resuming an operator pause."""
         with self._runner_lock() as acquired:
             if acquired and not self.pause_requested() and self.state_path.is_file():
-                self._resume_retried()
+                self._resume_retried(can_submit)
             if acquired and not self.pause_requested() and not self.finished():
                 if not self.state_path.is_file():
                     self._save()

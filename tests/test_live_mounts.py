@@ -371,7 +371,7 @@ const label = (b) => b.textContent;
 assert.ok(buttons.some((b) => label(b) === "暫停") && buttons.filter((b) => label(b) === "卸下").length === 2);
 const resume = buttons.find((b) => label(b) === "恢復");
 assert.ok(resume && resume.disabled, "不合資格的掛載不能恢復");
-const mountBtn = buttons.find((b) => label(b) === "掛載到這個帳戶");
+const mountBtn = buttons.find((b) => label(b) === "掛載到這個終端");
 assert.ok(mountBtn && !mountBtn.disabled);
 buttons.find((b) => label(b) === "卸下").click();
 await new Promise(setImmediate);
@@ -459,3 +459,23 @@ def test_alias_duplicate_check_happens_in_store(tmp_path):
     with pytest.raises(MountError) as exc:
         store.mount(**mount_kw(account="current"), alias_accounts={"legacy"})
     assert exc.value.status == 409 and len(store.list()) == 1
+
+
+@pytest.mark.parametrize("office_first", [True, False])
+def test_shared_broker_server_keeps_legacy_mount_on_recorded_device(site, office_first):
+    srv = site["srv"]
+    st, out = req(srv, "POST", "/api/live-mounts/mount", {"strategy": "good", "account": "fxcm-usdreal03"})
+    assert st == 200
+    saved = (site["dir"] / "mounts.json").read_bytes()
+    devices = ["windows-office", "windows-mt4"]
+    if not office_first:
+        devices.reverse()
+    site["con"].sources = [{"id": ws, "workstation": ws, "server": "FXCM-USDReal03"} for ws in devices]
+    view = req(srv, "GET", "/api/live-mounts")[1]
+    assert {a["id"]: a["n_mounts"] for a in view["accounts"]} == {"windows-office": 1, "windows-mt4": 0}
+    assert req(srv, "GET", "/api/live-mounts?account=windows-mt4")[1]["mounts"] == []
+    # The office disappears. Its existing mount may not follow the server to the home machine.
+    site["con"].sources = [s for s in site["con"].sources if s["id"] == "windows-mt4"]
+    view = req(srv, "GET", "/api/live-mounts")[1]
+    assert {a["id"]: a["n_mounts"] for a in view["accounts"]} == {"fxcm-usdreal03": 1, "windows-mt4": 0}
+    assert (site["dir"] / "mounts.json").read_bytes() == saved

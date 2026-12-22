@@ -323,10 +323,13 @@ class PlanManager:
             # a blocked key must not be silently hidden among dropped selections.
             for key in keys:
                 try:
-                    dep = self._dependency(self.source(key))
+                    source = self.source(key)
+                    dep = self._dependency(source)
                 except Exception as exc:
                     source_errors[key] = f"讀取策略來源失敗：{exc}"
                     continue
+                if source.get("review_reason"):
+                    raise PlanError(409, f"原稿待核實，{key} 暫不可轉換。{source['review_reason']}")
                 if dep.get("blocked"):
                     blocked.append(key)
             if blocked:
@@ -366,11 +369,12 @@ class PlanManager:
             ok, blocked, errors = [], [], {}
             for key in keys:
                 try:
-                    dep = self._dependency(self.source(key))
+                    source = self.source(key)
+                    dep = self._dependency(source)
                 except Exception as exc:
                     errors[key] = f"讀取策略來源失敗：{exc}"
                     continue
-                (blocked if dep.get("blocked") else ok).append(key)
+                (blocked if source.get("review_reason") or dep.get("blocked") else ok).append(key)
             if errors:
                 ok += list(errors)  # 進計劃後按現行流程記為失敗並留原因
             if not ok:
@@ -841,6 +845,10 @@ class PlanManager:
             return None
         except Exception as exc:
             self._dispatch_failed(item, f"讀取策略來源失敗：{exc}")
+            return None
+        if source.get("review_reason"):
+            item.update(status="waiting", dispatch_blocked=True, note=f"原稿待核實，{source['review_reason']}",
+                        finished=_iso(self.clock()))
             return None
         if not result.get("blocked"):
             return source

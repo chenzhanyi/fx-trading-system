@@ -244,7 +244,8 @@ for (const [page, name] of [["overview"], ["data"], ["live"], ["shadow"], ["shad
   assert.ok(panel, page + " " + text(host));
   assert.match(text(panel), /備援接手/);
   assert.match(text(panel), /目前實際來源 fxcm-usddemo02/);
-  assert.match(text(panel), /工作站登入了別的帳戶/);
+  assert.match(text(panel), /工作站回報的券商伺服器與原來源不同/);
+  assert.doesNotMatch(text(panel), /登入了別的帳戶/);
   assert.ok(text(panel).includes("主來源停供起點 " + FX.fmtTime(report.routes[0].stopped_at)));
   assert.equal(panel.querySelector(".badge.warn").textContent, "備援接手");
   if (name) {
@@ -421,6 +422,25 @@ def test_collection_requires_current_live_evidence(desk, running, source, item):
         {"symbol": "AUDUSD", "session_status": "open", "last_live_bar": at(11), **item}])
     desk.primary.update(source)
     assert provenance.data_report(desk.server)["collection_state"]["AUDUSD"] == "unknown"
+
+
+@pytest.mark.parametrize("offset, fresh", [(1, True), (5, True), (5.001, False), (6, False),
+                                           (-30, True), (-31, False)])
+def test_collection_heartbeat_clock_window(desk, offset, fresh):
+    heartbeat = (desk.now + timedelta(seconds=offset)).isoformat()
+    desk.primary.update(id="office", state="online", connected=True, last_heartbeat=heartbeat, symbols=[
+        {"symbol": "AUDUSD", "session_status": "open", "last_live_bar": at(11)},
+        {"symbol": "GBPUSD", "session_status": "closed"},
+        {"symbol": "USDJPY", "session_status": "open", "last_live_bar": at(12)}])
+    states = provenance.data_report(desk.server)["collection_state"]
+    assert states["AUDUSD"] == ("receiving" if fresh else "unknown")
+    assert states["GBPUSD"] == ("closed" if fresh else "unknown")
+    assert states["USDJPY"] == "unknown"  # 本分鐘還沒收盤
+
+
+def test_forwarded_clock_window_does_not_apply_to_account_books(desk):
+    receipt(desk, ea={"last_book_at": (desk.now + timedelta(seconds=1)).isoformat()})
+    assert provenance._account_server(desk.edge, "office", desk.now, 30) is None
 
 
 def test_collection_uses_registered_terminal_and_freshest_valid_source(desk):

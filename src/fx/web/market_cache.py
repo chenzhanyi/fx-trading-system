@@ -6,7 +6,7 @@ import hashlib
 import os
 import re
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -302,36 +302,109 @@ def _existing(host, objects, stop) -> set[str]:
     return {line.strip() for line in response.stdout.splitlines() if re.fullmatch("[a-f0-9]{64}", line.strip())}
 
 
-def stage_objects(host, remote, objects, stop, *, progress=None, client=False):
+def _prewarm_upload(host, remote, item, stop):
+    """Keep incomplete transfers outside the cache and disposable job directory.
+
+    Only a prefix of this exact object may be resumed. A new job can recover
+    after a service restart without ever exposing a partial Parquet to readers.
+    The caller holds the per-station publication lock.
+    """
+    from . import optimize_remote as transport
+
+    digest = item.sha256
+    if not re.fullmatch(r"[a-f0-9]{64}", digest) or not re.fullmatch(r"jobs/prewarm-[0-9a-f]{16}", remote):
+        raise ValueError("歷史同步檔案或目錄格式不合法")
+    name = f".prewarm-{digest}.part"
+    partial = host.worker_path(name)
+    # OpenSSH sftp resolves C:/... relative to the session's current directory.
+    # An explicitly configured Windows drive must be rooted as /C:/... here.
+    if re.match(r"^[A-Za-z]:/", partial):
+        partial = "/" + partial
+    directory = remote.replace("/", "\\")
+    # Keep the active job lease fresh even on slow links. The staging file
+    # survives cleanup of this particular job, and is moved only after SHA verification.
+    check = (f"$ErrorActionPreference='Stop'; $r={host.powershell_worker_root}; "
+             f"$job=Join-Path $r '{directory}'; $p=Join-Path $r '{name}'; "
+             "[IO.File]::WriteAllText((Join-Path $job 'transfer.active'),''); "
+             "if (!(Test-Path -LiteralPath $p)) { Write-Output 'empty'; exit 0 }; "
+             "$f=Get-Item -Force -LiteralPath $p; "
+             "if ($f.PSIsContainer -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint)) { exit 5 }; "
+             "if (!$f.Length) { Write-Output 'empty'; exit 0 }; "
+             "$sum=(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant(); "
+             f"if ($sum -eq '{digest}' -and $f.Length -eq {int(item.size)}) {{ "
+             f"[IO.File]::Move($p,(Join-Path $job '{digest}.parquet')); Write-Output 'ready' "
+             "} else { Write-Output ($f.Length.ToString()+' '+$sum) }")
+    previous = None
+    for attempt in range(13):
+        _stop_if_requested(stop)
+        reply = transport._ps(host, check, timeout=60, cancel_event=stop, mux=True).stdout.strip()
+        if reply == "ready":
+            return
+        offset = 0
+        if reply != "empty":
+            match = re.fullmatch(r"(\d+) ([0-9a-f]{64})", reply)
+            if not match:
+                raise RuntimeError("未收到工作站的續傳檔案核對結果")
+            length = int(match[1])
+            if 0 < length < item.size:
+                with item.path.open("rb") as source:
+                    if hashlib.sha256(source.read(length)).hexdigest() == match[2]:
+                        offset = length
+        if attempt == 12 or (previous is not None and offset <= previous):
+            raise RuntimeError("行情檔傳輸未完成，已保留可核對的部分供下次續傳")
+        previous = offset
+        command = "reput" if offset else "put"
+        batch = f"{command} {transport._sftp_quote(str(item.path))} {transport._sftp_quote(partial)}\nquit\n"
+        try:
+            # Keep the control connection responsive to work and health probes.
+            result = transport._communicate_cancelable(host.sftp_resume_command(mux=False),
+                                                       timeout=240, cancel_event=stop, label="行情檔續傳",
+                                                       input_data=batch)
+        except transport.RemoteSSHTimeout:
+            continue
+        if result.returncode:
+            raise transport.RemoteUploadError(result.returncode, transport._scp_failure_kind(result.stderr))
+
+
+def stage_objects(host, remote, objects, stop, *, progress=None, client=False, prewarm=False):
     """Check hashes in bounded groups and atomically publish missing objects."""
     from . import optimize_remote as transport
 
+    if prewarm and not re.fullmatch(r"jobs/prewarm-[0-9a-f]{16}", remote):
+        raise ValueError("歷史同步只能使用獨立的預同步目錄")
     unique = list({item.sha256: item for item in objects}.values())
     if not unique:
         return
-    with _transfer_lock(host, stop):
+    # Cache-only readers see only atomically published objects and recheck SHA.
+    # A slow upload must not block research that uses unrelated, complete files.
+    read_only = getattr(host, "market_cache_only", False) and not prewarm
+    with nullcontext() if read_only else _transfer_lock(host, stop):
         existing = set()
         # Windows OpenSSH launches PowerShell through cmd.exe. Its command
         # length limit also applies to the UTF-16/base64 encoded command.
         for offset in range(0, len(unique), _CHECK_CHUNK):
             existing.update(_existing(host, unique[offset:offset + _CHECK_CHUNK], stop))
         missing = [item for item in unique if item.sha256 not in existing]
-        if getattr(host, "market_cache_only", False) and missing:
+        if read_only and missing:
             if progress is not None:
                 for item in unique:
                     progress(item, True if item.sha256 in existing else None)
             missing_label = ", ".join(f"{item.symbol}/{item.year}" for item in missing)
             missing_bytes = sum(int(item.size) for item in missing)
             raise RuntimeError(f"工作站行情快取缺少 {len(missing)} 份（{missing_label}，共 {missing_bytes} bytes）；"
-                               "此工作站禁止上傳 M1，請先在工作站本機補齊同內容行情")
+                               "研究派工禁止上傳 M1，請先核對工作站歷史資料同步狀態")
         worker_root = host.powershell_worker_root
-        for item in unique:
+        # Report the verified hits first, before the first slow transfer.
+        for item in (sorted(unique, key=lambda obj: obj.sha256 not in existing) if prewarm else unique):
             _stop_if_requested(stop)
             digest = item.sha256
             hit = digest in existing
             if not hit:
                 upload = f"{remote}/{digest}.parquet"
-                transport._upload(host, item.path, f"{host.remote_root}/{upload}", 600, cancel_event=stop, mux=True)
+                if prewarm:
+                    _prewarm_upload(host, remote, item, stop)
+                else:
+                    transport._upload(host, item.path, f"{host.remote_root}/{upload}", 600, cancel_event=stop, mux=True)
                 if client:
                     if not _client_command(host, "cache-put", remote, digest, stop=stop, timeout=600):
                         raise RuntimeError("工作站客戶端在資料同步期間已移除")

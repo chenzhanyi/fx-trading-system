@@ -35,11 +35,12 @@ SUMMARY_NAME = "_篩選總表.json"
 GATE_NAMES = {1: "筆數", 2: "基準為正", 3: "成本壓力", 4: "參數鄰域", 5: "驗證段"}
 SCREEN_FILES = ["src/fx/screen/core.py", "src/fx/screen/runs.py", "src/fx/screen/corr.py",
                 "src/fx/screen/remote.py", "src/fx/screen/remote_worker.py", "src/fx/backtest/disk_market.py",
+                "src/fx/backtest/simulation.py",
                 "src/fx/screen/audit.py", "src/fx/web/market_cache.py", "src/fx/data/cache_files.py",
                 "src/fx/data/cot.py", "src/fx/data/cot_live.py", "src/fx/data/cot_extension.py",
                 "src/fx/data/cot_index.py", "src/fx/data/cot_context.py", "src/fx/data/cot_prefix.py",
                 "src/fx/screen/v2_second_round.py", "src/fx/screen/holdout_cost.py",
-                "src/fx/inbox/cot_eligibility.py",
+                "src/fx/inbox/cot_eligibility.py", "src/fx/stratgen/warmup.py",
                 "src/fx/data/config.py", "src/fx/inbox/dependencies.py", "src/fx/inbox/ingest.py",
                 "src/fx/inbox/extract.py", "src/fx/inbox/packet.py", "src/fx/inbox/scan.py",
                 "src/fx/genflow/state.py", "src/fx/strategies/loader.py", "src/fx/stratgen/freeze.py"]
@@ -183,6 +184,8 @@ def metrics(result: dict, spec: dict, lots: float) -> dict:
     n = len(tr)
     w = [t["pnl_usd"] / per_pip for t in tr]
     out = {"n_trades": n, "n_rejects": result.get("n_rejects", 0)}
+    if result.get("balance_depletion"):
+        out["balance_depletion"] = result["balance_depletion"]
     if n:
         out.update({"expectancy_pips": sum(w) / n, "total_pips": sum(w),
                     "expectancy_pips_unweighted": sum(t["pnl_pips"] for t in tr) / n,
@@ -204,8 +207,9 @@ def daily_pips(result: dict, spec: dict, lots: float) -> pd.Series:
     return pd.Series([t["pnl_usd"] / per_pip for t in result["trades"]], index=days).groupby(level=0).sum()
 
 
-def _pos(x) -> bool:
-    return x is not None and x > 0
+def positive_expectancy(scores: dict) -> bool:
+    expectancy = scores.get("expectancy_pips")
+    return not scores.get("balance_depletion") and expectancy is not None and expectancy > 0
 
 
 # ── 使用記錄 ────────────────────────────────────────────
@@ -427,14 +431,21 @@ class Ctx:
 def _spec(ctx: Ctx, t: Target, seg: str, params: dict, mode: str, spread, slip, label: str,
           cacheable=True) -> RunSpec:
     a, b = ctx.ranges[seg]
+    days = int(ctx.warmup_days)
+    if days:  # 市況報告明確限定不預載，不得探查更早年度。
+        from ..stratgen.warmup import resolve
+        days = resolve(t.dir, a, days, data_dir=ctx.data_dir, symbol=t.symbol, variants=[params]).days
+    authorization = getattr(ctx, "screen_authorization", None)
+    if authorization is not None:
+        authorization = {**authorization, "warmup_days": days}
     return RunSpec(code=t.code, code_dir=str(t.dir), sheet_sha256=t.sheet_sha256, code_sha256=t.code_sha256,
                    deps_combined=ctx.system["deps_combined"], symbol=t.symbol, spec=dict(ctx.symbols[t.symbol]),
                    timeframe=t.timeframe, start=a.isoformat(), end=b.isoformat(), params=dict(params),
                    cost_mode=mode, spread_pips=None if spread is None else float(spread),
-                   slippage_pips=float(slip), lots=float(ctx.cfg["lots"]), warmup_days=int(ctx.warmup_days),
+                   slippage_pips=float(slip), lots=float(ctx.cfg["lots"]), warmup_days=days,
                    data_dir=str(ctx.data_dir), segments=ctx.segments, initial_balance=float(ctx.initial_balance),
                    cacheable=cacheable, label=f"{t.code} {label}", system_combined=ctx.system["combined"],
-                   screen_authorization=getattr(ctx, "screen_authorization", None))
+                   screen_authorization=authorization)
 
 
 def _tiers(ctx: Ctx, t: Target) -> list[dict]:
@@ -484,7 +495,7 @@ def screen_targets(targets: list[Target], ctx: Ctx, *, rerun: bool = False, vali
         gates[t.code][1] = g1
         if g1["status"] == "fail":
             continue
-        g2 = {"id": 2, "name": GATE_NAMES[2], "status": "pass" if _pos(m["expectancy_pips"]) else "fail",
+        g2 = {"id": 2, "name": GATE_NAMES[2], "status": "pass" if positive_expectancy(m) else "fail",
               "expectancy_pips": m["expectancy_pips"], "threshold": 0.0, "metrics": m}
         gates[t.code][2] = g2
         if g2["status"] == "pass":
@@ -502,7 +513,7 @@ def screen_targets(targets: list[Target], ctx: Ctx, *, rerun: bool = False, vali
         for (t, tier), r in zip(jobs, res):
             tally(t.code, r)
             m = metrics(r, ctx.symbols[t.symbol], cfg["lots"])
-            rows[t.code].append({**tier, "metrics": m, "passed": _pos(m["expectancy_pips"])})
+            rows[t.code].append({**tier, "metrics": m, "passed": positive_expectancy(m)})
         nxt = []
         for t in alive:
             ok = all(x["passed"] for x in rows[t.code])
@@ -527,7 +538,7 @@ def screen_targets(targets: list[Target], ctx: Ctx, *, rerun: bool = False, vali
         for (t, n), r in zip(jobs, res):
             tally(t.code, r)
             m = metrics(r, ctx.symbols[t.symbol], cfg["lots"])
-            rows[t.code].append({**n, "metrics": m, "positive": _pos(m["expectancy_pips"])})
+            rows[t.code].append({**n, "metrics": m, "positive": positive_expectancy(m)})
         nxt = []
         for t in alive:
             base = gates[t.code][2]["expectancy_pips"]
@@ -595,7 +606,7 @@ def screen_targets(targets: list[Target], ctx: Ctx, *, rerun: bool = False, vali
         for t, r in zip(to_run, res):
             tally(t.code, r)
             m = metrics(r, ctx.symbols[t.symbol], cfg["lots"])
-            ok = m["n_trades"] >= thr and _pos(m["expectancy_pips"])
+            ok = m["n_trades"] >= thr and positive_expectancy(m)
             _append_log(log, t, (a.isoformat(), b.isoformat()), ok)
             gates[t.code][5] = {"id": 5, "name": GATE_NAMES[5], "status": "pass" if ok else "fail",
                                 "n_trades": m["n_trades"], "threshold_trades": thr,

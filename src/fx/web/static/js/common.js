@@ -274,7 +274,8 @@
   };
 
   // 只有這三個純展示頁的上次成功結果可供回訪顯示。詳情、資格及操作一律另行取數。
-  const listSnapshots = new Map([["/api/strategies", null], ["/api/runs", null], ["/api/overview", null]]);
+  const listSnapshots = new Map([["/api/strategies", null], ["/api/strategies?view=focus", null],
+    ["/api/runs", null], ["/api/overview", null]]);
   FX.mountReadView = function (path, notice, render, { interval = 0, preview } = {}) {
     if (!listSnapshots.has(path)) throw new Error("此頁面不支援保留資料");
     let saved = listSnapshots.get(path), partial = null, phase = "loading", failure = "";
@@ -1002,7 +1003,7 @@
   // ── 文案 ────────────────────────────────────────────
   FX.REASON = {
     stop: "止損", target: "止盈", both_stop: "同根觸及止損止盈（按止損）",
-    signal_close: "信號平倉", end_of_data: "區間結束強平",
+    signal_close: "信號平倉", end_of_data: "區間結束強平", balance_depleted: "模擬餘額耗盡，結清餘倉",
   };
   FX.reasonText = (r) => FX.REASON[r] || r || "—";
   FX.DIR = { long: "做多", short: "做空" };

@@ -556,3 +556,50 @@ def test_plain_strategy_mode_and_sizing_wait_for_effective_bar(tmp_path):
     s.run("10:10:02")
     revived = s.pm.routing_entries()["pa"]
     assert revived["role"] == "active" and revived["mode"] == "exec" and revived["base_lots"] == 0.08
+
+
+def test_same_number_server_conflict_rejects_receipts_and_masks_old_account_until_reconciled(rig, tmp_path):
+    from fx.operations.manager_snapshot import gateway_alert_texts
+    from fx.web.packages import gateway_view
+
+    change(rig, account_binding=BOUND)
+    rig.emit(0)
+    assert rig.settle(DEMO)
+    original = rig.gw(DEMO)
+    cid = next(iter(original.commands))
+    held, = rig.mine(rig.demo, MAGIC_A)
+    rig.real.login = DEMO
+    rig.packages.armed.add(DEMO)
+    rig.switch(rig.real)
+    rig.run(10)
+
+    def request(kind, msg):
+        return rig.host.handle("/bridge/v2/" + kind, json.dumps({**rig.ea.envelope(), **msg}).encode())
+
+    assert request("commands", {"max": 1}) == (200, {"ok": True, "commands": []})
+    receipt = dict(cid=cid, op="open", status="done", err=0, msg="", ticket=12345, rest_ticket=0,
+                   price=1.1, lots=0.02, at=int(rig.clock()))
+    assert request("results", {"results": [receipt]}) == (200, {"ok": True, "acked": []})
+    assert original.commands[cid]["result"]["ticket"] == held["ticket"]
+    assert not rig.real.orders and not rig.real.sends
+
+    mirror = tmp_path / "mirror" / WS / "gateway"
+    mirror.mkdir(parents=True)
+    latest = mirror / "latest.json"
+    for _ in range(2):
+        raw = rig.host.account_summary(DEMO)
+        latest.write_text(json.dumps(raw))
+        status = gateway_view(raw)
+        assert status["send_state"] == "account_conflict" and status["trade_mode"] is None
+        assert status["equity"] is None and status["positions"] is None and status["armed"] is None
+        assert any("券商伺服器" in line for line in gateway_alert_texts(mirror.parent.parent))
+        rig.restart()
+        rig.run(10)
+
+    rig.switch(rig.demo)
+    rig.run(15)
+    raw = rig.host.account_summary(DEMO)
+    latest.write_text(json.dumps(raw))
+    assert gateway_view(raw)["send_state"] == "sending"
+    assert not gateway_alert_texts(mirror.parent.parent)
+    assert len(rig.demo.sends) == 1 and not rig.real.sends

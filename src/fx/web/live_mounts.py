@@ -17,7 +17,7 @@
 新規則不回頭重判它；但舊制從未讀過保留段、也進不了第二輪（第二輪只收兩輪制首輪合格的記錄），
 也沒有首輪較嚴下界可判影子資格，所以第 3、4 條不通過——要上真倉須升版本走兩輪制，或在打包時特批並寫理由。
 
-帳戶只收「真倉」：行情來源回報的券商服務器名帶 Real、不帶 Demo。
+掛載選單列出券商伺服器名帶 Real、不帶 Demo 的 MT4 終端。舊 API 的 account 欄是掛載來源代號，不是數字登入帳號。
 這裡只登記掛載，不引用下單網關，不改路由登記表，不會對真倉送任何指令。
 """
 from __future__ import annotations
@@ -186,6 +186,13 @@ class LiveMounts:
         except Exception:
             sources = []
         out, seen, aliases = [], set(), {}
+        mounts = self.store.list()
+        # 伺服器名稱可以跨設備重複，舊掛載只有在登記與設備證據一致時才接到新代號。
+        legacy_hosts = {}
+        for entry in [*sources, *mounts]:
+            name = entry.get("account") or entry.get("id")
+            if name and entry.get("workstation"):
+                legacy_hosts.setdefault(name, set()).add(entry["workstation"])
         table = self._workstations()
         for s in sources:
             sid, server = s.get("id"), s.get("server")
@@ -193,16 +200,19 @@ class LiveMounts:
                 continue
             seen.add(sid)
             ws = s.get("workstation") or workstation_of(sid, table)
-            out.append({"id": sid, "server": server, "workstation": ws,
+            out.append({"id": sid, "server": server, "workstation": ws, "instance": s.get("instance"),
                         "workstation_label": WORKSTATION_LABELS.get(ws, "未登記的工作站"),
                         "state": s.get("state"), "state_label": s.get("state_label"), "known": True})
-            if ws and (sid == ws or sid.startswith(ws + "-i-")) and server:
-                legacy_id = make_source_id(server)
-                if legacy_id != sid:
-                    aliases.setdefault(legacy_id, sid)
+            instance = s.get("instance")
+            if ws and sid == make_source_id(ws, instance) and server:
+                legacy_id = make_source_id(server, instance)
+                owners = set(legacy_hosts.get(legacy_id, ()))
+                if table.get(legacy_id):
+                    owners.add(table[legacy_id])
+                if legacy_id != sid and owners == {ws}:
+                    aliases[legacy_id] = sid
         # 換名交接時舊來源可能仍在同一份快照內，只保留現用的工作站入口。
         out = [a for a in out if a["id"] not in aliases]
-        mounts = self.store.list()
         for m in mounts:                         # 已有掛載但行情來源目前不在名單上的帳戶也要能看到
             acc_id = m["account"]
             if acc_id not in seen and acc_id not in aliases:
@@ -210,7 +220,7 @@ class LiveMounts:
                 ws = m.get("workstation")
                 out.append({"id": acc_id, "server": m.get("server"), "workstation": ws,
                             "workstation_label": WORKSTATION_LABELS.get(ws, "未登記的工作站"),
-                            "state": "unknown", "state_label": "目前沒有這個帳戶的行情", "known": False})
+                            "state": "unknown", "state_label": "目前沒有這個終端的行情", "known": False})
         counts = {}
         for m in mounts:
             target = aliases.get(m["account"], m["account"])
@@ -224,12 +234,12 @@ class LiveMounts:
 
     def _account(self, account_id, accounts) -> dict:
         if not isinstance(account_id, str):
-            raise ApiError(400, "請先選擇真倉帳戶")
+            raise ApiError(400, "請先選擇真倉終端")
         acc = next((a for a in accounts if a["id"] == account_id and a["known"]), None)
         if acc is None:
-            raise ApiError(400, "這不是可掛載的真倉帳戶")
+            raise ApiError(400, "請選擇可掛載的真倉終端")
         if not is_real_server(acc.get("server")):            # accounts() 已過濾；再判一次，防日後改動漏掉
-            raise ApiError(400, "這不是可掛載的真倉帳戶")
+            raise ApiError(400, "請選擇可掛載的真倉終端")
         return acc
 
     # ── 資格 ────────────────────────────────────────────

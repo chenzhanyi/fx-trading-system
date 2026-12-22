@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_2r_mup9a79y_0c1b_i01.md",
  "created": "2026-12-02T02:59:13+00:00",
- "state": "tunable_failed",
- "state_note": "校驗沒有全部通過",
+ "state": "frozen",
+ "state_note": "轉調參已自動重試 2 次仍未成功，原凍結版本保留：校驗沒有全部通過",
  "last_step": "tunable",
  "steps": [
   {
@@ -756,7 +756,7 @@
   "prepared_sha256": "ea3af01b594ffaa19fa63dbfa5218fc3c4802b424c0996d85abf2a849876b08c",
   "prepared_size_bytes": 6848
  },
- "updated": "2026-12-08T16:34:47+00:00",
+ "updated": "2026-12-08T16:34:48+00:00",
  "queued_step": null,
  "resume_state": "tunable_failed",
  "resume_note": "校驗沒有全部通過",
@@ -764,6 +764,11 @@
  "running_step": null,
  "rerun_note": null,
  "auto_next_at": null,
- "tunable_blocked": null,
+ "tunable_blocked": {
+  "version": 1,
+  "code_sha256": "bc23b22307cee4a10356f7dbe1d6ab7f68a6904618455ef8d274c6f73b80fbdf",
+  "reason": "校驗沒有全部通過",
+  "at": "2026-12-08T16:34:48+00:00"
+ },
  "tunable_migration": null
 }

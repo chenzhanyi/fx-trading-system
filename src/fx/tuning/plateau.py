@@ -55,7 +55,7 @@ def normalize_axes(axes: dict) -> dict[str, list]:
 
 
 def _profitable(row: dict | None, min_trades: int) -> bool:
-    if row is None:
+    if row is None or row.get("balance_depletion"):
         return False
     e, n = row.get("expectancy_pips"), row.get("n_trades")
     return _is_number(e) and _is_number(n) and n >= min_trades and e > 0
@@ -67,7 +67,7 @@ def _avg_value(row: dict | None, min_trades: int) -> float:
     e, n = row.get("expectancy_pips"), row.get("n_trades")
     if not _is_number(e):
         return 0.0
-    if not _is_number(n) or n < min_trades:
+    if row.get("balance_depletion") or not _is_number(n) or n < min_trades:
         return min(float(e), 0.0)
     return float(e)
 

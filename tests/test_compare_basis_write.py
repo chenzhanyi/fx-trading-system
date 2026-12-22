@@ -86,6 +86,7 @@ def test_cli_run_writes_comparison_evidence(tmp_path, monkeypatch, disk):
     assert params["deps_sha256"] and len(params["deps_sha256"]) == 64
     assert params["strategy_freeze"]["code_sha256"]
     assert params["entrypoint"] == "cli"
+    assert params["balance_policy"] == "stop_on_nonpositive_settled_balance_v1"
     assert params["pnl_units"] == ["USD", "pips"]
     assert params["spread_floor_enabled"] is False and params["spread_floor_pips"] is None
     assert params["quote_digits"] == config.symbol("EURUSD")["digits"]
@@ -93,6 +94,18 @@ def test_cli_run_writes_comparison_evidence(tmp_path, monkeypatch, disk):
     assert params["trade_through_pips"] == 0.0
     from fx.backtest.compare_basis import derive_comparison_basis
     assert derive_comparison_basis(params)["missing"] == []
+
+
+@pytest.mark.parametrize("option,value,message", [
+    ("--balance", "0", "初始資金必須為正"),
+    ("--balance", "nan", "初始資金必須為正"),
+    ("--warmup-days", "-1", "暖機天數不能為負"),
+])
+def test_cli_rejects_invalid_account_and_preload_before_loading_data(option, value, message, monkeypatch):
+    from fx.data import store
+    monkeypatch.setattr(store, "read_m1", lambda *a, **kw: pytest.fail("不應讀取行情"))
+    with pytest.raises(SystemExit, match=message):
+        cli.main(["backtest", "--start", "2019-03-06", "--end", "2019-03-10", option, value])
 
 
 def test_fingerprint_without_optional_source_column():

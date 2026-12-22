@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import math
 import time
+from dataclasses import replace
 from datetime import datetime, timezone
 
 import numpy as np
@@ -46,6 +47,27 @@ def trade_expectancy_values(trades: list[dict], symbol_spec: dict, lots: float) 
     if not np.all(np.isfinite(values)):
         raise ValueError("trade expectancy values must be finite")
     return values
+
+
+def _first_round_cost_metrics(summary, baseline_metrics: dict, symbol_spec: dict, lots: float) -> dict:
+    """Add back observed costs to the existing lot-weighted net on the same closed trades."""
+    from ..backtest.costs import validate_cost_value
+
+    unknown = {"gross_expectancy_pips": None, "cost_per_trade_pips": None}
+    n = baseline_metrics["n_trades"]
+    if (not n or not isinstance(summary, dict) or type(summary.get("n_trades")) is not int
+            or summary["n_trades"] != n):
+        return unknown
+    per_pip = float(symbol_spec["pip_size"]) * float(symbol_spec["contract_size"]) * lots
+    try:
+        total_usd = validate_cost_value(summary.get("total_usd"), "total_usd")
+        cost = total_usd / n / per_pip
+    except (ValueError, OverflowError):
+        return unknown
+    gross = baseline_metrics["expectancy_pips"] + cost
+    if not math.isfinite(gross) or not math.isfinite(cost):
+        return unknown
+    return {"gross_expectancy_pips": gross, "cost_per_trade_pips": cost}
 
 
 def stable_daily_pips(trades: list[dict], symbol_spec: dict, lots: float,
@@ -244,8 +266,8 @@ def screen_v2(targets: list, ctx, *, config: dict, family_n, ruleset_snapshot,
         m = core.metrics(result, vctx.symbols[target.symbol], float(vctx.cfg["lots"]))
         val_ci = _expectancy_ci(result["trades"], vctx.symbols[target.symbol], float(vctx.cfg["lots"]), n_family, config,
                                 interval_end=vctx.ranges["validate"][1])
-        ok = (m["n_trades"] >= minimum and val_ci["bootstrap"]["lower_bound"] is not None and
-              val_ci["bootstrap"]["lower_bound"] > 0)
+        lower_bound = val_ci["bootstrap"]["lower_bound"]
+        ok = not m.get("balance_depletion") and m["n_trades"] >= minimum and lower_bound is not None and lower_bound > 0
         ran_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
         return {"status": "pass" if ok else "fail", **m, "confidence": val_ci["confidence"],
                 "bootstrap": val_ci["bootstrap"], "threshold_trades": minimum,
@@ -287,25 +309,27 @@ def screen_v2(targets: list, ctx, *, config: dict, family_n, ruleset_snapshot,
         if interval not in target_ctx.ranges:
             raise ValueError(f"submission snapshot missing frozen {interval} range")
         rec_gates = {}
-        base = run([core._spec(target_ctx, target, interval, target.defaults, "data", None, 0.0,
-                               "v2 first-round baseline")])[0]
+        base_spec = replace(core._spec(target_ctx, target, interval, target.defaults, "data", None, 0.0,
+                                       "v2 first-round baseline"), include_trade_costs=True)
+        base = run([base_spec])[0]
         base_results[code] = base
-        base_metrics = core.metrics(base, target_ctx.symbols[target.symbol], float(target_ctx.cfg["lots"]))
-        ci = _expectancy_ci(base["trades"], target_ctx.symbols[target.symbol], float(target_ctx.cfg["lots"]), n_family, config,
+        base_metrics = core.metrics(base, base_spec.spec, base_spec.lots)
+        ci = _expectancy_ci(base["trades"], base_spec.spec, base_spec.lots, n_family, config,
                             interval_end=target_ctx.ranges[interval][1])
         common_metric = {**base_metrics, "confidence": ci["confidence"], "bootstrap": ci["bootstrap"],
                          "family_n": n_family}
         if kind == "A":
-            rec_gates["A1"] = _status("pass" if ci["A1_passed"] else "fail", **common_metric,
+            a1_passed = ci["A1_passed"] and not base_metrics.get("balance_depletion")
+            rec_gates["A1"] = _status("pass" if a1_passed else "fail", **common_metric,
                                          threshold_trades=int(config["A"]["minimum_trades"]),
                                          threshold_lower_bound=0.0)
-            if ci["A1_passed"]:
+            if a1_passed:
                 cost_specs = _cost_specs(core, target_ctx, target, interval, config)
                 cost_results = run([spec for _, spec in cost_specs])
                 cost_rows = []
                 for (tier, _), result in zip(cost_specs, cost_results):
                     m = core.metrics(result, target_ctx.symbols[target.symbol], float(target_ctx.cfg["lots"]))
-                    cost_rows.append({**tier, "metrics": m, "passed": m["expectancy_pips"] is not None and m["expectancy_pips"] > 0})
+                    cost_rows.append({**tier, "metrics": m, "passed": core.positive_expectancy(m)})
                 rec_gates["A2"] = _status("pass" if all(row["passed"] for row in cost_rows) else "fail",
                                            cases=cost_rows)
                 if rec_gates["A2"]["status"] == "pass":
@@ -315,7 +339,7 @@ def screen_v2(targets: list, ctx, *, config: dict, family_n, ruleset_snapshot,
             else:
                 rec_gates["A2"] = _status("not_reached")
                 rec_gates["A3"] = _status("not_reached", computed=ci["A3"])
-            first_batch_ok = (ci["A1_passed"] and rec_gates["A2"]["status"] == "pass"
+            first_batch_ok = (a1_passed and rec_gates["A2"]["status"] == "pass"
                               and rec_gates["A3"]["status"] == "pass")
             if a_gate5 is not None:
                 # Revision 2 second batch: validation segment, once per frozen version, only
@@ -336,10 +360,12 @@ def screen_v2(targets: list, ctx, *, config: dict, family_n, ruleset_snapshot,
                 rec_gates["A4"] = _status("not_reached")
         else:
             min_tune = int(config["B"]["minimum_trades_by_interval"]["tune_minimum"])
-            rec_gates["1"] = _status("pass" if base_metrics["n_trades"] >= min_tune and
-                                     ci["bootstrap"]["lower_bound"] is not None and ci["bootstrap"]["lower_bound"] > 0 else "fail",
+            lower_bound = ci["bootstrap"]["lower_bound"]
+            g1ok = (not base_metrics.get("balance_depletion") and base_metrics["n_trades"] >= min_tune
+                    and lower_bound is not None and lower_bound > 0)
+            rec_gates["1"] = _status("pass" if g1ok else "fail",
                                      **{**common_metric, "threshold_trades": min_tune, "threshold_lower_bound": 0.0})
-            g2ok = base_metrics["expectancy_pips"] is not None and base_metrics["expectancy_pips"] > 0
+            g2ok = core.positive_expectancy(base_metrics)
             rec_gates["2"] = _status("pass" if rec_gates["1"]["status"] == "pass" and g2ok else
                                      ("fail" if rec_gates["1"]["status"] == "pass" else "not_reached"),
                                      expectancy_pips=base_metrics["expectancy_pips"], threshold=0.0)
@@ -349,8 +375,7 @@ def screen_v2(targets: list, ctx, *, config: dict, family_n, ruleset_snapshot,
                 cost_rows = []
                 for (tier, _), result in zip(cost_specs, cost_results):
                     m = core.metrics(result, target_ctx.symbols[target.symbol], float(target_ctx.cfg["lots"]))
-                    cost_rows.append({**tier, "metrics": m,
-                                      "passed": m["expectancy_pips"] is not None and m["expectancy_pips"] > 0})
+                    cost_rows.append({**tier, "metrics": m, "passed": core.positive_expectancy(m)})
                 rec_gates["3"] = _status("pass" if all(row["passed"] for row in cost_rows) else "fail", tiers=cost_rows)
             else:
                 rec_gates["3"] = _status("not_reached")
@@ -364,7 +389,7 @@ def screen_v2(targets: list, ctx, *, config: dict, family_n, ruleset_snapshot,
                 for neighbor, result in zip(neighbors, results):
                     m = core.metrics(result, target_ctx.symbols[target.symbol], float(target_ctx.cfg["lots"]))
                     e = m["expectancy_pips"]
-                    rows.append({**neighbor, "metrics": m, "positive": e is not None and e > 0,
+                    rows.append({**neighbor, "metrics": m, "positive": core.positive_expectancy(m),
                                  "below_floor": e is not None and e < -base_e})
                 if not rows:
                     g4 = {"status": "pass", "ratio": None, "neighbors": [], "skipped": skipped,
@@ -420,6 +445,8 @@ def screen_v2(targets: list, ctx, *, config: dict, family_n, ruleset_snapshot,
                                       "daily": {day.isoformat(): float(value) for day, value in daily_series.items()}},
                "config": config, "rules_snapshot": snapshot, "lineage": lineage,
                "round1": {"expectancy_pips": common_metric["expectancy_pips"],
+                          **_first_round_cost_metrics(base.get("closed_trade_costs"), base_metrics,
+                                                      base_spec.spec, base_spec.lots),
                           "expectancy_lots": float(target_ctx.cfg["lots"]),
                           "symbol_spec": copy.deepcopy(target_ctx.symbols[target.symbol]),
                           "confidence": common_metric["confidence"], "lower_bound": ci["bootstrap"]["lower_bound"],

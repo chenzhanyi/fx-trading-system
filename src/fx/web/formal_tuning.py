@@ -43,6 +43,25 @@ def _status(state, message=""):
     return {"state": state, "label": LABELS[state], "message": message, "reviewable": state == "review"}
 
 
+def _grid_progress(batch, code, current, grid):
+    """Only offer the original formal grid when the live batch belongs to this freeze."""
+    batch_id = grid.get("batch_id")
+    if (not isinstance(batch_id, str) or not JOB_ID_RE.fullmatch(batch_id) or batch.get("id") != batch_id
+            or batch.get("strategy") != code or batch.get("basis") != "screen"
+            or type(batch.get("version")) is not int
+            or batch.get("client_ref") != grid.get("client_ref")
+            or not re.fullmatch(rf"tb-[0-9a-f]{{12}}-{re.escape(code)}-grid", str(batch.get("client_ref")))
+            or any(not current.get(k) or batch.get(k) != current[k] for k in IDENTITY)):
+        return None
+    memory = batch.get("can_retry_memory") is True
+    progress = {"id": batch_id, "status": batch.get("status"), "memory": memory, "can_retry_memory": memory,
+                "can_retry_failed": batch.get("can_retry_failed") is True, "client_ref": batch["client_ref"]}
+    blocked = batch.get("retry_blocked_reason")
+    if isinstance(blocked, str) and blocked:
+        progress.update(retry_blocked_reason=blocked, memory=False, can_retry_memory=False, can_retry_failed=False)
+    return progress
+
+
 @lru_cache(maxsize=384)
 def _json_at(path, signature):
     return json.loads(path.read_bytes())
@@ -545,6 +564,43 @@ class FormalTuning:
     def _admission(self, directory, frozen, members, *, handoff=False):
         return self._scope(directory, frozen, members) or self._screen_evidence(directory, frozen, handoff=handoff)
 
+    def retry_scope(self, batch):
+        """Check the original registered scope even when an operator uses the direct retry endpoint."""
+        code = batch["strategy"]
+        directory = self.server.app.strategies_dir / code
+        try:
+            current = _class_b(directory)
+            if (not current or current["version"] != batch["version"]
+                    or any(batch.get(k) and current[k] != batch[k] for k in FINGERPRINT)):
+                return "目前無法核對原調優的 B 類凍結版本。"
+            members = BatchOperations.screen_members(self.root / ".cache")
+            if blocked := self._scope(directory, current, members):
+                return blocked
+            registry = _Registry.load(self.root)
+            match, fault = registry.find(code, current)
+            if fault:
+                return fault
+            if not match:
+                # A CLI runner may keep its checkpoint in a custom state directory. Its own
+                # lock and pause gate govern dispatch; this check still observes batch cancellations.
+                return None
+            path, _, stage, paused = match
+            if paused or path in registry.research and code not in self.promotions.claimed_codes():
+                return "原調優清單或研究提名已暫停。"
+            if not batch["client_ref"].startswith(f"tb-{registry.digests[path][:12]}-{code}-"):
+                return "此版本的正式登記清單與原調優收據不符。"
+            if stage:
+                job = next((j for j in TuneBatchRunner._jobs(stage) if j.get("batch_id") == batch["id"]
+                            and j.get("client_ref") == batch["client_ref"]), None)
+                if (not job or stage.get("phase") not in (("grid", "error") if job["kind"] == "grid" else ("scan",))
+                        or stage.get("phase") == "error" and not stage.get("resume")
+                        or not tune_batch.matches_registered_grid(job["values"], batch["cases"],
+                                                                  stage["preflight"]["defaults"])):
+                    return "原調優流程已結束或登記的候選不符，請核對原批次。"
+        except REGISTRY_ERRORS:
+            return "暫時無法核對原調優清單和所屬批次。"
+        return None
+
     def _screen_evidence(self, directory, frozen, *, handoff=False):
         rules = submission_snapshot()["rules"]
         if rules["mode"] != "v2":
@@ -607,8 +663,7 @@ class FormalTuning:
                     return _status("error", "原始調優收據與此凍結版本的首輪成績無法相互核對。"), entry
             out = _status(phase if phase in LABELS else "error", reason)
             if phase == "error" and stage.get("resume"):
-                out["message"] = (f"{reason} 部分候選暫時失敗，自動重試已用完；失敗候選重新排隊後"
-                                  "（例如調優頁的「重試記憶體不足」），會從原批次接續，不需重新登記。")
+                out["message"] = f"{reason} 部分候選回測失敗，請核對原批次的重試狀態。".strip()
             # 核心為空＝凍結版本無可調數值參數，只以凍結預設值在調參段回測一次（2026-12-08 裁定）。
             fixed = isinstance(entry.get("core"), dict) and not entry["core"]
             if phase == "first_batch_fail":
@@ -631,7 +686,8 @@ class FormalTuning:
                 if phase == "screen" and (stuck := tune_batch.screen_stuck(screen)):
                     return {**_status("held", stuck), "selected_params": plateau["params"]}, entry
             grid = stage.get("grid") or {}
-            if phase == "grid" and not grid.get("batch_id"):
+            batch_id = grid.get("batch_id")
+            if phase == "grid" and not batch_id:
                 out.update(label="等待調優空位", message=reason or (
                     "無可調參數，已登記以凍結預設值回測一次，等待可接調優的工作站或本機。" if fixed
                     else "搜尋方案已登記，等待可接調優的工作站或本機。"))
@@ -643,22 +699,37 @@ class FormalTuning:
                 out["message"] = f"非核心參數掃描已完成 {finished}／{len(scans)} 項。"
                 if active:
                     out["message"] += " 正在掃描 " + "、".join(active) + "。"
-            if grid.get("batch_id") and detailed:
-                out["worker"] = grid.get("worker")
-                if grid.get("state") in ("done", "failed") and isinstance(grid.get("cases"), list):
-                    out.update(completed=len(grid["cases"]), total=len(grid["cases"]),
-                               failed=sum(c.get("status") == "failed" for c in grid["cases"]))
-                else:
+            # The grid may have been paused, invalidated, or requeued since the runner's checkpoint.
+            track_grid = phase == "grid" or (phase == "error" and (
+                (stage.get("resume") or {}).get("job") == "grid" or
+                not stage.get("resume") and grid.get("state") == "failed" and "plateau" not in stage))
+            if (detailed or track_grid) and isinstance(batch_id, str) and JOB_ID_RE.fullmatch(batch_id):
+                saved = grid.get("state") in ("done", "failed") and isinstance(grid.get("cases"), list)
+                if detailed:
+                    out["worker"] = grid.get("worker")
+                    if saved:
+                        out.update(completed=len(grid["cases"]), total=len(grid["cases"]),
+                                   failed=sum(c.get("status") == "failed" for c in grid["cases"]))
+                elif phase == "grid":
+                    out["grid_id"] = batch_id
+                if track_grid or not saved:
                     try:
-                        batch = self.client.optimize_get(code, grid["batch_id"])
+                        batch = self.server.optimizer.peek(code, batch_id)
                     except api.ApiError as exc:
                         if exc.status != 404:
                             raise
                         out["message"] = "調優候選的執行明細已無法取得，保留原批次紀錄。"
+                        return out, entry
                     else:
-                        out.update(completed=batch.get("completed"), total=batch.get("total"),
-                                   failed=batch.get("failed", 0), worker=batch.get("worker") or "local")
-                if phase == "grid" and out.get("total"):
+                        if detailed:
+                            out.update(completed=batch.get("completed"), total=batch.get("total"),
+                                       failed=batch.get("failed", 0), worker=batch.get("worker") or "local")
+                        if track_grid and (progress := _grid_progress(batch, code, current, grid)):
+                            out.update(grid_progress=progress, failed=batch.get("failed", 0))
+                            if blocked := progress.get("retry_blocked_reason"):
+                                out["message"] = blocked
+                                return out, entry
+                if detailed and phase == "grid" and out.get("total"):
                     if out["failed"]:
                         scored = out["completed"] - out["failed"]
                         out["message"] = f"調參段候選已有成績 {scored}／{out['total']} 組，執行失敗 {out['failed']} 組。"

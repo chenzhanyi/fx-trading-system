@@ -229,3 +229,72 @@ assert not opened, opened
                              env={**os.environ, "FX_STRATEGIES_DIR": str(directory.parent), "FX_RUNS_DIR": str(tmp_path / "runs"),
                                   "PYTHONDONTWRITEBYTECODE": "1"}, check=True)
     assert json.loads(process.stdout)["frozen"] == 1
+
+
+def test_cost_diagnosis_does_not_infer_missing_cost_or_blame_the_wrong_gate(tmp_path):
+    from fx.screen.diagnose import render
+    for code, gross, cost in [("offset", 0.7, 1.1), ("negative", -0.2, 0.2), ("missing", None, 1.1),
+                               ("wrong", 0.7, 9), ("limited", 0.7, 1.1), ("exhausted", 0.7, 1.1),
+                               ("later", 0.7, 1.1), ("invalid", 0.7, False)]:
+        directory, ident = frozen(tmp_path, code)
+        doc = record(directory, ident, net=-0.4, size=1 if code == "limited" else 30)
+        doc["round1"].update(gross_expectancy_pips=gross, cost_per_trade_pips=cost)
+        if code == "exhausted":
+            doc["gates"]["1"]["balance_depletion"] = {"balance": -1}
+        if code == "later":
+            doc["gates"]["1"]["status"] = "pass"
+            doc["stopped_at"] = "5"
+            doc["gates"]["5"] = {"status": "fail", "n_trades": 20, "threshold_trades": 10,
+                                  "expectancy_pips": -1.0}
+        save(directory / "篩選記錄.json", doc)
+    data = run(tmp_path)
+    rows = {r["code"]: r for r in data["records"]}
+    assert rows["offset"]["cost_effect"] == "offset"
+    assert rows["negative"]["cost_effect"] == "nonpositive"
+    assert rows["limited"]["reason"] == "trades"
+    assert rows["exhausted"]["reason"] == "depleted"
+    assert rows["later"]["gate_net_pips"] == -1.0
+    assert rows["wrong"]["cost_state"] == "inconsistent"
+    assert rows["missing"]["gross_pips"] is None
+    assert {r["code"] for r in data["tune_only_review"]} == {"missing", "wrong", "invalid"}
+    assert all(r.get("cost_effect") is None for k, r in rows.items() if k not in ("offset", "negative"))
+    assert "成本抵銷毛利" in render(data)
+
+
+def test_screen_detail_costs_only_expose_matched_first_round_numbers(tmp_path, monkeypatch):
+    from fx.web.api import screen_detail
+    directory, ident = frozen(tmp_path)
+    doc = record(directory, ident, net=0)
+    doc["round1"].update(gross_expectancy_pips=1, cost_per_trade_pips=1, unrelated="hidden")
+    app = SimpleNamespace(strategies_dir=directory.parent)
+    monkeypatch.setattr("fx.stratgen.freeze.freeze_status", lambda _: dict(ident, status="frozen", label="已凍結"))
+
+    def detail():
+        save(directory / "篩選記錄.json", doc)
+        return screen_detail(app, directory.name)[1]["record"]
+
+    assert detail()["baseline_costs"] == dict(net_pips=0, gross_pips=1, cost_pips=1,
+                                              cost_state="verified", cost_effect="offset")
+    assert "round1" not in detail()
+    doc["ranges"]["tune"][1] = "2025-01-01"
+    assert detail()["baseline_costs"] is None
+    doc["code"] = "different"
+    assert "baseline_costs" not in detail()
+
+
+def test_grid_interruption_requires_a_matching_receipt_before_labelling():
+    from fx.screen.diagnose_sources import _grid_interruption
+    job, code = "0123456789ab", "abc"
+    grid = {"batch_id": "0123456789ac", "client_ref": f"tb-{job}-{code}-grid", "kind": "grid",
+            "state": "failed", "message": "遠端工作站傳檔失敗（SCP rc=255, type=connection_timeout）"}
+    stage = {"phase": "error", "grid": grid}
+    assert _grid_interruption(job, code, stage) == "tune_upload"
+    assert _grid_interruption(job, "other", stage) is None
+    assert _grid_interruption(job, code, dict(stage, phase="done")) is None
+    grid["message"] = "回測未回傳資料"
+    assert _grid_interruption(job, code, stage) is None
+    grid.update(state="submitted", message="Windows 工作站記憶體不足，已暫停派發這批調優。")
+    stage["phase"] = "grid"
+    assert _grid_interruption(job, code, stage) == "tune_memory"
+    grid["batch_id"] = "../old"
+    assert _grid_interruption(job, code, stage) is None

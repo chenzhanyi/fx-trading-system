@@ -30,6 +30,19 @@ def _view(tmp_path, sources, mapping, *, running=True):
     return view
 
 
+@pytest.mark.parametrize("offset, active", [(1, True), (5, True), (5.001, False), (6, False),
+                                            (-30, True), (-31, False)])
+def test_legacy_replacement_respects_forwarded_clock_window(tmp_path, offset, active):
+    seen = (NOW + timedelta(seconds=offset)).isoformat()
+    old_id = source_id(REAL)
+    view = _view(tmp_path, {OFFICE: _row(seen, workstation=OFFICE), old_id: _row(STALE, server=REAL)},
+                 {old_id: OFFICE})
+    ids = {s["id"] for s in view["sources"]}
+    assert ids == ({OFFICE} if active else {OFFICE, old_id})
+    if active:
+        assert view["level"] == "ok" and not view["attention"]
+
+
 @pytest.mark.parametrize("mapping", [{}, {source_id(DEMO): HOME}])
 def test_shared_broker_cannot_replace_unregistered_or_other_devices_source(tmp_path, mapping):
     old_id = source_id(DEMO)

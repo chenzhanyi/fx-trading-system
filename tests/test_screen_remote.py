@@ -91,7 +91,7 @@ def assert_real_roundtrip(tmp_path, host_id):
 def test_mock_transport_invokes_real_worker(tmp_path, monkeypatch, capsys, calibration_fails):
     spec = synthetic_spec(tmp_path, boundary=True)
     spec = replace(spec, start="2020-12-31T00:00:00+00:00", end="2021-01-04T00:00:00+00:00",
-                   cacheable=False)
+                   cacheable=False, include_trade_costs=True)
     monkeypatch.setattr(remote.config, "settings", lambda: {"segments": spec.segments})
     host = Host("test-worker", "windows.example", "worker", tmp_path / "identity", tmp_path / "known-hosts")
     monkeypatch.setattr(remote, "load_hosts", lambda _: {host.id: host})
@@ -176,6 +176,9 @@ def test_mock_transport_invokes_real_worker(tmp_path, monkeypatch, capsys, calib
     assert _report(result) == _report(runs.execute(spec))
     assert result["trades"]
     assert all(trade["size_factor"] == 0.5 and trade["n_partials"] == 1 for trade in result["trades"])
+    # A half lot pays $5/pip on a 1.2-pip spread plus two 0.2-pip market slippages.
+    n = len(result["trades"])
+    assert result["closed_trade_costs"] == pytest.approx({"n_trades": n, "total_usd": n * 8.0})
     assert sum(path.endswith(".parquet") for path in copied) == 2
     assert cleaned == [{"keep_cancel_sentinel": False}]
     assert max(pd.read_parquet(path).time.max() for path in cache.glob("*.parquet")) < pd.Timestamp(spec.end)
@@ -187,6 +190,25 @@ def test_mock_transport_invokes_real_worker(tmp_path, monkeypatch, capsys, calib
     assert observed_timeouts == ([3600, 3600] if calibration_fails else [14400, 14400])
     rows = remote_timeout.read_rows(tmp_path / "remote-timeouts.jsonl")
     assert sum(row["status"] == "success" and row["identity_match"] is False for row in rows) == 2
+
+
+def test_cost_evidence_survives_cache_without_changing_compact_trade_ids(tmp_path, monkeypatch):
+    monkeypatch.setenv("FX_SCREEN_WORKER", "local")
+    spec = synthetic_spec(tmp_path)
+    baseline = replace(spec, include_trade_costs=True)
+    cache = tmp_path / "result-cache"
+    measured, = runs.run_many([baseline], cache_dir=cache)
+    plain = runs.execute(spec)
+    assert measured["trades"] == plain["trades"]
+    assert measured["closed_trade_costs"]["n_trades"] == len(plain["trades"]) > 0
+    assert "closed_trade_costs" not in plain
+    assert runs.cache_get(cache, spec) is None
+
+    monkeypatch.setattr(runs, "execute", lambda *_: pytest.fail("expected a cache hit"))
+    cached, = runs.run_many([baseline], cache_dir=cache)
+    assert cached["cached"] is True
+    assert cached["trades"] == measured["trades"]
+    assert cached["closed_trade_costs"] == measured["closed_trade_costs"]
 
 
 def test_worker_rejects_bad_manifest_hash_and_cancel_sentinel(tmp_path):

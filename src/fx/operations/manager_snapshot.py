@@ -10,6 +10,7 @@ import re
 from datetime import datetime, timezone
 
 from ..edge.home import market_only
+from ..live.gateway_status import account_conflict_notice
 from .batches import FIRST_ROUND_HOLD
 from .service_health import service_overall
 
@@ -304,7 +305,9 @@ def gateway_alert_texts(base: Path) -> list[str]:
         if not isinstance(g, dict):
             continue
         ws, login = path.parent.parent.name, g.get("login")
-        if g.get("send_state") == "real_unarmed" and g.get("exec_strategies"):
+        if notice := account_conflict_notice(g):
+            out.append(f"工作站 {ws} 帳號 {login} · {notice}")
+        elif g.get("send_state") == "real_unarmed" and g.get("exec_strategies"):
             out.append(f"工作站 {ws} 目前登入真倉（帳號 {login}），真倉未開啟：送單條目只算不送")
         rules = g.get("rules") if isinstance(g.get("rules"), dict) else {}
         if rules and rules.get("mode") != "hedging":

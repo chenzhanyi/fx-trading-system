@@ -211,13 +211,18 @@ class FakeRemote:
         return subprocess.CompletedProcess(argv, 0, out + "\n", "")
 
 
+@pytest.fixture(autouse=True)
+def _local_package_key(monkeypatch):
+    # Scope the stand-in to this module. Package tests reuse only the fake transport.
+    monkeypatch.setattr(deploy_edge, "package_public_key", lambda: "ab" * 32)
+
+
 @pytest.fixture
 def remote(monkeypatch):
     r = FakeRemote()
     monkeypatch.setattr(deploy_edge.subprocess, "run", r)
     monkeypatch.setattr(deploy_edge.time, "sleep", lambda s: None)
     monkeypatch.setattr(deploy_edge, "load_token", lambda bst, root: TOKEN)
-    monkeypatch.setattr(deploy_edge, "package_public_key", lambda: "ab" * 32)
     backend = []
     monkeypatch.setattr(deploy_edge, "_backend_update", lambda h: backend.append(h.id) or {"backend_updated": True, "sha256": "x"})
     r.backend = backend

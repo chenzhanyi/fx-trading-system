@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 
 from ..live import package_cmd as pc
+from ..live.gateway_status import account_conflict_notice
 from .api import ApiError
 from .live_mounts import WORKSTATION_LABELS
 
@@ -25,6 +26,12 @@ def gateway_view(g: dict | None) -> dict | None:
     """工作站下單網關回傳的當下帳戶摘要 → 頁面用的幾個欄位（帳戶類型、送單狀態、淨值、系統持倉數）。"""
     if not isinstance(g, dict) or not g.get("login"):
         return None
+    if notice := account_conflict_notice(g):
+        # A rejected book never updates positions, funds or trading mode.
+        return {"login": g["login"], "trade_mode": None, "trade_label": "伺服器不符", "armed": None,
+                "send_state": "account_conflict", "send_label": "已停止送單", "send_tone": "fault",
+                "equity": None, "currency": None, "positions": None, "foreign": None,
+                "new_risk_block": notice, "at": g.get("at")}
     funds = g.get("funds") if isinstance(g.get("funds"), dict) else {}
     return {"login": g.get("login"), "trade_mode": g.get("trade_mode"),
             "trade_label": TRADE_LABELS.get(g.get("trade_mode"), g.get("trade_mode") or "未知"),
@@ -84,6 +91,9 @@ class PackagesApi:
                                         for r in d.get("retiring") or []]})
         reported = st["reported"]
         alerts = list(st["alerts"])
+        gateway = gateway_view(st.get("gateway"))
+        if gateway and gateway["send_state"] == "account_conflict":
+            alerts.insert(0, gateway["new_risk_block"])
         for sid, row in ((st.get("gateway") or {}).get("strategies") or {}).items():
             if isinstance(row, dict) and row.get("entry_hold"):
                 alerts.append(f"{sid}：{row['entry_hold']}")
@@ -92,7 +102,7 @@ class PackagesApi:
                 "expected_version": st["expected_version"], "updated_at": reported.get("updated_at"),
                 "entries": st["entries"], "events": st["events"][:15], "checks": checks,
                 "mismatches": st["checks"]["mismatches"][-10:][::-1], "pending_checks": st["checks"]["pending"],
-                "alerts": alerts, "drafts": drafts, "gateway": gateway_view(st.get("gateway")),
+                "alerts": alerts, "drafts": drafts, "gateway": gateway,
                 "can_rollback": bool(reported.get("active_version")) and not reported.get("staged_version")}
 
     def overview(self) -> tuple[int, dict]:

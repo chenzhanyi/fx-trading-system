@@ -22,6 +22,8 @@ from pathlib import Path
 from . import dependencies, extract, packet, score
 
 INDEX_VERSION = 3
+# The file schema stays compatible. Cached packets must still follow the current parser.
+PARSER_VERSION = 2
 SUFFIXES = (".docx", ".md", ".markdown", ".txt")
 ARCHIVE_DIR_NAMES = ("无效废料归档", "無效廢料歸檔")
 FNAME_RE = re.compile(r"^(?:\d{1,3}_)?([A-Za-z0-9_-]{11})_v(\d+(?:\.\d+)*)\.md(?:\s*\(\d+\))?\.docx$", re.I)
@@ -114,7 +116,7 @@ def scan(dirs: list[Path], index_path: Path | None = None, *, prev: dict | None 
     dirs = [Path(d).resolve() for d in dirs]
     skip = {Path(index_path).resolve()} if index_path else set()
     old = {}
-    if prev and prev.get("version") == INDEX_VERSION:
+    if prev and prev.get("version") == INDEX_VERSION and prev.get("parser_version") == PARSER_VERSION:
         pk_by_sha = prev.get("packets") or {}
         for f in prev.get("files") or []:
             old[f["abs"]] = (f, pk_by_sha.get(f.get("sha")) if f.get("sha") else None)
@@ -227,7 +229,7 @@ def scan(dirs: list[Path], index_path: Path | None = None, *, prev: dict | None 
                 "elements": a["elements"], "symbol": score.symbol_for(idea), "n_dups": len(dups), "dups": dups,
                 "siblings": [i["id"] for i in pk.get("ideas") or [] if i["id"] != idea["id"]],
                 "dependency": dependency, "blocked": dependency["blocked"],
-                "generation_eligible": not dependency["blocked"],
+                "generation_eligible": not missing and not dependency["blocked"],
             })
 
     counts = {k: sum(1 for f in files if f["kind"] == k) for k in KIND_LABEL}
@@ -239,7 +241,8 @@ def scan(dirs: list[Path], index_path: Path | None = None, *, prev: dict | None 
                    "ideas_cot_blocked": sum(1 for i in ideas if i.get("blocked")),
                    "ideas_generation_eligible": sum(1 for i in ideas if i.get("generation_eligible")),
                    "parsed": parsed, "reused": reused})
-    idx = {"version": INDEX_VERSION, "scanned_at": _now(), "duration_s": round(time.monotonic() - t0, 2),
+    idx = {"version": INDEX_VERSION, "parser_version": PARSER_VERSION,
+           "scanned_at": _now(), "duration_s": round(time.monotonic() - t0, 2),
            "dirs": [str(d) for d in dirs], "counts": counts, "files": files, "packets": packets, "ideas": ideas}
     if index_path:
         write_index(index_path, idx)

@@ -5,7 +5,8 @@
   const status = { primary: ["ok", "主來源供應"], backup: ["warn", "備援接手"], closed: ["idle", "休市"],
     conflict: ["warn", "同一分鐘的來源記錄不同"], stale: ["warn", "尚無近期採用記錄"], unknown: ["idle", "來源待確認"] };
   const evidence = { published: "總台發布", shadow: "影子採用" };
-  const reasons = { other_account: "工作站登入了別的帳戶", broker_disconnected: "工作站回報券商斷線",
+  const reasons = { other_account: "工作站回報的券商伺服器與原來源不同",
+    unverified_device: "舊行情只記錄伺服器，無法確認來自哪台工作站", broker_disconnected: "工作站回報券商斷線",
     heartbeat_timeout: "主來源連線逾時，接收端未收到心跳", receiver_stopped: "接收端未運行",
     primary_not_selected: "該分鐘由備援供應，主來源已有行情", unconfirmed: "目前資料不足以確認原因" };
 

@@ -1,3 +1,5 @@
+import re
+
 from fx.inbox.claims import RESULT_CUT, is_result_claim, scrub
 from fx.inbox.render import render_source
 
@@ -204,3 +206,65 @@ def test_render_scrubs_title_core_rules_evidence_ai_and_parent_tables():
     assert "six out of seven winners" not in rendered
     assert "Close above SMA(50) to buy; target 1:3." in rendered
     assert "Use 1:3 as the target" in rendered
+
+
+def test_parameter_labels_and_function_arguments_survive_mixed_performance_text():
+    rule = ("CountIf(LHLL, N) >= k（高胜率原版取 N = 3, k = 3；"
+            "高样本+体制过滤版取 N = 2, k = 1）")
+    assert scrub(rule) == rule
+    assert not is_result_claim(rule)
+    english = "CountIf(HigherHigh, lookback) >= min_count (high win-rate variant: lookback = 5, min_count = 2)"
+    assert scrub(english) == english
+    assert not is_result_claim(english)
+    mixed = f"| R02 | {rule}，样本外净利达基线 3.4 倍 | 明确 | E002 |"
+    assert scrub(mixed) == f"| R02 | {rule}，{RESULT_CUT} | 明确 | E002 |"
+
+
+def test_per_trade_results_comparisons_and_oos_are_redacted_in_both_languages():
+    pairs = [
+        ("模式A的 12根延迟首次浮盈退出", "将单笔平均利润从 9.6点 放大 3.7倍 至 35.7点"),
+        ("模式B", "单笔均利高达 $900（2024年达 $3,240/笔）"),
+        ("3-of-3 原版", "單筆均利 $870（空頭 $500）"),
+        ("RSI(2) > 70 退出", "只赚 731点（单笔仅 9.6点）"),
+        ("Close > High[1]", " makes 588 points (79 trades, 7.4 pts/trade, -327 pts max DD)"),
+        ("D = 12", " increases average trade by 3.7x to 35.7 points"),
+        ("OpenPositionProfit > 0", " — triples net profit to 2,100+ points"),
+        ("CloseD(1) < OpenD(1)", " lifts Return / Drawdown to 10.0+"),
+        ("use RSI(2) > 70", "; OOS makes +166 points (3.4x baseline's +48 points)"),
+        ("RSI(2) > 70 退出", "，样本外中净赚 +166点（是基线 +48点 的 3.45 倍）"),
+        ("對照 RSI>70 退出", " +48點 的 3.45 倍！"),
+        ("buy next bar open", ", 100% win rate (14/14 trades, +$45,000)"),
+        ("N = 5", "，单笔交易平均盈利跃升至 26.1 點"),
+        ("D = 12", "，最大回撤反而更小（-270点 vs -281点）"),
+        ("Use a 20-bar entry", "; average trade profit jumped from $1.20 to $4.44"),
+        ("N = 3", "，淨利翻了三倍"),
+        ("Buy at the open", "; out-of-sample gains tripled to $45,000"),
+        ("Use RSI(2)", "; OOS net profit was 3x the baseline ($60 vs $20)"),
+        ("Use SMA(40)", "; profit factor in the daily EURUSD test was 2.4"),
+        ("N = 3", "，單筆均利在樣本外達到 57點"),
+        ("多單於收盤出場", "，樣本外依舊盈利"),
+        ("D = 12", "; out-of-sample performance remained positive"),
+    ]
+    for rule, performance in pairs:
+        mixed = rule + performance
+        result = scrub(mixed)
+        assert rule in result and RESULT_CUT in result, (mixed, result)
+        for number in re.findall(r"[+\-$]?\d[\d,.]*", performance):
+            assert number not in result[len(rule):], (mixed, result)
+        assert scrub(result) == result
+
+
+def test_reporting_units_remain_intact_in_execution_and_research_design():
+    for rule in (
+        "前 50% 仓位当 RSI(2) > 70 或浮盈达到 30点 / 0.5×ATR 时退出；其余持仓 12 根K线。",
+        "Minimum profit threshold of 30 points on First Profitable Close; hold if OpenPositionProfit > 0.",
+        "用 2 倍 ATR 设止损；预留 2020—2021 年作样本外，另设点差与滑点每笔 $3。",
+        "Use 200-point stops, reserve 20% of bars for out-of-sample (OOS), and cap costs at $5/trade.",
+        "Sample split: OOS 20% of bars. Stop if max drawdown is 4%.",
+        "使用胜率过滤 k=3，N=5。若勝率為 60% 才進場。",
+        "If win rate is 70% we buy. Set profit target to 3 × ATR(14).",
+        "每筆 20點 止損；手續費按 $3/筆，次根開盤只要賺 1 點就平倉。",
+        "Exit if the trade makes 15 pips; risk $25/trade.",
+        "只在本筆獲利 30 點時平倉。",
+    ):
+        assert scrub(rule) == rule

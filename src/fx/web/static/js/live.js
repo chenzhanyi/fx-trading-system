@@ -60,14 +60,19 @@
       unmapped: Object.fromEntries(Object.entries(v.unmapped || {}).filter(([name]) => !disabledNames.has(name))) };
   }
 
+  // 工作站回報包含小數秒，先取整會把超出時差或逾時上限的回報當成有效。
+  const reportSeconds = (value) => typeof value === "string" ? Date.parse(value) / 1000 : value;
+
   function unconfirmedReason(v, s) {
     if (s.state !== "online") return LINK_LABEL[s.state] || "連線待確認";
     if (s.symbols_legacy || !Array.isArray(s.symbols)) return "尚無品種回報";
     if (Object.hasOwn(s, "symbols_reported_at")) {
-      const at = FX.toSec(s.symbols_reported_at);
+      const at = reportSeconds(s.symbols_reported_at);
       if (!Number.isFinite(at)) return "尚無品種回報";
-      const age = Math.floor(FX.toSec(v.now) ?? Date.now() / 1000) - Math.floor(at);
-      if (age < 0 || age > (v.config?.stale_after_s || 30)) return "品種回報已過期";
+      const now = reportSeconds(v.now);
+      const age = (Number.isFinite(now) ? now : Date.now() / 1000) - at;
+      const maxAhead = v.config?.received_at_max_ahead_s ?? 5;
+      if (age < -maxAhead || age > (v.config?.stale_after_s || 30)) return "品種回報已過期";
     }
     return null;
   }
@@ -85,7 +90,7 @@
         if (unavailable) continue;
         const reason = unconfirmedReason(v, s);
         if (reason) {
-          // 舊帳戶鍵保留在診斷，首頁依已登記的設備、終端與失聯原因合併。
+          // 舊伺服器來源保留在診斷，首頁依已登記的設備、終端與失聯原因合併。
           const key = JSON.stringify([s.workstation || s.display_workstation || s.id, s.instance, reason]);
           unknown.set(key, `${deviceName(s)}（${reason}）`);
           continue;
@@ -288,7 +293,7 @@
       h("div.small.muted", { style: { marginBottom: "6px" } }, `${s.company || ""} · EA ${s.ea || "—"} · 來源標識 `, h("span.mono", null, s.id),
         " · 首次連上 ", FX.timeNode(s.first_seen)),
       switches.length ? h("div.small.muted", { style: { marginBottom: "6px" } },
-        `最近切換帳戶伺服器：${switches[0].from_server || "—"} → ${switches[0].to_server || "—"}（`,
+        `最近切換券商伺服器：${switches[0].from_server || "—"} → ${switches[0].to_server || "—"}（`,
         FX.timeNode(switches[0].at, "min"), switches.length > 1 ? `，共 ${switches.length} 次` : "", "）") : null,
       reportReason && rows.length ? h("p.small.muted", null, `採集待確認（${reportReason}）。下表顯示已保存的品種資料。`) : null,
       table,

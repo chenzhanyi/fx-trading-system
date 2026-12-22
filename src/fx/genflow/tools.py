@@ -398,6 +398,16 @@ class ProcTools:
             p = Path(code_dir) / p
         return p
 
+    @staticmethod
+    def freeze_issue(code_dir: Path) -> str | None:
+        """詳情頁和入隊前先跑同一套唯讀檢查，落盤時 freeze 仍會再次核對。"""
+        from ..stratgen.freeze import freeze_eligibility
+        try:
+            result = freeze_eligibility(code_dir)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return "凍結資料無法核實，請檢查規則單和校驗記錄"
+        return "；".join(result["reasons"]) or None
+
     def freeze(self, code_dir: Path) -> dict:
         from ..stratgen.freeze import FreezeRefused, freeze
         try:

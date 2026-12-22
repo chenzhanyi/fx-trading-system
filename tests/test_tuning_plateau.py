@@ -106,6 +106,22 @@ def test_no_eligible_point_fails_first_batch():
     assert r["status"] == FIRST_BATCH_FAIL
 
 
+def test_positive_legacy_metrics_after_depletion_are_never_eligible():
+    from fx.operations.tune_batch import TuneBatchRunner
+    from fx.tuning.plateau import select_fixed_baseline
+
+    stop = {"balance": 0, "time": "2019-02-01T00:00:00+00:00", "trade_id": 1, "partial_exit": False}
+    raw = [{"id": str(n), "params": {"a": n}, "baseline": n == 2, "status": "done",
+            "summary": {"balance_depletion": stop} if n == 2 else {},
+            "pips": {"n_trades": 50, "expectancy_pips": 100 if n == 2 else 1}} for n in (1, 2, 3)]
+    cases = TuneBatchRunner._cases({"cases": raw})
+    grid = select_plateau_centre({"a": [1, 2, 3]}, cases)
+    centre = point(grid, a=2)
+    assert centre["expectancy_pips"] == 100 and not centre["profitable"] and not centre["eligible"]
+    assert centre["neighbourhood_mean_pips"] == pytest.approx(2 / 3)
+    assert select_fixed_baseline([cases[1]])["status"] == FIRST_BATCH_FAIL
+
+
 def test_single_point_grid_has_no_plateau_evidence():
     r = select_plateau_centre({"a": [3]}, rows_1d("a", [3], [5.0]))
     assert r["status"] == FIRST_BATCH_FAIL

@@ -90,6 +90,27 @@ def _source_backtest(site):
     return path, params
 
 
+@pytest.mark.parametrize("legacy", [False, True])
+def test_depleted_source_is_read_only_and_cannot_start_shadow(site, tmp_path, legacy):
+    from fx.web.api import run_detail
+
+    path, _ = _source_backtest(site)
+    event = {"trade_id": 1, "balance": -5, "time": "2019-01-02T00:00:00Z", "partial_exit": False}
+    old = [{"trade_id": 1, "exit_time": event["time"], "balance_after": -5},
+           {"trade_id": 2, "exit_time": "2019-01-03T00:00:00Z", "balance_after": 12000}]
+    summary = path.with_name("summary.json")
+    summary.write_text(json.dumps({} if legacy else {"balance_depletion": event}))
+    trades = path.with_name("trades.json")
+    trades.write_text(json.dumps(old if legacy else old[:1]))
+    original = (summary.read_bytes(), trades.read_bytes())
+    detail = run_detail(site.app, "sample-run")[1]
+    assert detail["legacy_balance_depletion"] == (event if legacy else None)
+    status, choice = _request(site, "GET", "/api/runs/sample-run/shadow", token="test-token")
+    assert status == 200 and not choice["eligible"] and "耗盡" in choice["reason"]
+    assert original == (summary.read_bytes(), trades.read_bytes())
+    assert not list((tmp_path / "shadow").glob("*/ledger.sqlite3"))
+
+
 def test_shadow_from_run_uses_manual_registration_and_recovers_on_repeat(site, tmp_path):
     _source_backtest(site)
     status, choice = _request(site, "GET", "/api/runs/sample-run/shadow", token="test-token")

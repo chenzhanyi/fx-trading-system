@@ -92,6 +92,22 @@ def test_large_valid_collection_round_trips_to_workstation(tmp_path):
         outbox.close()
 
 
+def test_missing_history_spec_does_not_break_live_collection(tmp_path, monkeypatch):
+    con = _console(tmp_path)
+    monkeypatch.setattr(con, "_history_snapshot", lambda *, include=(): {})
+    monkeypatch.setattr(con.history_updates, "toggle", lambda *args: pytest.fail("缺規格不可啟動歷史更新"))
+    result = con.set_live_collection("GBPUSD", enabled=True)
+    assert result["enabled"] and not result["history_linked"]
+    assert result["by_symbol"]["GBPUSD"]["enabled"]
+
+
+def test_custom_symbol_map_cannot_bypass_collection_catalog(tmp_path):
+    con = _console(tmp_path)
+    con.settings["bridge"] = {"symbol_map": {"CUSTOM": "CUSTOM"}}
+    with pytest.raises(ValueError, match="不支援的採集品種"):
+        con.set_live_collection("CUSTOM", enabled=True)
+
+
 def test_renaming_live_symbol_preserves_history_preference(tmp_path):
     con = _console(tmp_path)
     con.set_live_collection("GBPUSD", enabled=True)

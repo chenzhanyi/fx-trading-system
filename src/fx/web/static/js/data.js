@@ -122,32 +122,12 @@
     }
     if (route?.reason === "broker_disconnected") return reading("fault", "斷線", "券商已斷線");
     if (route?.reason === "receiver_stopped") return reading("fault", "斷線", "接收已停止");
-    if (route?.reason === "other_account") return reading("warn", "待確認", "登入帳戶不符");
+    if (route?.reason === "other_account") return reading("warn", "待確認", "券商伺服器不同");
+    if (route?.reason === "unverified_device") return reading("idle", "待確認", "無法辨別來源設備");
     return reading("idle", "待確認", route?.state === "stale" ? "未收到近期行情" : "暫無來源紀錄");
   }
 
-  const deviceName = (id) => ({ "windows-office": "辦公室工作站", "windows-mt4": "家用工作站" }[id] || id);
-  function links(meta) {
-    const devices = meta.connections?.devices || [];
-    const states = { normal: ["ok", "正常"], error: ["fault", "連線異常"], partial: ["warn", "部分異常"],
-      unauthorized: ["fault", "授權失敗"],
-      mt4_stopped: ["warn", "MT4 未啟動"], receiver_stopped: ["fault", "接收未啟動"],
-      link_down: ["fault", "回傳中斷"], waiting_ea: ["idle", "等待行情"], paused: ["idle", "演練暫停"], closed: ["idle", "休市"], unknown: ["idle", "待確認"] };
-    function indicator(state, prefix = "") {
-      const [tone, label] = states[state] || states.unknown;
-      return h("span.history-connection", { role: "cell" }, FX.dot(tone), prefix || null, h("b." + tone, null, label));
-    }
-    function row(title, station, feed, source) {
-      return h("div.history-device", { role: "row" }, h("span", { role: "rowheader" }, title),
-        indicator(station), indicator(feed, source));
-    }
-    return h("section.history-links", { role: "table", "aria-label": "設備連線狀態" },
-      h("div.history-link-head", { role: "row" }, ["設備", "設備連線", "行情接口"].map((t) =>
-        h("span", { role: "columnheader" }, t))),
-      devices.map((d) => row(deviceName(d.id), d.station, d.feed)),
-      row("本機主控", "normal", meta.tracking.oanda_auth_failed ? "unauthorized" : meta.tracking.oanda, "OANDA"));
-  }
-
+  const deviceName = (id) => FX.workstationLabel(id) || id;
   function linkDetails(devices) {
     if (!devices?.length) return null;
     const reason = { online: "已連線", expired: "心跳逾時", broker_down: "終端無法連上券商",
@@ -404,6 +384,7 @@
         svg("path", { d: "M20 11a8 8 0 0 0-14-5L3 9m0-5v5h5M4 13a8 8 0 0 0 14 5l3-3m0 5v-5h-5" })),
       "更新行情與 COT");
     const result = h("div.history-result", { role: "status" }, FX.loading("正在檢查數據…"));
+    const stations = FX.historyDevices();
     const ledger = h("div.history-ledger");
     const modeStatus = h("div.history-mode-status", {role: "status"});
     const diagnostics = h("details.history-details", null, h("summary", null, "查看底層文件與根數明細"),
@@ -416,7 +397,7 @@
       h("a.history-link.history-live-manage", { href: "#/live" }, "管理實時採集品種 →"));
     main.append(h("div.history-page", null,
       h("div.page-head", null, h("h2", null, "歷史數據"), pull),
-      pullStatus, modeStatus, h("section.panel.history-health", { "aria-label": "數據健康度" }, result, ledger), liveManageBar, diagnostics));
+      pullStatus, modeStatus, h("section.panel.history-health", { "aria-label": "數據健康度" }, result, stations.root, ledger), liveManageBar, diagnostics));
 
     const switching = new Set();
     let switchTimer, closePreview;
@@ -497,7 +478,8 @@
         quality === null ? h("button.history-link", { type: "button", onclick: () => loadQuality() }, "重試完整性檢查") : null,
         h("span.history-zone", null, FX.tzLabel()));
       const headings = modes ? ["自動更新", "歷史可用", "數據完整性", "管理"] : ["品種", ...columns];
-      FX.refreshDetails(ledger, modes ? links(meta) : null,
+      stations.update(meta.connections?.devices, meta.tracking, switching.size > 0);
+      FX.refreshDetails(ledger,
         rows.length ? h("div.history-columns", { "aria-hidden": "true" },
           headings.map((label) => h("span", null, label))) : null, rows.map(instrument),
         savedGroup(saved, meta));
@@ -640,6 +622,7 @@
       } catch (e) {
         if (dead) return;
         meta = null;
+        stations.update(null, null);
         FX.clear(ledger);
         FX.fill(result, FX.dot("idle"), "暫時無法讀取數據狀態。",
           h("button.history-link", { type: "button", onclick: refresh }, "重試"));
@@ -747,6 +730,7 @@
     document.addEventListener("visibilitychange", refreshVisible);
     return { destroy() {
       dead = true;
+      stations.destroy();
       closePreview?.();
       clearTimeout(switchTimer);
       clearTimeout(qualityTimer);

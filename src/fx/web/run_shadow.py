@@ -122,6 +122,11 @@ def preview(app: App, run_id: str, cfg: dict, *, symbols=None) -> dict:
         return {**result, "reason": "管道代號已由其他影子管道使用。"}
     if not saved.get("code_sha256") or not saved.get("sheet_sha256"):
         return {**result, "reason": "回測缺少策略程式或規則單的指紋。"}
+    from .api import saved_depletion
+    directory = app.run_dir(run_id)
+    summary = app.load_json(directory / "summary.json") if (directory / "summary.json").is_file() else {}
+    if saved_depletion(app, directory, params, summary):
+        return {**result, "reason": "這筆回測曾耗盡模擬餘額，無法直接加入影子。"}
     code_dir = Path(app.strategies_dir) / code
     if code_dir.is_symlink() or not code_dir.is_dir():
         return {**result, "reason": "策略庫目前找不到這支策略程式。"}

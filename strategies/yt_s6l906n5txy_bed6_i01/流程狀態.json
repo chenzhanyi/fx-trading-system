@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_s6l906n5txy_bed6_i01.md",
  "created": "2026-12-05T14:18:12+00:00",
- "state": "tunable_failed",
- "state_note": "校驗沒有全部通過：參數表每個參數取允許範圍兩端都能構造策略",
+ "state": "frozen",
+ "state_note": "轉調參已自動重試 2 次仍未成功，原凍結版本保留：校驗沒有全部通過：參數表每個參數取允許範圍兩端都能構造策略",
  "last_step": "tunable",
  "steps": [
   {
@@ -522,6 +522,11 @@
  "gap_reasons": [],
  "rerun_note": null,
  "auto_next_at": null,
- "tunable_blocked": null,
+ "tunable_blocked": {
+  "version": 1,
+  "code_sha256": "f405765b4258961c9b64b23908cc18260a7a700cdfacee2628fc4e77bff0ed68",
+  "reason": "校驗沒有全部通過：參數表每個參數取允許範圍兩端都能構造策略",
+  "at": "2026-12-08T23:20:40+00:00"
+ },
  "tunable_migration": null
 }

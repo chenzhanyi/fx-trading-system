@@ -25,14 +25,20 @@
   try { genTab = localStorage.getItem("fx.gen.tab") || "all"; } catch (_) { /* 無痕模式等 */ }
   if (!TABS.some(([k]) => k === genTab)) genTab = "all";
 
+  function lastFreezeFailed(r) {
+    return r.state === "freezable" && r.actions?.freeze && r.steps?.at(-1)?.step === "freeze";
+  }
   function stateCell(r, withReviewLink = false) {
     // 黃色只給「需要你處理」（與側欄徽章同一口徑）；失敗或中斷用紅色，免得看起來比徽章數字多
-    const cls = r.recovery_hold || (NEEDS.has(r.state) && r.state !== "freezable") ? "span.badge.warn" : GOOD.has(r.state) ? "span.badge.frozen"
+    const freezeFailed = lastFreezeFailed(r);
+    const freezeQueued = r.state === "queued" && r.expected?.tasks?.[r.code]?.step === "freeze";
+    const cls = freezeFailed || r.recovery_hold || (NEEDS.has(r.state) && r.state !== "freezable") ? "span.badge.warn" : GOOD.has(r.state) ? "span.badge.frozen"
       : FAILED.has(r.state) ? "span.badge.fault" : r.state === "running" ? "span.badge.run" : "span.badge";
-    const label = phaseLabel(r.current_phase) || r.state_label;
+    const phase = r.state === "running" ? r.current_phase : null;
+    const label = freezeFailed ? "凍結未完成" : freezeQueued ? "凍結排隊中" : phaseLabel(phase) || r.state_label;
     const kids = [h(cls, { title: r.state_note || "" }, label)];
     if (r.recovery_hold) kids.push(h("small", null, "　上次工作中斷，請核對已有產物後再繼續。"));
-    if (r.current_phase) kids.push(" ", h("span.small.muted", { title: `開始於 ${FX.fmtTime(r.current_phase_started)}` }, secs(phaseElapsed(r))));
+    if (phase) kids.push(" ", h("span.small.muted", { title: `開始於 ${FX.fmtTime(r.current_phase_started)}` }, secs(phaseElapsed(r))));
     if (r.zero_trades && label !== "待優化") kids.push(" ", h("span.badge", { title: "校驗通過；此區間成交數為零" }, "待優化"));
     if (withReviewLink && r.sizing_review_candidate) kids.push(" ", h("a.strategy-table-link", {
       href: "#/gen/" + encodeURIComponent(r.code) + "?review=sizing", onclick: (e) => e.stopPropagation(),
@@ -524,13 +530,35 @@
   }
 
   // ── 詳情 ────────────────────────────────────────────
+  function formalProgress(code, progress) {
+    const tones = { tune: "run", screen: "run", observing: "run", shadow: "ok", live: "ok", other: "idle" };
+    const result = Number.isInteger(progress?.version) && progress.version > 0 &&
+      Object.hasOwn(tones, progress.group) && progress.label ? progress : null;
+    const pending = !result || (result.group === "other" &&
+      !["淘汰", "待重調", "擱置", "示例與驗收"].includes(result.subgroup));
+    const label = pending ? "正式進度待確認" : result.subgroup === "淘汰" ? "已淘汰 · " + result.label : result.label;
+    const reason = [pending && result?.label !== label ? result?.label : "", result?.reason].filter(Boolean).join("。")
+      || (pending ? "尚未核實當前版本的調優或篩選紀錄。" : "");
+    const tone = pending || result.attention ? "warn" : tones[result.group];
+    const href = /^#\/(strategies|screen|shadow|real|gen)(?:[/?]|$)/.test(result?.href) ? result.href : "";
+    return h("section.group.gen-screen-next", { style: { overflowWrap: "anywhere" } },
+      h("h3", { role: "status" }, FX.dot(tone), " ", result ? `v${result.version} · ` : "", label),
+      reason ? h("p.small.muted", null, reason) : null,
+      href === "#/gen/" + encodeURIComponent(code) ? null : h("a.btn", {
+        href: href || "#/strategies/" + encodeURIComponent(code),
+      }, href && result.action ? result.action : "核對策略紀錄"));
+  }
+
   FX.views.gen = function (main, code) {
     FX.setTitle(code, "策略生成");
     let timer = null, dead = false;
     const box = h("div", null, FX.loading());
     const msg = h("div");
     const readNotice = h("div");
-    main.append(h("div.page-head", null, h("h2", null, "策略生成：" + code), h("div.toolbar", null, h("a.btn", { href: "#/strategies/" + encodeURIComponent(code) }, "在策略庫打開"), h("a.btn", { href: "#/gen" }, "返回列表"))), msg, readNotice, box);
+    let freezeSubmitting = false;
+    const freezeError = h("div", { role: "status" });
+    const freezeButton = h("button.btn.primary", { type: "button", "aria-describedby": "freeze-help", onclick: submitFreeze }, "凍結");
+    main.append(h("div.page-head", null, h("h2", { style: { overflowWrap: "anywhere" } }, "策略生成：" + code), h("div.toolbar", null, h("a.btn", { href: "#/strategies/" + encodeURIComponent(code) }, "在策略庫打開"), h("a.btn", { href: "#/gen" }, "返回列表"))), msg, readNotice, box);
     function send(d, path, body, okText) {
       if (dead || d !== writableDetail) return;
       FX.clear(msg);
@@ -545,6 +573,27 @@
       });
     }
     let readGeneration = 0, lastReadAt = null, lastDetail = null, writableDetail = null, sizingPending = false;
+    async function submitFreeze() {
+      const d = writableDetail;
+      if (dead || !d?.actions.freeze || freezeSubmitting || freezeButton.disabled || !freezeButton.isConnected) return;
+      if (!window.confirm("確認凍結這個版本？凍結會產生固定的版本號，供篩選與影子運行使用。之後若修改規則單或策略，須重新凍結成新版本。")) return;
+      freezeSubmitting = true;
+      freezeButton.disabled = true;
+      freezeButton.textContent = "正在送出凍結…";
+      FX.clear(msg);
+      FX.clear(freezeError);
+      try {
+        await FX.postGeneration(d, `/api/gen/${encodeURIComponent(code)}/freeze`, {}, [code]);
+      } catch (e) {
+        if (!dead) FX.fill(freezeError, FX.errorBox(e.message));
+      } finally {
+        freezeSubmitting = false;
+        if (!dead) {
+          freezeButton.textContent = "正在確認凍結狀態…";
+          load();
+        }
+      }
+    }
     async function submitSizing(d, revision) {
       if (sizingPending || dead || d !== writableDetail) return;
       sizingPending = true;
@@ -576,6 +625,9 @@
         FX.fill(readNotice, problem ? h("div.warn", { role: "status" }, problem) : null);
         // 待人工決定時保留正在填寫或確認的表單。任務已換步驟時不能沿用舊答案。
         const unchanged = !problem && !active && writableDetail?.expected && d.state === writableDetail.state &&
+          d.state_label === writableDetail.state_label && d.state_note === writableDetail.state_note &&
+          d.actions.freeze === writableDetail.actions.freeze && d.auto_freeze === writableDetail.auto_freeze &&
+          JSON.stringify(d.formal_progress) === JSON.stringify(writableDetail.formal_progress) &&
           JSON.stringify(writableDetail.expected) === JSON.stringify(d.expected);
         if (!unchanged) {
           const previous = lastDetail;
@@ -585,6 +637,9 @@
             JSON.stringify(previous.expected.tasks?.[code]) === JSON.stringify(lastDetail.expected.tasks?.[code]));
           render(lastDetail, sameTask);
         }
+        if (!problem && !d.actions.freeze) FX.clear(freezeError);
+        freezeButton.disabled = freezeSubmitting || !writableDetail?.actions.freeze;
+        if (!freezeSubmitting) freezeButton.textContent = "凍結";
         lastReadAt = new Date().toISOString();
         timer = setTimeout(load, active ? 3000 : 15000);
       })
@@ -592,6 +647,7 @@
           if (lastDetail) {
             writableDetail = null;
             render(lastDetail, true);
+            if (!freezeSubmitting) freezeButton.textContent = "凍結";
             FX.sourceFailure(readNotice, lastReadAt, "生成詳情", e);
             if (e.status === 503) readNotice.appendChild(h("div.warn", { role: "status" }, e.message));
           }
@@ -616,30 +672,32 @@
       const focusedKey = box.contains(document.activeElement) ? document.activeElement.getAttribute("data-focus-key") : null;
       const rendered = h("div");
       const a = d.actions;
+      const freezeFailed = lastFreezeFailed(d);
+      const freezeSetting = d.auto_freeze === true ? "自動凍結已開啟" : d.auto_freeze === false
+        ? (a.freeze && !freezeFailed ? "自動凍結已關閉，等待手動凍結" : "自動凍結已關閉") : "自動凍結設定待確認";
+      // A successful freeze is historical. Lead with the current verdict on narrow screens, too.
+      if (d.state === "frozen") rendered.appendChild(formalProgress(code, enabled && d.code === code ? d.formal_progress : null));
       rendered.appendChild(h("div.cards", null,
-        h("div.card", null, h("div.card-label", null, "狀態"), h("div.card-value", null, stateCell(d))),
+        h("div.card", null, h("div.card-label", null, "生成狀態"), h("div.card-value", { "aria-live": "polite" }, stateCell(d)),
+          h("div.small.muted", null, freezeSetting)),
         h("div.card", null, h("div.card-label", null, "名稱"), h("div.card-value", null, d.name || "—")),
         h("div.card", null, h("div.card-label", null, "品種／判定週期提示"), h("div.card-value", null, `${d.symbol}／${d.tf_hint || "按原文"}`)),
         h("div.card", null, h("div.card-label", null, "更新"), h("div.card-value", null, FX.timeNode(d.updated)))));
-      if (d.state_note) rendered.appendChild(h("p", { class: BAD.has(d.state) ? "neg" : "muted" }, d.state_note));
+      if (d.state_note) rendered.appendChild(h("p", { class: freezeFailed || BAD.has(d.state) ? "neg" : "muted",
+        style: { overflowWrap: "anywhere" } }, d.state_note));
       const btns = [];
       if (a.start) btns.push(h("button.btn.primary", { onclick: () => post("/api/gen/start", { codes: [code] }, "已加入隊列") }, "繼續：" + a.start_label));
       if (a.cancel) btns.push(h("button.btn", { onclick: () => { if (window.confirm(`確認取消 ${code} 的生成任務？只取消目前排隊或執行中的步驟。`)) post("/api/gen/cancel", { codes: [code] }, "已取消"); } }, "取消"));
-      if (a.freeze) btns.push(h("button.btn.primary", { "aria-describedby": "freeze-help", onclick: () => { if (window.confirm("確認凍結這個版本？凍結會產生固定的版本號，供篩選與影子運行使用；之後再修改規則單或策略，必須重新凍結成新版本。")) post(`/api/gen/${code}/freeze`, {}, "已加入隊列，凍結完成後狀態會更新"); } }, "凍結"));
+      if (a.freeze) btns.push(freezeButton);
       for (const s of a.rerun || []) btns.push(h("button.btn", { onclick: () => {
         if (confirm(`重新「${STEP[s]}」？之前這一步的產出會被覆蓋。`)) post(`/api/gen/${code}/rerun`, { step: s }, "已加入隊列");
       } }, "重新" + STEP[s]));
-      if (a.freeze) rendered.appendChild(h("p.small.muted", { id: "freeze-help" },
-        "凍結會固定目前版本並保留歷史；之後可另行啟動篩選，篩選以這個版本為準。生成流程須先通過校驗和抽查；校驗通過且零成交時可略過抽查。點「凍結」會排入凍結步驟，完成後狀態才更新。"));
+      if (a.freeze) rendered.append(h("p.small.muted", { id: "freeze-help" },
+        "凍結會保存目前的規則單與策略版本，供後續篩選使用。凍結前須先通過校驗與抽查，校驗通過且零成交時可略過抽查。"), freezeError);
       btns.forEach((b) => { b.disabled = !enabled; });
       if (d.sizing_review) rendered.appendChild(sizingReviewPanel(d, (revision) => submitSizing(d, revision), showEvidence, enabled));
       if (btns.length) rendered.appendChild(h("div.toolbar", { style: { margin: "10px 0" } }, btns));
-      if (a.screen_hint) rendered.appendChild(h("div.group.gen-screen-next", null,
-        h("h3", null, "下一步：策略篩選"),
-        h("p.small.muted", null, "策略已凍結。前四道門通過後才會檢查驗證段；符合條件的先前計算結果可能重用，詳情會標示。"),
-        h("a.btn.primary", { href: "#/screen/" + encodeURIComponent(code) }, "前往策略篩選")));
-
-      if (d.live) rendered.appendChild(h("div.group", null, h("h3", null,
+      if (d.live && ["running", "queued"].includes(d.state)) rendered.appendChild(h("div.group", null, h("h3", null,
         `正在${phaseLabel(d.current_phase) || STEP[d.live.step] || ""}（開始於 `, FX.timeNode(d.current_phase_started || d.live.since), "）"),
         d.current_phase ? h("p.small.muted", null, `已運行 ${secs(phaseElapsed(d))}`) : null,
         d.live.step !== "freeze" ? h("div.small.muted", null, [PROVIDER[d.live.provider] || d.live.provider, d.live.agent, d.live.model].filter(Boolean).join(" · ")) : null,
@@ -649,7 +707,7 @@
       if (d.review && d.review.verdicts) rendered.appendChild(reviewBlock(d));
       if (d.verify) rendered.appendChild(verifyBlock(d.verify));
       if (d.lint) rendered.appendChild(lintBlock(d.lint));
-      rendered.appendChild(timeline(d.steps));
+      rendered.appendChild(timeline(d.steps, d.state === "frozen"));
       if (d.sheet) rendered.appendChild(h("details.group", { "data-refresh-key": "gen-sheet", open: d.state === "awaiting_ruling" ? false : null }, h("summary", null, h("h3", { style: { display: "inline" } }, "規則單")), FX.md(d.sheet)));
       FX.refreshDetails(box, ...Array.from(rendered.childNodes));
       for (const el of box.querySelectorAll("[data-focus-key]")) {
@@ -826,12 +884,12 @@
       ], rows) : null,
       d.report ? h("details", { "data-refresh-key": "gen-review-report" }, h("summary", null, "抽查報告全文"), FX.md(d.report)) : null);
   }
-  function timeline(steps) {
-    if (!steps || !steps.length) return h("div.group", null, h("h3", null, "流程"), h("p.muted", null, "還沒有開始。"));
-    return h("div.group", null, h("h3", null, "流程"), steps.slice().reverse().map((s) => {
+  function timeline(steps, frozen) {
+    const rows = (steps || []).slice().reverse().map((s) => {
       const u = s.usage || {};
       const tok = (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
-      return h("div.job", { class: "job " + (s.outcome === "ok" ? "st-done" : s.outcome ? "st-failed" : "st-running") },
+      const stateClass = s.outcome === "ok" ? "st-done" : s.outcome ? "st-failed" : s.finished ? "" : "st-running";
+      return h("div.job", { class: "job " + stateClass },
         h("div.job-head", null, h("span.job-status", null, `${s.n}. ${STEP[s.step] || s.step}`), h("span.muted", null, FX.timeNode(s.started, "min", "", "span")),
           [s.provider && (PROVIDER[s.provider] || s.provider), s.agent, s.model].filter(Boolean).length ? h("span.muted", null, [s.provider && (PROVIDER[s.provider] || s.provider), s.agent, s.model].filter(Boolean).join(" · ")) : null,
           h("span", null, secs(s.seconds)), s.outcome && s.outcome !== "ok" ? h("span.neg", null, OUTCOME[s.outcome] || s.outcome) : null),
@@ -839,6 +897,9 @@
         tok || s.cost_usd ? h("div.small.muted", null, `用量：約 ${FX.num(tok, 0)} 個詞元` + (s.cost_usd ? `，折合約 ${FX.num(s.cost_usd, 2)} 美元` : "") + (s.num_turns ? `，${s.num_turns} 輪` : "") + (s.denials ? `，${s.denials} 次操作被拒絕` : "")) : null,
         s.progress_tail ? h("details", { "data-refresh-key": `gen-step-${s.n}-progress` }, h("summary.small", null, "進度記錄"), h("pre.gen-log", null, s.progress_tail)) : null,
         s.stderr_tail ? h("details", { "data-refresh-key": `gen-step-${s.n}-stderr` }, h("summary.small", null, "錯誤輸出的末尾"), h("pre.gen-log", null, s.stderr_tail)) : null);
-    }));
+    });
+    const content = rows.length ? rows : h("p.muted", null, frozen ? "沒有生成步驟記錄。" : "還沒有開始。");
+    return frozen ? h("details.group", { "data-refresh-key": "gen-frozen-steps" }, h("summary", null, "歷次生成步驟"), content)
+      : h("div.group", null, h("h3", null, "流程"), content);
   }
 })();

@@ -11,6 +11,7 @@ from fx.operations.batches import BatchOperations
 from fx.stratgen.freeze import freeze_status
 from fx.screen import v2_rules
 from fx.web import formal_tuning as formal
+from fx.web.optimize_manager import MARKET_CHANGED
 from screen_util import freeze_now, make_strategy
 from test_screen_api_jobs import _request, idle_queue, screen_site  # noqa: F401 (pytest fixtures)
 from test_tune_batch import DEFAULTS, FakeClient, git, seal
@@ -50,6 +51,64 @@ def enable_two_rounds():
     rules = yaml.safe_load(v2_rules.DEFAULT_CONFIG.read_text())
     rules['enabled'] = True
     v2_rules.DEFAULT_CONFIG.write_text(yaml.safe_dump(rules, allow_unicode=True))
+
+
+def test_grid_progress_only_links_matching_original_batch():
+    frozen = dict(version=1, sheet_sha256="a"*64, code_sha256="b"*64)
+    grid = dict(batch_id="d"*12, client_ref="tb-111111111111-alpha-grid")
+    batch = dict(**frozen, id=grid["batch_id"], client_ref=grid["client_ref"], strategy="alpha", basis="screen",
+                 status="paused", can_retry_memory=True)
+    assert formal._grid_progress(batch, "alpha", frozen, grid) == {
+        "id": batch["id"], "client_ref": grid["client_ref"], "status": "paused", "memory": True,
+        "can_retry_memory": True, "can_retry_failed": False}
+    batch["retry_blocked_reason"] = MARKET_CHANGED
+    assert formal._grid_progress(batch, "alpha", frozen, grid) == {
+        "id": batch["id"], "client_ref": grid["client_ref"], "status": "paused", "memory": False,
+        "can_retry_memory": False, "can_retry_failed": False, "retry_blocked_reason": MARKET_CHANGED}
+    for change in (dict(version=2), dict(version=True), dict(code_sha256="c"*64), dict(sheet_sha256="c"*64), dict(id="e"*12),
+                   dict(basis="usd"), dict(strategy="beta"), dict(client_ref="tb-222222222222-alpha-grid")):
+        assert formal._grid_progress({**batch, **change}, "alpha", frozen, grid) is None
+
+
+def test_original_retry_endpoint_observes_registered_scope_and_reuses_the_grid(screen_site, monkeypatch):
+    server, screen_started, _ = screen_site
+    directory = add_frozen(server.app.strategies_dir, "recoverable")
+    commit_strategies(directory.parent.parent)
+    enable_two_rounds()
+    server.screen_jobs.set_auto_enabled(True)
+    station = "windows-mt4"
+    monkeypatch.setattr(server.optimizer, "_ensure_thread", lambda: None)
+    monkeypatch.setattr("fx.web.optimize_manager.load_hosts", lambda _: {station: SimpleNamespace(enabled=True)})
+    monkeypatch.setattr(server.compute_pool, "can_start", lambda worker, *_a, **_k: worker == station)
+    market = server.app.data_dir / "m1/EURUSD/2015.parquet"
+    market.parent.mkdir(parents=True)
+    market.write_bytes(b"registered market")
+    server.formal_tuning.scan([directory], [{"id": station, "state": "ready"}], {})
+    original, = server.optimizer._batches()
+    batch = json.loads(json.dumps(original))
+    batch["status"] = "done"
+    for case in batch["cases"]:
+        case.update(status="done", run_id=f"original_opt-{batch['id']}-{case['id']}",
+                    summary={"n_trades": 3}, pips={"n_trades": 3})
+    missing = batch["cases"][-1]
+    missing.update(status="failed", error_kind="upload_not_started", run_id=None, summary=None, pips=None,
+                   message="遠端SCP傳檔逾時")
+    server.optimizer._write(batch)
+    view = f"/api/optimize/{directory.name}/{batch['id']}"
+    retry = view + "/retry-failed"
+    ref = {"client_ref": batch["client_ref"]}
+    assert _request(server, "GET", view)[1]["can_retry_failed"]
+    members = {directory.name: {"cancelled": True}}
+    monkeypatch.setattr(BatchOperations, "screen_members", lambda _: members)
+    assert "取消" in _request(server, "GET", view)[1]["retry_blocked_reason"]
+    assert _request(server, "POST", retry, ref, "screen-token")[0] == 409
+    members.clear()
+    status, recovered = _request(server, "POST", retry, ref, "screen-token")
+    assert status == 202 and recovered["id"] == batch["id"] and recovered["case_retries"] == 1
+    assert _request(server, "POST", retry, ref, "screen-token")[0] == 409
+    stored, = server.optimizer._batches()
+    assert stored["cases"][:-1] == batch["cases"][:-1] and stored["cases"][-1]["status"] == "queued"
+    assert not screen_started.is_set()
 
 
 def test_registration_waits_for_worker_and_review_is_bound_to_frozen_identity(screen_site, monkeypatch):
@@ -190,13 +249,78 @@ def test_detail_distinguishes_failed_candidates_and_shows_scan_progress(screen_s
     stage = state['strategies'][directory.name]
     stage['grid'].update(batch_id='a' * 12, state='submitted', worker='windows-office')
     checkpoint.write_text(json.dumps(state))
-    monkeypatch.setattr(server.optimizer, 'get', lambda *args: {
+    monkeypatch.setattr(server.optimizer, 'peek', lambda *args: {
         'completed': 3, 'failed': 2, 'total': 4, 'worker': 'windows-office'})
     view = lambda: _request(server, 'GET', '/api/screen/progress/tuning')[1]
     assert '已有成績 1／4 組，執行失敗 2 組' in view()['message']
     stage.update(phase='scan', scans={'entry_hour': {'state': 'done'}, 'stop_pips': {'state': 'submitted'}})
     checkpoint.write_text(json.dumps(state))
     assert '已完成 1／2 項。 正在掃描 stop_pips' in view()['message']
+
+
+def test_catalog_and_detail_publish_only_the_current_grids_retry_block(screen_site, monkeypatch):
+    server, _, _ = screen_site
+    directory = add_frozen(server.app.strategies_dir, "alpha")
+    commit_strategies(directory.parent.parent)
+    enable_two_rounds()
+    server.screen_jobs.set_auto_enabled(True)
+    monkeypatch.setattr(server.compute_pool, "can_start", lambda *a, **k: False)
+    server.formal_tuning.scan([directory], [], {})
+    checkpoint, = (directory.parent.parent / ".cache/tune-batch").glob("*/state.json")
+    state = json.loads(checkpoint.read_text())
+    stage = state["strategies"]["alpha"]
+    grid = stage["grid"]
+    grid.update(batch_id="a" * 12, state="submitted")
+    frozen = freeze_status(directory)
+    batch = {**{k: frozen[k] for k in formal.IDENTITY}, "id": grid["batch_id"], "client_ref": grid["client_ref"],
+             "strategy": "alpha", "basis": "screen", "completed": 1, "failed": 1, "total": 2,
+             "retry_blocked_reason": MARKET_CHANGED}
+    reads = []
+
+    def peek(code, batch_id):
+        assert (code, batch_id) == ("alpha", grid["batch_id"])
+        reads.append(batch_id)
+        return batch
+
+    monkeypatch.setattr(server.optimizer, "peek", peek)
+    monkeypatch.setattr(server.optimizer, "get", lambda *a: pytest.fail("a formal view entered the optimizer dispatcher"))
+
+    def catalog():
+        status, listing = _request(server, "GET", "/api/screen")
+        assert status == 200
+        return next(row["formal_tuning"] for row in listing["strategies"] if row["code"] == "alpha")
+
+    for phase, status in (("grid", "paused"), ("error", "failed")):
+        batch["status"] = status
+        stage["phase"] = phase
+        if phase == "error":
+            stage.update(resume={"job": "grid", "phase": "grid"}, error="上次工作站傳檔失敗")
+            grid.update(state="failed", cases=[{"status": "failed"}])
+        checkpoint.write_text(json.dumps(state))
+        row = catalog()
+        if phase == "grid":
+            assert row["grid_id"] == grid["batch_id"]
+        assert row["grid_progress"]["status"] == status
+        assert row["grid_progress"]["retry_blocked_reason"] == row["message"] == MARKET_CHANGED
+        status_code, detail = _request(server, "GET", "/api/screen/alpha/tuning")
+        assert status_code == 200
+        assert detail["grid_progress"] == row["grid_progress"] and detail["message"] == MARKET_CHANGED
+
+    # Old terminal checkpoints from before CaseFailure still have an original grid but no resume marker.
+    stage.pop("resume")
+    checkpoint.write_text(json.dumps(state))
+    before = checkpoint.read_bytes()
+    assert catalog()["grid_progress"]["retry_blocked_reason"] == MARKET_CHANGED
+    assert checkpoint.read_bytes() == before
+    batch["code_sha256"] = "f" * 64
+    row = catalog()
+    assert "grid_progress" not in row and MARKET_CHANGED not in row["message"]
+    assert len(reads) == 6
+    for phase in ("error", "scan"):
+        stage.update(phase=phase, resume={"job": "scan-stop_pips"})
+        checkpoint.write_text(json.dumps(state))
+        assert "grid_progress" not in catalog()
+    assert len(reads) == 6
 
 
 def test_paused_existing_record_and_stale_receipts_never_get_new_grids(screen_site, monkeypatch):

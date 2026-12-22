@@ -45,6 +45,8 @@ def test_lifecycle_chart_filters_and_keyboard_on_wide_and_narrow_screens(console
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto(ORIGIN + "/#/screen")
     chart = page.get_by_role("region", name="策略生命週期", exact=True)
+    expect(chart).to_be_hidden()
+    page.locator(".screen-list-tool > summary", has_text="策略生命週期").click()
     buttons = chart.locator(".screen-lifecycle-stage")
     expect(buttons).to_have_count(7)
     names = [b.get_attribute("aria-label") for b in buttons.all()]
@@ -95,6 +97,8 @@ def test_read_failure_retry_retains_selected_stage_and_updates_empty_counts(cons
     reads[ROUTE] = (503, {"error": "離線"})
     page.goto(ORIGIN + "/#/screen")
     chart = page.get_by_role("region", name="策略生命週期", exact=True)
+    expect(chart).to_be_hidden()
+    page.locator(".screen-list-tool > summary", has_text="策略生命週期").click()
     retry = chart.get_by_role("button", name="重試讀取流程圖")
     expect(retry).to_be_visible()
     expect(chart.locator(".screen-lifecycle-stage")).to_have_count(0)

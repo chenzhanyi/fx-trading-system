@@ -316,6 +316,9 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
             roles = {}
         if not isinstance(roles, dict):
             roles = {}
+        # 階段綁定獨立保存，升級後舊的 Sol 代號不能再派工。保留其他明確選擇。
+        if "codex-sol" not in self.agent_profiles and "codex-astra" in self.agent_profiles:
+            roles = {role: "codex-astra" if choice == "codex-sol" else choice for role, choice in roles.items()}
         return {role: roles.get(role) if isinstance(roles.get(role), str) else None for role in stt.ROLES}
 
     def select_agents(self, roles) -> dict:
@@ -351,7 +354,11 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         for d in stt.list_dirs(self.root):
             st = stt.read(d) or {}
             state = st.get("state")
-            if state in stt.ACTIVE:
+            if state == "freezable":
+                # 舊版把「原版已凍結」也當成凍結失敗。只校正流程，不重寫凍結或篩選記錄。
+                if current := self._confirmed_freeze(d, st):
+                    stt.update(d, **self._retained_version(st, current))
+            elif state in stt.ACTIVE:
                 step = st.get("queued_step" if state == "queued" else "running_step") or st.get("last_step")
                 # 新寫入的入隊記錄可直接還原；步驟一旦開始會先清掉 queued_at。
                 # 人工複審倉位沿用原契約，每次服務重啟後都要再確認校驗區間。
@@ -654,16 +661,24 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
 
     def request_freeze(self, code: str) -> dict:
         d = self.code_dir(code)
-        st = stt.read(d) or {}
-        if st.get("state") != "freezable":
-            raise FlowError(400, "現在不能凍結")
-        issue = self._verification_sizing_issue(d, st)
-        if issue:
-            raise FlowError(400, issue)
-        if not self._review_freeze_eligible(st):
-            raise FlowError(400, stt.review_freeze_issue(st) or "抽查未全部核實為符合，不能凍結")
-        self._enqueue(d, "freeze")
-        return {"ok": True}
+        with self._cv:
+            st = stt.read(d) or {}
+            if st.get("state") in ("freezable", "frozen") and (current := self._confirmed_freeze(d, st)):
+                if st["state"] == "freezable":
+                    stt.update(d, **self._retained_version(st, current))
+                return {"ok": True, "already_frozen": True, "version": current["version"]}
+            if st.get("state") != "freezable":
+                raise FlowError(400, "現在不能凍結")
+            issue = self._freeze_issue(d, st)
+            if issue:
+                raise FlowError(400, issue)
+            self._enqueue(d, "freeze")
+            return {"ok": True}
+
+    def _freeze_issue(self, d: Path, st: dict) -> str | None:
+        issue = self._verification_sizing_issue(d, st) or stt.review_freeze_issue(st)
+        check = getattr(self.tools, "freeze_issue", None)
+        return issue or (check(d) if check else None)
 
     # ── 隊列 ─────────────────────────────────────────────
 
@@ -986,11 +1001,36 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
     def _cleanup(self, base: Path):
         shutil.rmtree(base, ignore_errors=True)
 
+    def _verified_source_bytes(self, d: Path, capture: dict) -> bytes:
+        """Verify the archive and the exact prepared copy registered at import."""
+        from ..inbox.ingest import IngestError, SourceArchive
+
+        try:
+            raw = SourceArchive(self.data_dir / "source_archive").verify(capture.get("archive"))
+        except IngestError as exc:
+            raise FlowError(409, f"原始來源封存驗證失敗：{exc}") from None
+        digest = hashlib.sha256(raw).hexdigest()
+        if (digest != capture.get("raw_sha256")
+                or capture.get("received_utf8_sha256", digest) != digest):
+            raise FlowError(409, "原始來源封存摘要不一致，請核對原件")
+        primary = d / stt.SOURCE_DIR / stt.ORIGINAL_NAME
+        if primary.parent.is_symlink() or primary.is_symlink() or not primary.is_file():
+            raise FlowError(409, "原始來源的安全副本不存在，請核對原件")
+        try:
+            if primary.stat().st_size != capture.get("prepared_size_bytes"):
+                raise FlowError(409, "已準備來源在導入後改變，請核對原件")
+            current = primary.read_bytes()
+        except OSError:
+            raise FlowError(409, "讀取已準備來源失敗，請核對原件") from None
+        if (len(current) != capture.get("prepared_size_bytes") or
+                hashlib.sha256(current).hexdigest() != capture.get("prepared_sha256")):
+            raise FlowError(409, "已準備來源在導入後改變，請核對原件")
+        return raw
+
     def _copy_safe_sources(self, d: Path, dst: Path) -> tuple[set[str], list[dict]]:
         """Stage only sanitized UTF-8 source text; never copy archived raw bytes."""
         from ..inbox.claims import scrub
         from ..inbox.dependencies import COT_LABEL
-        from ..inbox.ingest import IngestError, SourceArchive
 
         st = stt.read(d) or {}
         capture = st.get("source_capture")
@@ -998,19 +1038,7 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         cot_verified_primary = False     # 收件原件的 COT 依賴剛按資格清單逐鍵核實且綁定未變
         if isinstance(capture, dict):
             receipt = capture.get("archive")
-            try:
-                raw = SourceArchive(self.data_dir / "source_archive").verify(receipt)
-            except IngestError as exc:
-                raise FlowError(409, f"原始來源封存驗證失敗：{exc}") from None
-            if hashlib.sha256(raw).hexdigest() != capture.get("raw_sha256"):
-                raise FlowError(409, "原始來源封存摘要不一致，已阻止重試")
-            primary = d / stt.SOURCE_DIR / stt.ORIGINAL_NAME
-            if primary.is_symlink() or not primary.is_file():
-                raise FlowError(409, "原始來源的安全副本不存在，已阻止重試")
-            current = primary.read_bytes()
-            if (len(current) != capture.get("prepared_size_bytes") or
-                    hashlib.sha256(current).hexdigest() != capture.get("prepared_sha256")):
-                raise FlowError(409, "已準備來源在導入後改變，已阻止重試")
+            raw = self._verified_source_bytes(d, capture)
             # Recompute the one-idea/manual-safe view from the immutable archive.
             if capture.get("kind") == "manual":
                 try:
@@ -2073,6 +2101,8 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         verification = st.get("verify") or {}
         if "verification_sizing" in verification:
             info["verification_sizing"] = verification["verification_sizing"]
+        if self._finish_existing_freeze(d, rec, {**st, "review": info}, review=info):
+            return None
         if st.get("auto_freeze"):
             self._finish_step(d, rec, state="running", note=note, review=info, last_step="freeze",
                               running_step="freeze")
@@ -2218,6 +2248,69 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
         from ..stratgen.freeze import freeze
         return freeze(Path(code_dir))
 
+    def _confirmed_freeze(self, d: Path, st: dict) -> dict | None:
+        """只認已通過校驗、抽查且與當前檔案一致的原版，不以失敗訊息判斷。"""
+        from ..stratgen.freeze import FREEZE_NAME, VERIFY_NAME, changed_deps, effective_deps, read_freeze, read_verify
+        from ..stratgen.lint import lint
+
+        if (not (d / FREEZE_NAME).is_file() or st.get("code") != d.name or st.get("recovery_hold")
+                or st.get("repair_pending_verify") or st.get("repair_pending_impl")
+                or not self._review_freeze_eligible(st)):
+            return None
+        try:
+            if any((d / name).is_symlink() for name in (FREEZE_NAME, VERIFY_NAME, "規則單.md", "strategy.py")):
+                return None
+            doc = read_freeze(d)
+            current = doc.get("current") if isinstance(doc, dict) else None
+            if not isinstance(current, dict) or doc.get("code") != d.name or doc.get("corrupt"):
+                return None
+            version = current.get("version")
+            verify = read_verify(d) or {}
+            if (type(version) is not int or version < 1 or verify.get("version") != version
+                    or verify.get("code") != d.name
+                    or verify.get("passed") is not True or (st.get("verify") or {}).get("passed") is not True
+                    or self._verification_sizing_issue(d, st) or changed_deps(effective_deps(current))):
+                return None
+            history = doc.get("history")
+            if (not isinstance(history, list) or not history or not isinstance(history[-1], dict)
+                    or any(history[-1].get(key) != current.get(key)
+                           for key in ("version", "code_sha256", "sheet_sha256", "trades_sha256"))):
+                return None
+            report = lint(d)
+            if (not report.ok or report.open_questions or not report.has_code or report.version != version
+                    or (report.freeze or {}).get("status") != "frozen"
+                    or verify.get("code_sha256") != report.code_sha256
+                    or verify.get("sheet_sha256") != report.sheet_sha256):
+                return None
+            return current
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            # 缺失或損壞的證據不能自動補成成功，保留原本的校驗與拒絕流程。
+            return None
+
+    @staticmethod
+    def _retained_version(st, current):
+        fields = {"state": "frozen", "state_note": f"已凍結 v{current['version']}，沿用原版本。",
+                  "last_step": None, "auto_next_at": None, "resume_state": None, "resume_note": None}
+        # 轉調參未通過後可能先重做校驗和抽查。保留這一版的停用紀錄，避免掃描器再發起同一轉換。
+        frozen_at = _parse_time(current.get("frozen_at"))
+        attempt = next((s for s in reversed(st.get("steps") or [])
+                        if isinstance(s, dict) and s.get("step") == "tunable"), None)
+        started = _parse_time(attempt.get("started")) if attempt else None
+        if frozen_at and started and started >= frozen_at and attempt.get("finished"):
+            fields["tunable_blocked"] = {"version": current["version"], "code_sha256": current["code_sha256"],
+                                         "reason": attempt.get("message"), "at": attempt["finished"]}
+            fields["state_note"] += "轉調參未通過，保留原有參數。"
+        return fields
+
+    def _finish_existing_freeze(self, d, rec, st, **extra):
+        current = self._confirmed_freeze(d, st)
+        if not current:
+            return False
+        fields = self._retained_version(st, current)
+        note = fields.pop("state_note")
+        self._finish_step(d, rec, note=note, **fields, **extra)
+        return True
+
     def _step_freeze(self, d: Path):
         st = stt.read(d) or {}
         if issue := self._verification_sizing_issue(d, st):
@@ -2231,9 +2324,13 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                               last_step="review")
             return None
         rec, _ = self._new_step(d, "freeze")
+        if self._finish_existing_freeze(d, rec, st):
+            return None
         try:
             r = self.tools.freeze(d)
         except Exception as e:                                      # noqa: BLE001
+            if self._finish_existing_freeze(d, rec, st):
+                return None
             self._finish_step(d, rec, state="freezable", note=str(e), last_step="freeze")
             return None
         self._finish_step(d, rec, state="frozen", note=f"已凍結 v{r.get('version')}", last_step=None)

@@ -133,16 +133,16 @@ gen:
   provider: codex             # 首次啟動的預設；控制台「策略生成」頁可切換，並保存本機選擇
   claude_bin: claude          # 命令名或絕對路徑；找不到時再試 ~/.npm-global/bin/claude 等常見位置
   codex_bin: codex            # 命令名或絕對路徑
-  codex_model: &generation_codex_model gpt-6.2-sol
-  codex_effort: medium
+  codex_model: &generation_codex_model gpt-6.3-astra
+  codex_effort: &generation_codex_effort high
   # 從本機多智能體登記匯入的執行設定。階段綁定由策略生成頁管理。
   agent_profiles:
-    codex-sol:
-      name: Codex · GPT-6.2 Sol
+    codex-astra:
+      name: Codex · GPT-6.3 Astra
       provider: codex
       binary: /Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex
       model: *generation_codex_model
-      effort: xhigh
+      effort: *generation_codex_effort
     claude-homebrew:
       name: Claude Code · Sonnet
       provider: claude
@@ -234,6 +234,10 @@ edge:
       windows-office: {}     # remote_root 不寫 ⟹ 沿用 shadow.workers 的 remote_root
       windows-mt4: {market_only: true, assist_receiver: true}  # 家用本地收行情，現有管理項改為拉取寄件匣。不派策略或送單。
 
+workstation_history:
+  # 工作站只從獨立同步接收歷史訂閱的正式調參、驗證行情。派工按雜湊讀取，不傳保留段。
+  auto_sync_workers: [windows-mt4, windows-office]
+
 shadow:
   incremental_bars: false   # 僅新 bar 增量處理；已由測試證明與全量結果等價，預設關閉，由使用者決定是否啟用。
   incremental_bars_audit_every: 0 # 每 N 輪全量稽核一次；0 = 關閉定期稽核。
@@ -246,6 +250,7 @@ shadow:
     windows-office:
       enabled: true          # 辦公室每項工作 CPU 上限 50%（最低優先級）、Job 記憶體上限 8 GiB；並行篩選依 compute_pool 與遠端准入
       research_enabled: true  # 2026-11-22 起接研究回測／調優；影子行情工作照舊
+      market_cache_only: true # 研究任務與歷史同步分開，缺件由獨立同步補齊
       screen_a_cache_only: true # A 類首輪只可重用 SHA 相符的工作站行情，缺檔由歷史資料同步補齊。
       host: 100.86.44.110
       port: 22
@@ -268,7 +273,7 @@ shadow:
       connect_timeout_s: 30
       probe_timeout_s: 60 # DERP probe實測約48秒；短工作站互動需留出握手與runtime啟動時間
       multiplex_persist_s: 30
-      market_cache_only: true # 只重用工作站已存在且 SHA 相同的行情；缺少時列明缺口，不上傳 M1
+      market_cache_only: true # 與辦公室相同，行情只在獨立同步時上傳
       estimated_rtt_ms: 350 # 每個遠端估算固定預留一次 transport RTT；與樣本 launch 預估分開
       scp_sftp_options: [nrequests=4, buffer=8192] # 實測可通過512KiB；限制未完成SFTP請求與buffer
       user: mt4ssh

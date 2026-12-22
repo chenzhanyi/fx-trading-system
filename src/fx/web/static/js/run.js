@@ -144,6 +144,12 @@
             h("span.muted", null, differentStrategy ? FX.paramText(p.strategy_params) : FX.paramText(d.strategy.params, d.strategy.param_labels)))),
         h("div.toolbar", null, h("a.btn", { href: "#/runs" }, "返回列表")));
       FX.setTitle(`${title} · ${p.symbol} ${p.timeframe}`, "回測");
+      if (d.summary?.balance_depletion) body.appendChild(h("div.warn", { role: "status" },
+        "模擬餘額已耗盡，已停止交易並保留實際虧損。這組結果不可送審。"));
+      if (d.legacy_balance_depletion) body.appendChild(h("div.warn", { role: "status" },
+        "這筆舊回測曾耗盡模擬餘額，成績僅供查閱。請重新回測後再評估。"));
+      if (p.warmup_warning) body.appendChild(h("details.warn", null,
+        h("summary", null, "起跑前歷史不足，部分指標會延後就緒。"), h("p.small", null, p.warmup_warning)));
       if (d.holdout) body.appendChild(h("div.warn", null, "這是一次保留段回測。保留段只在最後驗收時使用一次；開發和調參期間請不要根據它的結果做任何調整。"));
       const tabs = h("div.tabs");
       for (const [k, label] of [["review", "K 線複盤"], ["stats", "統計"], ["rerun", "改參數重跑"], ["shadow", "影子運行"]]) {

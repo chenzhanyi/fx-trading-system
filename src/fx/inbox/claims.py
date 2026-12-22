@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import re
 
+from .reported_metrics import metric_spans
+
 RESULT_CUT = "〔成績宣稱已裁掉〕"
 
 _HYPOTHETICAL = re.compile(
@@ -80,10 +82,11 @@ _AGGREGATE = re.compile(
     r"profit\s*factor|盈利因子|利润系数|利潤係數|total\s+(?:profit|return)|总收益|總收益|"
     r"总回报|總回報|最大回撤|maximum\s+draw\s*down|annual(?:ized)?\s+return|"
     r"returns?\s+(?:of\s+)?\d+(?:[.,]\d+)?\s*[%％]?\s*(?:per\s+year|annually))"
-    r"[^。！？!?；;\n]{0,90}(?:\d|high|low|great|excellent|strong|extremely|very|约|約|達|达)|"
+    r"(?:\s*(?:is|was|at|of|from|reached|about|around|stands?|stands\s+at|"
+    r"[是為为達达至约約高低很都升從从有創创])){0,4}\s*(?:[$€£]?\d|high|low|great|excellent|strong|extremely|very)|"
     r"(?:(?:actual|realized|realised|backtest|tested|实测|實測|实际|實際)?\s*"
     r"(?:returns?|profit|win\s*-?rate|winning\s+rate|回报|回報|收益|利润|利潤|胜率|勝率)"
-    r"[^。！？!?；;\n]{0,14}\d+(?:[.,]\d+)?\s*[%％])|"
+    r"(?:\s*(?:of|at|was|is|reached|[為为達达至约約從从])){0,3}\s*\d+(?:[.,]\d+)?\s*[%％])|"
     r"\b\d+(?:[.,]\d+)?\s*[%％]\s*(?:total\s+)?(?:profit|return)\b|"
     r"\b\d+(?:\s*(?:to|[-–—])\s*\d+)?\s*percent\s+(?:win\s*-?rate|winning\s+rate|return)\b|"
     r"(?:win\s*-?rate|winning\s+rate)\s+(?:of\s+)?\d+(?:\s*(?:to|[-–—])\s*\d+)?\s*percent\b|"
@@ -154,9 +157,11 @@ _RESULT_SECTION_HEADING = re.compile(
     r"回测结果|回測結果|测试结果|測試結果|績效結果|业绩结果|業績結果)\s*#*\s*$", re.I,
 )
 
-_EXPLICIT_RESULT_NUMBER = re.compile(
-    r"(?:\d+(?:[.,]\d+)?\s*[%％]|\d+\s+(?:pips?|points?)|\d+\s*(?:R|\$)|"
-    r"[$€£]\s?\d|\d+\s*(?:胜|勝)\s*\d+\s*(?:负|負|平|败|敗))", re.I,
+# In a parameter list these words name a variant. Its *settings* can be
+# numeric without reporting a win rate. Keep the text exactly as authored.
+_PARAMETER_LABEL = re.compile(
+    r"(?:高[勝胜]率|high[-\s]+win[-\s]*rate)(?=\s*(?:原?版(?:本)?|变体|變體|模式|方案|配置|variant|version|mode|preset)"
+    r"[^,，、。！？!?；;()（）\n]{0,24}?(?:[(（]\s*)?(?<![a-z0-9_])[a-z_][a-z0-9_]*\s*(?:[<>=]|[≤≥]))", re.I,
 )
 
 _CLAIM_RE = re.compile(
@@ -197,9 +202,20 @@ def is_result_claim(text: str) -> bool:
     Market positioning (including COT profit-taking) and conditional 1:3
     expectancy examples are not author performance claims.
     """
-    s = str(text or "").strip()
+    s = _PARAMETER_LABEL.sub("", str(text or "")).strip()
     if not s or _QUESTION.search(s) or _is_hypothetical_math(s):
         return False
+    # Exclude only the target/threshold itself from the older prose
+    # classifiers. Other results in the same clause still count.
+    parts = []
+    start = 0
+    for left, right, reported in metric_spans(s):
+        if reported:
+            return True
+        parts.append(s[start:left])
+        start = right
+    if parts:
+        s = " ".join([*parts, s[start:]])
     # Closing a portion of a position at a defined target is a management
     # instruction, not a percentage return claim.
     if _PARTIAL_POSITION_RULE.search(s):
@@ -257,6 +273,18 @@ def _sanitize_chunk(chunk: str, math_context: bool = False) -> str:
     # Propagate a sentence-level hypothetical context into parenthetical
     # expectancy arithmetic before cleaning parentheses.
     math_context = math_context or _is_hypothetical_math(chunk)
+
+    if not math_context and not _QUESTION.search(chunk):
+        spans = list(metric_spans(chunk))
+        if spans:
+            parts = []
+            start = 0
+            for left, right, reported in spans:
+                replacement = RESULT_CUT if reported else chunk[left:right]
+                parts.extend((_sanitize_chunk(chunk[start:left]), replacement))
+                start = right
+            parts.append(_sanitize_chunk(chunk[start:]))
+            return "".join(parts)
 
     # Keep the concrete method clause around a quantified performance claim.
     # For example, redact "achieved a 75% win rate" while retaining "by trading
@@ -326,7 +354,7 @@ def scrub(text: str) -> str:
         filtered.append(line)
     source = "".join(filtered)
     # First split at hard line breaks and sentence stops; keep each separator.
-    hard = re.compile(r"([。！？!?；;\n]+)")
+    hard = re.compile(r"(" + re.escape(RESULT_CUT) + r"|[。！？!?；;\n]+|(?<![|\\])\|(?!\|))")
     parts = hard.split(source)
     out = []
     for part in parts:
@@ -341,7 +369,7 @@ def scrub(text: str) -> str:
     if result == original:
         return text
     result = re.sub(
-        r"〔成績宣稱已裁掉〕(?:\s*(?:[,，、]|……|…|\.\.\.|and|but|while|however|并且|但是|同时|而且|并)\s*〔成績宣稱已裁掉〕)+",
+        r"〔成績宣稱已裁掉〕(?:[ \t]*(?:[,，、]|……|…|\.\.\.|and|but|while|however|并且|但是|同时|而且|并)?[ \t]*〔成績宣稱已裁掉〕)+",
         RESULT_CUT, result, flags=re.I,
     )
     return result

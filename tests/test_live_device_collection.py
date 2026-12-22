@@ -49,6 +49,32 @@ const controls = main.querySelector('details[data-refresh-key="live-collection"]
 """
 
 
+def test_forwarded_symbol_report_clock_window():
+    run_dom("common.js", "feed_provenance.js", "live.js", code=FIXTURE + r"""
+controls.open = true;
+for (const offset of [1, 5, 5.001, 6, -30, -30.001]) {
+  office.symbols_reported_at = new Date(now * 1000 + offset * 1000).toISOString();
+  home.symbols_reported_at = now + offset;
+  await advance(5000);
+  if (offset >= -30 && offset <= 5) {
+    assert.equal(stateText("AUDUSD"), "已同步 · 休市");
+    assert.doesNotMatch(headline(), /待確認|回報已過期/);
+  } else {
+    assert.match(stateText("AUDUSD"), /待確認.*品種回報已過期/);
+    assert.match(headline(), /品種回報已過期/);
+    assert.match(stateText("AUDUSD"), /辦公室工作站.*家用工作站/);
+  }
+}
+live.config.received_at_max_ahead_s = 2;
+office.symbols_reported_at = now + 3;
+home.symbols_reported_at = now + 2;
+await advance(5000);
+assert.match(stateText("AUDUSD"), /辦公室工作站（品種回報已過期）/);
+assert.match(stateText("AUDUSD"), /家用工作站已回報/);
+view.destroy();
+""")
+
+
 def test_legacy_timeout_is_one_device_warning_without_hiding_a_second_terminal():
     run_dom("common.js", "feed_provenance.js", "live.js", code=FIXTURE + r"""
 office.state = "offline";

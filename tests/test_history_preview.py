@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from fx.bridge.livestore import LiveStore, source_id
-from fx.data import store
+from fx.data import config, store
 from fx.master.store import MasterStore, normalize
 from fx.web.history_preview import history_bars
 
@@ -29,6 +29,30 @@ def row(minute, value, **kwargs):
     prices = {c: value + (0.0001 if c.startswith("ask") else 0) for c in store.PRICE_COLS}
     return {**prices, "time": time, "source": "oanda", "volume": 2, "digits": 5,
             "backfill": False, "offset_from": "bar", "ask_rule": "live_avg", "recv_time": time + M, **kwargs}
+
+
+@pytest.mark.parametrize("spec, expected", [({"digits": 0}, 0), ({"digits": 3}, 3), ({"digits": None}, 5), ({}, 5)])
+def test_preview_digits_default_only_when_missing(console, spec, expected):
+    console.history_symbols["EURUSD"] = spec
+    assert history_bars(console, "EURUSD", now=T + M)["digits"] == expected
+
+
+def test_preview_resolves_project_data_symlink_but_keeps_other_roots_isolated(console, tmp_path, monkeypatch):
+    project, physical, published = tmp_path / "project", tmp_path / "storage", tmp_path / "published"
+    project.mkdir()
+    physical.mkdir()
+    (project / "data").symlink_to(physical, target_is_directory=True)
+    monkeypatch.setattr(config, "ROOT", project)
+    monkeypatch.delenv("FX_MASTER_DIR")
+    monkeypatch.setattr("fx.web.history_preview.master_dir", lambda settings: published)
+    folder = MasterStore(published).day_dir("EURUSD")
+    folder.mkdir(parents=True)
+    normalize(pd.DataFrame([row(0, 1.4, kind="bar", source="windows-mt4", ask_provenance="source",
+                                master_basis="fallback_after_grace", master_flags="")])).to_parquet(folder / "2027-01-01.parquet")
+    console.app.data_dir = physical
+    assert [b["open"] for b in history_bars(console, "EURUSD", now=T + M)["bars"]] == [1.4]
+    console.app.data_dir = tmp_path / "restored"
+    assert not history_bars(console, "EURUSD", now=T + M)["bars"]
 
 
 @pytest.mark.parametrize("symbol", ["EURUSD", "GBPUSD"])

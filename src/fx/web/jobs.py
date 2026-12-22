@@ -270,6 +270,17 @@ def build_rerun_preview(app: App, base_run: str, form: dict) -> dict:
     req = validate(app, seeded)
     effective_params = dict(getattr(app.registry[req["strategy"]](**req["params"]), "params", {}) or {})
     req["_effective_strategy_params"] = effective_params
+    original_warmup = warmup_days if warmup_inherited else None
+    from ..stratgen.warmup import resolve
+    plan = resolve(app.strategies_dir / req["strategy"], req["start"], warmup_days,
+                   data_dir=app.data_dir, symbol=req["symbol"], variants=[effective_params])
+    if plan.days > warmup_days:
+        warmup_summary = f"依規則單的回看需求，預熱由 {warmup_days} 天延長至 {plan.days} 天"
+        warmup_days = plan.days
+        warmup_inherited = False
+    if plan.warning:
+        req["_warmup_warning"] = plan.warning
+        warmup_summary += "。起跑前歷史不足，部分指標會延後就緒。"
     req["warmup_days"] = warmup_days
     from ..cli import _freeze_status
     from ..strategies import BUILTIN
@@ -343,14 +354,12 @@ def build_rerun_preview(app: App, base_run: str, form: dict) -> dict:
                      "new": new, "proposed": new,
                      "status": "unknown" if not known else "same" if same else "changed",
                      "known": known, "policy": policy})
-    old_warmup = source.get("warmup_days")
-    if type(old_warmup) is not int or old_warmup < 0:
-        old_warmup = warmup_days if warmup_inherited else None
-    warmup_known = warmup_inherited
+    old_warmup = original_warmup
+    warmup_known = old_warmup is not None
     rows.append({"field": "warmup", "label": "預熱天數", "original": old_warmup,
                  "new": warmup_days, "proposed": warmup_days, "inherited": warmup_inherited,
                  "status": "unknown" if not warmup_known else "same" if old_warmup == warmup_days else "changed",
-                 "known": warmup_known, "policy": "沿用已記錄天數；否則固定目前 CLI 預設"})
+                 "known": warmup_known, "policy": "以來源天數或目前預設為下限，按規則單延長"})
     binding = {"base_run": base_run, "request": req, "source": source_map, "rows": rows}
     fingerprint = hashlib.sha256(json.dumps(binding, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str).encode()).hexdigest()
     return {"request": req, "source": source_map, "rows": rows, "fingerprint": fingerprint,
@@ -365,7 +374,8 @@ def rerun_audit_from_preview(base_run: str, preview: dict) -> dict:
             "source": preview["source"], "rows": preview["rows"],
             "strategy_freeze": preview["current_strategy_freeze"],
             "effective_strategy_params": req.get("_effective_strategy_params", {}),
-            "warmup_summary": preview["summary"]}
+            "warmup_summary": preview["summary"],
+            **({"warmup_warning": req["_warmup_warning"]} if req.get("_warmup_warning") else {})}
 
 
 def _now() -> str:

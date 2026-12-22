@@ -203,15 +203,8 @@ def build(data_dir: Path, symbols: dict, gap_minutes: int) -> dict:
 
 
 def derived_summary(data_dir: Path, symbols) -> dict:
-    from .resample import TIMEFRAMES
     from . import derived
-    out = {}
-    for sym in symbols:
-        for tf in TIMEFRAMES:
-            n = sum(len(derived.read_year(data_dir, sym, tf, y, columns=["open_time"]))
-                    for y in derived.available_years(data_dir, sym, tf))
-            out.setdefault(sym, {})[tf] = n
-    return out
+    return {sym: derived.year_counts(data_dir, sym) for sym in symbols}
 
 
 def to_markdown(rep: dict) -> str:

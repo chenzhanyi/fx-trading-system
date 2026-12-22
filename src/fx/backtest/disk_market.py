@@ -10,9 +10,10 @@ import pandas as pd
 
 from ..data.resample import NY, OUT_COLS, resample
 from ..data.store import M1_COLS, read_m1
-from .engine import PX, _Engine, _ts
+from .engine import PX, _ts
 from .gate import Gate, M1_STEP, m1_as_bars
 from .segments import check_run
+from .simulation import _SimulationEngine
 
 
 # M1 window bounds (rows). Window = largest cached lookback + rows ahead of the request,
@@ -141,7 +142,7 @@ class DiskMarket(Gate):
         return closes[first:last]
 
 
-class _DiskEngine(_Engine):
+class _DiskEngine(_SimulationEngine):
     def _process(self, decisions, snap_times=()):
         for decision in decisions:
             ns = int(decision) + (M1_STEP.value if self.tf == "M1" else 0)

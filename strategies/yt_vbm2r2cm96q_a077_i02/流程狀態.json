@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_vbm2r2cm96q_a077_i02.md",
  "created": "2026-12-04T12:46:52+00:00",
- "state": "error",
- "state_note": "AI 運行出錯：workspace routing discovery timed out",
+ "state": "frozen",
+ "state_note": "轉調參已自動重試 2 次仍未成功，原凍結版本保留：AI 運行出錯：workspace routing discovery timed out",
  "last_step": "tunable",
  "steps": [
   {
@@ -494,7 +494,7 @@
   "prepared_sha256": "1bbf5d253ef73af141a7b145f424883860771eddb766435459feda311404baaa",
   "prepared_size_bytes": 12669
  },
- "updated": "2026-12-09T01:07:53+00:00",
+ "updated": "2026-12-09T01:07:54+00:00",
  "queued_step": null,
  "resume_state": "error",
  "resume_note": "AI 運行出錯：workspace routing discovery timed out",
@@ -504,5 +504,10 @@
  "gap_reasons": [],
  "rerun_note": null,
  "auto_next_at": null,
- "tunable_blocked": null
+ "tunable_blocked": {
+  "version": 1,
+  "code_sha256": "02e1f1e922ab085005015cca4ea987872e41e4fc62b00f13e9096c7d92614f2b",
+  "reason": "AI 運行出錯：workspace routing discovery timed out",
+  "at": "2026-12-09T01:07:54+00:00"
+ }
 }

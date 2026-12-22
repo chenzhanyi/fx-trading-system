@@ -13,10 +13,11 @@
   const STATUS = { queued: "排隊中", pending: "等待中", started: "已啟動", running: "執行中", done: "完成", completed: "完成", succeeded: "完成", failed: "失敗", error: "錯誤", interrupted: "已中斷", paused: "已暫停" };
 
   FX.optimizePanel = function (code, params, options = {}) {
+    const formal = options.formalBatch;
     const query = new URLSearchParams(location.hash.split("?")[1]);
     const openDeep = options.mode === "manual_deep" || query.get("view") === "manual-deep";
     const requestedBatch = openDeep && /^[a-f0-9]{12}$/.test(query.get("batch") || "") ? query.get("batch") : null;
-    const title = () => h("div.plate", null, "探索性參數回測");
+    const title = () => h("div.plate", null, formal ? "正式調優原批次" : "探索性參數回測");
     const root = h("section.panel.optimize-panel", null, title(), FX.loading("讀取回測設定…"));
     let timer = null, alive = true, pollEpoch = 0, schemaWorkers = [], history = [], historyHost = null;
     let sortKey = "net_pnl_usd", sortAsc = false;
@@ -27,7 +28,7 @@
     const workerName = (id) => {
       if (!id) return "Mac（本機）";
       const w = schemaWorkers.find((x) => x.id === id);
-      return w ? (w.hostname || w.host || w.id) : id;
+      return FX.workstationLabel(id) || (w ? (w.hostname || w.host || w.id) : id);
     };
     const parseValues = (raw, p) => {
       const s = raw.trim(); if (!s) return [];
@@ -61,6 +62,7 @@
       return DONE.includes(batch.status) && counts.failed > 0 ? "部分失敗" : statusText(batch.status);
     };
     const batchStatusClass = (batch) => {
+      if (batch.status === "paused") return "warn";
       const counts = batchCounts(batch);
       return DONE.includes(batch.status) && counts.failed > 0 ? "warn" : DONE.includes(batch.status) ? "ok" : FAILED.includes(batch.status) ? "fault" : "run";
     };
@@ -83,12 +85,13 @@
         h("div.optimize-history-head", null, h("div", null, h("b", null, "參數回測紀錄"), h("span.small.muted", null, ` · ${cards.length} 批`))),
         cards.length ? h("div.optimize-history-grid", null, cards.map((b) => {
           const id = b.id || b.batch_id;
+          const message = b.retry_blocked_reason || b.message;
           return h("button.optimize-history-card", { type: "button", onclick: () => id && poll(id, resultsTarget) },
             h("span.badge." + batchStatusClass(b), null, batchStatusText(b)), h("b.mono", null, id || "—"),
             h("span.small", null, basisLabel(b)),
             h("span.small.muted", null, `${FX.rangeText(b.start, b.end)} · ${workerName(b.worker)}`),
             h("span.small", null, batchProgressText(b)),
-            b.message ? h("span.small.muted", null, b.message) : null);
+            message ? h("span.small.muted", null, message) : null);
         })) : h("p.small.muted", null, "尚無參數回測紀錄。"));
     }
     let resultsTarget = null;
@@ -96,7 +99,8 @@
       const id = batch.id || batch.batch_id;
       if (!id) return;
       const idx = history.findIndex((x) => (x.id || x.batch_id) === id);
-      if (idx < 0) history.unshift(batch); else history[idx] = { ...history[idx], ...batch };
+      if (idx < 0) history.unshift(batch);
+      else history[idx] = { ...history[idx], ...batch, retry_blocked_reason: batch.retry_blocked_reason };
       renderHistory();
     }
     function caseTable(batch, reviewable) {
@@ -107,9 +111,13 @@
         { key: "plan", label: "方案", get: (r) => r._baseline ? "0 基準" : `候選 ${r.id ?? ""}`, fmt: (_, r) => h("div", { class: r._baseline ? "opt-plan baseline" : "opt-plan" },
           h("b", null, r._baseline ? "預設參數基準" : `候選 ${r.id ?? ""}`),
           h("div.small.muted.mono", null, `${r.tf ? `週期 ${r.tf} · ` : ""}${Object.entries(r.params || {}).map(([k, v]) => `${k}=${v}`).join(" · ") || "預設參數"}`)) },
-        { key: "status", label: "狀態", get: (r) => r.status || "queued", fmt: (_, r) => h("div", null,
-          h("span.badge." + (DONE.includes(r.status) ? "ok" : FAILED.includes(r.status) ? "fault" : "run"), null, statusText(r.status)),
-          r.message ? h("div.small.neg", null, r.message) : null) },
+        { key: "status", label: "狀態", get: (r) => r.status || "queued", fmt: (status, r) => {
+          if (r.summary?.balance_depletion) return h("span.badge.fault", { title: r.message || "此組曾耗盡模擬餘額，不可採用。" }, "餘額耗盡");
+          const onHold = batch.status === "paused" && status === "queued";
+          const tone = onHold || status === "paused" ? "warn" : DONE.includes(status) ? "ok" : FAILED.includes(status) ? "fault" : "run";
+          return h("div", null, h("span.badge." + tone, null, onHold ? "隨批次暫停" : statusText(status)),
+            r.message ? h("div.small.neg", null, r.message) : null);
+        } },
         { key: "n_trades", label: "成交", num: true, get: (r) => metric(r, "n_trades"), fmt: (v) => v === null ? "—" : v === 0 ? h("span.badge.warn", { title: "無成交；不應視為獲利候選" }, "0 筆 · 無成交") : `${FX.num(v, 0)} 筆` },
         { key: "net_pnl_usd", label: "淨損益", num: true, get: (r) => metric(r, "net_pnl_usd"), fmt: (v) => v === null ? "—" : h("span", { class: FX.signClass(v) }, FX.usd(v, true)) },
         { key: "max_drawdown_pct", label: "最大回撤", num: true, get: (r) => metric(r, "max_drawdown_pct"), fmt: (v) => v === null ? "—" : FX.pctRaw(v) },
@@ -121,7 +129,7 @@
       ];
       if (reviewable && typeof FX.researchPromotionAction === "function") {
         columns.push({ key: "promotion", label: "送審", sortable: false, fmt: (_, row) =>
-          DONE.includes(row.status) ? FX.researchPromotionAction(code, batch, row) : null });
+          DONE.includes(row.status) && !row.summary?.balance_depletion ? FX.researchPromotionAction(code, batch, row) : null });
       }
       const wrap = h("div.table-wrap.optimize-results-table");
       function draw(focusKey) {
@@ -166,11 +174,13 @@
     }
     function batchView(batch) {
       const { total, completed } = batchCounts(batch);
+      const blocked = batch.retry_blocked_reason;
       const reviewable = batch.mode === "manual_deep" && batch.basis === "usd" &&
         ["done", "failed"].includes(batch.status) && batch.cases?.some((row) => row.status === "done");
       const retryMessage = h("span.small.neg", { role: "status" });
       const retry = h("button.btn", { type: "button" }, "資源恢復後重試");
       retry.addEventListener("click", async () => {
+        if (formal && !window.confirm("確認工作站資源已恢復，將暫停的候選放回原調優批次？")) return;
         retry.disabled = true;
         try {
           await FX.post(API(code) + "/" + encodeURIComponent(batch.id), {});
@@ -180,13 +190,13 @@
           retry.disabled = false;
         }
       });
-      // 暫時失敗（記憶體不足以外，如遠端中斷）的候選：排回原批次重試；違反契約的不提供。
-      const failedRetryable = !!batch.client_ref && ["done", "failed"].includes(batch.status) &&
-        batch.cases?.some((row) => row.status === "failed") &&
-        !batch.cases?.some((row) => row.status === "failed" && row.error_kind === "contract");
+      // Whether a previous remote run has stopped can only be verified by the research service.
+      const failedRetryable = !blocked && batch.can_retry_failed === true && !!batch.client_ref &&
+        ["done", "failed"].includes(batch.status);
       const retryFailedMessage = h("span.small.neg", { role: "status" });
       const retryFailed = h("button.btn", { type: "button" }, "重試失敗的候選");
       retryFailed.addEventListener("click", async () => {
+        if (formal && !window.confirm("只將失敗的候選放回原調優批次，保留已完成的成績。確認重試？")) return;
         retryFailed.disabled = true;
         try {
           await FX.post(API(code) + "/" + encodeURIComponent(batch.id) + "/retry-failed", { client_ref: batch.client_ref });
@@ -202,10 +212,13 @@
             h("div.small.muted", null, `${basisLabel(batch)} · ${FX.rangeText(batch.start, batch.end)} · ${workerName(batch.worker)}`)),
           h("div.optimize-progress-summary", null, h("b.mono", null, batchProgressText(batch)))),
         h("progress.optimize-progress", { max: Math.max(1, total), value: completed, "aria-label": "調優執行進度" }),
+        batch.warmup_warning ? h("details.warn", null, h("summary", null, "起跑前歷史不足，部分指標會延後就緒。"),
+          h("p.small", null, batch.warmup_warning)) : null,
         reviewable && batch.strategy === code && /^[a-f0-9]{12}$/.test(batch.id) ?
           h("a.btn", { href: "#/screen/" + encodeURIComponent(code) + "?view=research&batch=" + batch.id }, "查看送審進度") : null,
-        batch.message ? h("p.small.muted.optimize-batch-message", null, batch.message) : null,
-        batch.can_retry_memory ? h("div.toolbar.optimize-submit", null, retry,
+        blocked ? h("p.small.warn.optimize-batch-message", { role: "status" }, blocked)
+          : batch.message ? h("p.small.muted.optimize-batch-message", null, batch.message) : null,
+        !blocked && batch.can_retry_memory ? h("div.toolbar.optimize-submit", null, retry,
           h("span.small.muted", null, "暫停的資源不足／工作站忙組合"), retryMessage) : null,
         failedRetryable ? h("div.toolbar.optimize-submit", null, retryFailed,
           h("span.small.muted", null, "把暫時失敗的候選排回原批次再算一次"), retryFailedMessage) : null,
@@ -221,6 +234,10 @@
           const response = await FX.get(API(code) + "/" + encodeURIComponent(batchId));
           if (!alive || epoch !== pollEpoch) return;
           const batch = response.batch || response;
+          if (formal && (batch.id !== batchId || batch.strategy !== code || batch.basis !== "screen" ||
+              ["client_ref", "version", "sheet_sha256", "code_sha256"].some((key) => !formal[key] || batch[key] !== formal[key]))) {
+            throw new Error("批次與本版調優紀錄不符，請重新整理篩選頁。");
+          }
           mergeHistory(batch);
           FX.fill(target, batchView(batch));
           if (ACTIVE.includes(batch.status)) timer = setTimeout(check, 1800);
@@ -395,7 +412,12 @@
       FX.fill(root, title(), FX.loading("讀取回測設定…"));
       FX.get(API(code)).then((d) => alive && epoch === loadEpoch && render(d)).catch((e) => alive && epoch === loadEpoch && error(e, load));
     };
-    load();
+    if (formal) {
+      // Only the verified grid is reachable from screening. Never default to the latest experiment.
+      resultsTarget = h("div", null, FX.loading("讀取正式調優批次…"));
+      set(resultsTarget);
+      poll(formal.id, resultsTarget);
+    } else load();
     root.destroy = () => { alive = false; loadEpoch++; pollEpoch++; stop(); };
     return root;
   };

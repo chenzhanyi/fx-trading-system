@@ -121,6 +121,74 @@
     }
     return { ok: true, available: true, period, boundary, warnings };
   }
+  // 收合區讀完資料時可能還沒有寬度。三張圖都等容器可見才建立，尺寸變動後完整顯示同一段紀錄。
+  function historyPlot({ points, title, color, compact, boundary }, addCleanup) {
+    const box = h(compact ? "div.chart.dd" : "div.chart.eq");
+    const marker = boundary ? h("span.screen-history-edge", { hidden: true, "aria-hidden": "true" }) : null;
+    const plot = h("div.screen-history-plot", { role: "group", "aria-label": title }, box, marker);
+    let chart, observer, frame, disposed = false;
+    const placeEdge = () => {
+      if (!marker || !chart || disposed) return;
+      const scale = chart.timeScale();
+      const boundarySecond = boundary.time;
+      const x = boundary.internal ? scale.timeToCoordinate(boundarySecond) : scale.width();
+      marker.hidden = !Number.isFinite(x) || x <= 0 || x > scale.width();
+      if (!marker.hidden) {
+        marker.style.left = `${box.clientLeft + x}px`;
+        marker.style.bottom = `${box.clientTop + scale.height()}px`;
+      }
+    };
+    const onTz = () => chart?.applyOptions({ localization: FX.chartLocalization(),
+      timeScale: { tickMarkFormatter: FX.tickFormatter } });
+    function dispose() {
+      if (disposed) return;
+      disposed = true;
+      observer?.disconnect();
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", layout);
+      document.removeEventListener("toggle", layout, true);
+      document.removeEventListener("fx-tz", onTz);
+      chart?.remove();
+    }
+    function layout() {
+      const width = box.clientWidth, height = box.clientHeight;
+      if (disposed || !box.isConnected || !width || !height) return;
+      try {
+        if (!chart) {
+          const options = FX.wideChart(height);
+          chart = window.LightweightCharts.createChart(box, { ...options, autoSize: false, width, height,
+            timeScale: { ...options.timeScale, lockVisibleTimeRangeOnResize: true },
+            handleScroll: false, handleScale: false });
+          const line = chart.addLineSeries({ color, lineWidth: 2, priceLineVisible: false });
+          line.setData(points);
+          if (marker) {
+            chart.timeScale().subscribeSizeChange(placeEdge);
+            chart.timeScale().subscribeVisibleLogicalRangeChange(placeEdge);
+          }
+          document.addEventListener("fx-tz", onTz);
+        } else {
+          chart.resize(width, height);
+        }
+        chart.timeScale().fitContent();
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(placeEdge);
+      } catch (_) {
+        dispose();
+        FX.fill(plot, h("p.small.warn", { role: "alert" }, `${title}圖表無法顯示，請重新整理頁面。`));
+      }
+    }
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(layout);
+      observer.observe(box);
+    } else {
+      window.addEventListener("resize", layout);
+      document.addEventListener("toggle", layout, true);
+      frame = requestAnimationFrame(layout);
+    }
+    addCleanup(dispose);
+    return plot;
+  }
+
   // 按每筆風險 1% 複利的示意資金曲線：只作參考，不是篩選口徑（控制台計劃 P0-1）
   function riskSimView(sim, addCleanup) {
     const box = h("div.group", null, h("h4", null, `按每筆風險 ${FX.num((sim?.fraction ?? 0.01) * 100, 0)}% 模擬的資金曲線`),
@@ -131,19 +199,8 @@
     }
     const start = sim.points[0].equity;
     box.appendChild(h("p.small", null, `期初 ${FX.usd(start)} → 期末 ${FX.usd(sim.final)}；最大回撤 ${FX.pct(sim.max_drawdown_pct)}`));
-    const chartBox = h("div.chart.eq");
-    box.appendChild(chartBox);
-    if (window.LightweightCharts) {
-      requestAnimationFrame(() => {
-        try {
-          const chart = window.LightweightCharts.createChart(chartBox, { ...FX.wideChart(200), handleScroll: false, handleScale: false });
-          const line = chart.addLineSeries({ color: "#60a5fa", lineWidth: 2, priceLineVisible: false, title: "示意權益" });
-          line.setData(sim.points.map((x) => ({ time: Math.floor(Date.parse(x.time) / 1000), value: x.equity })));
-          chart.timeScale().fitContent();
-          addCleanup(() => chart.remove());
-        } catch (_) { chartBox.appendChild(h("p.small.muted", null, "圖表套件無法顯示示意曲線。")); }
-      });
-    }
+    box.appendChild(historyPlot({ title: "示意權益", color: "#60a5fa",
+      points: sim.points.map((x) => ({ time: Math.floor(Date.parse(x.time) / 1000), value: x.equity })) }, addCleanup));
     return box;
   }
   function historyGateReason(gate) {
@@ -249,7 +306,6 @@
   }
 
   const QUEUE_PATH = "/api/screen/jobs";
-  const CACHE_PATH = "/api/screen/cache";
   const QUEUE_LINK = "#/screen?view=tasks";
   const WORKER_HELP = "自動將不同策略分派到仍有篩選名額的工作站。名額用完或暫停接收時會排隊。工作站離線時可用本機。手動指定會等待該工作站。";
   const JOB_STATE = {
@@ -302,11 +358,12 @@
     }
     if (row.tune_required) {
       const tuning = !row.tune_excluded && row.formal_tuning;
+      const [, label, explanation] = tuning ? tuningConclusion(tuning) : [];
       return h("div", null, disposition,
         tuning ? h("div.screen-tuning-state", null,
           h("a", { href: tuningLink(row.code), "data-tuning-code": row.code,
-            "aria-label": `${row.code} v${row.freeze.version} 正式調優 · ${tuning.label}` }, tuning.label),
-          h("span.small.muted", null, tuning.message))
+            "aria-label": `${row.code} v${row.freeze.version} 正式調優 · ${label}` }, label),
+          explanation ? h("span.small.muted", null, explanation) : null)
           : h("span.badge", { title: row.tune_required }, row.tune_excluded ? "已排除" : row.tune_convert ? "待轉調參" : "待調優"),
         reason ? h("span.small", { title: "未經調優、用預設參數跑出的舊篩選數字，僅供參考" }, " ", reason) : null);
     }
@@ -314,7 +371,21 @@
     return h("div", null, disposition, row.ruleset_label ? h("span.badge", { title: "篩選規則版本" }, row.ruleset_label) : null, " ", reason);
   }
   const workerState = (worker) => WORKER_STATE[worker.state] || (worker.available ? "可用" : "待確認");
-  const lowMemory = (worker) => worker.admission?.ok === false;
+  const lowMemory = (worker) => worker.low_memory === true || worker.admission?.ok === false;
+  const stationName = (id, fallback) => FX.workstationLabel(id) || (id === "local" ? "本機" : fallback || id);
+
+  function screenFailureText(job, workers = []) {
+    if (!job || !["error", "interrupted"].includes(job.state)) return "";
+    const label = stationName(job.worker, workers.find((w) => w.id === job.worker)?.label || job.worker_label) || "工作站";
+    const reason = job.message || "";
+    if (job.failure_kind === "worker_timeout") return label + "連線逾時，未收到回測結果。";
+    if (job.state === "interrupted") return "上次執行中斷，尚無篩選結論。";
+    if (/未回傳有效回測結果|輸出不是有效結果/.test(reason)) return label + "未回傳可用的回測結果，原因待確認。";
+    if (/記憶體不足|MemoryError/.test(reason)) return label + "上次記憶體不足，未完成回測。";
+    if (/驗證段(保護|已用)|已使用驗證段/.test(reason)) return "需先核對此版本的驗證段使用紀錄。";
+    if (/拒絕篩選/.test(reason)) return "此版本未符合送篩條件，請核對凍結與資格紀錄。";
+    return "上次篩選未完成，原因見進階診斷。";
+  }
   const jobCancelPath = (job) => QUEUE_PATH + "/" + encodeURIComponent(job.id) + "/cancel";
   const jobPathFor = (code) => "/api/screen/" + encodeURIComponent(code) + "/job";
   const recoveryLabel = (strategy) => strategy.recovery?.kind === "new_version"
@@ -362,7 +433,7 @@
     if (document.activeElement === select && select.options.length) return;
     const selected = select.value;
     FX.fill(select, workers.map((w) => h("option", { value: w.id, disabled: w.enabled === false },
-      w.label + (WORKER_STATE[w.state] ? " · " + WORKER_STATE[w.state] : "") + (lowMemory(w) ? " · 記憶體不足" : ""))));
+      stationName(w.id, w.label) + (lowMemory(w) ? " · 記憶體不足" : WORKER_STATE[w.state] ? " · " + WORKER_STATE[w.state] : ""))));
     if (workers.some((w) => w.id === selected && w.enabled !== false)) select.value = selected;
     select.dataset.workers = key;
   }
@@ -370,7 +441,7 @@
   function jobIndicator(job, workers, onCancel) {
     const [label, tone] = JOB_STATE[job.state] || [job.state, "idle"];
     const workerId = job.worker || job.progress_detail?.worker || job.worker_requested;
-    const worker = job.worker_label || workers.find((w) => w.id === workerId)?.label || workerId;
+    const worker = stationName(workerId, job.worker_label || workers.find((w) => w.id === workerId)?.label);
     const detail = job.progress_detail;
     const counted = Number.isInteger(detail?.completed) && Number.isInteger(detail?.total)
       && detail.total > 0 && detail.completed >= 0 && detail.completed <= detail.total;
@@ -486,10 +557,11 @@
     return FX.num(bytes, 0) + " B";
   }
 
-  const cacheActive = (job) => job.state === "queued" || job.state === "syncing";
-
   function historicalDataPanel() {
+    const sync = FX.marketSync;
+    const { active: cacheActive, jobTime: cacheJobTime } = sync;
     const heading = h("h3#screen-cache-title", null, "工作站歷史資料");
+    const automatic = h("div.screen-cache-auto", { hidden: true });
     const stationChoices = h("div.screen-cache-choices");
     const symbolChoices = h("div.screen-cache-choices");
     const available = h("p.small.muted", { role: "status" });
@@ -498,23 +570,44 @@
     const status = h("div");
     const jobs = h("ul.screen-cache-jobs", { "aria-label": "歷史資料同步進度" });
     const submit = h("button.btn", { type: "button", onclick: submitSync }, "預先同步歷史資料");
-    const section = h("section.panel.screen-job-panel.screen-cache", { hidden: true, "aria-labelledby": "screen-cache-title" },
-      heading, h("p.small.muted", null, "預先將調參段、驗證段及所需暖機資料同步到工作站磁碟。範圍排除保留段，同步不執行回測。"),
+    const manual = h("details.screen-cache-history.screen-cache-manual", null,
+      h("summary", null, "手動核對與同步"),
+      h("p.small.muted", null, "手動勾選只同步一次，不會啟動回測或更改訂閱。"),
       h("div.screen-cache-controls", null,
         h("fieldset", null, h("legend", null, "工作站"), stationChoices),
         h("fieldset", null, h("legend", null, "品種"), symbolChoices)),
-      h("div.toolbar", null, submit, available), legacyNotice, feedback, status, jobs);
+      h("div.toolbar", null, submit, available), feedback);
+    const section = h("section.panel.screen-job-panel.screen-cache", { hidden: true, "aria-labelledby": "screen-cache-title" },
+      heading, automatic, h("p.small.muted", null, "只同步調參段、驗證段與所需暖機資料，排除保留段。"),
+      status, legacyNotice, jobs, manual);
 
     const selectedStations = new Set(), selectedSymbols = new Set();
-    let workers = [], manifest = [], syncJobs = [];
+    let workers = [], snapshot = { symbols: [], jobs: [] };
     let workersConfirmed = false;
-    let disposed = false, ready = false, sending = false, configError = "", timer = null;
+    let disposed = false, ready = false, sending = false, timer = null;
     let cacheReadGeneration = 0, lastCacheReadAt = null, cacheSnapshotLoaded = false;
 
     function stationLabels(rows) {
       const counts = new Map();
       for (const row of rows) counts.set(row.label, (counts.get(row.label) || 0) + 1);
       return rows.map((row) => ({ ...row, displayLabel: counts.get(row.label) > 1 ? `${row.label}（${row.id}）` : row.label }));
+    }
+
+    function showAutomatic(error) {
+      const { auto_sync_workers: autoWorkers, auto_symbols: autoSymbols, symbols: manifest } = snapshot;
+      automatic.hidden = !error && !autoWorkers.length;
+      if (error) {
+        FX.fill(automatic, h("p.small.neg", { role: "alert" }, "自動同步待確認，", error));
+        return;
+      }
+      if (!autoWorkers.length) return;
+      const names = autoWorkers.map((id) => stationName(id, workers.find((w) => w.id === id)?.label));
+      const waiting = autoSymbols.filter((symbol) => !manifest.some((item) => item.symbol === symbol && item.files > 0));
+      FX.fill(automatic,
+        h("strong", null, "自動同步已開啟 · " + names.join("、")),
+        h("p.small", null, autoSymbols.length ? "跟隨「歷史數據」的自動更新品種 · " + autoSymbols.join("、")
+          : "在「歷史數據」加入自動更新後，工作站會跟著同步。"),
+        waiting.length ? h("p.small.warn", { role: "status" }, waiting.join("、") + " 等待主控取得研究區間的行情。") : null);
     }
 
     function fillChoices(container, items, selected, limit, empty) {
@@ -535,7 +628,7 @@
         container.dataset.choices = key;
         if (focused) Array.from(container.querySelectorAll("input")).find((input) => input.value === focused)?.focus({ preventScroll: true });
       }
-      const busyStations = new Set(syncJobs.filter(cacheActive).map((job) => job.worker));
+      const busyStations = new Set(snapshot.jobs.filter(cacheActive).map((job) => job.worker));
       for (const input of container.querySelectorAll("input")) {
         input.checked = selected.has(input.value);
         const busy = selected === selectedStations && busyStations.has(input.value);
@@ -546,8 +639,10 @@
     }
 
     function updateForm() {
-      const busyStations = new Set(syncJobs.filter(cacheActive).map((job) => job.worker));
-      const stations = workers.filter((worker) => worker.enabled !== false && !["auto", "local"].includes(worker.id));
+      const { symbols: manifest, config_error: configError, sync_workers: eligible } = snapshot;
+      const busyStations = new Set(snapshot.jobs.filter(cacheActive).map((job) => job.worker));
+      const stations = workers.filter((worker) => worker.enabled !== false && !["auto", "local"].includes(worker.id)
+        && (!eligible || eligible.includes(worker.id)));
       // Keep selections that still exist in the latest snapshot, even while
       // the user is editing. Polling must never submit choices that vanished.
       if (!sending) {
@@ -559,7 +654,7 @@
           section.removeAttribute("data-user-editing");
         }
       }
-      fillChoices(stationChoices, stationLabels(stations.map(({ id, label }) => ({ id, label: label || id })))
+      fillChoices(stationChoices, stationLabels(stations.map(({ id, label }) => ({ id, label: stationName(id, label) })))
         .map(({ id, displayLabel }) => ({ id, label: displayLabel })), selectedStations, 8, "尚無啟用的 Windows 工作站。");
       const symbols = manifest.filter((item) => item.files > 0);
       fillChoices(symbolChoices, symbols.map((item) => ({ id: item.symbol, label: item.symbol,
@@ -576,104 +671,45 @@
         || selectedBusy;
     }
 
-    function cacheJobTime(job) { return job?.updated || job?.finished || job?.created || job?.started || null; }
-
-    function currentSymbolResult(item, attempt, success) {
-      if (item.files === 0) {
-        return { label: "本機無來源檔", tone: "warn", consistent: false, currentAttempt: attempt, timeLabel: success ? "上次核對" : null, timeJob: success };
-      }
-      if (attempt && cacheActive(attempt)) {
-        return { label: attempt.state === "queued" ? "排隊中" : "同步中", tone: attempt.state === "queued" ? "idle" : "run",
-          consistent: false, active: true, currentAttempt: attempt, timeLabel: success ? "上次核對" : null, timeJob: success };
-      }
-      if (attempt && ["error", "interrupted", "cancelled"].includes(attempt.state)) {
-        const label = attempt.state === "error" ? "同步失敗" : "同步中斷";
-        return { label, tone: attempt.state === "error" ? "fault" : "warn", consistent: false, failed: true, currentAttempt: attempt,
-          timeLabel: success ? "上次核對" : "尚未核對", timeJob: success };
-      }
-      if (!attempt) return { label: "尚未核對", tone: "idle", consistent: false, currentAttempt: null, timeLabel: null, timeJob: null };
-      if (attempt.state !== "done") {
-        return { label: "狀態未確認", tone: "warn", consistent: false, currentAttempt: attempt,
-          timeLabel: success ? "上次核對" : "完成", timeJob: success || attempt };
-      }
-      const verified = attempt.verified_revisions?.[item.symbol];
-      const hasManifestRevision = typeof item.revision === "string" && item.revision.trim() !== "";
-      const hasVerifiedRevision = typeof verified === "string" && verified.trim() !== "";
-      if (configError || !hasManifestRevision) {
-        return { label: "版本待核對", tone: "warn", consistent: false, currentAttempt: attempt, needsRecheck: true, timeLabel: "完成", timeJob: attempt };
-      }
-      if (hasVerifiedRevision && verified === item.revision) {
-        return { label: "上次核對一致", tone: "ok", consistent: true, currentAttempt: attempt, timeLabel: "核對", timeJob: attempt };
-      }
-      if (hasVerifiedRevision) {
-        return { label: "本機資料已變更／待核對", tone: "warn", consistent: false, currentAttempt: attempt, needsRecheck: true, timeLabel: "上次核對", timeJob: attempt };
-      }
-      return { label: "待重新核對", tone: "warn", consistent: false, currentAttempt: attempt, needsRecheck: true, timeLabel: "完成", timeJob: attempt };
-    }
-
     function cacheHistoryRow(job, isCurrent) {
       const [stateLabel, stateTone] = job.state === "syncing" ? ["同步中", "run"] : JOB_STATE[job.state] || [job.state || "狀態未知", "idle"];
       const measured = job.bytes_total > 0 && job.bytes_completed >= 0 && job.bytes_completed <= job.bytes_total;
       const counts = job.files_total > 0 ? `${job.files_completed || 0} / ${job.files_total} 檔 · ${job.cache_hits || 0} 檔沿用 · 傳送 ${sizeText(job.bytes_uploaded || 0)}` : "";
       const when = cacheJobTime(job);
-      const message = !isCurrent && job.message && job.state !== "syncing" ? FX.errorText(job.message, job.state === "error" ? "neg" : "muted") : null;
+      const message = (!isCurrent || job.trigger === "auto") && job.message && job.state !== "syncing"
+        ? FX.errorText(job.message, job.state === "error" ? "neg" : "muted") : null;
       const detail = message?.querySelector?.("details");
       if (detail && job.id) {
         detail.setAttribute("data-refresh-key", `screen-sync-${job.id}-error`);
         detail.querySelector("summary")?.setAttribute("data-focus-key", `screen-sync-${job.id}-summary`);
       }
       return h("li", null, h("div.screen-job-line", null, h("span.badge." + stateTone, null, stateLabel),
-        h("span.small.muted", null, (job.symbols || []).join("、")),
+        h("span.small.muted", null, job.trigger === "auto" ? "自動同步 · " : "", (job.symbols || []).join("、")),
         when ? h("span.small.screen-cache-time", null, FX.timeNode(when)) : null),
         measured ? h("span.small.muted", null, `核對 ${sizeText(job.bytes_completed)} / ${sizeText(job.bytes_total)}`) : null,
         counts ? h("span.small.muted", null, counts) : null, message ? h("span.small", null, message) : null);
     }
 
     function renderJobs() {
-      const key = JSON.stringify([syncJobs, workers.map(({ id, label, enabled }) => [id, label, enabled]), manifest, configError]);
+      const { jobs: syncJobs, symbols, config_error, auto_sync_workers, auto_symbols } = snapshot;
+      const key = JSON.stringify([syncJobs, workers.map(({ id, label, enabled }) => [id, label, enabled]), symbols, config_error, auto_sync_workers, auto_symbols]);
       if (jobs.dataset.sync === key) return;
       jobs.dataset.sync = key;
       const configured = workers.filter((w) => !["auto", "local"].includes(w.id));
       const stationIds = [...new Set([...configured.filter((w) => w.enabled !== false).map((w) => w.id),
         ...syncJobs.map((job) => job.worker).filter((id) => id && !["auto", "local"].includes(id))])];
       const cardStations = stationLabels(stationIds.map((id) => ({ id,
-        label: configured.find((worker) => worker.id === id)?.label || syncJobs.find((job) => job.worker === id && job.worker_label)?.worker_label || id })));
-      const symbols = manifest;
+        label: stationName(id, configured.find((worker) => worker.id === id)?.label || syncJobs.find((job) => job.worker === id && job.worker_label)?.worker_label) })));
       let hasLegacyUnversionedSuccess = false;
       const rendered = cardStations.map(({ id: workerId, displayLabel: label }) => {
         const worker = configured.find((w) => w.id === workerId);
-        const stationJobs = syncJobs.filter((job) => job.worker === workerId);
-        const recent = stationJobs.slice(0, 5);
-        const active = stationJobs.find(cacheActive);
-        const results = symbols.map((item) => {
-          const related = stationJobs.filter((job) => (job.symbols || []).includes(item.symbol));
-          const attempt = related[0] || null;
-          const success = related.find((job) => job.state === "done") || null;
-          const hasRevision = typeof item.revision === "string" && item.revision.trim() !== "";
-          const successRevision = success?.verified_revisions?.[item.symbol];
-          if (!configError && item.files > 0 && hasRevision && success &&
-              !(typeof successRevision === "string" && successRevision.trim() !== "")) hasLegacyUnversionedSuccess = true;
-          return { item, result: currentSymbolResult(item, attempt, success) };
-        });
-        const verifiedCount = results.filter(({ result }) => result.consistent).length;
-        const hasCurrentFailure = results.some(({ result }) => result.failed);
-        const hasCurrentActive = results.some(({ result }) => result.active);
-        const hasCurrentUnknown = results.some(({ result }) => result.unknown);
-        let stationLabel = "尚未核對", stationTone = "idle";
-        if (worker?.enabled === false) { stationLabel = "工作站已停用"; }
-        else if (active || hasCurrentActive) { stationLabel = active?.state === "queued" ? "有任務排隊" : "同步中"; stationTone = active?.state === "queued" ? "idle" : "run"; }
-        else if (hasCurrentFailure && verifiedCount > 0) { stationLabel = "部分已核對"; stationTone = "warn"; }
-        else if (hasCurrentFailure) { stationLabel = results.some(({ result }) => result.failed && result.tone === "fault") ? "同步失敗" : "同步中斷"; stationTone = results.some(({ result }) => result.tone === "fault") ? "fault" : "warn"; }
-        else if (hasCurrentUnknown) { stationLabel = "狀態未確認"; stationTone = "warn"; }
-        else if (configError) { stationLabel = "設定待確認"; stationTone = "warn"; }
-        else if (symbols.length && verifiedCount === symbols.length) { stationLabel = "已核對一致"; stationTone = "ok"; }
-        else if (verifiedCount) { stationLabel = "部分已核對"; stationTone = "warn"; }
-        else if (results.some(({ result }) => result.needsRecheck)) { stationLabel = "待重新核對"; stationTone = "warn"; }
-        const relevantAttempts = results.map(({ result }) => result.currentAttempt).filter(Boolean);
-        const currentAttempt = active || relevantAttempts.find((job) => ["error", "interrupted", "cancelled"].includes(job.state)) ||
-          relevantAttempts[0] || (!symbols.length ? stationJobs[0] : null) || null;
+        const { recent, active, following, results, stationLabel, stationTone, currentAttempt, legacy } =
+          sync.station(snapshot, workerId, { enabled: worker?.enabled !== false });
+        hasLegacyUnversionedSuccess ||= legacy;
         let currentMessage = null;
-        if (currentAttempt && currentAttempt.message && (cacheActive(currentAttempt) || ["error", "interrupted", "cancelled"].includes(currentAttempt.state))) {
+        if (currentAttempt?.trigger === "auto" && currentAttempt.retry_after && following) {
+          currentMessage = h("span.small", null, "上次傳輸未完成，系統會再試。");
+        } else if (currentAttempt && currentAttempt.message && (cacheActive(currentAttempt) || ["error", "interrupted", "cancelled"].includes(currentAttempt.state))) {
           currentMessage = FX.errorText(currentAttempt.message, currentAttempt.state === "error" ? "neg" : "muted");
           const details = currentMessage.querySelector?.("details");
           if (details && currentAttempt.id) {
@@ -717,18 +753,13 @@
       clearTimeout(timer);
       const generation = ++cacheReadGeneration;
       try {
-        const data = await FX.get(CACHE_PATH);
+        const data = await sync.read();
         if (disposed || generation !== cacheReadGeneration || sending) return;
-        // Initialize each option source once even if the user has already
-        // selected from the other source. Existing choice sets and controls
-        // remain stable while polling refreshes the available options.
-        if (!Array.isArray(data.symbols)) throw new Error("同步品種清單格式有誤。");
-        if (!Array.isArray(data.jobs)) throw new Error("同步紀錄格式有誤。");
-        configError = data.config_error || "";
-        if (!configError) {
-          manifest = data.symbols;
-        }
-        syncJobs = data.jobs;
+        // Keep prior choices visible but disabled if a manifest refresh failed.
+        const { config_error: configError, auto_sync_workers: autoWorkers } = data;
+        snapshot = configError ? { ...data, symbols: snapshot.symbols } : data;
+        if (!cacheSnapshotLoaded) manual.open = !autoWorkers.length;
+        showAutomatic(data.auto_error || (configError && autoWorkers.length ? "請核對歷史資料設定。" : ""));
         lastCacheReadAt = new Date().toISOString();
         cacheSnapshotLoaded = true;
         ready = true;
@@ -739,6 +770,7 @@
       } catch (error) {
         if (disposed || generation !== cacheReadGeneration) return;
         ready = false;
+        automatic.hidden = true;
         section.hidden = error.status === 404 && !cacheSnapshotLoaded;
         if (!section.hidden) {
           if (cacheSnapshotLoaded) FX.sourceFailure(status, lastCacheReadAt, "歷史資料同步", error);
@@ -746,7 +778,7 @@
         }
         updateForm();
       } finally {
-        if (!disposed && generation === cacheReadGeneration) timer = setTimeout(load, syncJobs.some(cacheActive) ? 2500 : 10000);
+        if (!disposed && generation === cacheReadGeneration) timer = setTimeout(load, snapshot.jobs.some(cacheActive) ? 2500 : 10000);
       }
     }
 
@@ -757,9 +789,9 @@
       updateForm();
       FX.fill(feedback, h("p.small.muted", { role: "status" }, "正在建立同步任務…"));
       try {
-        const result = await FX.post(CACHE_PATH, request);
+        const result = await sync.submit(request);
         if (disposed) return;
-        syncJobs = [...result.jobs, ...syncJobs.filter((job) => !result.jobs.some((added) => added.id === job.id))];
+        snapshot = sync.withJobs(snapshot, result.jobs);
         selectedStations.clear();
         section.removeAttribute("data-user-editing");
         renderJobs();
@@ -866,6 +898,13 @@
     return { section, destroy() { request?.abort(); } };
   }
 
+  function costReason(baseline) {
+    if (baseline?.cost_state !== "verified") return "";
+    if (baseline.cost_effect === "offset") return "平均每筆原有獲利，扣除交易成本後已無盈利。";
+    if (baseline.cost_effect === "nonpositive") return "未扣除交易成本前，平均每筆已無盈利。";
+    return "";
+  }
+
   function rejectionPanel() {
     let data, request;
     const note = h("p.small.muted", { role: "status" });
@@ -885,13 +924,17 @@
       const cols = [
         { key: "code", label: "策略", fmt: (code, r) => h("a", { href: strategyLink(code) },
           `${r.name && r.name !== code ? r.name + " · " : ""}${code} v${r.version ?? "？"}`) },
-        { key: "gate", label: "落選關卡", fmt: (v) => v ? `${v} · ${v2GateName(v)}` : "待核" },
-        { key: "net_pips", label: "首輪基準淨值（點／筆）", fmt: pips },
+        { key: "gate", label: "落選關卡", fmt: (v, r) => v ? h("div", null, `${v} · ${v2GateName(v)}`,
+          costReason(r) ? h("div.small.muted", null, costReason(r)) : null) : "待核" },
+        { key: "net_pips", label: "首輪淨期望（點／筆）", fmt: pips },
       ];
       if (near) cols.push({ key: "lower_pips", label: "統計下界（點）", fmt: pips },
         { key: "gap_to_zero_pips", label: "距零（點）", fmt: pips });
-      else cols.push({ key: "gross_pips", label: "毛值（點／筆）", fmt: pips },
-        { key: "cost_pips", label: "成本（點／筆）", fmt: pips });
+      else {
+        const costValue = (v, r) => r.cost_state === "inconsistent" ? "待核對" : pips(v);
+        cols.push({ key: "gross_pips", label: "毛期望（點／筆）", fmt: costValue },
+          { key: "cost_pips", label: "成本（點／筆）", fmt: costValue });
+      }
       return FX.sortableTable(cols, rows, { pageSize: 10, rowKey: "code" });
     }
 
@@ -903,7 +946,19 @@
         const count = cohort.reasons[key] || 0;
         return h("details", null, h("summary", null, `${label}（${count}）`), list(rows.filter((r) => r.reason === key)));
       });
-      FX.fill(content, h("p.small.muted", null, `共 ${cohort.count} 份首輪記錄。點選原因可看名單。`), causes,
+      const netLosses = rows.filter((r) => r.reason === "net" && ["1", "2", "A1"].includes(r.gate));
+      const offset = netLosses.filter((r) => r.cost_effect === "offset").length;
+      const before = netLosses.filter((r) => r.cost_effect === "nonpositive").length;
+      const unknown = netLosses.length - offset - before;
+      const split = [offset && `${offset} 份獲利被交易成本抵銷`, before && `${before} 份扣成本前已無盈利`,
+        unknown && `${unknown} 份缺少可核對的成本`].filter(Boolean);
+      const interrupted = scope.value === "current" && Array.isArray(data.backlog)
+        ? data.backlog.filter((r) => ["tune_upload", "tune_memory"].includes(r.category)) : [];
+      FX.fill(content, h("p.small.muted", null, `共 ${cohort.count} 份首輪記錄。點選原因可看名單。`),
+        split.length ? h("p.small", null, "首輪基準未獲利的策略中，" + split.join("，") + "。") : null, causes,
+        interrupted.length ? h("details", null, h("summary", null, `尚無首輪結果，曾中斷調優（${interrupted.length}）`),
+          interrupted.map((r) => h("p.small", null, h("a", { href: tuningLink(r.code) }, `${r.code} v${r.version}`),
+            "　", r.detail))) : null,
         h("h4", null, "差一點合格"), h("p.small.muted", null,
           `已達筆數要求、淨期望為正，且落選關卡的統計下界距零不超過 ${data.near_zero_pips} 點。通過該關仍須大於零。`),
         list(cohort.near_misses, true));
@@ -935,35 +990,55 @@
       }
     }
     note.textContent = "查看首輪落選的主要原因與接近合格的策略。";
-    return { section, destroy() { request?.abort(); } };
+    return { section, read, destroy() { request?.abort(); } };
   }
 
   FX.views.screenList = function (main, query) {
     FX.setTitle("策略篩選");
     const jobsBox = h("div", null, FX.loading("讀取篩選任務…"));
     const jobsError = h("div");
-    const queueReadNotice = h("div");
+    const queueReadNotice = h("div.screen-queue-notice");
     const strategyReadNotice = h("div");
-    const heading = h("h3#screen-tasks-title", { tabIndex: -1 }, "篩選任務");
+    const fromShortcut = query?.get("view") === "tasks";
+    const heading = h("h3#screen-tasks-title", { tabIndex: -1, "aria-describedby": fromShortcut ? "screen-task-hint" : null }, "篩選任務");
     const taskFeedback = h("div.screen-batch-feedback");
     const autoSwitch = h("input", { type: "checkbox", role: "switch", "aria-describedby": "auto-screen-status",
       onchange: changeAutoDispatch });
     const autoStatus = h("span.small.muted#auto-screen-status");
     const autoControl = h("div.screen-auto-control", { hidden: true },
       h("label", null, autoSwitch, "空閒時自動篩選"), autoStatus);
-    const center = h("section.panel.screen-job-panel#screen-tasks", { "aria-labelledby": "screen-tasks-title" }, heading,
-      h("p.small.muted", null, "頁首任務捷徑只定位到清單，不會提交任務或執行 CLI 的 --tune-only／--rerun，也不會消耗保留段或正式資料。"),
-      autoControl, jobsError, queueReadNotice, taskFeedback, jobsBox);
+    const center = h("section.panel.screen-job-panel.screen-list-tasks#screen-tasks", { "aria-labelledby": "screen-tasks-title" },
+      h("div.screen-list-task-head", null, heading, autoControl),
+      fromShortcut ? h("p.sr-only#screen-task-hint", null, "頁首任務捷徑只定位到清單，不會提交任務或執行 CLI 的 --tune-only／--rerun，也不會消耗保留段或正式資料。") : null,
+      jobsError, queueReadNotice, taskFeedback, jobsBox);
     const historical = historicalDataPanel();
     const lifecycle = lifecyclePanel();
     const rejections = rejectionPanel();
-    const batch = h("section.panel.screen-job-panel.screen-batch", { hidden: true });
+    const batch = h("div.screen-batch", { hidden: true });
     const box = h("div", null, FX.loading());
-    const introduction = h("div.page-head", null, h("div", null, h("h2", null, "策略篩選"),
-      h("div.sub.muted", null, "每個策略依提交時固定的規則版本篩選，任一必要條件未通過就停止。可在此選策略、指定工作站並加入篩選隊列。")));
-    main.append(h("div", null, introduction, lifecycle.section, rejections.section), strategyReadNotice, center, historical.section, batch, box);
-    const stopProjection = FX.mountProjection(main, "screen", null, "#/screen");
-    if (query?.get("view") === "tasks") requestAnimationFrame(() => {
+    const catalogHeading = h("h3#screen-strategies-title", { tabIndex: -1 }, "策略列表");
+    const introduction = h("div.page-head.screen-list-head", null, h("h2", null, "策略篩選"),
+      h("button.btn", { type: "button", onclick: () => {
+        catalogHeading.focus({ preventScroll: true });
+        catalogHeading.scrollIntoView({ block: "start" });
+      } }, "選擇策略"));
+    const catalog = h("section.screen-list-catalog", { "aria-labelledby": "screen-strategies-title" },
+      catalogHeading, strategyReadNotice, batch, box);
+    const tool = (label, content, warning) => h("details.screen-list-tool", null,
+      h("summary", null, label, warning ? h("span.screen-tool-warning", null, warning) : null), content);
+    const lifecycleTool = tool("策略生命週期", lifecycle.section, "資料待確認");
+    const rejectionTool = tool("落選原因", rejections.section);
+    rejectionTool.addEventListener("toggle", function firstRead() {
+      if (!rejectionTool.open) return;
+      rejectionTool.removeEventListener("toggle", firstRead);
+      rejections.read();
+    });
+    const cacheTool = tool("歷史資料同步", historical.section, "狀態待確認");
+    const projectionTool = tool("進階診斷", null, "部分狀態待確認");
+    const tools = h("div.screen-list-tools", null, lifecycleTool, rejectionTool, cacheTool, projectionTool);
+    main.append(introduction, center, tools, catalog);
+    const stopProjection = FX.mountProjection(projectionTool, "screen", null, "#/screen");
+    if (fromShortcut) requestAnimationFrame(() => {
       if (!center.isConnected) return;
       heading.focus({ preventScroll: true });
       center.scrollIntoView({ block: "start" });
@@ -971,6 +1046,7 @@
 
     const selected = new Map();
     const eligibility = new Map();
+    const pausedGrids = new Map();
     const recovering = new Set();
     const checks = new Map();
     const count = h("span.small.muted.screen-selected", { role: "status" });
@@ -979,14 +1055,15 @@
     const removed = h("div.screen-batch-feedback.small.muted", { role: "status" });
     const submit = h("button.btn.primary", { type: "button", onclick: runBatch }, "加入篩選隊列");
     const clear = h("button.btn.ghost", { type: "button", onclick: () => { selected.clear(); capNote = ""; updateSelection(); } }, "清除勾選");
-    batch.append(h("h3", null, "批次篩選"),
-      h("p.small.muted", null, "在下方勾選要篩選的凍結策略。" + WORKER_HELP),
-      h("div.toolbar.screen-dispatch", null, h("label", null, "執行工作站", worker), count, submit, clear), removed, result);
+    const batchActions = h("div.toolbar.screen-dispatch", { role: "group", "aria-label": "批次篩選", hidden: true },
+      h("label", { title: WORKER_HELP }, "執行工作站", worker), count, submit, clear);
+    batch.append(batchActions, removed, result);
     let destroyed = false, queueReady = false, queueSnapshotLoaded = false, submitting = false;
     let autoEnabled = null, autoSaving = false;
     let jobsKey = "", terminalKey = null, tableKey = null, eligibilityKey = "";
     let table = null, data = null, capNote = "";
     const view = loadView();
+    const presets = [["name", "策略名稱", { sortKey: "name", asc: true }], ...SORT_PRESETS];
     let sort = view.sort;
     const filter = { status: view.status, symbol: view.symbol, timeframe: view.timeframe, q: view.q };
     const allBox = h("input", { type: "checkbox", "aria-label": "全選目前列表中可勾選的策略", onchange: toggleAll });
@@ -997,7 +1074,7 @@
     const search = h("input", { type: "search", placeholder: "搜尋代號或名稱", "aria-label": "搜尋代號或名稱", value: filter.q,
       oninput: () => { filter.q = search.value; changed(); } });
     const sortSel = h("select", { "aria-label": "排序", onchange: () => {
-      const preset = SORT_PRESETS.find(([k]) => k === sortSel.value);
+      const preset = presets.find(([k]) => k === sortSel.value);
       if (!preset) return;
       sort = { ...preset[2] };
       saveView(filter, sort);
@@ -1006,9 +1083,19 @@
     const filterBar = h("div.toolbar.screen-filters", null,
       h("label", null, "狀態", statusSel), h("label", null, "品種", symbolSel), h("label", null, "週期", tfSel),
       h("label", null, "搜尋", search), h("label", null, "排序", sortSel));
-    const tableBox = h("div");
-    const notes = h("div");
-    const strategyView = h("div", null, filterBar, tableBox, notes);
+    const tableBox = h("div.screen-list-table-box#screen-strategy-rows");
+    const notes = h("div.small.muted.screen-table-notes", { hidden: true });
+    let detailed = false;
+    const detailToggle = h("button.btn.ghost", { type: "button", "aria-expanded": "false", "aria-controls": "screen-strategy-rows",
+      onclick: () => {
+        detailed = !detailed;
+        detailToggle.setAttribute("aria-expanded", String(detailed));
+        detailToggle.textContent = detailed ? "收合進階欄位" : "進階欄位";
+        notes.hidden = !detailed;
+        draw();
+      } }, "進階欄位");
+    filterBar.appendChild(detailToggle);
+    const strategyView = h("div.screen-list-strategies", null, filterBar, notes, tableBox);
 
     function changed() {
       capNote = "";
@@ -1016,8 +1103,13 @@
       draw();
     }
 
+    // The batch endpoint cannot pin retry_of. A plain resubmission can only
+    // return the old receipt, so use the explicit retry control for these rows.
+    const batchEligible = (s, version) => s?.eligible && s.version === version &&
+      !["retry", "review"].includes(s.recovery?.kind) && !["error", "interrupted", "skipped"].includes(s.state);
     function updateSelection() {
       const size = selected.size;
+      batchActions.hidden = size === 0;
       let hidden = 0;
       for (const code of selected.keys()) if (!checks.has(code)) hidden++;
       const label = `已勾選 ${size} 項` + (hidden ? `（其中 ${hidden} 項不在目前篩選中）` : "") + "（每批最多 50 項）" + (capNote ? capNote : "");
@@ -1027,10 +1119,11 @@
       worker.disabled = !queueReady || submitting;
       for (const [code, { input, label: pick, version }] of checks) {
         const s = eligibility.get(code);
-        const valid = s?.eligible && s.version === version;
+        const valid = batchEligible(s, version);
         input.checked = selected.get(code) === version;
         input.disabled = submitting || (!input.checked && (!queueReady || !valid || size >= BATCH_CAP));
-        const why = !valid ? s?.reasons?.join("、") || "請先凍結目前版本" : size >= BATCH_CAP && !input.checked ? "每批最多 50 項" : "";
+        const why = !valid ? s?.reasons?.join("、") || (s?.eligible ? "請點開策略核對上次篩選" : "請先凍結目前版本")
+          : size >= BATCH_CAP && !input.checked ? "每批最多 50 項" : "";
         pick.title = why || `勾選 ${code} v${version}`;
         input.setAttribute("aria-label", `勾選 ${code}` + (why ? "，" + why : ""));
       }
@@ -1046,7 +1139,7 @@
     function visibleItems() {
       return Array.from(checks, ([code, { version }]) => {
         const s = eligibility.get(code);
-        return { code, version, valid: Boolean(s?.eligible && s.version === version) };
+        return { code, version, valid: Boolean(batchEligible(s, version)) };
       });
     }
 
@@ -1088,6 +1181,12 @@
     function tableRows() {
       return data.strategies.map((row) => {
         const s = eligibility.get(row.code);
+        const paused = pausedGrids.get(row.formal_tuning?.grid_id);
+        if (paused && paused.code === row.code && paused.version === row.freeze?.version) {
+          row = { ...row, formal_tuning: { ...row.formal_tuning,
+            grid_progress: { status: "paused", memory: paused.message?.includes("記憶體不足"),
+              ...row.formal_tuning.grid_progress } } };
+        }
         return s && s.version === row.freeze?.version
           ? { ...row, eligible: s.eligible, legacy_screen: s.legacy_screen, job_state: s.state,
             legacy_disposition: s.legacy_disposition === undefined ? row.legacy_disposition : s.legacy_disposition } : row;
@@ -1103,8 +1202,32 @@
       setOptions(statusSel, STATUS_FILTERS.map(([k, label]) => [k, `${label}（${counts[k]}）`]), filter.status);
       setOptions(symbolSel, [["", "全部"], ...symbols.map((v) => [v, v])], filter.symbol);
       setOptions(tfSel, [["", "全部"], ...tfs.map((v) => [v, v])], filter.timeframe);
-      const preset = SORT_PRESETS.find(([, , p]) => p.sortKey === sort.sortKey && p.asc === sort.asc);
-      setOptions(sortSel, [...SORT_PRESETS.map(([k, label]) => [k, label]), ["", "按表頭排序"]], preset ? preset[0] : "");
+      const preset = presets.find(([, , p]) => p.sortKey === sort.sortKey && p.asc === sort.asc);
+      setOptions(sortSel, [...presets.map(([k, label]) => [k, label]), ["", "按表頭排序"]], preset ? preset[0] : "");
+    }
+
+    function verdict(r) {
+      const state = (tone, label) => h("div.screen-table-status", null, FX.dot(tone), h("div", null, label));
+      if (activeJob({ state: r.job_state })) return state(r.job_state === "running" ? "run" : "idle", JOB_STATE[r.job_state][0]);
+      if (r.tune_required || (r.record_state !== "current" && (r.legacy_screen || r.archived || r.legacy_disposition))) {
+        const tune = r.tune_required && !r.tune_excluded && r.formal_tuning;
+        return state(tune ? tuningConclusion(tune)[0] : "idle", resultCell(null, r));
+      }
+      if (r.record_state === "current") {
+        if (r.cohort_status === "pending_cohort") return state("run", "等待同批裁定");
+        if (r.cohort_status === "redundant") return state("idle", "與同批策略重複");
+        if (r.cohort_status === "batch_cancelled") return state("idle", "批次已取消");
+        if (r.passed) return state("ok", r.ruleset_id === "two_round_v2" ? "首輪合格" : "篩選通過");
+        if (r.stopped_at != null) return state("idle", "未通過 · " + (r.gate_results?.[r.stopped_at]?.name || v2GateName(r.stopped_at)));
+        return state("warn", "結果待確認");
+      }
+      if (r.freeze?.status !== "frozen") return state(r.freeze?.status === "mismatch" ? "warn" : "idle", r.freeze?.label || "凍結狀態待確認");
+      if (r.job_state === "error" || r.job_state === "interrupted") return state("warn", "篩選中斷");
+      if (r.job_state === "skipped") return state("idle", "預檢已略過");
+      if (r.record_state === "stale") return state("warn", "結果屬於舊版本，需重篩");
+      if (r.eligible === true) return state("idle", "可加入篩選");
+      if (r.eligible === false) return state("idle", "暫不能送篩");
+      return state("idle", "送篩資格待確認");
     }
 
     function draw() {
@@ -1115,11 +1238,12 @@
       const focus = document.activeElement?.dataset?.screenCode;
       const legacyFocus = document.activeElement?.dataset?.legacyCode;
       const tuningFocus = document.activeElement?.dataset?.tuningCode;
+      const linkFocus = document.activeElement?.dataset?.focusKey;
       checks.clear();
       const rows = filterRows(allRows, filter);
-      const notesText = [h("p.small.muted", null, "「未查」：前置條件未通過，後續條件沒有執行。「未跑」：這個策略還沒有篩選過。",
-        data.summary_time ? ["相關性比較於 ", FX.timeNode(data.summary_time), "。"] : "還沒有做過全部策略一起的相關性比較。"),
-      h("p.small.muted", null, "篩選條件依各策略記錄中的規則版本顯示；不同版本可能採用不同條件。")];
+      const notesText = detailed ? h("p", null, "「未查」表示前置條件未通過，「未跑」表示尚未篩選。各策略採用記錄中的規則版本。",
+        data.summary_time ? [" 相關性比較於 ", FX.timeNode(data.summary_time), "。"] : " 尚無全部策略的相關性比較。") : null;
+      tableBox.classList.toggle("screen-table-detailed", detailed);
       if (!rows.length) {
         table = null;
         FX.fill(tableBox, h("p.muted.screen-filter-empty", { role: "status" }, "沒有符合目前篩選的策略。",
@@ -1131,6 +1255,13 @@
         FX.fill(notes, notesText);
         updateSelection();
         return;
+      }
+      function strategyName(v, r, name) {
+        return h("div.screen-code-links", null,
+          h("a.strategy-table-link", { href: strategyLink(v), title: r.name || v, "data-focus-key": "screen-name-" + v,
+            "aria-label": `打開策略 ${v}${r.name ? "：" + r.name : ""}`, onclick: (e) => e.stopPropagation() }, name),
+          (r.legacy_screen || r.legacy_disposition || r.archived) ? h("a.small", { href: legacyLink(v), "data-legacy-code": v,
+            "aria-label": `處理舊版 ${v} v${r.freeze.version}` }, "處理舊版") : null);
       }
       const cols = [
         { key: "selected", label: allPick, sortable: false, fmt: (_, r) => {
@@ -1144,25 +1275,32 @@
           checks.set(r.code, { input, label, version });
           return label;
         } },
-        { key: "code", label: "代號", fmt: (v, r) => h("div.screen-code-links", null,
-          h("a.strategy-table-link", { href: strategyLink(v), title: r.name || v,
-            "aria-label": `打開策略 ${v}${r.name ? "：" + r.name : ""}`, onclick: (e) => e.stopPropagation() }, v),
-          (r.legacy_screen || r.legacy_disposition || r.archived) ? h("a", { href: legacyLink(v), "data-legacy-code": v,
-            "aria-label": `處理舊版 ${v} v${r.freeze.version}` }, "處理舊版") : null) },
-        { key: "name", label: "名稱", fmt: (v, r) => h("span", { title: v || r.code }, v || "—"), cls: () => "clip", optional: true },
-        { key: "symbol", label: "品種", fmt: (v) => v || "—" },
-        { key: "timeframe", label: "週期", fmt: (v) => v || "—", optional: true },
+        { key: "name", label: "策略名稱", get: (r) => r.name || r.code,
+          fmt: (v, r) => strategyName(r.code, r, h("span", { title: v || r.code }, v || "—")) },
+        { key: "symbol", label: detailed ? "品種" : "品種／週期", fmt: (v, r) =>
+          detailed ? v || "—" : [v, r.timeframe].filter(Boolean).join(" · ") || "—" },
+        { key: "stop_reason", label: "篩選結果", get: (r) => r.stop_reason || "",
+          fmt: (v, r) => detailed && v ? resultCell(v, r) : verdict(r) },
+      ];
+      const diagnostics = [
+        { key: "code", label: "代號", fmt: (v) => v, cls: () => "mono" },
+        { key: "timeframe", label: "週期", fmt: (v) => v || "—" },
         { key: "freeze", label: "凍結", get: (r) => r.freeze.status, fmt: (_, r) => freezeBadge(r.freeze) },
         { key: "criteria", label: "篩選條件", get: (r) => r.gate_statuses,
           fmt: (_, r) => h("span.criteria-statuses", null,
             Object.entries(r.gate_results || {}).map(([id, gate]) => h("span.criteria-status", { title: gate.name || id },
               `${id} `, stCell(gate.status)))) },
-        { key: "stop_reason", label: "結果", title: "停下的門與數值", get: (r) => r.stop_reason || "", fmt: resultCell },
         { key: "passed_gates", label: "已過", title: "目前規則版本中已通過的條件數", num: true, get: passedGates, fmt: (_, r) => gateCountText(r) },
         { key: "corr", label: "相關性", get: corrText, fmt: (v) => v },
         { key: "screened_at", label: "最後篩選", get: (r) => FX.toSec(r.screened_at), fmt: (v, r) => h("span", null, v ? FX.timeNode(v) : "未篩選", stale(r)) },
       ];
-      if (!cols.some((c) => c.key === sort.sortKey)) sort = { sortKey: "code", asc: true };
+      if (![...cols, ...diagnostics].some((c) => c.key === sort.sortKey && c.sortable !== false)) sort = { sortKey: "code", asc: true };
+      if (detailed) cols.push(...diagnostics);
+      else {
+        // 保留技術欄位的排序鍵，收合時只建立目前排序用的欄。
+        const sortColumn = diagnostics.find((c) => c.key === sort.sortKey);
+        if (sortColumn) cols.push({ ...sortColumn, optional: true });
+      }
       table = FX.sortableTable(cols, rows, { ...sort, tableClass: "screen-strategy-table", focusScope: "screen-strategy-table",
         onSort: (next) => {
           sort = next;
@@ -1179,6 +1317,7 @@
       if (focus) checks.get(focus)?.input.focus({ preventScroll: true });
       if (legacyFocus) table.querySelector(`a[data-legacy-code="${CSS.escape(legacyFocus)}"]`)?.focus({ preventScroll: true });
       if (tuningFocus) table.querySelector(`a[data-tuning-code="${CSS.escape(tuningFocus)}"]`)?.focus({ preventScroll: true });
+      if (linkFocus) table.querySelector(`[data-focus-key="${CSS.escape(linkFocus)}"]`)?.focus({ preventScroll: true });
     }
 
     let strategyReadGeneration = 0, strategyReadAt = null, queueReadAt = null, strategyRequestedAt = 0;
@@ -1209,9 +1348,9 @@
       autoSwitch.disabled = !queueReady || autoEnabled === null;
       autoSwitch.checked = autoEnabled === true;
       if (autoControl.hidden) return;
-      const modes = { enabled: "已開啟，每 30 秒檢查正式調優、篩選資格與可用算力。", maintenance: "維護排空中，恢復接單後繼續。",
-        starting: "已開啟，正在檢查可用算力。", disabled: "已關閉，已排入的任務會繼續執行。", error: auto.message };
-      FX.fill(autoStatus, modes[auto.state] || "", auto.last_checked ? FX.timeNode(auto.last_checked, "sec", " 上次檢查 ") : null);
+      const modes = { enabled: "已開啟", maintenance: "維護排空中", starting: "正在檢查算力", disabled: "已關閉", error: auto.message || "派單異常" };
+      autoStatus.textContent = modes[auto.state] || "狀態待確認";
+      autoStatus.title = auto.last_checked ? "上次檢查 " + FX.fmtTime(auto.last_checked) : "";
     }
 
     async function changeAutoDispatch() {
@@ -1246,13 +1385,17 @@
       const attention = strategies.filter((s) => s.recovery || (s.recovery === undefined &&
         !s.legacy_screen && s.record_state !== "current" && ["error", "interrupted"].includes(s.state)));
       const row = (job) => h("li.screen-task", { "data-job": job.id },
-        h("div.screen-task-name", null, h("a", { href: strategyLink(job.code), "data-screen-task": job.id, "data-focus-key": `screen-task-${job.id}-link` }, job.code),
-          h("span.small.muted", null, `v${job.version}`), job.name && job.name !== job.code ? h("span.small.muted", null, job.name) : null),
+        h("div.screen-task-name", null, h("a", { href: strategyLink(job.code), title: job.code,
+          "data-screen-task": job.id, "data-focus-key": `screen-task-${job.id}-link` }, job.name || job.code),
+          job.version ? h("span.small.muted", null, `v${job.version}`) : null),
         jobIndicator(job, workers, cancelQueued),
-          h("span.small.muted.screen-task-time", null, FX.timeNode(job.finished || job.started || job.created, "min", "", "time")));
-      const counts = [["運行中", "run", summary.running], ["排隊中", "idle", summary.queued],
-        ["待處理", attention.length ? "warn" : "idle", attention.length]].map(([label, tone, value]) =>
-        h("span.screen-task-figure", null, FX.dot(tone), label, h("b", null, value || 0)));
+        !activeJob(job) && job.finished ? h("span.small.muted.screen-task-time", null, FX.timeNode(job.finished, "min", "", "time")) : null);
+      const running = summary?.running ?? active.filter((j) => j.state === "running").length;
+      const queued = summary?.queued ?? active.filter((j) => j.state === "queued").length;
+      const counts = [[attention.length, "待處理"], [running, "運行中"], [queued, "排隊中"]]
+        .filter(([n]) => n > 0).map(([n, label]) => `${n} 項${label}`);
+      const overview = h("p.screen-queue-summary", null, FX.dot(attention.length ? "warn" : running ? "run" : "idle"),
+        counts.length ? counts.join("，") : "隊列空閒，目前沒有待處理的篩選任務。");
       const groups = new Map();
       for (const job of recent) {
         const groupKey = job.code + ":" + job.version;
@@ -1274,24 +1417,46 @@
             ? h("a.btn.ghost", { href: legacyLink(strategy.code) }, "處理舊版") : null,
           h("ul.screen-task-rows", null, attempts.map(row)));
       });
-      const list = h("div.screen-task-list", null,
-        active.length ? h("ul.screen-task-rows", { "aria-label": "排隊及執行中的任務" }, active.map(row)) : null,
-        attention.length ? h("div.screen-task-recent", null, h("h4", null, "待處理"),
-          h("ul.screen-task-rows", null, attention.map((s) => {
-            const action = s.recovery || { kind: "review", reason: s.reasons?.join("、") || "上次篩選未完成。" };
-            const last = jobs.find((j) => j.id === action.job_id);
-            return h("li.screen-task", null, h("div.screen-task-name", null,
-              h("a", { href: strategyLink(s.code) }, s.name || s.code), h("span.small.muted", null, `v${s.version}`)),
-              h("div.small", null, action.reason || (action.kind === "new_version"
-                ? `前次篩選為 v${action.from_version}。新版已凍結。` : last?.message || "上次篩選未完成。")),
-              action.kind === "review" ? h("a.btn.ghost", { href: strategyLink(s.code) }, "查看原因") :
-                h("button.btn", { type: "button", "data-screen-recovery": s.code, "data-focus-key": "screen-recover-" + s.code,
-                  disabled: !queueReady || recovering.has(s.code), onclick: (event) => recover(s, event.currentTarget) }, recoveryLabel(s)));
-          }))) : h("p.small.muted.screen-task-empty", null, "目前沒有待處理的篩選任務。"),
+      const attentionRow = (s) => {
+        const action = s.recovery || { kind: "review", reason: s.reasons?.join("、") };
+        const attempts = groups.get(s.code + ":" + s.version) || [];
+        const last = action.job_id ? attempts.find((job) => job.id === action.job_id) : attempts[0];
+        const cause = last && ["error", "interrupted"].includes(last.state) ? screenFailureText(last, workers) : "";
+        const review = action.reason && action.reason !== last?.message && action.reason.length <= 160 && !/[\r\n]/.test(action.reason)
+          ? action.reason : "";
+        const reason = action.kind === "new_version" ? `前次篩選為 v${action.from_version}，新版已凍結。`
+          : [cause, review !== cause && review].filter(Boolean).join(" ") || "上次篩選未完成，原因待確認。";
+        return h("li.screen-task.screen-task-attention", null, h("div.screen-task-name", null,
+          h("a", { href: strategyLink(s.code), title: s.code, "data-focus-key": "screen-review-" + s.code }, s.name || s.code),
+          s.version ? h("span.small.muted", null, `v${s.version}`) : null),
+          h("div.small.screen-task-reason", null, reason),
+          action.kind === "review" ? h("a.btn.ghost", { href: strategyLink(s.code), "data-focus-key": "screen-reason-" + s.code }, "查看原因") :
+            h("button.btn", { type: "button", "data-screen-recovery": s.code, "data-focus-key": "screen-recover-" + s.code,
+              disabled: !queueReady || recovering.has(s.code), onclick: (event) => recover(s, event.currentTarget) }, recoveryLabel(s)));
+      };
+      function taskGroup(key, label, items, render) {
+        if (!items.length) return null;
+        const preview = 3;
+        return h("div.screen-task-group", null, attention.length && active.length ? h("h4", null, label) : null,
+          h("ul.screen-task-rows", { "aria-label": label }, items.slice(0, preview).map(render)),
+          items.length > preview ? h("details.screen-extra-tasks", { "data-refresh-key": "screen-more-" + key },
+            h("summary", null, `其餘 ${items.length - preview} 項${label}`),
+            h("ul.screen-task-rows", { "aria-label": "其餘" + label }, items.slice(preview).map(render))) : null);
+      }
+      const list = h("div.screen-task-list", null, taskGroup("attention", "待處理", attention, attentionRow),
+        taskGroup("active", "排隊及執行中的任務", active, row));
+      const occupancy = workerOccupancy(workers, jobs);
+      const issues = workers.filter((w) => w.id !== "auto" && w.enabled !== false).map((w) => {
+        const label = ["offline", "incompatible", "ssh_online"].includes(w.state) ? workerState(w) : lowMemory(w) ? "記憶體不足" : "";
+        return label ? `${stationName(w.id, w.label)} ${label}` : null;
+      }).filter(Boolean);
+      const workerSummary = issues.length > 2 ? `${issues.length} 台需留意` : issues.join("、");
+      const tools = h("div.screen-job-tools", null,
         recent.length ? h("details.screen-task-history", { "data-refresh-key": "screen-job-history" },
-          h("summary", null, `歷史紀錄（${recent.length} 筆）`), history) : null);
-      FX.refreshDetails(jobsBox, h("div.screen-task-figures", null, counts), workerOccupancy(workers, jobs),
-        list);
+          h("summary", null, `歷史紀錄（${recent.length} 筆）`), history) : null,
+        occupancy ? h("details", { "data-refresh-key": "screen-worker-occupancy" },
+          h("summary", null, "工作站狀態", workerSummary ? h("span.screen-worker-warning", null, workerSummary) : null), occupancy) : null);
+      FX.refreshDetails(jobsBox, overview, list, tools);
       list.scrollTop = scroll;
     }
 
@@ -1310,7 +1475,7 @@
         const changed = [];
         for (const [code, version] of selected) {
           const strategy = eligibility.get(code);
-          if (!strategy?.eligible || strategy.version !== version) {
+          if (!batchEligible(strategy, version)) {
             selected.delete(code);
             changed.push(code);
           }
@@ -1319,8 +1484,12 @@
         batch.hidden = false;
         syncWorkers(worker, d.workers);
         historical.setWorkers(d.workers);
-        const nextEligibility = JSON.stringify(Array.from(eligibility.values(), (s) =>
-          [s.code, s.version, s.state, s.eligible, s.legacy_screen, s.legacy_disposition]));
+        pausedGrids.clear();
+        for (const w of d.workers) {
+          for (const b of w.tuning?.batches || []) if (b.id && b.state === "paused") pausedGrids.set(b.id, b);
+        }
+        const nextEligibility = JSON.stringify([Array.from(eligibility.values(), (s) =>
+          [s.code, s.version, s.state, s.eligible, s.legacy_screen, s.legacy_disposition, s.recovery?.kind]), [...pausedGrids]]);
         if (eligibilityKey !== nextEligibility && data?.strategies.length) draw();
         else updateSelection();
         eligibilityKey = nextEligibility;
@@ -1345,9 +1514,10 @@
           if (queueSnapshotLoaded) {
             FX.sourceFailure(queueReadNotice, queueReadAt, "篩選任務", e);
           } else {
-            center.hidden = true;
             batch.hidden = true;
             box.classList.add("screen-no-batch");
+            FX.clear(jobsBox);
+            FX.fill(jobsError, FX.errorBox("篩選任務待確認，暫時無法讀取隊列。", loadQueue));
           }
           return;
         }
@@ -1360,16 +1530,13 @@
             button.disabled = !queueReady || recovering.has(button.dataset.screenRecovery);
           });
           jobsBox.querySelectorAll("button[data-screen-cancel]").forEach((button) => { button.inert = !queueReady; });
-          if (queueReady && center.hidden) {
-            center.hidden = false;
-            box.classList.remove("screen-no-batch");
-          }
+          if (queueReady && box.classList.contains("screen-no-batch")) box.classList.remove("screen-no-batch");
         }
       }
     }
     const queuePoll = FX.visiblePoll(async (signal) => {
       await readQueue(signal);
-      return center.hidden ? 15000 : 2500;
+      return box.classList.contains("screen-no-batch") ? 15000 : 2500;
     }, () => {
       queueReady = false;
       historical.setWorkers(null);
@@ -1387,12 +1554,13 @@
       if (destroyed || !queueReady || recovering.has(strategy.code)) return;
       const action = strategy.recovery;
       const destination = action.worker === "local" ? "本機" : "自動選擇工作站";
-      if (!window.confirm(`${recoveryLabel(strategy)}？\n${strategy.name || strategy.code} · ${destination}`)) return;
+      if (!window.confirm(`${recoveryLabel(strategy)}？\n${strategy.name || strategy.code} · ${destination}\n若流程進入驗證段，可能使用本版的一次驗證機會。`)) return;
       recovering.add(strategy.code);
       button.disabled = true;
       try {
-        await submitScreenJob(strategy, action.worker);
-        if (!destroyed) FX.fill(taskFeedback, h("p.small", { role: "status" }, `${strategy.code} v${strategy.version} 已排入篩選隊列。`));
+        const receipt = await submitScreenJob(strategy, action.worker);
+        const status = receipt?.deduplicated ? "已有任務，未重複排隊。" : "已排入篩選隊列。";
+        if (!destroyed) FX.fill(taskFeedback, h("p.small", { role: "status" }, `${strategy.name || strategy.code} v${strategy.version} ${status}`));
         FX.refreshStatus();
       } catch (e) {
         if (!destroyed) FX.fill(taskFeedback, h("p.small.neg", { role: "alert" }, e.message));
@@ -1434,7 +1602,9 @@
         const d = await FX.post(QUEUE_PATH, { items, worker: target });
         if (destroyed) { FX.refreshStatus(); return; }
         for (const job of d.jobs) selected.delete(job.code);
-        FX.fill(result, h("p.small", { role: "status" }, `已加入 ${d.jobs.length} 項` + (d.rejected.length ? `，${d.rejected.length} 項未加入。` : "。")),
+        const repeats = d.jobs.filter((job) => job.deduplicated).length;
+        FX.fill(result, h("p.small", { role: "status" }, `已加入 ${d.jobs.length - repeats} 項` +
+          (repeats ? `，${repeats} 項已有任務，未重複排隊` : "") + (d.rejected.length ? `，${d.rejected.length} 項未加入。` : "。")),
           d.rejected.length ? h("ul.screen-gate-reasons", { role: "alert" },
             d.rejected.map((item) => h("li.small", null, `${item.code}${item.version ? " v" + item.version : ""}：${item.reason}`))) : null);
         FX.refreshStatus();
@@ -1569,104 +1739,32 @@
     }
     const p = data.period, s = data.summary;
     const boundary = data.boundary;
-    const edgeText = `${boundary.label} ${boundary.time.slice(0, 10)}${data.classification === "A" ? "" : "（不含）"}`;
-    panel.appendChild(h("p.small.muted", null, `${p.label}（UTC）：${utcDate(p.start)} 至 ${utcDate(p.end_exclusive)}，終點不含。`));
+    const edge = { time: Math.floor(Date.parse(boundary.time) / 1000),
+      internal: Date.parse(boundary.time) < Date.parse(p.end_exclusive) };
+    const edgeText = `${boundary.label} ${boundary.time.slice(0, 10)}${edge.internal ? "" : "（不含）"}`;
+    panel.appendChild(h("p.small.muted.screen-history-period", null,
+      h("span", null, `${p.label}（UTC）：${utcDate(p.start)} 至 ${utcDate(p.end_exclusive)}，終點不含。`),
+      h("span.screen-history-edge-label", null, edgeText)));
     panel.appendChild(h("div.cards", null,
       h("div.card", null, h("div.card-label", null, "成交筆數"), h("div.card-value", null, FX.num(s.n_trades, 0))),
       h("div.card", null, h("div.card-label", null, "累計點數"), h("div.card-value", { class: FX.signClass(s.total_pips) }, FX.pips(s.total_pips, true))),
       h("div.card", null, h("div.card-label", null, "每筆期望"), h("div.card-value", { class: FX.signClass(s.expectancy_pips) }, s.expectancy_pips == null ? "—" : FX.pips(s.expectancy_pips, true))),
       h("div.card", null, h("div.card-label", null, "最大點數回撤"), h("div.card-value.neg", null, FX.pips(s.max_drawdown_pips)))));
-    const eqBox = h("div.chart.eq"), ddBox = h("div.chart.dd");
-    const edgeMarker = () => {
-      const marker = h("span.screen-history-edge", null, h("span.screen-history-edge-label", null, edgeText));
-      if (data.classification === "A") marker.classList.add("screen-history-edge-internal");
-      return marker;
-    };
-    const eqMarker = edgeMarker(), ddMarker = edgeMarker();
-    // 主圖用累計點數（篩選評分口徑，控制台計劃 P0-1）；固定手數的美元曲線會跌破零，不再畫
-    panel.append(h("h4", null, "累計點數（篩選口徑）"), h("div.screen-history-plot", null, eqBox, eqMarker),
-      h("h4", null, "距前高回撤（點）"), h("div.screen-history-plot", null, ddBox, ddMarker));
-    const charts = [];
-    if (window.LightweightCharts && data.pips.length) {
-      try {
-        const eqChart = window.LightweightCharts.createChart(eqBox, { ...FX.wideChart(260), handleScroll: false, handleScale: false });
-        charts.push(eqChart);
-        const boundarySecond = Math.floor(Date.parse(boundary.time) / 1000);
-        const withBoundaryAnchor = (rows, valueKey) => {
-          const points = rows.map((x) => ({ time: Math.floor(Date.parse(x.time) / 1000), value: x[valueKey] }));
-          if (points.some((x) => x.time === boundarySecond)) return points;
-          let prior = points[0];
-          for (const point of points) { if (point.time < boundarySecond) prior = point; else break; }
-          return [...points.filter((x) => x.time < boundarySecond),
-            { time: boundarySecond, value: prior.value }, ...points.filter((x) => x.time > boundarySecond)];
-        };
-        const eqLine = eqChart.addLineSeries({ color: "#22c55e", lineWidth: 2, priceLineVisible: false, title: "點數" });
-        eqLine.setData(data.classification === "A" ? withBoundaryAnchor(data.pips, "cum_pips") :
-          data.pips.map((x) => ({ time: Math.floor(Date.parse(x.time) / 1000), value: x.cum_pips })));
-        const ddChart = window.LightweightCharts.createChart(ddBox, { ...FX.wideChart(150), handleScroll: false, handleScale: false });
-        charts.push(ddChart);
-        const ddLine = ddChart.addLineSeries({ color: "#ef4444", lineWidth: 2, priceLineVisible: false, title: "回撤" });
-        ddLine.setData(data.classification === "A" ? withBoundaryAnchor(data.pips, "drawdown_pips") :
-          data.pips.map((x) => ({ time: Math.floor(Date.parse(x.time) / 1000), value: x.drawdown_pips })));
-        const visibleRange = { from: Math.floor(Date.parse(p.start) / 1000),
-          to: Math.floor(Date.parse(p.end_exclusive) / 1000) };
-        eqChart.timeScale().setVisibleRange(visibleRange); ddChart.timeScale().setVisibleRange(visibleRange);
-        if (data.classification === "A") {
-          const placeBoundary = (chart, box, marker) => {
-            const x = chart.timeScale().timeToCoordinate(boundarySecond);
-            if (x === null || !Number.isFinite(x) || x <= 0 || x >= box.clientWidth) return false;
-            marker.style.left = `${x}px`;
-            return true;
-          };
-          const positionBoundaries = () => {
-            const eqPlaced = placeBoundary(eqChart, eqBox, eqMarker);
-            const ddPlaced = placeBoundary(ddChart, ddBox, ddMarker);
-            return eqPlaced && ddPlaced;
-          };
-          const updateBoundaries = () => {
-            for (const [chart, box] of [[eqChart, eqBox], [ddChart, ddBox]]) {
-              const width = box.clientWidth, height = box.clientHeight;
-              if (width > 0 && height > 0) {
-                chart.applyOptions({ autoSize: false, width, height });
-                chart.timeScale().setVisibleRange(visibleRange);
-              }
-            }
-            return positionBoundaries();
-          };
-          if (typeof ResizeObserver !== "undefined") {
-            const observer = new ResizeObserver(updateBoundaries);
-            observer.observe(eqBox); observer.observe(ddBox);
-            addCleanup(() => observer.disconnect());
-          }
-          let mountAttempts = 0;
-          const updateWhenMounted = () => {
-            if (!panel.isConnected) {
-              if (mountAttempts++ < 120) requestAnimationFrame(updateWhenMounted);
-              return;
-            }
-            updateBoundaries();
-            const retryPosition = () => {
-              if (!positionBoundaries() && mountAttempts++ < 120) requestAnimationFrame(retryPosition);
-            };
-            retryPosition();
-          };
-          requestAnimationFrame(updateWhenMounted);
-        }
-        let syncing = false;
-        const sync = (from, to) => from.timeScale().subscribeVisibleLogicalRangeChange((range) => {
-          if (!range || syncing) return;
-          syncing = true; to.timeScale().setVisibleLogicalRange(range); syncing = false;
-        });
-        sync(eqChart, ddChart); sync(ddChart, eqChart);
-        const onTz = () => { for (const chart of charts) chart.applyOptions({ localization: FX.chartLocalization(), timeScale: { tickMarkFormatter: FX.tickFormatter } }); };
-        document.addEventListener("fx-tz", onTz);
-        addCleanup(() => { document.removeEventListener("fx-tz", onTz); for (const chart of charts) chart.remove(); });
-      } catch (e) {
-        for (const chart of charts) { try { chart.remove(); } catch (_) { /* chart 初始化失敗 */ } }
-        panel.appendChild(h("p.small.muted", null, "圖表套件無法顯示這組已驗證的序列。"));
+    if (data.pips.length >= 2) {
+      // 僅舊版九年開發段有內部分界。補一個沿用前值的定位點，不在調參段終點加成交。
+      const rows = data.pips.map((x) => ({ ...x, time: Math.floor(Date.parse(x.time) / 1000) }));
+      if (edge.internal && !rows.some((x) => x.time === edge.time)) {
+        const index = rows.findIndex((x) => x.time > edge.time);
+        const at = index < 0 ? rows.length : index;
+        rows.splice(at, 0, { ...(rows[at - 1] || rows[0]), time: edge.time });
       }
+      const curve = (key, title, color, compact = false) => historyPlot({
+        points: rows.map((x) => ({ time: x.time, value: x[key] })), title, color, compact, boundary: edge,
+      }, addCleanup);
+      panel.append(h("h4", null, "累計點數（篩選口徑）"), curve("cum_pips", "點數", "#22c55e"),
+        h("h4", null, "距前高回撤（點）"), curve("drawdown_pips", "回撤", "#ef4444", true));
     } else {
-      panel.appendChild(h("p.small.muted", null, "此區間沒有可繪製的完整資金曲線。"));
+      panel.appendChild(h("p.small.muted", null, "此區間尚無足夠的成交資料可繪製曲線。"));
     }
 
     panel.appendChild(riskSimView(data.risk_sim, addCleanup));
@@ -1805,38 +1903,105 @@
       h("summary", null, plan.version ? `查看 v${plan.version} 登記的搜尋方案` : "查看搜尋方案"), h("ul", null, rows)) : null;
   }
 
+  function tuningConclusion(v) {
+    const grid = v.grid_progress;
+    if (grid?.retry_blocked_reason) return ["warn", "原調優批次無法接續", grid.retry_blocked_reason];
+    const transferTimeout = /connection_timeout|傳檔逾時/.test(v.message);
+    if (grid?.status === "paused") return ["warn", "正式調優暫停", grid.memory
+      ? grid.id && grid.client_ref ? "工作站記憶體不足，資源恢復後可從原批次接續。" : "工作站記憶體不足，請查看原批次狀態。"
+      : "原批次已暫停，請先查看批次狀態。"];
+    if (v.state === "error" && grid) {
+      if (["running", "queued"].includes(grid.status)) return ["run", "原批次正在重試", "等待工作站回傳結果。"];
+      if (v.failed > 0) return ["warn", "正式調優中斷", transferTimeout
+        ? "上傳到工作站時連線逾時，請查看原批次的失敗項目。" : "部分候選回測失敗，請查看原批次。"];
+    }
+    if (v.state === "error" && transferTimeout) return ["warn", "正式調優中斷", "上傳到工作站時連線逾時。"];
+    const tone = ["error", "refused", "review", "paused", "held", "auto_off"].includes(v.state) ? "warn"
+      : ["done", "screen"].includes(v.state) ? "ok" : ["grid", "scan", "retune", "mark"].includes(v.state) ? "run" : "idle";
+    const message = v.message || "";
+    return [tone, v.label, /[A-Za-z]+(?:Error|Failure):|\.cache\/|Traceback|\bSCP rc=/.test(message)
+      ? "原批次未完成，請查看調優紀錄。" : message];
+  }
+
   function formalTuningPanel(code, refreshJob) {
     const path = "/api/screen/" + encodeURIComponent(code) + "/tuning";
-    const title = h("h3", { tabIndex: -1 }, "B 類正式調優");
-    const status = h("p", { role: "status" }), reason = h("span"), body = h("div"), result = h("div");
+    const title = h("h3.screen-conclusion", { tabIndex: -1, role: "status" });
+    const reason = h("span"), body = h("div"), plan = h("div"), result = h("div");
     const settings = h("a", { href: QUEUE_LINK, hidden: true }, "查看自動派單設定");
-    const message = h("p.small.muted", null, reason, " ", settings);
+    const message = h("p.screen-reason", null, reason, " ", settings);
     const errors = h("div"), receipt = h("p.small", { role: "status" });
-    const section = h("section.panel.screen-job-panel.screen-tuning", { hidden: true }, title,
-      status, message, h("p.small.muted", null, "調參段選出穩定參數後自動送篩。前四道門通過後，才會使用該凍結版本的一次驗證段。"),
-      errors, result, body, receipt, h("a.btn", { href: deepResearchLink(code) }, "手動深度研究"));
+    const overview = h("div.panel.screen-tuning-overview", null, title, message, body);
+    const recordTitle = h("summary", null, "查看正式調優紀錄");
+    const record = h("details.panel.catalog-fold.screen-tuning-record", null, recordTitle, result, plan,
+      h("a.btn", { href: deepResearchLink(code) }, "手動深度研究"));
+    const batch = h("div");
+    const section = h("section.screen-tuning", { hidden: true }, errors, overview, receipt, batch, record);
     let available = false, disposed = false, busy = false, fresh = false;
     let current = null, contentKey = "", registeredKey = "", editor = null;
+    let batchKey = "", batchPanel = null;
     const identity = (v) => JSON.stringify([v.version, v.sheet_sha256, v.code_sha256]);
     const lock = () => editor?.lock(busy || !fresh);
+    function clearBatch() {
+      batchPanel?.destroy();
+      batchPanel = null;
+      batchKey = "";
+      FX.clear(batch);
+    }
+    function showBatch(v) {
+      const grid = v.grid_progress;
+      if (!researchBatchId(grid?.id) || !grid.client_ref || typeof FX.optimizePanel !== "function") {
+        clearBatch();
+        return;
+      }
+      const key = JSON.stringify([identity(v), grid.id, grid.client_ref, grid.retry_blocked_reason]);
+      if (batchKey === key) return;
+      clearBatch();
+      batchKey = key;
+      const fold = h("details.panel.catalog-fold.screen-tuning-batch", null, h("summary", null, "查看原調優批次"));
+      fold.addEventListener("toggle", () => {
+        if (disposed || batchKey !== key || !fold.isConnected) return;
+        if (!fold.open) {
+          batchPanel?.destroy();
+          batchPanel?.remove();
+          batchPanel = null;
+        } else if (fresh && !batchPanel) {
+          batchPanel = FX.optimizePanel(code, [], { formalBatch: { id: grid.id, client_ref: grid.client_ref,
+            version: v.version, sheet_sha256: v.sheet_sha256, code_sha256: v.code_sha256 } });
+          fold.appendChild(batchPanel);
+        }
+      });
+      batch.appendChild(fold);
+    }
     function show(v) {
       if (!v || v.code !== code || !v.label) throw new Error("回應缺少此策略的調優狀態。");
       const handoff = current && (identity(current) !== identity(v) ||
         (current.state !== v.state && ["screen", "done", "first_batch_fail"].includes(v.state)));
       current = v;
-      const label = (v.version ? `凍結 v${v.version} · ` : "") + v.label;
-      if (label !== status.textContent) status.textContent = label;
-      reason.textContent = v.message || "";
+      const [tone, label, explain] = tuningConclusion(v);
+      const description = (v.version ? "凍結 v" + v.version + " · " : "") + label;
+      if (title.textContent !== description || title.dataset.tone !== tone) {
+        title.dataset.tone = tone;
+        FX.fill(title, FX.dot(tone), description);
+      }
+      const complete = v.state === "done";
+      overview.hidden = complete;
+      reason.textContent = explain;
       settings.hidden = v.state !== "auto_off";
-      message.hidden = !v.message && settings.hidden;
+      message.hidden = !explain && settings.hidden;
       const selected = Object.entries(v.selected_params || {});
+      recordTitle.textContent = complete ? "調優已完成 · 查看選參紀錄" : "查看正式調優紀錄";
       FX.fill(result,
-        v.worker ? h("p.small", null, "核心網格工作站 · " + (v.worker === "local" ? "本機" : v.worker)) : null,
-        selected.length ? h("p.small", null, "選定參數 · ", selected.map(([k, n]) => `${k}=${n}`).join("、")) : null);
+        complete ? h("p", null, description) : null,
+        v.message && (complete || v.message !== explain) ? h("p.small.muted", null, v.message) : null,
+        v.worker ? h("p.small", null, "調優工作站 · " + stationName(v.worker)) : null,
+        selected.length ? h("p.small", null, "選定參數 · ", selected.map(([k, n]) => k + "=" + n).join("、")) : null);
+      showBatch(v);
       const key = JSON.stringify([identity(v), v.reviewable, v.plan, v.parameters, registeredKey]);
       if (key !== contentKey) {
         contentKey = key;
         editor = null;
+        FX.clear(body);
+        FX.clear(plan);
         const issues = (v.parameters || []).filter((p) => p.issue);
         if (issues.length) {
           FX.fill(body, h("ul", null, issues.map((p) => h("li", null, p.issue,
@@ -1848,7 +2013,7 @@
             FX.fill(body, editor.node);
           } else FX.fill(body, h("p.small.warn", null, "缺少版本指紋或可複審參數。"),
             h("a", { href: "#/strategies/" + encodeURIComponent(code) }, "查看凍結規則單"));
-        } else FX.fill(body, v.plan ? tuningPlanView(v.plan) : null);
+        } else FX.fill(plan, v.plan ? tuningPlanView(v.plan) : null);
       }
       lock();
       if (handoff) refreshJob();
@@ -1898,20 +2063,21 @@
         if (busy) return 15000;
         fresh = false;
         lock();
+        clearBatch();
         FX.fill(errors, FX.errorBox("正式調優狀態讀取失敗。 " + err.message, () => poll.refresh(true)));
       }
       return 15000;
-    }, () => { fresh = false; lock(); });
+    }, () => { fresh = false; lock(); clearBatch(); });
     return { section, setAvailable(next, focus = false) {
       if (next === available) return;
       available = next;
       section.hidden = !next;
       if (next) {
-        status.textContent = "正在讀取正式調優進度…";
+        title.textContent = "正在讀取正式調優進度…";
         poll.refresh(true);
-        if (focus) title.focus();
-      } else { fresh = false; lock(); }
-    }, destroy() { disposed = true; available = false; poll.destroy(); } };
+        if (focus) title.focus({ preventScroll: true });
+      } else { fresh = false; lock(); clearBatch(); }
+    }, destroy() { disposed = true; available = false; clearBatch(); poll.destroy(); } };
   }
 
   function legacyReviewPanel(code, refreshJob) {
@@ -2170,129 +2336,210 @@
     return { destroy() { disposed = true; clearTimeout(timer); } };
   }
 
+  function recordConclusion(rec) {
+    const v2 = rec.ruleset_id === "two_round_v2";
+    const cohort = rec.cohort || rec.correlation || {};
+    if (v2 && (cohort.status === "batch_cancelled" || rec.gates?.A4?.status === "batch_cancelled"))
+      return ["idle", "篩選批次已取消", "首輪統計已保留。"];
+    if (v2 && (cohort.status === "pending_cohort" || rec.gates?.A4?.status === "pending_cohort"))
+      return ["warn", "等待同批評選", "首輪統計已完成，還要比較同品種、同類別的候選策略。"];
+    if (v2 && cohort.status === "redundant")
+      return ["idle", "未入選", "與已保留的候選策略過於相似。既有影子運行不受影響。"];
+    if (v2 && rec.candidate_passed === true && cohort.candidate === true)
+      return ["ok", "已入選首輪候選", "請到策略庫查看後續驗證進度。"];
+    if (rec.passed === true)
+      return ["ok", v2 ? "首輪檢查通過" : "舊制篩選通過", "後續資格請以策略庫的本版結論為準。"];
+    const id = rec.stopped_at || Object.keys(rec.gates || {}).find((k) => rec.gates[k]?.status === "fail");
+    if (!id && rec.passed !== false) return ["warn", "篩選結論待確認", "請核對此版本的篩選紀錄。"];
+    const gate = rec.gates?.[id] || {};
+    let reason = v2 ? v2GateName(String(id)) : GATES[Number(id) - 1]?.name;
+    if (gate.balance_depletion) reason = "模擬帳戶餘額耗盡，已停止回測。";
+    else if (v2 && costReason(rec.baseline_costs)) reason = costReason(rec.baseline_costs);
+    else if (["1", "A1"].includes(String(id))) {
+      if (Number.isFinite(gate.n_trades) && Number.isFinite(gate.threshold_trades) && gate.n_trades < gate.threshold_trades)
+        reason = "成交樣本不足，無法確認策略表現。";
+      else if (Number.isFinite(gate.bootstrap?.lower_bound) && Number.isFinite(gate.threshold_lower_bound)
+          && gate.bootstrap.lower_bound <= gate.threshold_lower_bound)
+        reason = "考慮樣本波動後，平均每筆收益的下限未達要求。";
+    }
+    return ["idle", v2 ? "首輪未通過" : "舊制篩選未通過",
+      reason ? (reason.endsWith("。") ? reason : "未通過「" + reason + "」檢查。") : "詳情請查看篩選紀錄。"];
+  }
+
+  function taskConclusion(d, job, workers, canRun) {
+    if (d.record_state === "current" && d.record) return recordConclusion(d.record);
+    if (job?.legacy_screen) return ["warn", "待核對舊版資格", "請先處理舊版，核對此版本的來源證據。"];
+    if (job?.recovery?.kind === "review")
+      return ["warn", "暫不能重試", job.recovery.reason || "需要先核對上次的篩選紀錄。"];
+    if (job?.recovery?.kind === "new_version")
+      return ["idle", "新版待篩選", "上次送篩的是 v" + job.recovery.from_version + "，可以開始篩選新版。"];
+    if (job?.auto_retry_pending)
+      return ["run", "等待自動重試", screenFailureText(job, workers) + "系統會在有空位時再試。"];
+    if (job?.state === "error" || job?.state === "interrupted")
+      return ["warn", canRun ? "篩選中斷，可重試" : "篩選中斷", screenFailureText(job, workers)];
+    if (job?.state === "skipped") return ["idle", "已略過篩選", "觸發頻率預檢未通過，尚未進入正式篩選。"];
+    if (job?.state === "cancelled") return ["idle", "已取消排隊", "上次排隊已取消，沒有執行篩選。"];
+    if (d.record_state === "stale") return ["warn", "本版尚未篩選", "既有結果屬於其他版本。"];
+    if (job?.state === "done") return ["warn", "篩選結果待確認", "任務已完成，尚未核對到本版結果。"];
+    if (canRun) return ["idle", "可以開始篩選", "將使用目前的凍結版本。"];
+    return ["warn", "暫不能篩選", job?.reasons?.[0] || "請先在策略庫核對凍結狀態。"];
+  }
+
+  // The chart endpoint may replay an older record. Read it only on explicit expansion.
+  function screenChartFold(code) {
+    const host = h("div");
+    let key = "", request, cleanups = [];
+    function clear() {
+      request?.abort();
+      for (const remove of cleanups.splice(0)) { try { remove(); } catch (_) { /* chart disposed */ } }
+      FX.clear(host);
+    }
+    function update(d) {
+      const rec = d.record;
+      const next = rec ? JSON.stringify([rec.version, rec.screened_at, rec.rules_hash, d.record_state]) : "";
+      if (key === next) return;
+      key = next;
+      clear();
+      if (!rec) return;
+      const label = d.record_state === "current" ? "查看篩選區間圖表與逐筆結果" : "查看舊版篩選圖表與逐筆結果";
+      const content = h("div");
+      const fold = h("details.panel.catalog-fold.screen-chart-fold", null, h("summary", null, label), content);
+      async function read() {
+        request?.abort();
+        request = new AbortController();
+        const { signal } = request;
+        FX.fill(content, FX.loading("讀取篩選圖表…"));
+        let data, error;
+        try { data = await FX.get("/api/screen/" + encodeURIComponent(code) + "/chart", { signal }); }
+        catch (err) { error = err.message; }
+        if (signal.aborted || !fold.isConnected) return;
+        if (data?.version != null && rec.version != null && data.version !== rec.version)
+          error = "篩選版本已變動，請重新整理。";
+        FX.fill(content, historyChartPanel(data, code, error, read, (dispose) => cleanups.push(dispose)));
+      }
+      fold.addEventListener("toggle", () => {
+        if (fold.open && !content.firstChild && fold.isConnected) read();
+      });
+      host.appendChild(fold);
+    }
+    return { host, update, destroy: clear };
+  }
+
   FX.views.screen = function (main, code, query) {
     if (query?.get("view") === "research") return researchPromotionView(main, code, query);
-    FX.setTitle(code, "策略篩選");
-    const box = h("div", null, FX.loading());
-    const readNotice = h("div"), detailNotice = h("div"), jobNotice = h("div");
-    readNotice.append(detailNotice, jobNotice);
-    const taskLink = h("a.btn", { href: QUEUE_LINK, hidden: true,
-      title: "只定位到清單；不提交任務或執行 --tune-only／--rerun，也不消耗保留段或正式資料。",
-      "aria-label": "篩選任務；只定位至清單，不提交任務或執行調優／重跑，也不消耗保留段或正式資料" }, "篩選任務");
+    FX.setTitle("策略篩選");
+    const title = h("h2", null, "策略篩選"), meta = h("div.sub.screen-instrument");
+    const box = h("div.screen-detail-body", null, FX.loading());
+    const detailNotice = h("div"), jobNotice = h("div"), diagnostics = h("div");
+    const taskLink = h("a.btn", { href: QUEUE_LINK, title: "只定位至清單，不會提交或重跑任務" }, "篩選任務");
     const legacy = legacyReviewPanel(code, load);
     const directReview = query?.get("view") === "legacy";
     const tuning = formalTuningPanel(code, load);
     const directTuning = query?.get("view") === "tuning";
-    main.append(h("div.page-head.screen-detail-head", null, h("h2", null, "策略篩選：" + code), h("div.toolbar", null, h("a.btn", { href: "#/strategies/" + encodeURIComponent(code) }, "在策略庫打開"), h("a.btn", { href: "#/screen" }, "返回列表"), taskLink)), readNotice, legacy.section, tuning.section, box);
+    const chart = screenChartFold(code);
+    main.append(h("div.screen-detail-page", null,
+      h("div.page-head.screen-detail-head", null, h("div", null, title, meta),
+        h("div.toolbar", null, h("a.btn", { href: "#/strategies/" + encodeURIComponent(code) }, "在策略庫打開"),
+          h("a.btn", { href: "#/screen" }, "返回列表"), taskLink)),
+      detailNotice, jobNotice, box, legacy.section, tuning.section, chart.host, diagnostics));
     legacy.setAvailable(false, directReview);
     tuning.setAvailable(directTuning, directTuning);
-    box.classList.add("screen-detail-body");
     const jobPath = jobPathFor(code);
     let timer = null, destroyed = false, submitting = false, detailReadGeneration = 0;
     let flash = "", flashError = "";
-    let lastDetail = null, lastJob = null, detailReadAt = null, jobReadAt = null, workers = [], workersLoaded = false, workerChoice = "", detailKey = "";
-    let historyKey = "", historyData = null, historyError = "";
-    let historyCleanups = [];
-    function clearHistoryCharts() {
-      for (const cleanup of historyCleanups.splice(0)) { try { cleanup(); } catch (_) { /* ignore chart teardown errors */ } }
-    }
+    let lastDetail = null, lastJob = null, detailReadAt = null, jobReadAt = null, workers = [], workerChoice = "", detailKey = "";
     async function load() {
-      if (destroyed) return;
+      if (destroyed || submitting) return;
       clearTimeout(timer);
       const generation = ++detailReadGeneration;
       let job = null, jobError = "", detailError = "";
       try {
-        const [jobResult, detailResult, workerResult] = await Promise.allSettled([
+        const [jobResult, detailResult] = await Promise.allSettled([
           FX.get(jobPath), FX.get("/api/screen/" + encodeURIComponent(code)),
-          workersLoaded ? Promise.resolve(null) : FX.get(QUEUE_PATH),
         ]);
-        if (destroyed || generation !== detailReadGeneration) return;
+        if (destroyed || generation !== detailReadGeneration || submitting) return;
         if (jobResult.status === "fulfilled") {
           job = applyLegacyRefusal(jobResult.value, jobResult.value);
+          workers = job.workers || [];
           lastJob = job; jobReadAt = new Date().toISOString();
-        }
-        else { jobError = jobResult.reason.message; job = lastJob; }
-        const detailSucceeded = detailResult.status === "fulfilled";
-        let detail = detailSucceeded ? detailResult.value : lastDetail;
-        if (!detailSucceeded) detailError = detailResult.reason.message;
-        if (workerResult.status === "fulfilled" && workerResult.value) {
-          workers = workerResult.value.workers;
-          workersLoaded = true;
-          taskLink.hidden = false;
-        } else if (workerResult.reason?.status === 404) workersLoaded = true;
+        } else { jobError = jobResult.reason.message; job = lastJob; }
+        let detail = lastDetail;
+        if (detailResult.status === "fulfilled") {
+          detail = lastDetail = detailResult.value; detailReadAt = new Date().toISOString();
+        } else detailError = detailResult.reason.message;
         if (detail) {
-          const record = detail.record;
-          const nextHistoryKey = record ? JSON.stringify([record.version, record.screened_at, detail.record_state]) : "";
-          if (nextHistoryKey !== historyKey) {
-            let nextHistoryData = null, nextHistoryError = "";
-            if (record) {
-              const advertised = record.history_chart?.endpoint;
-              const allowedPath = "/api/screen/" + encodeURIComponent(code) + "/chart";
-              const path = typeof advertised === "string" && advertised === allowedPath ? advertised : allowedPath;
-              try { nextHistoryData = await FX.get(path); }
-              catch (e) { nextHistoryError = e.message; }
-              if (destroyed || generation !== detailReadGeneration) return;
-            }
-            historyKey = nextHistoryKey;
-            historyData = nextHistoryData;
-            historyError = nextHistoryError;
+          if (!jobError && !detailError && job && (
+            (job.code && job.code !== code) || detail.code !== code ||
+            (job.version != null && detail.freeze?.version != null && job.version !== detail.freeze.version) ||
+            (job.record_state && job.record_state !== detail.record_state) ||
+            (job.record_version != null && detail.record?.version != null && job.record_version !== detail.record.version))) {
+            jobError = "版本或篩選紀錄正在更新，請稍候。";
           }
-          if (detailSucceeded) { lastDetail = detail; detailReadAt = new Date().toISOString(); }
           render(detail, job, jobError, detailError);
         } else FX.fill(box, FX.errorBox(detailError, load));
       } finally {
-        if (!destroyed && generation === detailReadGeneration && (activeJob(job) || jobError || detailError)) timer = setTimeout(load, 2500);
+        if (!destroyed && generation === detailReadGeneration && !submitting) {
+          if (activeJob(job) || job?.auto_retry_pending || jobError || detailError) timer = setTimeout(load, 2500);
+          else if (job?.eligible || job?.recovery) timer = setTimeout(load, 15000);
+        }
       }
     }
+
     function render(d, job, jobError, detailError) {
-      const key = JSON.stringify([d, job, jobError, detailError, workers, flash, flashError, historyKey, historyError]);
+      const key = JSON.stringify([d, job, jobError, detailError, flash, flashError]);
       if (key === detailKey) { updateElapsed(box); return; }
       detailKey = key;
+      title.textContent = d.name || code;
+      title.title = code;
+      FX.setTitle(title.textContent, "策略篩選");
+      FX.fill(meta, h("span", null, [d.symbol, d.timeframe].filter(Boolean).join(" · ") || "品種待確認"),
+        d.freeze ? freezeBadge(d.freeze) : null);
       legacy.setAvailable(Boolean(job?.legacy_screen || job?.legacy_disposition || d.archived || d.legacy_disposition), directReview);
       tuning.setAvailable(Boolean(directTuning || d.formal_tuning || job?.formal_tuning || job?.screen_classification === "B" ||
         (d.record_state === "current" && d.record?.lineage?.classification === "B")));
-      clearHistoryCharts();
       FX.clear(detailNotice); FX.clear(jobNotice);
-      const rendered = h("div");
-      rendered.appendChild(h("dl.kv.screen-detail-meta", null,
-        h("dt", null, "名稱"), h("dd", null, d.name || "—"),
-        h("dt", null, "品種／週期"), h("dd", null, `${d.symbol || "—"} ${d.timeframe || ""}`),
-        h("dt", null, "凍結"), h("dd", null, freezeBadge(d.freeze))));
       if (detailError) FX.sourceFailure(detailNotice, detailReadAt, "篩選詳情", new Error(detailError));
       if (jobError) FX.sourceFailure(jobNotice, lastJob ? jobReadAt : null, "篩選任務", new Error(jobError));
-      if (d.archived && d.record_state !== "current") {
-        rendered.appendChild(h("section.panel.screen-job-panel", null, h("h3", null, archivedVerdict(d.archived)),
-          h("p", null, `凍結 v${d.freeze.version} 的原判已封存，本版新制未開始。`),
-          d.archived.screened_at ? h("p.small.muted", null, "原篩選時間 ", FX.timeNode(d.archived.screened_at)) : null));
-      }
-      rendered.appendChild(jobPanel(d, job, jobError));
+      const stale = Boolean(jobError || detailError);
+      const tuningOwnsStep = !stale && job?.state === "idle" && !job.eligible && !job.recovery &&
+        !job.legacy_screen && !d.archived && d.record_state !== "current" &&
+        job.formal_tuning && job.formal_tuning.state !== "done" &&
+        (job.reasons || []).every((line) => line.includes("調優") || line.includes("高原"));
+      FX.refreshDetails(box, tuningOwnsStep ? null : jobPanel(d, job, stale));
+      chart.update(d);
+      FX.refreshDetails(diagnostics, diagnosticPanel(d, job));
+    }
+
+    function diagnosticPanel(d, job) {
+      const rendered = h("details.panel.catalog-fold.screen-diagnostics", { "data-refresh-key": "screen-evidence-" + code },
+        h("summary", null, d.record ? "篩選條件與進階診斷" : "進階診斷"),
+        h("div.small.muted", null, "策略代號 ", h("code", null, code)));
+      if (job?.worker) rendered.appendChild(h("p.small", null, "篩選工作站 · ", stationName(job.worker, job.worker_label),
+        job.finished ? [" · ", FX.timeNode(job.finished, "sec")] : null));
+      if (job?.message && !activeJob(job)) rendered.appendChild(jobMessage(job));
+      if (job?.reasons?.length) rendered.appendChild(h("ul.screen-gate-reasons", null, job.reasons.map((r) => h("li", null, r))));
+      const timing = timingBlock(job);
+      if (timing) rendered.appendChild(timing);
+      if (d.archived?.screened_at) rendered.appendChild(h("p.small.muted", null, "舊制篩選時間 ", FX.timeNode(d.archived.screened_at)));
+      rendered.appendChild(h("p.small.muted", null, WORKER_HELP));
       const rec = d.record;
-      if (!rec) {
-        if (!d.archived) rendered.appendChild(h("p.muted", null, "目前沒有篩選結果。"));
-        FX.refreshDetails(box, ...Array.from(rendered.childNodes));
-        return;
-      }
+      if (!rec) return rendered;
       const ruleLabel = rec.ruleset_id === "two_round_v2" ? `兩輪制 v2 · ${rec.family_id || "家族未標記"} · N=${rec.family_n ?? "—"}` : "五道門（legacy）";
       rendered.appendChild(h("p.small.muted", null, `規則版本：${ruleLabel} · ${rec.rules_hash ? "配置 " + rec.rules_hash.slice(0, 12) : "舊記錄沒有規則快照"}`));
       if (d.record_state === "stale") rendered.appendChild(h("div.warn", null, `下面是 v${rec.version} 的篩選結果，策略已經改過，需要重新篩選。`));
       const isV2 = rec.ruleset_id === "two_round_v2";
+      const costs = rec.baseline_costs;
+      if (isV2 && costs) {
+        rendered.appendChild(h("p.small", null, costs.cost_state === "verified"
+          ? `首輪每筆平均（點）　毛期望 ${FX.num(costs.gross_pips, 4)}　交易成本 ${FX.num(costs.cost_pips, 4)}　淨期望 ${FX.num(costs.net_pips, 4)}`
+          : costs.cost_state === "inconsistent" ? "首輪成本與淨期望不一致，待核對。"
+            : "缺少完整的首輪成交成本，無法判定成本影響。"));
+      }
       const cohort = rec.cohort || rec.correlation || {};
-      const cohortPending = cohort.status === "pending_cohort" || rec.gates?.A4?.status === "pending_cohort";
-      const redundant = isV2 && rec.statistical_passed === true && cohort.status === "redundant";
-      const candidate = isV2 && rec.candidate_passed === true && cohort.candidate === true;
-      const verdict = cohort.status === "batch_cancelled" ? "批次已取消，首輪統計已保留" : redundant ? `統計通過；${cohort.reason || `冗餘${cohort.selected_by ? `（被 ${cohort.selected_by} 取代）` : ""}`}`
-        : candidate ? "首輪統計通過；目前候選"
-        : isV2 && cohortPending ? "首輪統計已完成，候選裁定待處理"
-        : rec.passed ? (isV2 ? "首輪檢查通過" : "篩選條件全部通過")
-          : rec.stopped_at ? `停在 ${rec.stopped_at}「${GATES[Number(rec.stopped_at) - 1]?.name || "篩選條件"}」` : "尚未通過全部條件";
-      rendered.appendChild(h("div.cards#screen-results", null,
-        h("div.card", null, h("div.card-label", null, "結論"), h("div.card-value", { class: redundant ? "muted" : rec.passed || candidate ? "pos" : "neg" }, verdict)),
-        h("div.card", null, h("div.card-label", null, "相關性"), h("div.card-value", null, cohort.status === "batch_cancelled" ? "批次已取消" : redundant ? (cohort.reason || `冗餘${cohort.selected_by ? `（被 ${cohort.selected_by} 取代）` : ""}`) : cohortPending ? "等待同品種、同類候選裁定" : candidate ? "目前候選" : !rec.statistical_passed && !rec.passed ? "未通過統計檢查，未進入候選裁定" : d.correlation ? d.correlation.label : "還沒和其他策略比較")),
-        h("div.card", null, h("div.card-label", null, "篩選於"), h("div.card-value", null, FX.timeNode(rec.screened_at))),
-        h("div.card", null, h("div.card-label", null, "耗時"), h("div.card-value", { title: "這個策略自己的回測計算時間；括號裡是同批一起篩選從開始到結束的時間" },
-          (rec.gates["1"] && rec.gates["1"].cached && !rec.run_seconds ? "取自之前算好的結果"
-            : FX.num(rec.run_seconds, 0) + " 秒（整批 " + FX.num(rec.elapsed_seconds, 0) + " 秒）")))));
-      if (redundant) rendered.appendChild(h("p.small.muted", null, "既有影子管道繼續累積；此狀態只影響後續候選資格。"));
+      if (cohort.status) rendered.appendChild(h("p.small", null, "同批評選 · ", cohort.reason || stText(cohort.status)));
+      rendered.appendChild(h("p.small.muted", null, "篩選於 ", FX.timeNode(rec.screened_at),
+        Number.isFinite(rec.run_seconds) ? " · 回測 " + secondsText(rec.run_seconds) : "",
+        Number.isFinite(rec.elapsed_seconds) ? " · 整批 " + secondsText(rec.elapsed_seconds) : ""));
       const cfg = rec.config || {};
       const rangeText = screenRecordedRangeText(rec, isV2);
       rendered.appendChild(h("p.small.muted", null, isV2 ? `口徑：${rec.weighting || "按固定手數折算期望點數"}。${rangeText}`
@@ -2301,68 +2548,58 @@
         if (rec.ruleset_id === "two_round_v2") rendered.appendChild(v2GateBlock(id, { ...gate, id }));
         else if (["1", "2", "3", "4", "5"].includes(id)) rendered.appendChild(gateBlock(gate, rec));
       }
-      rendered.appendChild(historyChartPanel(historyData, code, historyError, () => { historyKey = ""; load(); },
-        (cleanup) => historyCleanups.push(cleanup)));
-      FX.refreshDetails(box, ...Array.from(rendered.childNodes));
+      return rendered;
     }
-    function jobPanel(d, job, jobError) {
-      const panel = h("section.panel.screen-job-panel", null, h("h3", null, "執行此策略篩選"));
+
+    function jobPanel(d, job, stale) {
       const current = Boolean(d.record && d.record_state === "current");
       const active = activeJob(job);
       const recovery = job?.recovery;
-      const canRun = Boolean(job?.eligible) && !current && !active && recovery?.kind !== "review";
-      if (active || job?.state === "done" || job?.state === "skipped" || job?.state === "error" || job?.state === "cancelled" || current) flash = "";
-      panel.appendChild(h("p.small.muted", null,
-        "會依提交時固定的規則版本篩選。需要使用驗證段的流程會先檢查資格與既有使用記錄。"));
-      if (jobError) {
-        panel.appendChild(h("p.neg.small", { role: "alert" }, "篩選操作狀態暫時無法取得：" + jobError));
-        panel.appendChild(h("button.btn", { type: "button", onclick: load }, "重試讀取狀態"));
-        if (!job) return panel;
-      }
-      if (active) {
-        panel.appendChild(jobIndicator(job, workers, jobError ? null : cancel));
-      } else if (current) {
-        panel.appendChild(h("p", { role: "status" }, "目前版本已有篩選結果，以下顯示現有結果。"));
-      } else if (job.legacy_screen) {
-        panel.appendChild(h("p.small", null, `v${job.version} 尚無兩輪制送篩資格，請在上方「處理舊版」核對原始證據。`));
-      } else if (recovery?.kind === "review") {
-        panel.appendChild(jobMessage({ ...job, message: recovery.reason }, { role: "status" }));
-      } else if (recovery?.kind === "new_version") {
-        panel.appendChild(h("p.small", null, `先前送篩的是 v${recovery.from_version}，目前可送篩的是 v${job.version}。`));
-      } else if (job.state === "done" && job.record_state === "stale") {
-        panel.appendChild(h("p.warn", null, "篩選任務已完成，但結果屬於舊版本；可對目前凍結版本重新篩選。"));
-      } else if (job.state === "skipped") {
-        panel.appendChild(jobMessage({ ...job, message: job.message || "已跳過（觸發頻率不足）；沒有執行篩選。命令列可使用 --no-pregate 停用預檢。" }, { role: "status" }));
-      } else if (job.state === "error") {
-        panel.appendChild(jobMessage({ ...job, message: job.message || "上次篩選失敗；修正原因後可重試。" }, { role: "alert" }));
-      } else if (job.state === "interrupted") {
-        panel.appendChild(jobIndicator(job, workers));
-      } else if (job.state === "cancelled") {
-        panel.appendChild(h("p.small.muted", { role: "status" }, job.message || "上次排隊已取消，沒有執行篩選。"));
-      } else if (job.reasons?.length) {
-        panel.appendChild(h("ul.screen-gate-reasons", null, job.reasons.map((reason) => h("li", null, reason))));
-      }
+      const retry = ["error", "interrupted"].includes(job?.state);
+      const validRetry = recovery?.kind === "retry" && recovery.job_id && recovery.job_id === job.id;
+      const canRun = !stale && job?.eligible && !current && !active && !job.auto_retry_pending && !job.legacy_screen &&
+        !["done", "skipped"].includes(job.state) && recovery?.kind !== "review" && (!retry || validRetry) &&
+        Number.isInteger(job.version) && job.version > 0;
+      if (active || current || ["done", "skipped", "error", "cancelled"].includes(job?.state)) flash = "";
       if (job?.state === "done" || current) flashError = "";
-      const timing = active ? null : timingBlock(job);
-      if (timing) panel.appendChild(timing);
+      const panel = h("section.panel.screen-job-panel.screen-outcome", { id: current ? "screen-results" : null });
+      if (stale) {
+        panel.append(h("h3.screen-conclusion", { "data-tone": "warn" }, FX.dot("warn"), "篩選狀態待確認"),
+          h("button.btn", { type: "button", onclick: load }, "重試讀取狀態"));
+      }
+      if (active) panel.appendChild(jobIndicator(job, workers, stale ? null : cancel));
+      else if (!stale) {
+        const [tone, label, reason] = taskConclusion(d, job, workers, canRun);
+        const at = current ? d.record.screened_at : job?.finished;
+        const summary = h("div.screen-outcome-text", null,
+          h("div.screen-outcome-line", null,
+            h("h3.screen-conclusion", { "data-tone": tone, role: "status" }, FX.dot(tone), label),
+            at ? h("span.screen-last", null, current ? "篩選於 " : "上次執行 ", FX.timeNode(at, "date")) : null),
+          h("p.screen-reason", null, reason));
+        if (d.archived && !current) summary.appendChild(h("p.small.muted", null, archivedVerdict(d.archived), "，本版新制未開始。"));
+        if (canRun && job.failure_kind === "worker_timeout") {
+          const previous = workers.find((w) => w.id === job.worker);
+          const local = workers.find((w) => w.id === "local" && w.enabled && w.available);
+          const now = previous?.state === "ready" && previous.available && previous.enabled && !lowMemory(previous)
+            ? "目前已可接單。" : "";
+          if (now || local) summary.appendChild(h("p.screen-tip", null, now, local ? "可選「本機」避開遠端連線。" : ""));
+        }
+        panel.appendChild(summary);
+        if (canRun) {
+          const worker = h("select", { "aria-label": "執行工作站", "data-focus-key": "screen-detail-worker",
+            onchange: () => { workerChoice = worker.value; } });
+          const choices = job.local_screen ? workers.filter((w) => w.id === "local") : workers;
+          syncWorkers(worker, choices);
+          const preferred = job.local_screen ? "local" : workerChoice || recovery?.worker || "auto";
+          if (choices.some((w) => w.id === preferred && w.enabled !== false)) worker.value = preferred;
+          const button = h("button.btn.primary", { type: "button", "data-focus-key": "screen-detail-run",
+            onclick: () => run(job, worker, button) }, recovery ? recoveryLabel(job) : "開始篩選");
+          panel.appendChild(h("div.toolbar.screen-dispatch", null,
+            choices.length ? h("label", null, "執行工作站", worker) : null, button));
+        }
+      }
       if (flash) panel.appendChild(h("p.small", { role: "status" }, flash));
       if (flashError) panel.appendChild(h("p.neg.small", { role: "alert" }, flashError));
-      if (jobError) return panel;
-      if (current) {
-        panel.appendChild(h("button.btn", { type: "button", onclick: () => box.querySelector("#screen-results")?.scrollIntoView({ behavior: "smooth", block: "start" }) }, "查看下方結果"));
-      } else if (canRun) {
-        const help = h("p.small.muted", { id: "screen-job-help" }, `本次會篩選凍結版本 v${job.version}；完成後結果會顯示在本頁。`);
-        const worker = h("select", { "aria-label": "執行工作站", "data-focus-key": "screen-detail-worker", onchange: () => { workerChoice = worker.value; } });
-        syncWorkers(worker, job.local_screen ? workers.filter((w) => w.id === "local") : workers);
-        const preferred = job.local_screen ? "local" : workerChoice || recovery?.worker || "auto";
-        if (workers.some((w) => w.id === preferred && w.enabled !== false)) worker.value = preferred;
-        const retry = recovery || ["error", "interrupted"].includes(job.state);
-        const button = h("button.btn.primary", { type: "button", "data-focus-key": "screen-detail-run", "aria-describedby": "screen-job-help", onclick: () => run(job, worker, button) }, retry ? recoveryLabel(job) : "開始篩選");
-        panel.append(help, h("div.toolbar.screen-dispatch", null, workers.length ? h("label", null, "執行工作站", worker) : null, button));
-        if (workers.length) panel.appendChild(h("p.small.muted", null, WORKER_HELP));
-      } else if (!active && !job.eligible && !current && !job.reasons?.length) {
-        panel.appendChild(h("p.muted", null, "此版本目前不可篩選。請先在策略庫檢查凍結狀態。"));
-      }
       return panel;
     }
     async function cancel(job, button) {
@@ -2384,24 +2621,26 @@
     }
     async function run(job, worker, button) {
       if (submitting || destroyed) return;
-      const target = job.local_screen ? "local" : worker.value;
-      const destination = worker.selectedOptions[0]?.textContent;
-      if (!window.confirm(`開始篩選 ${code} v${job.version}${destination ? "，由「" + destination + "」執行" : ""}？前四道門通過後才會檢查驗證段，符合條件的既有計算可能重用。`)) return;
+      if (!button.isConnected || job !== lastJob && job.id !== lastJob?.id) return;
+      const target = job.local_screen ? "local" : worker.value || "auto";
+      const destination = worker.selectedOptions?.[0]?.textContent || "自動選擇";
+      const action = job.recovery?.kind === "retry" ? "重試篩選" : "開始篩選";
+      if (!window.confirm(`${action}「${title.textContent}」v${job.version}？\n執行工作站 · ${destination}\n若流程進入驗證段，可能使用本版的一次驗證機會。`)) return;
       submitting = true; button.disabled = true; worker.disabled = true; button.setAttribute("aria-busy", "true");
       flash = "已送出篩選請求；正在確認隊列狀態。"; flashError = "";
       try {
-        await submitScreenJob({ ...job, code }, target);
-        flash = "已排入篩選隊列。結果完成後會自動更新。";
+        const receipt = await submitScreenJob({ ...job, code }, target);
+        flash = receipt?.deduplicated ? "此版本已有任務，未重複排隊。" : "已排入篩選隊列。結果完成後會自動更新。";
         FX.refreshStatus();
       } catch (e) {
         flash = ""; flashError = e.message;
       } finally {
         submitting = false;
-        button.disabled = false; worker.disabled = false; button.removeAttribute("aria-busy");
         await load();
+        button.disabled = false; worker.disabled = false; button.removeAttribute("aria-busy");
       }
     }
     load();
-    return { destroy() { destroyed = true; legacy.destroy(); tuning.destroy(); detailReadGeneration++; if (timer) clearTimeout(timer); clearHistoryCharts(); } };
+    return { destroy() { destroyed = true; legacy.destroy(); tuning.destroy(); detailReadGeneration++; if (timer) clearTimeout(timer); chart.destroy(); } };
   };
 })();

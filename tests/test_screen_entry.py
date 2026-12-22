@@ -26,6 +26,11 @@ def test_office_cache_policy_covers_only_the_assigned_a_request(tmp_path, monkey
     from fx.web import market_cache, optimize_remote
     from test_screen_v2_core_cohort import _freeze_v2, _v2_snapshot
 
+    # A deployment without independent sync can still opt in for A only.
+    settings = config.settings()
+    settings["shadow"]["workers"]["windows-office"]["market_cache_only"] = False
+    monkeypatch.setattr(config, "settings", lambda: settings)
+
     directory = make_strategy(tmp_path / "strategies", "office_case")
     _freeze_v2(directory, "office_case", classification)
     monkeypatch.setenv("FX_SCREEN_WORKER", "windows-office")

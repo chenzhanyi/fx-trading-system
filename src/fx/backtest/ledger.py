@@ -158,6 +158,9 @@ def summarize(trades: list[dict], initial_balance: float) -> dict:
     n_order = sum(1 for t in trades if t.get("entry_order"))
     if n_order:
         out["n_order_entries"] = n_order
+    if trades[-1].get("balance_depletion"):
+        out["balance_depletion"] = trades[-1]["balance_depletion"]
+        out["final_balance"] = trades[-1]["balance_after"]
     return out
 
 

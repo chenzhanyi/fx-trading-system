@@ -125,7 +125,9 @@ class Server(ThreadingHTTPServer):
                                                       **pool_options)
         if self._headless:
             self.jobs = jobs = JobManager(app, admission=self.admission_gate, worker_slots=worker_slots, **job_options)
-        self.optimizer = Optimizer(jobs, worker_slots=worker_slots, admission=self.admission_gate)
+        self.optimizer = Optimizer(jobs, worker_slots=worker_slots, admission=self.admission_gate,
+                                   worker_inventory=self._pool_inventory,
+                                   retry_scope=lambda batch: self.formal_tuning.retry_scope(batch))
         if not self._headless:
             super().__init__((HOST, port), Handler)
         from .screen_jobs import ScreenJobManager
@@ -1038,12 +1040,27 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/live/collection":
             return 200, con.live_collection()
         if path == "/api/strategies":
-            if (q or {}).get("view") == "preview":
-                return con.strategies(lint_mode="cached")
-            return con.strategies()
+            from .strategy_focus import attach
+            view = (q or {}).get("view")
+            if view == "focus":
+                # The four-column list uses neither run summaries nor lint results. Keep
+                # omitted values out of this response so they cannot be mistaken for zero.
+                status, data = con.strategies(runs=[], lint_mode="skip")
+                attach(self.server, data["strategies"])
+                return status, {"strategies": [
+                    {**{k: row.get(k) for k in ("code", "name", "symbol", "timeframe", "focus")},
+                     "regenerated_from": (row.get("gen") or {}).get("regenerated_from")}
+                    for row in data["strategies"]
+                ]}
+            status, data = con.strategies(lint_mode="cached") if view == "preview" else con.strategies()
+            attach(self.server, data["strategies"])
+            return status, data
         m = re.fullmatch(r"/api/strategies/" + GEN_CODE_RE, path)
         if m:
-            return con.strategy_detail(m.group(1))
+            from .strategy_focus import attach
+            status, row = con.strategy_detail(m.group(1))
+            attach(self.server, [row])
+            return status, row
         m = re.fullmatch(r"/api/strategies/" + GEN_CODE_RE + r"/samples/([^/]{1,200})", path)
         if m:
             return con.sample_report(m.group(1), m.group(2))
@@ -1054,7 +1071,12 @@ class Handler(BaseHTTPRequestHandler):
     def _gen(self, method: str, path: str):
         if self.server.gen is None:
             raise ApiError(404, "策略生成沒有啟用")
-        return _generation_request(self, method, path)
+        status, data = _generation_request(self, method, path)
+        if method == "GET" and (match := re.fullmatch(r"/api/gen/" + GEN_CODE_RE, path)):
+            if data.get("state") == "frozen" and data.get("code") == match[1]:
+                from .strategy_focus import generation_progress
+                data = {**data, "formal_progress": generation_progress(self.server, data)}
+        return status, data
 
     def _attach_plan_pause_reason(self, status):
         """轉換計劃暫停時附上所屬批次的暫停原因（與菜單欄、系統頁同一來源，控制台計劃 P1-2）。"""
@@ -1330,7 +1352,14 @@ class Handler(BaseHTTPRequestHandler):
         if screen_job:
             code = screen_job.group(1)
             if method == "GET":
-                return 200, self._screen_job_detail(code)
+                # The dispatch selector needs current choices, not every strategy and
+                # the rule snapshots of all prior attempts in /api/screen/jobs.
+                detail = self._screen_job_detail(code)
+                fields = ("id", "label", "state", "enabled", "available")
+                choices = [{**{k: row.get(k) for k in fields},
+                            "low_memory": (row.get("admission") or {}).get("ok") is False}
+                           for row in self.server.screen_jobs.workers()]
+                return 200, {**detail, "workers": choices}
             if method == "POST":
                 self._check_token()
                 body = self._read_json(4096)

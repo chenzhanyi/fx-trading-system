@@ -33,7 +33,8 @@ M1_TAIL = 30
 RESAMPLE_TAIL = 3000      # 找觸發所在判定 K 線開盤時只需最近這麼多根 M1（D1 一根最多 1440 根）
 PX = ["bid_open", "bid_high", "bid_low", "bid_close", "ask_open", "ask_high", "ask_low", "ask_close"]
 REASON_TEXT = {"stop": "止損", "both_stop": "同一根 M1 內止損止盈都碰到，按止損", "target": "止盈",
-               "signal_close": "策略發出平倉指令", "end_of_data": "數據結束強平"}
+               "signal_close": "策略發出平倉指令", "end_of_data": "數據結束強平",
+               "balance_depleted": "模擬餘額耗盡，結清餘倉"}
 ORDER_TEXT = {"stop": "突破單（stop）", "limit": "回撤單（limit）"}
 TOUCH_REASONS = {"stop", "both_stop", "target", "end_of_data"}
 FINGERPRINT_TEXT = (
@@ -197,7 +198,7 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
         raise VerifyRefused("還沒有 strategy.py")
     if n < 1:
         raise VerifyRefused("--n 至少為 1")
-    rs = prepare(code_dir, start, end, m1=m1, segments=segments, spec=spec)
+    rs = prepare(code_dir, start, end, m1=m1, segments=segments, spec=spec, replay_frozen=True)
     verified = read_verify(code_dir)
     if (verified and verified.get("passed") and verified.get("sheet_sha256") == rep.sheet_sha256
             and verified.get("code_sha256") == rep.code_sha256
@@ -235,6 +236,8 @@ def sample(code_dir: Path, n: int = 5, start=None, end=None, *, m1=None, segment
         return f"{'做多' if c[0] == 'long' else '做空'}×{REASON_TEXT.get(c[1], c[1])}" + "".join(f"×{x}" for x in c[2:])
 
     L = [f"# 抽查：{sh.title[1] if sh.title else rs.code}（{rs.code} v{rep.version}）", ""]
+    if rs.warmup_warning:
+        L += [rs.warmup_warning, ""]
     L += ["給核對的人：只對照規則單 `規則單.md`（和規則單模板裡的「引擎統一行為」），逐筆逐條判斷"
           "「符合 / 不符合 / 算不出來（規則單哪一句不夠明確）」。", ""]
     L += ["| 項目 | 內容 |", "|---|---|",

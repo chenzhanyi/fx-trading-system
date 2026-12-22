@@ -6,23 +6,42 @@
   const PLAN_COUNTS = { pending: "排隊中", running: "轉換中", done: "完成", waiting: "待處理",
     failed: "失敗", skipped: "跳過", cancelled: "已取消" };
 
-  const CONVERSION = { incomplete: "未完成轉換", none: "未轉換", failed: "轉換失敗", waiting: "待人工核實",
-    running: "轉換中", done: "已轉換成功", all: "全部" };   // 已淘汰的想法只在「全部」裡顯示（安靜分組）
-  const CONVERSION_KEY = "fx.inbox.conversion";
+  const CONVERSION = { ready: "可轉換", review: "原稿待核實", attention: "需處理", blocked: "等待資料", incomplete: "未完成轉換",
+    none: "未轉換", failed: "轉換失敗", waiting: "待人工核實", running: "轉換中", done: "已轉換成功",
+    stopped: "已取消或跳過", eliminated: "已淘汰", all: "全部" };
 
-  // 想法的轉換類別：none＝沒送去生成，或生成任務已不存在；其餘取後端給的 conversion.outcome
   function stage(idea) {
+    if (idea.planStatus) return "running";
     if (!idea.code) return "none";
-    const outcome = idea.conversion && idea.conversion.outcome;
+    const { outcome, state } = idea.conversion || {};
+    if (["skipped", "cancelled"].includes(state)) return "stopped";
+    if (state === "awaiting_ruling") return "waiting";
     return ["done", "failed", "running", "waiting", "eliminated"].includes(outcome) ? outcome : "none";
   }
-  function conversionMatch(value, idea) {
-    const st = stage(idea);
-    return value === "all" || (value === "incomplete" ? ["none", "failed", "waiting"].includes(st) : st === value);
+  function sourceIssue(idea) {
+    return idea.review_reason || (idea.complete === false ? "請核對原稿後重新掃描" : "");
   }
+  function qualified(idea) {
+    return !sourceIssue(idea) && !idea.blocked && idea.generation_eligible === true && idea.sampling_eligible === true;
+  }
+  function conversionMatch(value, idea) {
+    switch (value) {
+      case "all": return true;
+      case "ready": return !idea.code && !idea.planStatus && qualified(idea) && idea.mark !== "skip";
+      case "review": return Boolean(sourceIssue(idea));
+      case "attention": return ["failed", "waiting"].includes(stage(idea)) && idea.mark !== "skip";
+      case "blocked": return Boolean(idea.blocked);
+      case "incomplete": return ["none", "failed", "waiting"].includes(stage(idea));
+      default: return stage(idea) === value;
+    }
+  }
+
   function conversionBadge(idea) {
+    if (idea.planStatus) return h("span.badge.run", null, PLAN_COUNTS[idea.planStatus]);
     const c = idea.conversion;
     if (!idea.code || !c) return null;
+    if (stage(idea) === "stopped") return h("span.badge", null, c.label || "已停止");
+    if (c.state === "awaiting_ruling") return h("span.badge.warn", null, "待裁定");
     if (c.outcome === "done") return h("span.badge.frozen", null, "已凍結（在策略庫）");
     if (c.outcome === "failed") return h("span.badge.warn", null, `轉換失敗：${c.label}`);
     if (c.outcome === "waiting") return h("span.badge.warn", null, c.label || "中斷待核實");
@@ -31,15 +50,15 @@
     return h("span.badge", null, "生成任務已不存在");
   }
   function lockReason(idea) {
+    if (sourceIssue(idea)) return sourceIssue(idea);
     const st = stage(idea);
     return idea.blocked ? (idea.dependency?.label || "需外部數據（COT），暫不可生成")
+      : !idea.code && !qualified(idea) ? "生成資格待確認"
       : st === "done" ? "已凍結在策略庫，不需要再轉換" : st === "running" ? "正在轉換中"
       : st === "waiting" ? "請到生成流程核對已有產物後再繼續"
       : st === "eliminated" ? "已淘汰；要精調請到策略生成頁手動重跑"
       : "";
   }
-  // 轉換失敗的想法可勾選來標記（例如「不做」），但不能批量轉換（請到策略生成頁重跑）
-  const failedIdea = (idea) => !lockReason(idea) && stage(idea) === "failed";
 
   function options(values, selected, name) {
     const field = h("select", { "aria-label": name }, Object.entries(values).map(([value, label]) =>
@@ -65,18 +84,16 @@
   FX.views.inbox = function (main) {
     if (/^#\/inbox\/external(?:\?|$)/.test(location.hash)) return externalArtifacts(main);
     FX.setTitle("收件庫");
-    let data, plan, page = 0, busy = false, alive = true;
+    let data, plan, ideas = [], page = 0, busy = false, alive = true;
     let catalogProblem = "", planProblem = "", catalogRead = 0, planRead = 0;
     let planDraft = null, updateToolControls = null;
     const selected = new Set();
-    const heading = h("div.page-head", null,
-      h("div", null, h("h2", null, "收件庫"), h("div.sub", null, "從影片交接包挑選要轉成策略的想法。")),
-      h("div.toolbar", null, h("a.btn.primary", { href: "#/inbox", "aria-current": "page" }, "收件庫"),
-        h("a.btn", { href: "#/inbox/external" }, "外部產物"), h("a.btn", { href: "#/gen" }, "策略生成")));
-    const summary = h("section.panel.inbox-summary", { "aria-label": "收件統計" });
+    const tally = {};
+    const batchKeys = new Set();
+    const summary = h("div.inbox-source-summary");
     const scanStatus = h("span.small.muted");
     const toolLine = h("span.small.muted.inbox-tool-line");
-    const scanButton = h("button.btn", { disabled: true, onclick: () => act(async () => {
+    const scanButton = h("button.btn.primary", { disabled: true, onclick: () => act(async () => {
       await FX.postGeneration(data, "/api/inbox/scan", {});
       page = 0;
       await refreshCatalog();
@@ -84,41 +101,62 @@
     }) }, "掃描收件");
     const notice = h("div", { role: "status", "aria-live": "polite" });
     const serviceNotice = h("div");
-    const planBox = h("div");
-    const catalog = h("section.panel.inbox-catalog");
+    const planBox = h("div"), lastPlan = h("div"), dropBox = h("div"), dropNotice = h("div");
+    const catalog = h("section.panel.inbox-catalog", { "aria-label": "策略想法" });
     const preview = h("dialog.inbox-dialog", { "aria-label": "策略想法詳情" });
-    const dropBox = h("div");
-    main.append(heading, serviceNotice, summary, h("div.toolbar.inbox-scan", null, scanButton, scanStatus, toolLine), notice, planBox, dropBox, catalog, preview);
+    const records = h("section.panel.inbox-records#inbox-records", { hidden: true, "aria-label": "收件紀錄" },
+      h("div.inbox-records-head", null, h("h3", null, "收件統計"), scanStatus), summary, lastPlan, dropBox, toolLine);
+    const recordsButton = h("button.btn", { type: "button", "aria-controls": "inbox-records", "aria-expanded": "false",
+      onclick: () => {
+        records.hidden = !records.hidden;
+        recordsButton.setAttribute("aria-expanded", String(!records.hidden));
+        if (!records.hidden) loadGen().catch(() => { toolLine.textContent = "生成工具設定待確認"; });
+      } }, "收件紀錄");
+    const heading = h("div.page-head", null, h("h2", null, "收件庫"),
+      h("div.toolbar.inbox-nav", null, recordsButton, h("a.btn", { href: "#/inbox/external" }, "外部產物"),
+        h("a.btn", { href: "#/gen" }, "策略生成")), scanButton);
+    main.append(h("div.inbox-page", null, heading, serviceNotice, notice, dropNotice, records, planBox, catalog, preview));
 
     const search = h("input", { type: "search", placeholder: "搜尋想法、影片或標籤", "aria-label": "搜尋想法" });
     const type = options({ all: "全部類型", ...TYPES }, "all", "想法類型");
-    const instrument = options({ all: "全部品種", EURUSD: "EURUSD", XAUUSD: "XAUUSD", other: "非外匯素材" }, "all", "品種");
+    const instrument = options({ all: "全部品種" }, "all", "品種");
     const mark = options({ all: "全部標記", none: "未標記", todo: "要做", maybe: "待定", skip: "不做" }, "all", "篩選標記");
-    let savedConversion = "incomplete";
-    try {
-      const stored = localStorage.getItem(CONVERSION_KEY);
-      if (stored && CONVERSION[stored]) savedConversion = stored;
-    } catch (e) { /* 讀不到就用預設 */ }
-    const conversion = options(CONVERSION, savedConversion, "篩選轉換狀態");
+    const conversion = options(CONVERSION, "ready", "篩選轉換狀態");
     const sort = options({ score: "可轉換度最高", title: "依想法名稱" }, "score", "排序");
-    const result = h("div");
+    const result = h("div", null, FX.loading("正在讀取收件…"));
     const selectionText = h("span.small.muted");
     const batchMark = options({ todo: "要做", maybe: "待定", skip: "不做", clear: "清除標記" }, "todo", "批量標記");
     const markButton = h("button.btn", { onclick: () => setMarks([...selected], batchMark.value) }, "標記所選");
     const clearButton = h("button.btn", { onclick: () => { selected.clear(); renderRows(); } }, "取消勾選");
     const settingsBox = h("div");
     const configure = h("button.btn.primary", { onclick: showSettings }, "設定批量轉換");
-    const controls = h("div.toolbar", null, search, type, instrument, mark, conversion, sort);
-    const selectionBar = h("div.toolbar", null, selectionText, clearButton, batchMark, markButton, configure);
-    catalog.append(controls, selectionBar, settingsBox, result);
+    const more = h("div.inbox-filters#inbox-filters", { hidden: true }, type, mark, conversion, sort);
+    const moreButton = h("button.btn.inbox-more", { type: "button", "aria-controls": "inbox-filters",
+      "aria-expanded": "false", onclick: () => {
+        more.hidden = !more.hidden;
+        moreButton.setAttribute("aria-expanded", String(!more.hidden));
+      } }, "篩選");
+    const flash = h("div.inbox-filter-note", { hidden: true });
+    const scopes = h("div.inbox-scopes", { role: "group", "aria-label": "想法清單" });
+    const shortcuts = ["ready", "review", "attention", "all"].map((key) => {
+      const button = h("button.inbox-scope", { type: "button", onclick: () => {
+        conversion.value = key;
+        changeFilter();
+      } });
+      scopes.append(button);
+      return { key, button };
+    });
+    const controls = h("div.inbox-controls", null, scopes, h("div.inbox-search", null, search, instrument, moreButton));
+    const selectionBar = h("div.toolbar.inbox-selection", { hidden: true },
+      selectionText, clearButton, batchMark, markButton, configure);
+    const reviews = h("div.inbox-reviews", { hidden: true });
+    catalog.append(controls, more, flash, reviews, selectionBar, settingsBox, result);
+    function changeFilter() {
+      page = 0;
+      renderRows();
+    }
     for (const field of [search, type, instrument, mark, conversion, sort]) {
-      field.addEventListener(field === search ? "input" : "change", () => {
-        if (field === conversion) {
-          try { localStorage.setItem(CONVERSION_KEY, conversion.value); } catch (e) { /* 不影響使用 */ }
-        }
-        page = 0;
-        renderRows();
-      });
+      field.addEventListener(field === search ? "input" : "change", changeFilter);
     }
 
     async function act(action) {
@@ -139,8 +177,7 @@
     }
 
     function convertibleKeys() {
-      const failed = new Set((data?.ideas || []).filter(failedIdea).map((idea) => idea.key));
-      return [...selected].filter((key) => !failed.has(key));
+      return [...selected].filter((key) => batchKeys.has(key));
     }
 
     function syncControls() {
@@ -149,17 +186,21 @@
       const blocked = busy || !!problem;
       scanButton.disabled = blocked || !data;
       markButton.disabled = blocked || !selected.size;
-      configure.disabled = blocked || !plan || Boolean(plan.plan) || !convertibleKeys().length;
+      const hasKeys = convertibleKeys().length > 0;
+      const canSubmit = !blocked && plan && !plan.plan && hasKeys;
+      configure.disabled = !canSubmit;
       for (const button of planBox.querySelectorAll(".inbox-plan-head button")) button.disabled = blocked;
       if (planDraft) {
         const before = planDraft.view?.expected, now = plan?.expected;
         const changed = before?.owner !== now?.owner || JSON.stringify(before?.plan) !== JSON.stringify(now?.plan) ||
           JSON.stringify(before?.queue) !== JSON.stringify(now?.queue);
-        planDraft.submit.disabled = blocked || !plan || Boolean(plan.plan) || changed;
-        planDraft.note.textContent = changed ? "轉換設定或計劃已變更，請核對後重新開啟設定。" : "";
+        planDraft.submit.disabled = !canSubmit || changed;
+        planDraft.note.textContent = changed ? "轉換設定或計劃已變更，請核對後重新開啟設定。" :
+          !hasKeys ? "請先勾選可轉換的想法。" : "";
       }
       updateToolControls?.();
       if (serviceNotice.textContent !== problem) FX.fill(serviceNotice, problem ? h("div.warn", { role: "status" }, problem) : null);
+      scopes.classList.toggle("is-stale", Boolean(problem));
     }
 
     async function refreshCatalog() {
@@ -179,65 +220,108 @@
     }
 
     function renderCatalog() {
-      const counts = data.counts;
-      const imported = data.ideas.filter((idea) => idea.code).length;
+      const counts = data.counts || {};
       const invalid = (counts.empty || 0) + (counts.archived || 0) + (counts.not_packet || 0) + (counts.error || 0);
-      const n = (v) => FX.num(v || 0, 0);
-      const valid = (counts.files || 0) - invalid, notImported = data.ideas.length - imported;
-      const sampling = counts.ideas_sampling_eligible || 0, cotBlocked = counts.ideas_cot_blocked || 0;
-      // 每張卡一句說明（控制台計劃 P2-6）；加總關係只在數字真的對得上時才寫成等式
-      const eq = (ok, formula, plain) => ok ? formula : plain;
-      FX.fill(summary, [
-        ["來源檔案", counts.files, invalid ? `含 ${n(invalid)} 份空白或非交接包，未納入` : "收件資料夾裡的全部檔案"],
-        ["重複檔案", counts.duplicates, "內容相同的交接包，只算一次"],
-        ["去重後材料", counts.groups, eq(valid - (counts.duplicates || 0) === counts.groups,
-          `＝有效交接包 ${n(valid)} − 重複 ${n(counts.duplicates)}`, "內容不同的交接包份數")],
-        ["策略想法", counts.ideas, eq(imported + notImported === counts.ideas,
-          `＝已導入 ${n(imported)} ＋ 未導入 ${n(notImported)}`, "交接包裡列出的想法總數")],
-        ["已導入生成", imported, "已建立策略生成任務"],
-        ["未導入生成", notImported, eq(sampling + cotBlocked === notImported,
-          `＝可抽樣 ${n(sampling)} ＋ COT 暫不可 ${n(cotBlocked)}`, "還沒建立生成任務")],
-        ["未導入可抽樣", sampling, "未導入、現在就能交給 AI 生成"],
-        ["COT 暫不可生成", cotBlocked, "未導入、需要的 COT 條件還沒接上"],
-      ].map(([label, value, note]) => h("div.inbox-stat", null, h("span.small.muted", null, label),
-        h("b.mono", null, value === undefined ? "—" : FX.num(value, 0)), h("span.small.muted.inbox-stat-note", null, note))));
-      scanStatus.textContent = data.scanned_at
-        ? `上次掃描 ${FX.fmtTime(data.scanned_at)}${invalid ? ` · ${invalid} 份未納入` : ""}`
-        : "掃描「收件」資料夾內的 Word、Markdown 和純文字檔";
-      const keys = new Set(data.ideas.map((idea) => idea.key));
-      const locked = new Set(data.ideas.filter(lockReason).map((idea) => idea.key));
-      for (const key of selected) if (!keys.has(key) || locked.has(key)) selected.delete(key);
+      const n = (v) => Number.isFinite(v) ? FX.num(v, 0) : "—";
+      const valid = counts.packet ?? (counts.files == null ? undefined : counts.files - invalid);
+      const stats = [["來源檔案", counts.files], ["有效交接包", valid], ["採用的代表檔", counts.groups],
+        ["同來源其他檔案", counts.duplicates], ["策略想法", data.ideas.length],
+        ["已導入生成", data.ideas.filter((idea) => idea.code).length],
+        ["等待資料", data.ideas.filter((idea) => idea.blocked).length]];
+      const compared = counts.same_text_as_rep + counts.different_text_from_rep === counts.duplicates;
+      FX.fill(summary,
+        h("dl.inbox-totals", null, stats.map(([label, count]) => h("div", null,
+          h("dt", null, label), h("dd.mono", null, n(count))))),
+        h("p", null, "每個影片 ID 選一份代表檔，沒有 ID 才按整理後文字的 SHA-256 前 10 碼分組。其餘檔案仍保留。",
+          compared && counts.duplicates ? `與各組代表檔相比，${n(counts.same_text_as_rep)} 份文字相同，${n(counts.different_text_from_rep)} 份文字不同。` : ""),
+        invalid ? h("p.small.muted", null, `未納入 ${n(invalid)} 份，包含空白、已歸檔、非交接包或無法讀取的檔案。`) : null);
+      scanStatus.textContent = data.scanned_at ? "上次掃描 " + FX.fmtTime(data.scanned_at) : "尚未掃描";
+      const previous = instrument.value;
+      const symbols = new Set(data.ideas.filter((idea) => idea.instrument !== "other").map((idea) => idea.symbol).filter(Boolean));
+      const choices = { all: "全部品種", ...Object.fromEntries([...symbols].sort().map((s) => [s, s])) };
+      if (data.ideas.some((idea) => idea.instrument === "other")) choices.other = "非外匯素材";
+      FX.fill(instrument, Object.entries(choices).map(([value, label]) => h("option", { value }, label)));
+      instrument.value = Object.hasOwn(choices, previous) ? previous : "all";
+      // 排進計劃後、尚未產生策略代號前，也應從可轉換清單移出。
+      const pending = new Map((plan?.plan?.items || []).filter((item) =>
+        item.status === "pending" || item.status === "running").map((item) => [item.key, item.status]));
+      ideas = data.ideas.map((idea) => !idea.code && pending.has(idea.key)
+        ? { ...idea, planStatus: pending.get(idea.key) } : idea);
+      batchKeys.clear();
+      const pickable = new Set();
+      for (const idea of ideas) {
+        if (lockReason(idea)) continue;
+        pickable.add(idea.key);
+        // 保留在「全部」手動重新導入已不存在的任務，首頁只列全新想法。
+        if (idea.mark !== "skip" && idea.generation_eligible === true &&
+            (!idea.code || idea.conversion?.outcome === "missing")) batchKeys.add(idea.key);
+      }
+      for (const key of selected) if (!pickable.has(key)) selected.delete(key);
+      const files = data.unparsed_sources || [];
+      FX.fill(reviews, h("p", null, "請核對原稿，補齊後點「掃描收件」。已生成的策略保留原狀。"),
+        files.length ? h("details", null, h("summary", null, `另有 ${files.length} 份原稿讀不到想法`),
+          h("ul", null, files.map((file) => h("li", null, h("strong", null, file.path.split(/[\\/]/).pop()),
+            h("span", null, file.reason), h("div.small.muted", null, file.path))))) : null);
+      Object.keys(CONVERSION).forEach((name, i) => {
+        tally[name] = ideas.filter((idea) => conversionMatch(name, idea)).length;
+        conversion.options[i].textContent = `${CONVERSION[name]}（${tally[name]}）`;
+      });
       renderRows();
     }
 
     function renderRows() {
       if (!data) return;
       const term = search.value.trim().toLowerCase();
-      const tally = { none: 0, failed: 0, waiting: 0, running: 0, done: 0, eliminated: 0 };
-      for (const idea of data.ideas) tally[stage(idea)] += 1;
-      const countOf = { incomplete: tally.none + tally.failed + tally.waiting, all: data.ideas.length, ...tally };
-      Object.keys(CONVERSION).forEach((name, i) => {
-        if (conversion.options[i]) conversion.options[i].textContent = `${CONVERSION[name]}（${countOf[name]}）`;
-      });
-      const matching = data.ideas.filter((idea) =>
+      for (const { key, button } of shortcuts) {
+        const hasSources = key === "review" && data.unparsed_sources?.length;
+        const warning = key === "attention" || key === "review";
+        button.hidden = warning && !tally[key] && !hasSources && conversion.value !== key;
+        button.setAttribute("aria-pressed", String(conversion.value === key));
+        FX.fill(button, key !== "all" && (tally[key] || hasSources) && !catalogProblem ? FX.dot(warning ? "warn" : "ok") : null,
+          CONVERSION[key], hasSources && !tally[key] ? null : h("b", null, FX.num(tally[key], 0)));
+      }
+      reviews.hidden = conversion.value !== "review";
+      const matching = ideas.filter((idea) =>
         conversionMatch(conversion.value, idea) &&
         (type.value === "all" || idea.type === type.value) &&
-        (instrument.value === "all" || (instrument.value === "other" ? idea.instrument === "other" : idea.symbol === instrument.value)) &&
+        (instrument.value === "all" || (idea.instrument === "other" ? "other" : idea.symbol) === instrument.value) &&
         (mark.value === "all" ||
           (idea.mark || "none") === mark.value) &&
-        (!term || [idea.name, idea.title, idea.key, idea.dependency?.label, ...idea.tags]
+        (!term || [idea.name, idea.title, idea.key, idea.dependency?.label, idea.review_reason, ...(idea.tags || [])]
           .filter(Boolean).some((value) => value.toLowerCase().includes(term))));
       matching.sort((a, b) => (sort.value === "score" ? b.score - a.score : 0) ||
-        (a.name || a.title).localeCompare(b.name || b.title, "zh-Hant"));
+        (a.name || a.title || a.key).localeCompare(b.name || b.title || b.key, "zh-Hant"));
       const pages = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
       page = Math.min(page, pages - 1);
       const rows = matching.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-      selectionText.textContent = `已選 ${selected.size} 個 · 符合 ${matching.length} 個`;
+      const filters = [type, mark, sort, conversion].filter((field) => field === conversion
+        ? !shortcuts.some((entry) => field.value === entry.key) : field.value !== (field === sort ? "score" : "all"));
+      const hasFilters = !!term || instrument.value !== "all" || filters.length > 0;
+      flash.hidden = !hasFilters;
+      FX.fill(flash, hasFilters ? [h("span.small.muted", null,
+        [...filters.map((field) => field.options[field.selectedIndex]?.textContent), `符合 ${matching.length} 個`].filter(Boolean).join(" · ")),
+        h("button.inbox-reset", { type: "button", onclick: () => {
+          search.value = "";
+          type.value = instrument.value = mark.value = "all";
+          sort.value = "score";
+          conversion.value = "ready";
+          changeFilter();
+        } }, "重設篩選")] : null);
+      selectionBar.hidden = !selected.size;
+      const outside = selected.size - rows.filter((idea) => selected.has(idea.key)).length;
+      const ready = convertibleKeys().length;
+      selectionText.textContent = `已選 ${selected.size} 個` + (outside ? `（含本頁外 ${outside} 個）` : "") +
+        (ready < selected.size ? ` · 可轉換 ${ready} 個` : "");
       clearButton.disabled = !selected.size;
       syncControls();
       if (!rows.length) {
-        FX.fill(result, FX.empty(data.scanned_at ? "沒有符合的策略想法" : "尚未掃描收件",
-          data.scanned_at ? "調整搜尋條件，或掃描新加入的材料。" : "點「掃描收件」建立清單。"));
+        if (!reviews.hidden && data.unparsed_sources?.length && !hasFilters) {
+          FX.clear(result);
+          return;
+        }
+        const noReady = !hasFilters && conversion.value === "ready" && data.ideas.length;
+        FX.fill(result, FX.empty(noReady ? "目前沒有可直接轉換的想法" : data.scanned_at ? "沒有符合的策略想法" : "尚未掃描收件",
+          noReady ? "切到「全部」查看其他想法，或掃描新加入的材料。" : data.scanned_at ? "調整搜尋條件，或掃描新加入的材料。" : "點「掃描收件」建立清單。"));
         return;
       }
       const all = h("input", { type: "checkbox", "aria-label": "選取本頁所有想法" });
@@ -253,13 +337,19 @@
         renderRows();
         result.querySelector("thead input")?.focus();
       });
-      const table = h("table.grid.inbox-table", null,
+      const hasState = rows.some((idea) => idea.mark || idea.code || idea.planStatus || idea.changed);
+      const table = h("table.grid.inbox-table" + (hasState ? "" : ".inbox-no-state"), null,
         h("thead", null, h("tr", null, h("th", null, all), h("th", null, "策略想法"),
-          h("th", null, "類型／品種"), h("th", { title: "依材料完整度與引擎能力評分" }, "可轉換度"),
-          h("th", null, "標記／狀態"))),
+          h("th", null, "試跑品種"), h("th", null, "類型"), h("th", null, "標記／狀態"))),
         h("tbody", null, rows.map(row)));
-      const prev = h("button.btn", { onclick: () => { page -= 1; renderRows(); } }, "上一頁");
-      const next = h("button.btn", { onclick: () => { page += 1; renderRows(); } }, "下一頁");
+      function movePage(delta) {
+        page += delta;
+        renderRows();
+        catalog.scrollIntoView({ block: "start" });
+        result.querySelector(".inbox-title")?.focus({ preventScroll: true });
+      }
+      const prev = h("button.btn", { onclick: () => movePage(-1) }, "上一頁");
+      const next = h("button.btn", { onclick: () => movePage(1) }, "下一頁");
       prev.disabled = page === 0;
       next.disabled = page + 1 === pages;
       FX.fill(result, h("div.table-wrap", null, table), h("div.toolbar.inbox-pages", null, prev,
@@ -269,7 +359,8 @@
     function row(idea) {
       const name = idea.name || idea.title || idea.key;
       const check = h("input", { type: "checkbox", "aria-label": `選取 ${name}` });
-      if (failedIdea(idea)) check.setAttribute("title", "轉換失敗：可批量標記，但不能批量轉換（請到策略生成頁重跑）");
+      if (stage(idea) === "failed") check.setAttribute("title", "轉換失敗：可批量標記，但不能批量轉換（請到策略生成頁重跑）");
+      else if (!batchKeys.has(idea.key)) check.setAttribute("title", "只能標記，無法批量轉換");
       const locked = lockReason(idea);
       check.checked = selected.has(idea.key);
       if (locked) {
@@ -284,24 +375,63 @@
         renderRows();
         result.querySelectorAll("tbody input")[index]?.focus();
       });
-      return h("tr", null, h("td", null, check),
-        h("td", null, h("button.inbox-title", { type: "button", onclick: () => showIdea(idea.key) }, name),
-          idea.blocked ? h("div.small.neg", { title: idea.dependency?.reason || "" }, idea.dependency?.label || "需外部數據（COT），暫不可生成") : null,
-          idea.title && idea.title !== name ? h("div.small.muted", null, idea.title) : null),
-        h("td", null, TYPES[idea.type] || TYPES.unknown, h("div.small.muted", null, idea.instrument === "other" ? "非外匯素材" : idea.symbol)),
-        h("td", null, score(idea.score)),
-        h("td", null, idea.mark ? h("span.badge", null, data.marks[idea.mark]) : "—",
-          idea.code ? h("div.small", null, flowLink(idea.code, idea.flow_available, idea.flow_missing_reason)) : null,
-          conversionBadge(idea) ? h("div.small", null, conversionBadge(idea)) : null,
-          idea.changed ? h("div.small.neg", null, "來源有更新") : null));
+      const badge = conversionBadge(idea);
+      const symbol = idea.instrument === "other" ? "非外匯素材" : idea.symbol || "待確認";
+      return h("tr", { class: check.checked ? "is-selected" : "" }, h("td", null, check),
+        h("td", null, h("button.inbox-title", { type: "button", title: name, onclick: () => showIdea(idea.key) }, name),
+          sourceIssue(idea) || idea.blocked || (!idea.code && !idea.planStatus && locked)
+            ? h("div.small.warn", { title: sourceIssue(idea) || idea.dependency?.reason || "" }, locked) : null),
+        h("td.mono", null, symbol), h("td.small.muted", null, TYPES[idea.type] || TYPES.unknown),
+        h("td.inbox-row-state", null, idea.mark ? h("span.badge", null, data.marks[idea.mark]) : null,
+          badge, idea.code && idea.flow_available === true ? h("a", { href: "#/gen/" + encodeURIComponent(idea.code) }, "查看生成") :
+            idea.code && (!badge || idea.flow_missing_reason) ? h("span.small.muted", null, idea.flow_missing_reason || "生成流程待確認") : null,
+          idea.changed ? h("span.small.neg", null, "來源有更新") : null));
     }
 
     async function setMarks(keys, value) {
       await act(async () => {
         const r = await FX.postGeneration(data, "/api/inbox/mark", { keys, mark: value === "clear" ? null : value });
+        for (const key of keys) selected.delete(key);
         await refreshCatalog();
         return `已更新 ${r.updated} 個標記`;
       });
+    }
+
+    function sourceSummary(idea) {
+      const check = idea.source_check;
+      if (!check) return null;
+      const reason = sourceIssue(idea);
+      const original = check.instruments || [];
+      const mismatch = original.length && idea.symbol && !original.includes(idea.symbol);
+      return h("section.inbox-source-check", null,
+        h("div", null, FX.dot(reason ? "warn" : "ok"),
+          h("strong", null, reason ? "原稿待核實" : "原稿核對通過"),
+          h("span.small.muted", null, check.idea_id, " · ", TYPES[idea.type] || TYPES.unknown)),
+        reason ? h("p.warn", null, reason, "。核對後請重新掃描。") : null,
+        idea.symbol ? h("p", { class: mismatch ? "inbox-trial-note" : "" },
+          mismatch ? h("strong", null, FX.dot("warn"), "試跑品種不同") : null,
+          original.length ? `原文提及 ${original.join("、")}` : "原文未辨識到指定品種",
+          ` · 預設試跑 ${idea.symbol}`) : null);
+    }
+
+    function sourceCounts(check) {
+      if (!check) return null;
+      return h("div.inbox-counts", null, h("strong", null, "交接包清單核對"),
+        h("table.grid.small", null,
+          h("thead", null, h("tr", null, ["項目", "原稿標示", "清單列出"].map((label) => h("th", null, label)))),
+          h("tbody", null, check.counts.map((item) => h("tr", null, h("td", null, item.name),
+            h("td.mono", null, item.declared ?? "—"), h("td.mono", null, item.parsed ?? "—"))))),
+        h("p.small.muted", null, `本想法有 ${check.rule_count} 條規則。`,
+          check.parents?.length ? `另附 ${check.parents.join("、")} 的規則，分開列在來源稿。` : "",
+          check.shared ? "各主想法已分開整理，共用說明保留在原稿。" : ""));
+    }
+
+    function excerpt(text, limit, label) {
+      if (!text) return null;
+      if (text.length <= limit) return h("p.inbox-description", null, text);
+      const summary = text.slice(0, limit);
+      return h("details.inbox-excerpt", null, h("summary", null,
+        h("span", null, summary + "…"), h("span.small", null, label)), h("p.inbox-description", null, text));
     }
 
     async function showIdea(key) {
@@ -314,19 +444,29 @@
         const title = idea.name || idea.title || key;
         const parts = idea.score_parts.map((part) => h("tr", null, h("th", { scope: "row" }, part.name),
           h("td.mono", null, part.max ? `${part.points} / ${part.max}` : part.points), h("td", null, part.detail)));
-        const duplicates = idea.dups.map((dup) => h("li", null, dup.rel));
-        FX.fill(contents, h("h2", null, title),
-          h("p.small.muted", null, idea.path, idea.version ? ` · v${idea.version}` : ""),
-          idea.url ? h("a", { href: idea.url, target: "_blank", rel: "noopener noreferrer" }, "原始影片") : null,
+        const duplicates = idea.dups.map((dup) => h("li", null, dup.rel,
+          dup.same_content === true ? "（文字相同）" : dup.same_content === false ? "（文字不同）" : ""));
+        const longName = title.length > 72;
+        const prefix = title.split(/[：:]/, 1)[0];
+        const heading = longName && prefix.length >= 14 && prefix.length <= 72 ? prefix :
+          longName ? title.slice(0, 72) + "…" : title;
+        const check = idea.source_check;
+        FX.fill(contents, h("h2", null, heading),
+          longName ? h("details", null, h("summary", null, "完整想法名稱"), h("p", null, title)) : null,
+          sourceSummary(idea),
           idea.blocked ? h("div.warn", null, idea.dependency?.label || "需外部數據（COT），暫不可生成",
             h("div.small", null, idea.dependency?.reason || "必要 COT 數據目前不可用。")) : null,
-          h("div.toolbar", null, score(idea.score), h("span.small.muted", null, idea.tags.join(" · "))),
-          h("details", null, h("summary", null, "可轉換度評分依據"), h("div.table-wrap", null,
-            h("table.grid", null, h("tbody", null, parts)))),
-          duplicates.length ? h("details", null, h("summary", null, `同一來源的其他檔案（${duplicates.length}）`),
-            h("ul", null, duplicates)) : null,
-          idea.missing.length ? h("p.small.neg", null, `未解析欄位：${idea.missing.join("、")}`) : null,
-          h("h3", null, "來源稿預覽"), FX.md(idea.preview));
+          excerpt(check?.description, 135, "完整假設"),
+          h("details", { open: !check }, h("summary", null, "來源稿預覽"), FX.md(idea.preview)),
+          h("details", null, h("summary", null, "來源檔案與可轉換度"),
+            idea.title && idea.title !== title ? h("p", null, idea.title) : null,
+            idea.url ? h("a", { href: idea.url, target: "_blank", rel: "noopener noreferrer" }, "來源影片") : null,
+            h("p.small.muted", null, idea.path, idea.version ? ` · v${idea.version}` : ""),
+            duplicates.length ? [h("strong", null, `同一來源的其他檔案（${duplicates.length}）`), h("ul", null, duplicates)] : null,
+            sourceCounts(check),
+            idea.missing.length ? h("p.small.warn", null, idea.missing.join("、")) : null,
+            h("div.toolbar", null, score(idea.score), h("span.small.muted", null, idea.tags.join(" · "))),
+            h("div.table-wrap", null, h("table.grid", null, h("tbody", null, parts)))));
       } catch (e) {
         FX.fill(contents, FX.errorBox(e.message));
       }
@@ -469,10 +609,11 @@
     function renderPlan() {
       const view = plan;
       const current = view.plan || view.last;
-      if (!current) { FX.clear(planBox); return; }
+      if (!current) { FX.clear(planBox); FX.clear(lastPlan); return; }
       const active = Boolean(plan.plan);
+      const target = active ? planBox : lastPlan;
+      FX.clear(active ? lastPlan : planBox);
       const completed = current.total - (current.counts.pending || 0) - (current.counts.running || 0);
-      const byKey = new Map((data?.ideas || []).map((idea) => [idea.key, idea.name || idea.title]));
       const text = Object.entries(PLAN_COUNTS).filter(([key]) => current.counts[key])
         .map(([key, label]) => `${label} ${current.counts[key]}`).join(" · ");
       const actions = active ? h("div.toolbar", null, current.state === "paused" || current.quota?.active
@@ -484,21 +625,28 @@
       const quota = active && current.quota?.active ? h("div.warn", null, current.quota.reason,
         current.settings.auto_resume && current.state === "running" && !current.quota.suspended && current.quota.resume_at
           ? ` · 預計 ${FX.fmtTime(current.quota.resume_at)} 恢復` : null) : null;
-      const rows = current.items.map((item) => h("tr", null, h("td", null, byKey.get(item.key) || item.key,
-          item.symbol ? h("span.small.muted", null, ` · ${item.symbol}`) : null),
-        h("td", null, item.step_label || item.status_label),
-        h("td", null, flowLink(item.code, item.flow_available, item.flow_missing_reason)),
-        h("td", null, item.strategy_label || "—"), h("td.small.muted", null, item.note)));
-      const shortlist = current.items.filter((item) => item.code && data?.screen_list.includes(item.code));
-      const items = h("details", { open: planBox.querySelector("details")?.open },
-        h("summary", null, `轉換明細（${current.total}）`), h("div.table-wrap.inbox-plan-items", null,
-          h("table.grid", null, h("thead", null, h("tr", null, ["想法", "批次狀態", "策略代號", "策略現況", "備註"].map((label) => h("th", null, label)))),
-            h("tbody", null, rows))));
-      FX.fill(planBox, h("section.panel.inbox-plan", null,
+      const shortlist = current.items.filter((item) => item.code && data?.screen_list?.includes(item.code));
+      const detail = h("div.table-wrap.inbox-plan-items");
+      const items = h("details", { open: target.querySelector("details")?.open, ontoggle: fillPlanItems },
+        h("summary", null, `轉換明細（${current.total}）`),
+        current.id ? h("span.small.mono", { title: "計劃代號" }, current.id) : null, detail);
+      function fillPlanItems() {
+        if (!items.open || detail.firstChild) return;
+        const byKey = new Map((data?.ideas || []).map((idea) => [idea.key, idea.name || idea.title]));
+        const rows = current.items.map((item) => h("tr", null, h("td", null, byKey.get(item.key) || item.key,
+            item.symbol ? h("span.small.muted", null, ` · ${item.symbol}`) : null),
+          h("td", null, item.step_label || item.status_label),
+          h("td", null, flowLink(item.code, item.flow_available, item.flow_missing_reason)),
+          h("td", null, item.strategy_label || "—"), h("td.small.muted", null, item.note)));
+        FX.fill(detail, h("table.grid", null,
+          h("thead", null, h("tr", null, ["想法", "批次狀態", "策略代號", "策略現況", "備註"].map((label) => h("th", null, label)))),
+          h("tbody", null, rows)));
+      }
+      fillPlanItems();
+      FX.fill(target, h("section.panel.inbox-plan", null,
         h("div.inbox-plan-head", null, h("h3", null, active ? "轉換計劃" : "上次轉換計劃"),
-          current.id ? h("span.small.mono", { title: "計劃代號" }, current.id) : null,
           h("span.badge", null, { running: "進行中", paused: "已暫停", done: "已結束", cancelled: "已取消" }[current.state]), actions),
-        h("progress", { max: String(current.total), value: String(completed), "aria-label": "轉換進度" }),
+        active ? h("progress", { max: String(current.total), value: String(completed), "aria-label": "轉換進度" }) : null,
         h("p.small.muted", null, text),
         current.state === "paused" ? h("p.small.warn", null, `暫停原因：${current.pause_reason_label || "原因未記錄"}` + (current.batch ? `（${current.batch}）` : "")) : null,
         quota, active && current.gate ? h("p.small.muted", null, current.gate) : null,
@@ -507,13 +655,17 @@
     }
 
     const DROP_ACTIONS = {
-      moved: "已搬入收件", duplicate: "與收件已有檔重複，已刪除", ignored: "不認識的格式，未動",
+      moved: "已搬入收件", unpacked: "已解包歸檔並刪除壓縮包", duplicate: "與收件已有檔重複，已刪除", ignored: "不認識的格式，未動",
       verify_failed: "複製後核對不一致，保留原檔", changed: "檔案仍在變動，稍後再搬", error: "搬移失敗，保留原檔",
       gave_up: "多次未能搬入，已停止重試", scanned: "已重新掃描收件", scan_deferred: "收件正在掃描，稍後再掃",
       planned: "已排進轉換計劃", plan_failed: "排進轉換計劃失敗",
     };
     function dropDetail(row) {
       if (row.action === "moved") return `→ ${row.rel || row.to}`;
+      if (row.action === "unpacked") {
+        return `共 ${row.members || 0} 份無遺漏：新歸檔 ${row.moved_count || 0} 份、重複跳過 ${row.duplicate_count || 0} 份` +
+          (row.dest_dir ? ` → ${row.dest_dir}` : "");
+      }
       if (row.action === "scanned") {
         const skipped = (row.skipped || []).map((x) => `${x.key}（${x.why}）`).join("、");
         const odd = (row.not_packets || []).length;
@@ -531,7 +683,9 @@
       const signature = JSON.stringify(drop);
       if (signature === renderedDrop) return;
       renderedDrop = signature;
-      if (drop.enabled === false) { FX.clear(dropBox); return; }
+      if (drop.enabled === false) { FX.clear(dropBox); FX.clear(dropNotice); return; }
+      FX.fill(dropNotice, drop.last_error ? h("div.warn", { role: "status" }, FX.dot("warn"),
+        "自動導入遇到問題，請打開「收件紀錄」查看。") : null);
       const recent = drop.recent || [];
       const scan = recent.find((row) => row.action === "scanned");
       if (scan && lastDropScan !== null && scan.at !== lastDropScan) refreshCatalog().catch(() => {});
@@ -542,7 +696,7 @@
       FX.fill(dropBox, h("section.panel.inbox-drop", null,
         h("details", { open: dropBox.querySelector("details")?.open },
           h("summary", null, "自動導入", h("span.small.muted", null, ` · 投遞資料夾 ${drop.drop_dir}`)),
-          h("p.small.muted", null, "把交接包（Word、Markdown、純文字）放進投遞資料夾，會自動搬進收件、刪掉投遞處的原檔，" +
+          h("p.small.muted", null, "把交接包（Word、Markdown、純文字，或含交接包的 .zip 壓縮包）放進投遞資料夾，會自動核對搬進收件、無遺漏後刪掉投遞處的原檔，" +
             "重新整理清單，並把能轉換的新想法排進轉換計劃。"),
           drop.last_error ? FX.errorBox(drop.last_error) : null,
           rows.length ? h("div.table-wrap", null, h("table.grid", null,
@@ -551,10 +705,9 @@
     }
 
     let renderedPlan = "", pollCount = 0;
-    loadGen().catch(() => {});
     async function refreshPlan() {
       const read = ++planRead;
-      const wasActive = Boolean(plan?.plan);
+      const previous = plan?.plan;
       let latest;
       try { latest = await FX.get("/api/inbox/plan"); }
       catch (e) {
@@ -566,15 +719,17 @@
       if (!alive || read !== planRead) return;
       planProblem = FX.generationProblem(latest);
       if (!planProblem || !plan) plan = latest;
-      if (++pollCount % 5 === 0) loadGen().catch(() => {});
+      if (++pollCount % 5 === 0 && !records.hidden) loadGen().catch(() => {});
       if (pollCount % 3 === 1) refreshDrop().catch(() => {});
-      const signature = JSON.stringify(plan);
+      const signature = JSON.stringify([plan.plan || plan.last, plan.expected]);
       if (signature !== renderedPlan) {
         renderedPlan = signature;
         renderPlan();
       }
       syncControls();
-      if (!planProblem && (catalogProblem || (wasActive && !plan.plan) || data?.expected?.owner !== plan.expected?.owner)) {
+      const progressChanged = previous?.id !== plan.plan?.id ||
+        JSON.stringify(previous?.counts) !== JSON.stringify(plan.plan?.counts);
+      if (!planProblem && (catalogProblem || progressChanged || data?.expected?.owner !== plan.expected?.owner)) {
         await refreshCatalog();
       }
     }

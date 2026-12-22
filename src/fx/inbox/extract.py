@@ -180,7 +180,7 @@ def normalize(blocks: list) -> list:
 
 
 # 已知表格：首格表頭 → (數據行首格的模式)
-TABLE_IDS = {"局部证据号": r"E\d{1,4}", "局部想法号": r"I\d{1,3}", "规则号": r"R\d{1,4}",
+TABLE_IDS = {"局部证据号": r"E\d{1,4}", "局部想法号": r"(?:I\d{1,3}(?:[-－][VQ]\d{1,3})?|Q_SUB\d{1,3}|S\d{1,3})", "规则号": r"R\d{1,4}",
              "问题号": r"Q\d{1,4}", "假设号": r"H\d{1,4}"}
 
 
@@ -220,7 +220,7 @@ def regroup_flow_tables(blocks: list) -> list:
 
 
 def _section_like(s: str) -> bool:
-    return bool(re.match(r"^(\d[.、]\s*(材料|证据|想法|单个想法)|核心想法$|原作者规则$|未定义|模型补充假设$|人工接入交接$)", s))
+    return bool(re.match(r"^(?:\d+[.、．]\s*)*(材料与实际读取|证据索引|想法清单|单个想法|整包|核心想法$|原作者规则$|未定义|模型补充假设$|人工接入交接$)", s))
 
 
 def blocks_to_text(blocks: list) -> str:

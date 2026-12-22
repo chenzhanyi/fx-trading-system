@@ -21,10 +21,12 @@ def main(argv=None):
     parser.add_argument("--pipeline", help="只查指定管道")
     parser.add_argument("--version", type=int, help="只查此版本的新增或退役")
     parser.add_argument("--rule", choices=("added", "removed"), help="只核對新增或退役")
+    parser.add_argument("--after-seq", type=int, help="另列此回傳序號之後新生效的交接數，保留完整驗收判定")
     args = parser.parse_args(argv)
     try:
         directory = host_directory(args.edge_dir or edge_data_dir(), args.host)
-        report = check(directory, pipeline=args.pipeline, version=args.version, rule=args.rule)
+        report = check(directory, pipeline=args.pipeline, version=args.version, rule=args.rule,
+                       after_seq=args.after_seq)
     except (ValueError, OSError) as exc:
         report = {"result": "未驗", "reason": str(exc)}
     print(json.dumps(report, ensure_ascii=False, indent=2))

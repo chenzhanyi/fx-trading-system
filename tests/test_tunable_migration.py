@@ -281,6 +281,106 @@ def _a1_record(d, current):
     (d / "篩選記錄.json").write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
 
 
+def _reviewed_v1(d, current, **changes):
+    from fx.genflow import state
+    from fx.stratgen.freeze import read_verify
+
+    _a1_record(d, current)
+    verify = read_verify(d)
+    review = {"verdicts": [{"verdict": "符合"}], "verification_sizing": verify["verification_sizing"]}
+    old = {"code": d.name, "symbol": "EURUSD", "state": "freezable", "last_step": "freeze",
+           "auto_freeze": True, "ruling_mode": "ai", "verify": verify, "review": review,
+           "state_note": "已經凍結，無須重複凍結", "auto_retries": 2,
+           "steps": [{"n": 1, "step": "tunable", "started": current["frozen_at"],
+                      "finished": current["frozen_at"], "message": "預設值下成交不同"},
+                     {"n": 2, "step": "freeze", "message": "不能重複凍結"}]}
+    state.write(d, {**old, **changes})
+    return state.read(d)
+
+
+def _idle_generation(d):
+    from fx.genflow.flow import Flow, GenConfig
+    return Flow(d.parent, cfg=GenConfig(log_dir=str(d.parent.parent / "logs")), start_workers=False, git=False)
+
+
+def test_restart_reconciles_only_verified_existing_freeze_without_retrying_conversion(a_repo):
+    from fx.genflow import state
+    from fx.web.projection_pages import generation_task_rows
+
+    _, d, current, _ = a_repo
+    old = _reviewed_v1(d, current)
+    protected = {n: (d / n).read_bytes() for n in ("凍結.json", "校驗記錄.json", "規則單.md", "strategy.py", "篩選記錄.json")}
+    flow = _idle_generation(d)
+    restored = state.read(d)
+    assert restored["state"] == "frozen" and restored["last_step"] is None
+    assert restored["steps"] == old["steps"] and restored["auto_freeze"] is True
+    assert restored["tunable_blocked"]["code_sha256"] == current["code_sha256"]
+    assert restored["tunable_blocked"]["reason"] == "預設值下成交不同"
+    assert not flow._tunable_due(d, restored) and not flow.ai_scan()
+    for row in (flow.detail(d.name), flow.list()["tasks"][0]):
+        assert row["state"] == "frozen" and "已凍結 v1" in row["state_note"]
+        assert not row["actions"]["freeze"] and not row["actions"]["rerun"]
+    assert flow.status_snapshot()["tasks"][0]["state"] == "frozen"
+    assert generation_task_rows(d.parent, flow)[0]["state"] == "frozen"
+    before = (d / state.STATE_NAME).read_bytes()
+    flow.recover()
+    assert flow.request_freeze(d.name) == {"ok": True, "already_frozen": True, "version": 1}
+    assert not flow.is_active(d.name) and (d / state.STATE_NAME).read_bytes() == before
+    assert {n: (d / n).read_bytes() for n in protected} == protected
+
+
+@pytest.mark.parametrize("trigger", ["manual", "auto", "review"])
+def test_existing_freeze_is_not_enqueued_or_rewritten(a_repo, trigger, monkeypatch):
+    from fx.genflow import state
+    _, d, current, _ = a_repo
+    flow = _idle_generation(d)
+    old = _reviewed_v1(d, current, auto_freeze=trigger == "auto")
+    before = (d / "凍結.json").read_bytes()
+    monkeypatch.setattr(flow.tools, "freeze", lambda *_: pytest.fail("不可重複凍結"))
+    if trigger == "manual":
+        assert not flow.detail(d.name)["actions"]["freeze"]
+        assert flow.request_freeze(d.name)["already_frozen"]
+    elif trigger == "auto":
+        state.update(d, state="running", running_step="freeze")
+        assert flow._step_freeze(d) is None
+    else:
+        state.update(d, state="running", running_step="review", review=None)
+        rec, _ = flow._new_step(d, "review")
+        assert flow._after_review(d, rec, old["review"], "抽查通過") is None
+    assert state.read(d)["state"] == "frozen" and not flow.is_active(d.name)
+    assert (d / "凍結.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("case", ["eliminated", "bad_review", "failed_verify", "changed_code", "damaged", "trades"])
+def test_recovery_does_not_override_failed_checks_or_changed_artifacts(a_repo, case):
+    from fx.genflow import state
+    from fx.genflow.flow import FlowError
+    _, d, current, _ = a_repo
+    _reviewed_v1(d, current)
+    if case == "eliminated":
+        state.update(d, state="eliminated")
+    elif case == "bad_review":
+        state.update(d, review={"verdicts": [{"verdict": "不符合"}]})
+    elif case == "changed_code":
+        with (d / "strategy.py").open("a") as out:
+            out.write("\n# edited\n")
+    elif case == "damaged":
+        (d / "凍結.json").write_text("{", encoding="utf-8")
+    else:
+        path = d / "校驗記錄.json"
+        receipt = json.loads(path.read_bytes())
+        receipt.update({"passed": False} if case == "failed_verify" else {"trades_sha256": H2})
+        path.write_text(json.dumps(receipt), encoding="utf-8")
+    before = (d / state.STATE_NAME).read_bytes()
+    flow = _idle_generation(d)
+    detail = flow.detail(d.name)
+    assert detail["state"] != "frozen" and not detail["actions"]["freeze"]
+    assert detail["state_label"] != "可凍結"
+    with pytest.raises(FlowError):
+        flow.request_freeze(d.name)
+    assert (d / state.STATE_NAME).read_bytes() == before and not flow.is_active(d.name)
+
+
 def test_convert_registered_class_a_keeps_trades_and_unblocks_tuning(a_repo, tmp_path):
     from fx.screen.v2_upgrade import declare_upgrade, upgrade_block_reason
     from fx.screen.v2_rules import snapshot_for_submission

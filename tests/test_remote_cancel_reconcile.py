@@ -14,6 +14,7 @@ import pytest
 
 from fx.shadow.hosts import Host
 from fx.web import optimize_remote
+from test_genflow_service_ui import ORIGIN, chromium, console  # noqa: F401
 
 
 NOW = dt.datetime(2026, 11, 24, 12, 0, tzinfo=dt.timezone.utc)
@@ -231,13 +232,38 @@ const { buildMessages, tuneBar } = window.FX.core;
 const tune = { running: 1, queued: 1, active: [
   { strategy: "s1", name: "s1", status: "running", cases_done: 12, cases_total: 27 },
   { strategy: "s2", name: "s2", status: "queued", cases_done: 0, cases_total: 5 }] };
+const paused = { strategy: "s3", status: "paused", cases_done: 1, cases_total: 4 };
+const mixed = { ...tune, active: [...tune.active, paused] };
+const onlyPaused = { running: 0, queued: 0, active: [paused] };
 console.log(JSON.stringify({
   bar: tuneBar(tune), idle: tuneBar(null), onlyQueued: tuneBar({ running: 0, queued: 2, active: [] }),
-  msgs: buildMessages({ tune }, null, false),
+  pausedBar: tuneBar(onlyPaused), mixedBar: tuneBar(mixed), pausedLoad: derive({ tune: onlyPaused }, null, false).load,
+  msgs: buildMessages({ tune: mixed }, null, false),
   loadOn: derive({ tune }, null, false).load, loadOff: derive({}, null, false).load,
 }));
 """)
     assert out["bar"][1] == "執行 1・排隊 1（12/27）" and abs(out["bar"][0] - 12 / 27) < 1e-9
     assert out["idle"] == [0, "執行 0・排隊 0"] and out["onlyQueued"][0] == 0.1
-    assert out["msgs"] == ["「調優 s1：12/27 組」", "「調優 s2：排隊中」"]
+    assert out["mixedBar"] == [out["bar"][0], "執行 1・排隊 1（12/27）・暫停 1"]
+    assert out["pausedBar"] == [0, "執行 0・排隊 0・暫停 1"] and out["pausedLoad"] == 0
+    assert out["msgs"] == ["「調優 s1：12/27 組」", "「調優 s2：排隊中」", "「調優 s3：已暫停」"]
     assert out["loadOn"] == pytest.approx(0.4) and out["loadOff"] == 0
+
+
+def test_paused_tuning_event_opens_the_matching_research_status(console):
+    from playwright.sync_api import expect
+
+    page, reads, _, writes = console
+    reads["/api/status"] = {"tune": {"running": 0, "queued": 0, "active": [
+        {"strategy": "alpha", "name": "策略甲", "status": "paused", "cases_done": 1, "cases_total": 5}]}}
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(ORIGIN + "/#/core")
+    expect(page.get_by_text("執行 0・排隊 0・暫停 1", exact=True)).to_be_visible()
+    page.locator(".core-sub-btn").click()
+    event = page.locator(".core-event-item.warning").filter(has_text="調優 策略甲")
+    expect(event.locator(".core-event-detail")).to_have_text("已暫停")
+    event.get_by_role("button", name="開啟工作台").click()
+    modal = page.locator(".core-modal")
+    expect(modal.locator('[data-focus-key="research-stage:tune"]')).to_contain_text("運行 0・排隊 0・暫停 1")
+    expect(modal.locator(".core-mod-list li")).to_have_text("策略甲：已暫停")
+    assert writes == []

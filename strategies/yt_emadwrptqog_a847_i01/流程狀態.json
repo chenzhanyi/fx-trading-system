@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_emadwrptqog_a847_i01.md",
  "created": "2026-12-02T04:39:22+00:00",
- "state": "tunable_failed",
- "state_note": "轉換申報沒有登記：此版本已存在不同升級理由文件，理由不可覆寫",
+ "state": "frozen",
+ "state_note": "轉調參已自動重試 2 次仍未成功，原凍結版本保留：轉換申報沒有登記：此版本已存在不同升級理由文件，理由不可覆寫",
  "last_step": "tunable",
  "steps": [
   {
@@ -572,6 +572,11 @@
  "running_step": null,
  "rerun_note": null,
  "auto_next_at": null,
- "tunable_blocked": null,
+ "tunable_blocked": {
+  "version": 1,
+  "code_sha256": "aaa0cefb248c80b13d3845c38463d63be16a30fb287b5d697b51b440647ca19c",
+  "reason": "轉換申報沒有登記：此版本已存在不同升級理由文件，理由不可覆寫",
+  "at": "2026-12-08T18:53:56+00:00"
+ },
  "tunable_migration": null
 }

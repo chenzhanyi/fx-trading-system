@@ -47,7 +47,9 @@ globalThis.fetch = async (path, opts) => {
   if (path === "/api/gen" && method === "GET") return genFails ? reply({ error: "壞了" }, 500) : reply({ settings: gen });
   if (path === "/api/gen/provider") { gen = { ...gen, provider: body.provider }; return reply({ ok: true }); }
   if (path === "/api/gen/agents") { gen = { ...gen, agent_roles: body.roles }; return reply({ ok: true }); }
-  if (path === "/api/inbox") return reply({ counts: {}, ideas: [], marks: {}, screen_list: [], max_parallel: 3, scanned_at: null });
+  if (path === "/api/inbox") return reply({ counts: {}, ideas: [
+    {key: "new", name: "測試", score: 80, generation_eligible: true, sampling_eligible: true}
+  ], marks: {}, screen_list: [], max_parallel: 3, scanned_at: null });
   if (path === "/api/inbox/plan") return reply({ plan: null, last: null });
   return reply({ error: "未預期的請求 " + path }, 404);
 };
@@ -77,6 +79,8 @@ gen = { provider: "codex", providers: { claude: "Claude Code CLI", codex: "Codex
 const main = document.createElement("div");
 FX.views.inbox(main);
 await tick(); await tick();
+const pick = find(main, (x) => x.attrs?.["aria-label"] === "選取 測試");
+pick.checked = true; await pick.fire("change");
 const configure = find(main, (x) => x.tagName === "button" && textOf(x) === "設定批量轉換");
 await configure.handlers.click[0]();
 const form = find(main, (x) => x.tagName === "form");
@@ -127,6 +131,8 @@ genFails = true;
 const main = document.createElement("div");
 FX.views.inbox(main);
 await tick(); await tick();
+const pick = find(main, (x) => x.attrs?.["aria-label"] === "選取 測試");
+pick.checked = true; await pick.fire("change");
 const configure = find(main, (x) => x.tagName === "button" && textOf(x) === "設定批量轉換");
 await configure.handlers.click[0]();
 await tick();
@@ -177,7 +183,7 @@ def _conv(body, tmp_path):
 
 _MK = r"""const mk = (key, code = null, outcome = null, label = "", mark = null) => {
   const row = { key, title: key, name: key, type: "main", symbol: "EURUSD", instrument: "EURUSD", score: 50, tags: [], complete: true,
-    n_questions: 0, elements: [], mark, code, changed: false };
+    n_questions: 0, elements: [], mark, code, changed: false, generation_eligible: true, sampling_eligible: !code };
   if (outcome) row.conversion = { state: "x", label, outcome };
   return row; };"""
 
@@ -192,28 +198,32 @@ const pick = async (v) => { sel.value = v; await sel.fire("change"); return rows
 result.done = await pick("done"); result.running = await pick("running"); result.failed = await pick("failed");
 result.waiting = await pick("waiting");
 result.none = await pick("none"); result.all = await pick("all");
-result.count = /符合 6 個/.test(text()); result.saved = store["fx.inbox.conversion"];
+result.incomplete = await pick("incomplete"); result.attention = await pick("attention");
 console.log(JSON.stringify(result));
 """, tmp_path)
-    assert out["value"] == "incomplete"
-    assert out["options"] == ["未完成轉換（4）", "未轉換（2）", "轉換失敗（1）", "待人工核實（1）", "轉換中（1）", "已轉換成功（1）", "全部（6）"]
-    assert len(out["def"]) == 4 and not any("d-done" in r or "c-run" in r for r in out["def"])
+    assert out["value"] == "ready"
+    assert out["options"] == ["可轉換（1）", "原稿待核實（0）", "需處理（2）", "等待資料（0）", "未完成轉換（4）", "未轉換（2）",
+                              "轉換失敗（1）", "待人工核實（1）", "轉換中（1）", "已轉換成功（1）",
+                              "已取消或跳過（0）", "已淘汰（0）", "全部（6）"]
+    assert len(out["def"]) == 1 and "a-new" in out["def"][0]
+    assert len(out["incomplete"]) == 4 and not any("d-done" in r or "c-run" in r for r in out["incomplete"])
+    assert out["attention"] == out["failed"] + out["waiting"]
     assert len(out["waiting"]) == 1 and "中斷待核實" in out["waiting"][0]
     assert any("轉換失敗：抽查沒有結論" in r for r in out["failed"])
     assert any("轉換中：寫實現中" in r for r in out["running"])
     assert any("已凍結（在策略庫）" in r for r in out["done"])
     assert [("生成任務已不存在" in r) for r in out["none"]].count(True) == 1 and len(out["none"]) == 2
-    assert len(out["all"]) == 6 and out["count"] is True and out["saved"] == "all"
+    assert len(out["all"]) == 6
 
 
 @pytest.mark.skipif(NODE is None, reason="沒有 node")
-def test_conversion_filter_restores_saved_choice(tmp_path):
+def test_conversion_filter_opens_ready_even_when_previous_choice_was_done(tmp_path):
     out = run(_MK + r"""
 globalThis.localStorage = { getItem: () => "done", setItem() {} };
 const main = document.createElement("div"); FX.views.inbox(main); await tick();
 console.log(JSON.stringify({ v: find(main, (x) => x.tagName === "select" && x.attrs["aria-label"] === "篩選轉換狀態").value }));
 """, tmp_path)
-    assert out["v"] == "done"
+    assert out["v"] == "ready"
 
 
 @pytest.mark.skipif(NODE is None, reason="沒有 node")

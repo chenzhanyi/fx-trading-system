@@ -13,6 +13,7 @@ import pandas as pd
 
 from ..data.quality import open_mask
 from .collection import reported_symbol_rows
+from .httpd import RECEIVED_AT_MAX_AHEAD_S
 from .livestore import source_id
 
 RUNNING_FRESH_S = 20
@@ -75,7 +76,7 @@ def load_view(state_path: Path, symbols: dict, now: float | None = None, *,
                 "start_cmd": START_CMD, "now": now}
     upd = _ts(st.get("updated_at"))
     running = bool(st.get("running")) and upd is not None and now - upd <= RUNNING_FRESH_S
-    cfg = st.get("config") or {}
+    cfg = {**(st.get("config") or {}), "received_at_max_ahead_s": RECEIVED_AT_MAX_AHEAD_S}
     symbol_map = cfg.get("symbol_map") if cfg.get("symbols_rev") and isinstance(cfg.get("symbol_map"), dict) else None
     stale_after = float(cfg.get("stale_after_s") or 30)
     skew_warn = float(cfg.get("clock_skew_warn_s") or 120)
@@ -91,7 +92,7 @@ def load_view(state_path: Path, symbols: dict, now: float | None = None, *,
         online = running and age is not None and age <= stale_after
         ws = _workstation_of_entry(sid, s, known_ws)
         instance = s.get("instance")
-        if online and age >= 0 and ws and _matches_terminal_id(sid, ws, instance):
+        if online and age >= -RECEIVED_AT_MAX_AHEAD_S and ws and _matches_terminal_id(sid, ws, instance):
             active_terminals.add((ws, instance))
         entries.append((sid, s, ws, age, online))
     sources, att = [], []

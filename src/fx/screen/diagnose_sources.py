@@ -12,6 +12,7 @@ from pathlib import Path
 from ..operations import tune_batch
 from ..stratgen.sheet import normalized_text, table_rows
 from . import tune_gate
+from .worker_failure import worker_failure_kind
 
 HASHES = tune_batch.HASH_FIELDS
 READ_ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError, tune_batch.TuneBatchError, subprocess.SubprocessError)
@@ -81,6 +82,24 @@ def _original(root, head, rel, entry, stage):
     return original
 
 
+def _grid_interruption(job_id, code, stage):
+    """Explain a recorded interruption only. Retry eligibility belongs to the optimizer."""
+    grid = stage.get("grid")
+    if (not isinstance(grid, dict) or grid.get("kind") != "grid"
+            or grid.get("client_ref") != f"tb-{job_id}-{code}-grid"
+            or not isinstance(grid.get("batch_id"), str) or not tune_batch.JOB_ID_RE.fullmatch(grid["batch_id"])):
+        return None
+    phase = (stage.get("phase"), grid.get("state"))
+    message = grid.get("message")
+    if phase == ("grid", "submitted") and message == "Windows 工作站記憶體不足，已暫停派發這批調優。":
+        return "tune_memory"
+    if (phase == ("error", "failed") and isinstance(message, str)
+            and (message == "遠端SCP傳檔逾時" or re.fullmatch(
+                r"遠端工作站傳檔失敗（SCP rc=[0-9]+, type=(?:connection_timeout|scp_failure|sftp_failure)）", message))):
+        return "tune_upload"
+    return None
+
+
 def tuning_receipts(root, states, warnings):
     """Read named tuning receipts, matching each to its committed plan and exact freeze."""
     by_identity = defaultdict(list)
@@ -134,6 +153,7 @@ def tuning_receipts(root, states, warnings):
                         target = original
                     # Store only the decision and handoff metadata. Scores of tuning candidates are unnecessary.
                     receipt = {"phase": stage.get("phase", "pending"), "plateau": (stage.get("plateau") or {}).get("status"),
+                               "interruption": _grid_interruption(directory.name, code, stage),
                                "screen_state": screen.get("state"), "target": target,
                                "paused": (directory / tune_batch.PAUSE_NAME).is_file(),
                                "stuck": bool(tune_batch.screen_stuck(screen))}
@@ -147,6 +167,7 @@ def tuning_receipts(root, states, warnings):
 
 
 ERROR_LABELS = {
+    "worker_timeout": "工作站連線逾時",
     "eligibility": "凍結版本缺兩輪制資格", "local_only": "該版需指定本機派工", "timeout": "執行逾時",
     "permission": "工作站拒絕存取", "invalid_result": "工作站未回傳可讀結果", "resource": "工作站資源或連線不足",
     "program": "程式例外", "validation": "驗證段已使用或狀態不明", "unknown": "錯誤原因未能確認",
@@ -170,7 +191,7 @@ def _cause(message):
     return "unknown"
 
 
-def job_receipts(runs, warnings):
+def job_receipts(runs, warnings, *, project_root=None):
     path = runs / "_screen" / "jobs.json"
     by_identity = defaultdict(list)
     errors = []
@@ -198,7 +219,7 @@ def job_receipts(runs, warnings):
             if ident:
                 by_identity[(job["code"], ident)].append(item)
             if item["state"] == "error":
-                item["cause"] = _cause(job.get("message"))
+                item["cause"] = worker_failure_kind(project_root or runs.parent, job) or _cause(job.get("message"))
                 errors.append((item, ident, item["cause"]))
         return by_identity, errors, queue.get("auto_enabled")
     except READ_ERRORS:
@@ -221,7 +242,7 @@ def job_errors(errors, jobs, freezes, recorded):
             action = "active"
         elif cause == "eligibility":
             action = "excluded"
-        elif cause in ("timeout", "resource", "permission", "local_only"):
+        elif cause in ("timeout", "worker_timeout", "resource", "permission", "local_only"):
             action = "conditional"
         else:
             action = "review"

@@ -9,6 +9,7 @@ from .flow import FlowError
 CODE = r"([a-z][a-z0-9_]{0,47})"
 DETAIL = re.compile(r"/api/gen/" + CODE + r"(/repair)?")
 ACTION = re.compile(r"/api/gen/" + CODE + r"/(ruling|freeze|rerun|repair)")
+REGENERATE = re.compile(r"/api/gen/" + CODE + r"/regenerate")
 PLAN = "/api/inbox/plan"
 
 
@@ -33,6 +34,9 @@ def view(flow, inbox, drop, path, key=None):
         return flow.list()
     if path == "summary":
         return flow.status_snapshot()
+    if match := REGENERATE.fullmatch(path):
+        from .regeneration import preview
+        return preview(flow, match[1])
     if match := DETAIL.fullmatch(path):
         return flow.repair_source(match[1]) if match[2] else flow.detail(match[1])
     if path == "/api/inbox/summary":
@@ -59,6 +63,9 @@ def view(flow, inbox, drop, path, key=None):
 
 
 def change(flow, inbox, path, body, *, plan_id=None):
+    if match := REGENERATE.fullmatch(path):
+        from .regeneration import regenerate
+        return regenerate(flow, match[1], body)
     if path == "/api/gen/import":
         return flow.import_items(body.get("items"), bool(body.get("auto_freeze")))
     if path == "/api/gen/start":

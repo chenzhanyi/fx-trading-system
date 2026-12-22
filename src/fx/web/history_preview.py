@@ -109,7 +109,8 @@ def history_bars(console, symbol: str, *, end=None, now=None) -> dict:
             covered = covered.union(pd.DatetimeIndex(frame.time))
         try:
             explicit = os.environ.get("FX_MASTER_DIR") or (settings.get("master") or {}).get("dir")
-            root = master_dir(settings) if explicit or data.resolve() == config.ROOT / "data" else data / "master"
+            use_project_master = explicit or data.resolve() == (config.ROOT / "data").resolve()
+            root = master_dir(settings) if use_project_master else data / "master"
             master = MasterStore(root).read(symbol, start=start, end=stop, kinds=None)
             master = master.loc[~master.time.isin(covered)]
             if not master.empty:
@@ -152,5 +153,6 @@ def history_bars(console, symbol: str, *, end=None, now=None) -> dict:
                              close=float(c), source=str(source), provisional=bool(provisional)))
     # 週末向前搜尋的天數比畫面長，較早的補發或未核實紀錄不應讓新視窗常亮警告。
     partial = partial or any(pd.notna(t) and t >= stop - _DAY for t in suspect_times)
-    return dict(symbol=symbol, digits=int(spec.get("digits") or 5), start=int((stop - _DAY).timestamp()),
+    digits = 5 if spec.get("digits") is None else int(spec["digits"])
+    return dict(symbol=symbol, digits=digits, start=int((stop - _DAY).timestamp()),
                 end=int(stop.timestamp()), bars=bars, partial=partial)

@@ -144,7 +144,8 @@ def test_screen_basis_rejects_out_of_scope_requests(queue, patch, msg):
         queue.submit("ma_cross_demo", {**BODY, **patch})
 
 
-def test_screen_basis_case_records_pip_metrics_from_screen_function(queue, monkeypatch):
+@pytest.mark.parametrize("depleted", [False, True])
+def test_screen_basis_case_records_pip_metrics_from_screen_function(queue, monkeypatch, depleted):
     from fx.web import optimize_manager, optimize_remote
 
     out = queue.submit("ma_cross_demo", dict(BODY))
@@ -156,8 +157,10 @@ def test_screen_basis_case_records_pip_metrics_from_screen_function(queue, monke
         case["request"]["trade_through_pips"] = 0.7
     monkeypatch.setattr(optimize_manager, "load_hosts", lambda _: {"windows-test": object()})
     monkeypatch.setattr(optimize_manager, "probe", lambda *_a, **_k: {"status": "worker_ready"})
+    loss = -10031.0 if depleted else -5.0
+    event = {"time": "2024-10-15T17:40:00+00:00", "balance": -1, "trade_id": 2, "partial_exit": False}
     trades = [{"pnl_usd": 30.0, "pnl_pips": 3.0, "size_factor": 1.0, "partial_exits": []},
-              {"pnl_usd": -5.0, "pnl_pips": -1.0, "size_factor": 0.5, "partial_exits": [{"x": 1}]}]
+              {"pnl_usd": loss, "pnl_pips": loss / 5, "size_factor": 0.5, "partial_exits": [{"x": 1}]}]
 
     def fake_remote(host, request, root, app, tag, *, cancel_event=None):
         assert request["commission_usd_per_lot"] == 0.0
@@ -173,8 +176,10 @@ def test_screen_basis_case_records_pip_metrics_from_screen_function(queue, monke
             "risk_pct": size if sizing == "risk" else None,
             "lots": size if sizing == "fixed" else None,
         }), encoding="utf-8")
-        (d / "summary.json").write_text(json.dumps({"n_trades": 2, "net_pnl_usd": 25.0, "n_rejects": 1}),
-                                        encoding="utf-8")
+        summary = {"n_trades": 2, "net_pnl_usd": 30 + loss, "n_rejects": 1}
+        if depleted:
+            summary["balance_depletion"] = event
+        (d / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
         (d / "trades.json").write_text(json.dumps(trades), encoding="utf-8")
         return run_id
 
@@ -183,17 +188,20 @@ def test_screen_basis_case_records_pip_metrics_from_screen_function(queue, monke
     done = queue.get("ma_cross_demo", out["id"])
     assert done["status"] == "done"
     want = screen_metrics({"trades": [{"pnl_usd": 30.0, "pnl_pips": 3.0, "size_factor": 1.0, "n_partials": 0},
-                                      {"pnl_usd": -5.0, "pnl_pips": -1.0, "size_factor": 0.5, "n_partials": 1}],
+                                      {"pnl_usd": loss, "pnl_pips": loss / 5, "size_factor": 0.5, "n_partials": 1}],
                            "n_rejects": 1}, config.symbols()["EURUSD"], config.settings()["screen"]["lots"])
     saved = json.loads((queue.root / out["id"] / "batch.json").read_text(encoding="utf-8"))
     for case in done["cases"]:
-        assert case["pips"] == pytest.approx(want)
-        assert case["summary"]["net_pnl_usd"] == 25.0          # 美元成績照舊
+        assert case["status"] == "done" and {k: case["pips"][k] for k in want} == pytest.approx(want)
+        assert case["summary"]["net_pnl_usd"] == 30 + loss
+        if depleted:
+            assert case["summary"]["balance_depletion"] == case["pips"]["balance_depletion"] == event
+            assert "耗盡" in case["message"]
         assert case["costs"] == {"commission_usd_per_lot": 0.0, "trade_through_pips": 0.0}
     for case in saved["cases"]:
         assert case["request"]["commission_usd_per_lot"] == 0.0
         assert case["request"]["trade_through_pips"] == 0.0
-    assert want["expectancy_pips"] == pytest.approx(1.25)        # 1 手 EURUSD：每點 10 美元；(30−5)÷2÷10
+    assert want["expectancy_pips"] == pytest.approx((30 + loss) / 2 / 10)
 
 
 def test_registered_fixed_parameter_grid_runs_only_the_frozen_baseline(queue):

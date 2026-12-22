@@ -204,6 +204,35 @@ def test_legacy_and_supplement_staging_check_cot_before_scrub(tmp_path, source_n
     flow.shutdown()
 
 
+def test_inbox_source_counts_compare_normalized_text_with_each_representative(tmp_path):
+    directory = tmp_path / "收件"
+    directory.mkdir()
+    plain = _packet_text()
+    linked = plain.replace("材料名称：", "平台与完整来源URL：https://youtu.be/aB123456789\n材料名称：")
+    sources = {"alpha_v2.0.md": linked, "copy_v2.0.md": linked + "\n\n",
+               "old_v1.0.md": linked.replace("SMA(20)", "SMA(10)"),
+               "plain.md": plain, "plain-copy.md": plain + "\n"}
+    for name, text in sources.items():
+        (directory / name).write_text(text, encoding="utf-8")
+    flow = _flow(tmp_path)
+    inbox = Inbox(flow, directory=directory, plan_path=tmp_path / "plan.json")
+    try:
+        view = inbox.rescan()
+        counts = view["counts"]
+        assert (counts["packet"], counts["groups"], counts["duplicates"]) == (5, 2, 3)
+        assert (counts["same_text_as_rep"], counts["different_text_from_rep"]) == (2, 1)
+        assert inbox.list()["counts"] == counts
+        assert {name: (directory / name).read_text(encoding="utf-8") for name in sources} == sources
+        # 舊索引缺少比對結果時，不能把未知記成文字不同。
+        next(f for f in inbox._index["files"] if f["role"] == "dup").pop("same_content")
+        older = inbox.list()["counts"]
+        assert older["duplicates"] == 3
+        assert "same_text_as_rep" not in older and "different_text_from_rep" not in older
+    finally:
+        inbox.shutdown()
+        flow.shutdown()
+
+
 def test_inbox_key_resolves_real_multitimeframe_packet_and_never_accepts_caller_text(tmp_path):
     flow = _flow(tmp_path)
     directory, path, index = _scan_inbox(tmp_path, _packet_text(multi_timeframe=True))
@@ -257,7 +286,11 @@ def test_inbox_cot_required_is_blocked_before_strategy_creation(tmp_path):
 
 
 def test_docx_inbox_import_archives_exact_single_read_bytes(tmp_path):
-    text = _packet_text(multi_timeframe=True)
+    from fx.genflow.regeneration import preview, regenerate
+
+    rule = "CountIf(LHLL, N) >= k（高胜率原版取 N = 3, k = 3；高样本版取 N = 2, k = 1）"
+    text = _packet_text(multi_timeframe=True).replace("只依据已收盘价格与 SMA(20) 判断方向。", rule)
+    text = text.replace("价格穿越均线 |", "Close > SMA(50); OOS makes +166 points (3.4x baseline's +48 points) |")
     paragraphs = "".join(f"<w:p><w:r><w:t>{escape(line)}</w:t></w:r></w:p>" for line in text.splitlines())
     xml = (f'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
            f"<w:body>{paragraphs}<w:sectPr/></w:body></w:document>")
@@ -284,6 +317,25 @@ def test_docx_inbox_import_archives_exact_single_read_bytes(tmp_path):
         assert capture["prepared_sha256"] == hashlib.sha256(
             (flow.root / "from_docx" / "來源" / stt.ORIGINAL_NAME).read_bytes()).hexdigest()
         assert not (flow.root / "from_docx" / "來源" / "ordinary.docx").exists()
+        parent = flow.root / "from_docx"
+        primary = parent / stt.SOURCE_DIR / stt.ORIGINAL_NAME
+        rendered = primary.read_text()
+        assert rule in rendered and "Close > SMA(50)" in rendered
+        assert "+166" not in rendered and "+48" not in rendered
+        previous = rendered.replace(rule, f"CountIf(LHLL, {claims.RESULT_CUT}").encode()
+        primary.write_bytes(previous)
+        stt.update(parent, source_capture={**capture, "prepared_size_bytes": len(previous),
+                                           "prepared_sha256": hashlib.sha256(previous).hexdigest()})
+        previous_state = (parent / stt.STATE_NAME).read_bytes()
+        staged = tmp_path / "retry-source"
+        _, audit = flow._copy_safe_sources(parent, staged)
+        assert audit[0]["reprocessed_from_archive"] and (staged / stt.ORIGINAL_NAME).read_text() == rendered
+        plan = preview(flow, parent.name)
+        child = flow.root / regenerate(flow, parent.name, {"revision": plan["revision"]})["code"]
+        assert (child / stt.SOURCE_DIR / stt.ORIGINAL_NAME).read_text() == rendered
+        assert stt.read(child)["origin"]["fingerprint"] == row["fingerprint"]
+        assert (parent / stt.STATE_NAME).read_bytes() == previous_state
+        assert primary.read_bytes() == previous and source.read_bytes() == raw
     finally:
         inbox.shutdown()
         flow.shutdown()

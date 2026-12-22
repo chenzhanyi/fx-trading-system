@@ -230,6 +230,13 @@ async function advance(ms) {
 def run_dom(*scripts, code):
     if NODE is None:
         pytest.skip("沒有 node")
+    # Load the same shared history service as index.html for either consumer.
+    if {"screen.js", "data.js"}.intersection(scripts) and "market_sync.js" not in scripts:
+        at = scripts.index("common.js") + 1
+        scripts = (*scripts[:at], "market_sync.js", *scripts[at:])
+    if "data.js" in scripts and "history_devices.js" not in scripts:
+        at = scripts.index("data.js")
+        scripts = (*scripts[:at], "history_devices.js", *scripts[at:])
     sources = [DOM_SHIM, DOM, *((JS / name).read_text(encoding="utf-8") for name in scripts)]
     sources.append("\n(async () => {\n" + code + "\n})().then(() => console.log('DOM checks completed'), "
                    "(error) => { console.error(error); process.exitCode = 1; });")

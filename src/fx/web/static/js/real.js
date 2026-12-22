@@ -1,4 +1,4 @@
-/* 真倉：選真倉帳戶（工作站上的 MT4），看已掛載的策略並暫停、恢復、卸下；策略頁的「掛載到真倉」面板也在這裡。
+/* 真倉：選真倉終端（工作站上的 MT4），看已掛載的策略並暫停、恢復、卸下；策略頁的「掛載到真倉」面板也在這裡。
    下方「策略包」區塊：各工作站的生效版本、各條狀態、最近事件、目標單核對；建立草稿、核准並推送、退回上一版。 */
 (function () {
   "use strict";
@@ -12,7 +12,7 @@
   const ACCOUNT_KEY = "fx.real.account";
 
   function accountLabel(a) {
-    return `${a.workstation_label} · ${a.server || a.id}`;
+    return [a.workstation_label, a.instance, a.server || a.id].filter(Boolean).join(" · ");
   }
   function stateBadge(s) {
     const [label, tone] = STATE[s] || [s || "未知", "idle"];
@@ -31,11 +31,11 @@
     FX.setTitle("真倉");
     let dead = false, account = q.get("account") || null;
     if (!account) { try { account = localStorage.getItem(ACCOUNT_KEY); } catch (e) { /* 無痕模式 */ } }
-    const select = h("select", { "aria-label": "真倉帳戶", onchange: () => { account = select.value || null; remember(); load(); } });
+    const select = h("select", { "aria-label": "真倉終端", onchange: () => { account = select.value || null; remember(); load(); } });
     const reload = h("button.btn", { type: "button", onclick: () => load() }, "重新整理");
     main.append(h("div.page-head", null, h("div", null, h("h2", null, "真倉"),
-      h("div.sub", null, "選擇真倉所在工作站的 MT4，管理掛到這個帳戶的策略。")),
-      h("div.toolbar", null, h("label.small.muted", null, "真倉帳戶 "), select, reload)));
+      h("div.sub", null, "依工作站和 MT4 終端管理掛載。送單另行核對券商伺服器和數字帳號。")),
+      h("div.toolbar", null, h("label.small.muted", null, "真倉終端 "), select, reload)));
     main.append(h("div.warn", { style: { marginBottom: "16px" } }, NOTICE));
     const rulesHost = h("div", null, rulesPanel(null));
     main.append(rulesHost);
@@ -52,8 +52,8 @@
 
     async function act(m, action) {
       const what = `${m.strategy} v${m.version}`;
-      const ask = { pause: `暫停 ${what} 在這個真倉帳戶上的掛載？`, resume: `恢復 ${what} 的掛載？`,
-        unmount: `把 ${what} 從這個真倉帳戶卸下？卸下後要重新掛載才會恢復。` }[action];
+      const ask = { pause: `暫停 ${what} 在這個真倉終端上的掛載？`, resume: `恢復 ${what} 的掛載？`,
+        unmount: `把 ${what} 從這個真倉終端卸下？卸下後要重新掛載才會恢復。` }[action];
       if (!window.confirm(ask)) return;
       try { await FX.post(`/api/live-mounts/${encodeURIComponent(m.id)}/${action}`, {}); }
       catch (e) { window.alert(`${ACTION[action]}失敗：${e.message}`); }
@@ -71,9 +71,9 @@
       const accounts = d.accounts || [];
       FX.clear(select);
       if (!accounts.length) {
-        select.append(h("option", { value: "" }, "沒有真倉帳戶"));
+        select.append(h("option", { value: "" }, "沒有真倉終端"));
         select.disabled = true;
-        FX.fill(box, FX.empty("目前沒有真倉帳戶", "真倉工作站上的 MT4 連上之後，這裡會列出它的帳戶。", null));
+        FX.fill(box, FX.empty("目前沒有真倉終端", "收到真倉終端的行情後，這裡會列出工作站和券商伺服器。", null));
         return;
       }
       select.disabled = false;
@@ -82,7 +82,7 @@
       const acc = accounts.find((a) => a.id === account);
       const tone = acc.state === "online" ? "ok" : acc.state === "unknown" ? "idle" : "warn";
       const summary = h("div.cards", { style: { marginBottom: "16px" } },
-        card("工作站", acc.workstation_label), card("券商服務器", acc.server || "—"),
+        card("工作站", acc.workstation_label), card("券商伺服器", acc.server || "—"),
         card("行情連線", h("span.badge." + tone, null, acc.state_label || "未知")),
         card("已掛載", String((d.mounts || []).filter((m) => m.state === "active").length) + " 條啟用 · "
           + String((d.mounts || []).filter((m) => m.state === "paused").length) + " 條暫停"));
@@ -101,7 +101,7 @@
             m.state === "active" ? h("button.btn", { type: "button", onclick: () => act(m, "pause") }, "暫停")
               : h("button.btn", { type: "button", disabled: !m.eligible_now, title: m.eligible_now ? "" : "目前不合資格，不能恢復", onclick: () => act(m, "resume") }, "恢復"),
             h("button.btn", { type: "button", onclick: () => act(m, "unmount") }, "卸下")))))))
-        : h("p.muted", null, "這個帳戶還沒有掛載策略。可以在下方或策略頁掛載。");
+        : h("p.muted", null, "這個終端還沒有掛載策略。可以在下方或策略頁掛載。");
 
       const cands = (d.candidates || []).filter((c) => !c.mounted);
       const candPanel = h("section.panel", { style: { marginTop: "16px" } }, h("h3", null, "可掛載的策略"),
@@ -112,7 +112,7 @@
               c.name ? h("div.small.muted", null, c.name) : null),
             h("td", null, `${c.symbol || "—"} ${c.timeframe || ""}`),
             h("td.small", null, (c.shadow_pipelines || []).join("、")),
-            h("td", null, h("button.btn.primary", { type: "button", disabled: !acc.known, onclick: () => mount(c.strategy) }, "掛載到這個帳戶"))))))
+            h("td", null, h("button.btn.primary", { type: "button", disabled: !acc.known, onclick: () => mount(c.strategy) }, "掛載到這個終端"))))))
           : h("p.muted", null, "目前沒有其他合資格的策略。"));
 
       const hist = d.history || [];
@@ -248,7 +248,7 @@
     return { stop: () => { dead = true; }, reload: load };
   };
 
-  /** 策略詳情頁的「掛載到真倉」面板：列資格檢查、已掛在哪些帳戶，合資格時可選帳戶掛載。 */
+  /** 策略詳情頁的「掛載到真倉」面板：列資格檢查、已掛在哪些終端，合資格時可選終端掛載。 */
   FX.liveMountPanel = async function (host, code) {
     const panel = h("section.panel.live-mount-panel", { style: { marginBottom: "16px" } },
       h("h3", null, "掛載到真倉"), h("p.small.muted", null, "讀取中…"));
@@ -262,7 +262,7 @@
     const mountedNote = mounted.length ? h("p.small", null, "已掛在：",
       ...mounted.map((m, i) => [i ? "、" : "", h("a", { href: "#/real?account=" + encodeURIComponent(m.account) }, m.account), ` v${m.version}（${(STATE[m.state] || [m.state])[0]}）`]).flat()) : null;
     const free = (d.accounts || []).filter((a) => a.known && !mounted.some((m) => m.account === a.id));
-    const select = h("select", { "aria-label": "真倉帳戶" }, ...free.map((a) => h("option", { value: a.id }, accountLabel(a))));
+    const select = h("select", { "aria-label": "真倉終端" }, ...free.map((a) => h("option", { value: a.id }, accountLabel(a))));
     const status = h("p.small.muted");
     const btn = h("button.btn.primary", { type: "button", disabled: !d.eligible || !free.length, onclick: async () => {
       if (!window.confirm(`把 ${code} v${d.version} 掛到 ${select.selectedOptions[0]?.textContent || select.value}？\n${NOTICE}`)) return;
@@ -273,7 +273,7 @@
       } catch (e) { status.textContent = "掛載失敗：" + e.message; btn.disabled = false; }
     } }, "掛載到真倉");
     const why = !d.eligible ? "還不合資格，見上方未打勾的條件。" : !free.length
-      ? ((d.accounts || []).length ? "已掛在所有真倉帳戶上。" : "目前沒有真倉帳戶。") : NOTICE;
+      ? ((d.accounts || []).length ? "已掛在所有真倉終端上。" : "目前沒有真倉終端。") : NOTICE;
     FX.fill(panel, h("h3", null, "掛載到真倉"), checks, mountedNote,
       h("div.toolbar", null, free.length ? select : null, btn, h("a.btn", { href: "#/real" }, "前往真倉頁")),
       h("p.small.muted", null, why), status);

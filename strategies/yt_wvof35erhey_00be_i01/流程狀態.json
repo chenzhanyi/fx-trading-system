@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_wvof35erhey_00be_i01.md",
  "created": "2026-12-03T12:33:40+00:00",
- "state": "error",
- "state_note": "AI 運行出錯：workspace routing discovery timed out",
+ "state": "frozen",
+ "state_note": "轉調參已自動重試 2 次仍未成功，原凍結版本保留：AI 運行出錯：workspace routing discovery timed out",
  "last_step": "tunable",
  "steps": [
   {
@@ -484,5 +484,10 @@
  "running_step": null,
  "rerun_note": null,
  "auto_next_at": null,
- "tunable_blocked": null
+ "tunable_blocked": {
+  "version": 1,
+  "code_sha256": "60f95f6701328950b9794057f2957e4129c6f77eaa8917d670970cf60e3dc77b",
+  "reason": "AI 運行出錯：workspace routing discovery timed out",
+  "at": "2026-12-09T01:27:40+00:00"
+ }
 }
