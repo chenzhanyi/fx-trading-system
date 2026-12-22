@@ -6,8 +6,8 @@
  "auto_freeze": true,
  "source_file": "yt_jzfxpv0jlc_4327_i01.md",
  "created": "2026-12-18T12:16:31+00:00",
- "state": "cancelled",
- "state_note": "已取消",
+ "state": "engine_gap",
+ "state_note": "需要人工裁定：引文沒有指出該類行情是作者的必要條件",
  "last_step": "sheet",
  "steps": [
   {
@@ -51,6 +51,67 @@
    "num_turns": null,
    "ai_seconds": 32.4,
    "denials": 0,
+   "artifact_fingerprints": {
+    "sheet_sha256": null,
+    "code_sha256": null,
+    "params_sha256": null,
+    "verify_record_sha256": null
+   }
+  },
+  {
+   "n": 2,
+   "step": "sheet",
+   "label": "寫規則單",
+   "started": "2026-12-22T15:04:09+00:00",
+   "finished": "2026-12-22T15:04:51+00:00",
+   "seconds": 42.0,
+   "outcome": "ok",
+   "message": "需要人工裁定：引文沒有指出該類行情是作者的必要條件",
+   "log": "02-sheet-20261222-150409",
+   "provider": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "high",
+   "agent": "codex-astra",
+   "ai_source_materials": [
+    {
+     "name": "01-原始說明.md",
+     "staged_size_bytes": 45973,
+     "staged_sha256": "e6022fa133f5663e12464b7f4052b0ce65637e2921306cd6a3a840b25d61fefd",
+     "archive_sha256": "1a2433f7652c7bda4d8369a81867246438e4eaa03f84d5c5bb53545ca4278362",
+     "reprocessed_from_archive": true
+    }
+   ],
+   "calls": [
+    {
+     "provider": "codex",
+     "agent": "codex-astra",
+     "model": "gpt-6.3-astra",
+     "outcome": "ok",
+     "usage": {
+      "input_tokens": 206747,
+      "cached_input_tokens": 169625,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 938,
+      "reasoning_output_tokens": 95
+     },
+     "cost_usd": null,
+     "num_turns": null,
+     "ai_seconds": 40.8,
+     "denials": 0
+    }
+   ],
+   "usage": {
+    "input_tokens": 206747,
+    "cached_input_tokens": 169625,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 938,
+    "reasoning_output_tokens": 95
+   },
+   "cost_usd": null,
+   "num_turns": null,
+   "ai_seconds": 40.8,
+   "denials": 0,
+   "failure_kind": "unconfirmed_data_gap",
    "artifact_fingerprints": {
     "sheet_sha256": null,
     "code_sha256": null,
@@ -101,14 +162,21 @@
   "prepared_sha256": "52b9609e4c992360f05e3c348617c4a39ac0fe0306c647ffa6696375a12aa028",
   "prepared_size_bytes": 44835
  },
- "updated": "2026-12-18T12:17:05+00:00",
+ "updated": "2026-12-22T15:04:51+00:00",
  "queued_step": null,
  "queued_at": null,
  "running_step": null,
  "handoff_step": null,
- "resume_state": "imported",
- "resume_note": "",
- "retry_plan_id": "p20261218-121630-776821",
+ "resume_state": "cancelled",
+ "resume_note": "已取消",
+ "retry_plan_id": null,
  "recovery_hold": false,
- "active_attempt": null
+ "active_attempt": null,
+ "gap_reasons": [
+  "引文沒有指出該類行情是作者的必要條件"
+ ],
+ "data_gap": null,
+ "repair_pending_impl": false,
+ "repair_pending_verify": false,
+ "repair_verify_range": null
 }
