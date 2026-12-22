@@ -1,0 +1,94 @@
+{
+  "schema": "tune_batch_manifest_v1",
+  "manifest_id": "yt_8li9vwpbd8_eb3c_i01-v1-92cb53b653ac21b680caacfe25850a4e9e32003d00e37f10da343a1741af0c04",
+  "strategies": [
+    {
+      "code": "yt_8li9vwpbd8_eb3c_i01",
+      "version": 1,
+      "sheet_sha256": "242a96964e85d8ae039433373dd75f690879e0a593c76cfafacb98477de80009",
+      "code_sha256": "2ec0c10a8aa8b0ab642429d13810668570720dabc8cd5b474f3f2799ecce26c7",
+      "symbol": "XAUUSD",
+      "core": {
+        "fast": [
+          7,
+          9,
+          12
+        ],
+        "slow": [
+          18,
+          21,
+          26
+        ],
+        "close_fraction": [
+          0.3,
+          0.5,
+          0.7
+        ]
+      },
+      "non_core_scan": {
+        "slope_bars": [
+          1,
+          3,
+          5
+        ],
+        "atr_period": [
+          10,
+          14,
+          20
+        ],
+        "body_ratio": [
+          0.5,
+          0.6,
+          0.8
+        ],
+        "touch_atr": [
+          0.0,
+          0.05,
+          0.2
+        ],
+        "stop_atr": [
+          0.05,
+          0.1,
+          0.3
+        ],
+        "first_r": [
+          1.5,
+          2.0,
+          2.2
+        ],
+        "final_r": [
+          2.25,
+          2.5,
+          3.0
+        ]
+      },
+      "constraints": [],
+      "range_source": {
+        "fast": "轉述",
+        "slow": "轉述",
+        "slope_bars": "AI補完",
+        "atr_period": "AI補完",
+        "body_ratio": "AI補完",
+        "touch_atr": "AI補完",
+        "stop_atr": "AI補完",
+        "first_r": "AI補完",
+        "final_r": "AI補完",
+        "close_fraction": "轉述"
+      }
+    }
+  ],
+  "rules": {
+    "min_trades": 20,
+    "radius": 2,
+    "min_fraction": 0.7,
+    "expand_ratio": 0.2
+  },
+  "workers": [
+    "local",
+    "windows-office",
+    "windows-mt4"
+  ],
+  "registration": "automatic",
+  "selection_policy": "原文、用戶裁定、轉述、AI補完依序，同來源按規則單表序。最多三個核心參數，明訂刻度的網格連基準在 32 組內時跑齊。超過上限或沒有明訂刻度時取下限、預設值及上限，預設值在端點時補中點。依明載約束保留最大合規網格，其餘數值參數各自掃描。",
+  "manifest_sha256": "69f233732ad45dde835926dfc4910a711b944897a6958b174e4fd1315a063471"
+}
