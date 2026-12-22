@@ -1,0 +1,245 @@
+{
+ "code": "yt_8li9vwpbd8_eb3c_i01",
+ "current": {
+  "version": 1,
+  "date": "2026-12-22",
+  "frozen_at": "2026-12-22T15:46:21.516013+00:00",
+  "sheet_sha256": "242a96964e85d8ae039433373dd75f690879e0a593c76cfafacb98477de80009",
+  "code_sha256": "2ec0c10a8aa8b0ab642429d13810668570720dabc8cd5b474f3f2799ecce26c7",
+  "rule_ids": [
+   "D1",
+   "D2",
+   "D3",
+   "D4",
+   "D5",
+   "D6",
+   "D7",
+   "E1",
+   "E2",
+   "E3",
+   "E4",
+   "E5",
+   "F1",
+   "F2",
+   "F3",
+   "F4",
+   "P1",
+   "S1",
+   "S2",
+   "S3",
+   "S4",
+   "X1",
+   "X2",
+   "X3",
+   "X4",
+   "X5"
+  ],
+  "verify_time": "2026-12-22T15:32:06+00:00",
+  "deps": {
+   "files": {
+    "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
+    "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+    "src/fx/backtest/engine.py": "021b5d5b15d14c2dc5a5dc950d38b205818df00d5d2700ddf9ad3b590f3e4ede",
+    "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+    "src/fx/backtest/costs.py": "a942704f6200bef5b054ec5fea74a52438a36a3791d8413902a4158d499c0631",
+    "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+   },
+   "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c",
+   "simulation_sha256": "3fb2d97edf0c6a160c0de378ed651ce2aa45e4789959607427c0a8b9d232422b"
+  },
+  "trades_sha256": "bbeef3391e7034f8cfccfd8c1a6e9ca34a9ac1469ab1a33798e259b2be6b3e48",
+  "data_range": {
+   "start": "2017-01-01T00:00:00+00:00",
+   "end": "2020-01-01T00:00:00+00:00",
+   "warmup_from": "2016-12-02T00:00:00+00:00",
+   "m1_rows": 1087744
+  },
+  "verification_sizing": {
+   "mode": "risk",
+   "risk_pct": 1.0
+  },
+  "screen_v2": {
+   "family_id": "yt_8li9vwpbd8_eb3c",
+   "classification": "B",
+   "family_source_evidence": {
+    "references": [
+     {
+      "uri": "original-idea:strategies/yt_8li9vwpbd8_eb3c_i01/來源/01-原始說明.md",
+      "sha256": "90ae1ce71379eeda5ff443ac1614fb32ace87ecf5a6fc2dacbcf082238630db7"
+     }
+    ],
+    "source_type": "generated_original_idea",
+    "family_id": "yt_8li9vwpbd8_eb3c"
+   },
+   "source_evidence": {
+    "references": [
+     {
+      "uri": "rule-sheet:strategies/yt_8li9vwpbd8_eb3c_i01/規則單.md",
+      "sha256": "e043bb83ea0b5771e3caba3ac6815cedbc4b370f4d8bd2a8c3b1e80f0c6faec4"
+     },
+     {
+      "uri": "strategy:strategies/yt_8li9vwpbd8_eb3c_i01/strategy.py",
+      "sha256": "2ec0c10a8aa8b0ab642429d13810668570720dabc8cd5b474f3f2799ecce26c7"
+     },
+     {
+      "uri": "generation-state:strategies/yt_8li9vwpbd8_eb3c_i01/流程狀態.json",
+      "sha256": "90339cb5ff01dff7abda71de910dc82e1fd558b67cba8899b3dce09c82d5b759"
+     },
+     {
+      "uri": "original-idea:strategies/yt_8li9vwpbd8_eb3c_i01/來源/01-原始說明.md",
+      "sha256": "90ae1ce71379eeda5ff443ac1614fb32ace87ecf5a6fc2dacbcf082238630db7"
+     },
+     {
+      "uri": "verify-record:strategies/yt_8li9vwpbd8_eb3c_i01/校驗記錄.json",
+      "sha256": "7703c2b792685d77cd0de8be80836664237f53235991308892d0c85804875361"
+     }
+    ],
+    "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
+    "controlled_steps": [
+     "sheet",
+     "sheet",
+     "impl",
+     "review"
+    ],
+    "tunable_parameters": true,
+    "historical_tuning": false,
+    "tunable_parameter_names": [
+     "fast",
+     "slow",
+     "slope_bars",
+     "atr_period",
+     "body_ratio",
+     "touch_atr",
+     "stop_atr",
+     "first_r",
+     "final_r",
+     "close_fraction"
+    ],
+    "optimizer_history": null
+   },
+   "source_evidence_sha256": "3d4c879d84e49df6ed3d8ae3ea7cef0209f58d9517dd8735590a3b23074207c9"
+  }
+ },
+ "history": [
+  {
+   "version": 1,
+   "date": "2026-12-22",
+   "frozen_at": "2026-12-22T15:46:21.516013+00:00",
+   "sheet_sha256": "242a96964e85d8ae039433373dd75f690879e0a593c76cfafacb98477de80009",
+   "code_sha256": "2ec0c10a8aa8b0ab642429d13810668570720dabc8cd5b474f3f2799ecce26c7",
+   "rule_ids": [
+    "D1",
+    "D2",
+    "D3",
+    "D4",
+    "D5",
+    "D6",
+    "D7",
+    "E1",
+    "E2",
+    "E3",
+    "E4",
+    "E5",
+    "F1",
+    "F2",
+    "F3",
+    "F4",
+    "P1",
+    "S1",
+    "S2",
+    "S3",
+    "S4",
+    "X1",
+    "X2",
+    "X3",
+    "X4",
+    "X5"
+   ],
+   "verify_time": "2026-12-22T15:32:06+00:00",
+   "deps": {
+    "files": {
+     "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
+     "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+     "src/fx/backtest/engine.py": "021b5d5b15d14c2dc5a5dc950d38b205818df00d5d2700ddf9ad3b590f3e4ede",
+     "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+     "src/fx/backtest/costs.py": "a942704f6200bef5b054ec5fea74a52438a36a3791d8413902a4158d499c0631",
+     "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+    },
+    "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c",
+    "simulation_sha256": "3fb2d97edf0c6a160c0de378ed651ce2aa45e4789959607427c0a8b9d232422b"
+   },
+   "trades_sha256": "bbeef3391e7034f8cfccfd8c1a6e9ca34a9ac1469ab1a33798e259b2be6b3e48",
+   "data_range": {
+    "start": "2017-01-01T00:00:00+00:00",
+    "end": "2020-01-01T00:00:00+00:00",
+    "warmup_from": "2016-12-02T00:00:00+00:00",
+    "m1_rows": 1087744
+   },
+   "verification_sizing": {
+    "mode": "risk",
+    "risk_pct": 1.0
+   },
+   "screen_v2": {
+    "family_id": "yt_8li9vwpbd8_eb3c",
+    "classification": "B",
+    "family_source_evidence": {
+     "references": [
+      {
+       "uri": "original-idea:strategies/yt_8li9vwpbd8_eb3c_i01/來源/01-原始說明.md",
+       "sha256": "90ae1ce71379eeda5ff443ac1614fb32ace87ecf5a6fc2dacbcf082238630db7"
+      }
+     ],
+     "source_type": "generated_original_idea",
+     "family_id": "yt_8li9vwpbd8_eb3c"
+    },
+    "source_evidence": {
+     "references": [
+      {
+       "uri": "rule-sheet:strategies/yt_8li9vwpbd8_eb3c_i01/規則單.md",
+       "sha256": "e043bb83ea0b5771e3caba3ac6815cedbc4b370f4d8bd2a8c3b1e80f0c6faec4"
+      },
+      {
+       "uri": "strategy:strategies/yt_8li9vwpbd8_eb3c_i01/strategy.py",
+       "sha256": "2ec0c10a8aa8b0ab642429d13810668570720dabc8cd5b474f3f2799ecce26c7"
+      },
+      {
+       "uri": "generation-state:strategies/yt_8li9vwpbd8_eb3c_i01/流程狀態.json",
+       "sha256": "90339cb5ff01dff7abda71de910dc82e1fd558b67cba8899b3dce09c82d5b759"
+      },
+      {
+       "uri": "original-idea:strategies/yt_8li9vwpbd8_eb3c_i01/來源/01-原始說明.md",
+       "sha256": "90ae1ce71379eeda5ff443ac1614fb32ace87ecf5a6fc2dacbcf082238630db7"
+      },
+      {
+       "uri": "verify-record:strategies/yt_8li9vwpbd8_eb3c_i01/校驗記錄.json",
+       "sha256": "7703c2b792685d77cd0de8be80836664237f53235991308892d0c85804875361"
+      }
+     ],
+     "basis": "tunable_parameter_ranges_or_matching_optimizer_history",
+     "controlled_steps": [
+      "sheet",
+      "sheet",
+      "impl",
+      "review"
+     ],
+     "tunable_parameters": true,
+     "historical_tuning": false,
+     "tunable_parameter_names": [
+      "fast",
+      "slow",
+      "slope_bars",
+      "atr_period",
+      "body_ratio",
+      "touch_atr",
+      "stop_atr",
+      "first_r",
+      "final_r",
+      "close_fraction"
+     ],
+     "optimizer_history": null
+    },
+    "source_evidence_sha256": "3d4c879d84e49df6ed3d8ae3ea7cef0209f58d9517dd8735590a3b23074207c9"
+   }
+  }
+ ]
+}
