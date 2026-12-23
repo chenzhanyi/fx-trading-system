@@ -16,6 +16,9 @@ class InvalidReply(RepairRefused):
     """Codex 的選項回覆格式錯誤，可重試。"""
 
 
+DECLINED = "Codex 無法從原文核實修復，請補上完整規則或清單。"
+
+
 _TYPE_ALIASES = {
     "獨立主想法": "独立主想法", "獨立想法": "独立主想法", "主策略": "独立主想法",
     "主要想法": "独立主想法", "main idea": "独立主想法", "independent main idea": "独立主想法",
@@ -51,6 +54,7 @@ class _Change:
     replacement: list
     explanation: str
     proof: str = ""
+    provenance: dict | None = None
 
 
 def _schema(row):
@@ -106,17 +110,25 @@ def _label(value, names, aliases):
     return f"{value}（{meaning}）" if meaning else None
 
 
-def _known_refs(refs: str, evidence: set[str]) -> bool:
-    if not re.fullmatch(_REFS, refs) or not set(re.findall(_EID, refs)) <= evidence:
-        return False
+def _resolved_refs(refs: str, evidence: set[str]) -> set[str]:
+    ids = set(re.findall(_EID, refs))
+    if not re.fullmatch(_REFS, refs) or not ids <= evidence:
+        return set()
     # A range in a citation must also resolve to the intervening evidence entries.
     for match in re.finditer(rf"(?=E(\d+)\s*{_RANGE}\s*E(\d+))", refs):
         lo, hi = map(int, match.groups())
         if hi < lo or hi - lo >= len(evidence):
-            return False
-        if any(f"E{n:0{len(match[1])}d}" not in evidence for n in range(lo, hi + 1)):
-            return False
-    return True
+            return set()
+        for n in range(lo, hi + 1):
+            eid = f"E{n:0{len(match[1])}d}"
+            if eid not in evidence:
+                return set()
+            ids.add(eid)
+    return ids
+
+
+def _known_refs(refs: str, evidence: set[str]) -> bool:
+    return bool(_resolved_refs(refs, evidence))
 
 
 def _end_refs(text, evidence):
@@ -208,7 +220,7 @@ def _rule_cells(cells, fields, evidence, witnesses):
     return None
 
 
-def _idea_cells(cells, fields, pk, evidence, witnesses):
+def _idea_change(at, cells, fields, pk, evidence, witnesses):
     name = fields.index("name")
     kind = fields.index("type")
     if len(cells) > len(fields):
@@ -220,14 +232,14 @@ def _idea_cells(cells, fields, pk, evidence, witnesses):
         typ = _label(fixed[kind], _TYPES, _TYPE_ALIASES)
         if typ:
             fixed[kind] = typ
-            return fixed, "把名稱內的公式連回原欄，保留同列已有的類型、母項及材料引用。"
+            return _Change(at, [["row", fixed]], "把名稱內的公式連回原欄，保留同列已有的類型、母項及材料引用。")
     if len(cells) != len(fields):
         return None
     alias = _TYPE_ALIASES.get(cells[kind].casefold())
     if alias and packet._type_of(cells[kind]) == "unknown":
         fixed = list(cells)
         fixed[kind] = _label(cells[kind], _TYPES, _TYPE_ALIASES)
-        return fixed, "在原類型別稱後標示相對應的交接包類型，以原稿數量與正文再核對。"
+        return _Change(at, [["row", fixed]], "在原類型別稱後標示相對應的交接包類型，以原稿數量與正文再核對。")
     # There cannot be another local parent when the single, named body is also
     # the sole declared independent idea. Preserve the missing-column provenance.
     if (fields != _IDEA_FIELDS or cells[-1] != "独立主想法" or len(pk["ideas"]) != 1
@@ -236,17 +248,20 @@ def _idea_cells(cells, fields, pk, evidence, witnesses):
     merged = _clipped_formula(cells[1:4], witnesses)
     if not merged:
         return None
-    cited = []
+    sources = []
     for rule in pk["ideas"][0]["rules"]:
         ref = rule["evidence"]
         ref = ref if _known_refs(ref, evidence) else _end_refs(ref, evidence)
-        if ref and ref not in cited:
-            cited.append(ref)
-    if cited:
-        return [cells[0], merged, cells[-1], "原稿母项栏未保留（本包只列此独立主想法）",
-                "原稿引用栏未保留，本想法规则明引：" + "；".join(cited)], (
-                    "把名稱內的公式連回原欄，採用同列末端的獨立主想法標籤。"
-                    "註明原母項及引用欄未保留，列出這個想法規則已明引的證據。")
+        if ref:
+            sources.append([rule["id"], ref])
+    if sources:
+        cited = dict.fromkeys(ref for _, ref in sources)
+        fixed = [cells[0], merged, cells[-1], "原稿母项栏未保留（本包只列此独立主想法）",
+                 "原稿引用栏未保留，本想法规则明引：" + "；".join(cited)]
+        return _Change(at, [["row", fixed]],
+                       "把名稱內的公式連回原欄，採用同列末端的獨立主想法標籤。"
+                       "註明原母項及引用欄未保留，列出這個想法規則已明引的證據。",
+                       provenance={"想法編號": cells[0], "正文規則及原引用": sources})
     return None
 
 
@@ -301,7 +316,7 @@ def _changes(blocks, pk):
     witnesses = _witnesses(blocks)
     changes = []
     items = {i["id"]: i for i in pk["ideas"]}
-    section = table = item = None
+    section = table = item = item_start = None
     for at, (kind, value) in enumerate(blocks):
         if kind == "p":
             if extract._MD_SEP.fullmatch(value):
@@ -315,9 +330,16 @@ def _changes(blocks, pk):
                 if not handoff and item and sec == "summary":
                     handoff = _summary_handoff(at, value, blocks, pk)
                 if handoff:
+                    # The insertion anchor can be the next idea's heading, not the owner.
+                    handoff.provenance = {"歸屬想法": item["id"], "本段標題": blocks[item_start][1],
+                                          "本段起始區塊": item_start + 1, "插入位置": f"第 {at + 1} 個區塊之前",
+                                          "清單內的母項與依賴": [[r["id"], r["parent"]] for r in pk["ideas_table"]
+                                                             if r["id"] == item["id"] or
+                                                             item["id"] in packet.IDEA_REF.findall(r["parent"])]}
                     changes.append(handoff)
                 section = "idea" if body else sec
                 item = items.get(body[1]) if body else None
+                item_start = at if item else None
             continue
         if not value:
             continue
@@ -329,14 +351,15 @@ def _changes(blocks, pk):
         if not table:
             continue
         key, fields = table
-        result = None
         if section == "idea" and key == "rules" and re.fullmatch(r"R[0-9]{1,4}", first):
             result = _rule_cells(value, fields, evidence, witnesses)
+            if result:
+                fixed, explanation = result
+                changes.append(_Change(at, [["row", fixed]], explanation))
         if section == "ideas" and key == "ideas" and (re.fullmatch(r"I[0-9]{1,3}", first) or packet.EXTRA_ID.fullmatch(first)):
-            result = _idea_cells(value, fields, pk, evidence, witnesses)
-        if result:
-            fixed, explanation = result
-            changes.append(_Change(at, [["row", fixed]], explanation))
+            change = _idea_change(at, value, fields, pk, evidence, witnesses)
+            if change:
+                changes.append(change)
     return changes
 
 
@@ -422,19 +445,39 @@ def _prepare(blocks) -> _Prepared:
     return _Prepared(shaped, pk, [edits[i] for i in sorted(edits)], _markdown(corrected))
 
 
+def _citations(prepared):
+    available = {e["id"] for e in prepared.parsed["evidence"] if e["quote"] or e["pos"]}
+    explicit, resolved = set(), set()
+    for change in prepared.changes:
+        for kind, value in change.replacement:
+            for field in value if kind == "row" else [value]:
+                explicit.update(re.findall(_EID, field))
+                for match in re.finditer(_REFS, field):
+                    resolved.update(_resolved_refs(match[0], available))
+    return explicit, resolved - explicit
+
+
+def has_additional_evidence(blocks):
+    """Only a new, source-backed attribution or a missing range member warrants a new review."""
+    prepared = _prepare(blocks)
+    return any(change.provenance for change in prepared.changes) or bool(_citations(prepared)[1])
+
+
 def build_prompt(blocks: list, issues: list[str]) -> str:
     prepared = _prepare(blocks)
     choices = []
     witnesses = _witnesses(prepared.shaped)
-    cited = set()
+    explicit, intermediate = _citations(prepared)
+    cited = explicit | intermediate
     for n, change in enumerate(prepared.changes, 1):
         choice = {"序號": n, "原稿列": blocks[change.at][1], "操作": change.explanation,
                   "整理結果": [value for _, value in change.replacement]}
         if change.proof:
             choice["原文依據"] = change.proof
+        if change.provenance:
+            choice["原文歸屬"] = change.provenance
         for kind, value in change.replacement:
             for field in value if kind == "row" else [value]:
-                cited.update(re.findall(_EID, field))
                 for match in _ABSOLUTE.finditer(field):
                     if match[1] in witnesses:
                         choice.setdefault("文內相同公式", {})[match[0]] = witnesses[match[1]]
@@ -472,7 +515,7 @@ def apply_reply(blocks: list, reply: str) -> bytes:
         raise InvalidReply(invalid)
     ids = result["apply"]
     if not ids:
-        raise RepairRefused("Codex 無法從原文核實修復，請補上完整規則或清單。")
+        raise RepairRefused(DECLINED)
     prepared = _prepare(blocks)
     if (any(type(n) is not int or not 1 <= n <= len(prepared.changes) for n in ids)
             or len(set(ids)) != len(ids)):

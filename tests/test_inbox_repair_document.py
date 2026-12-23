@@ -8,7 +8,7 @@ from zipfile import ZipFile
 import pytest
 
 from fx.inbox import extract, packet
-from fx.inbox.repair_document import InvalidReply, RepairRefused, apply_reply, build_prompt
+from fx.inbox.repair_document import InvalidReply, RepairRefused, apply_reply, build_prompt, has_additional_evidence
 from test_inbox_ingest import _packet_text
 
 
@@ -105,6 +105,10 @@ def test_existing_definition_label_returns_to_its_column_with_original_spelling(
 def test_clipped_name_uses_same_row_type_and_only_citations_from_its_own_body():
     row = "| I01 | 指标要求( | Close_i - Close_{i-1} | , 80) 后收盘 | 独立主想法 |"
     text = _packet_text().replace("| I01 | 多周期趋势示例 | 独立主想法 | | 本包 |", row)
+    body = json.loads(build_prompt(blocks(text), []).split("\n", 1)[1])
+    assert body["候選"][0]["原文歸屬"] == {
+        "想法編號": "I01", "正文規則及原引用": [["R01", "E001"], ["R02", "E001"]]}
+    assert has_additional_evidence(blocks(text))
     _, _, pk = approve(blocks(text))
     idea = pk["ideas_table"][0]
     assert idea["id"] == "I01" and idea["type"] == "独立主想法"
@@ -151,6 +155,25 @@ def test_prompt_recovers_declared_counts_but_does_not_include_unrelated_evidence
     assert "其他原句" not in json.dumps(body, ensure_ascii=False)
 
 
+@pytest.mark.parametrize(("ref", "expanded"), [("E001—E003", True), ("E001 至 E003", True), ("E001、E003", False)])
+def test_prompt_includes_intermediate_evidence_only_for_an_actual_range(ref, expanded):
+    extra = "".join(f"\n| E00{n} | 字幕 | 00:0{n}:00 | 证据 | 仅作规则原句 |" for n in range(2, 5))
+    source = blocks(_packet_text().replace("仅作规则原句 |", "仅作规则原句 |" + extra)
+                    .replace(_RULE, _SPLIT.replace("E001", ref)))
+    body = json.loads(build_prompt(source, []).split("\n", 1)[1])
+    ids = [eid for eid, _ in body["文內依據"]["文內證據"]]
+    assert ids == (["E001", "E002", "E003"] if expanded else ["E001", "E003"])
+    assert has_additional_evidence(source) is expanded
+    assert approve(source)[2]["ideas"][0]["rules"][0]["evidence"] == ref
+
+
+def test_missing_intermediate_evidence_does_not_make_a_range_valid():
+    source = blocks(_packet_text().replace("仅作规则原句 |", "仅作规则原句 |\n| E003 | 字幕 | 00:03:00 | 证据 | |")
+                    .replace(_RULE, _SPLIT.replace("E001", "E001—E003")))
+    with pytest.raises(RepairRefused):
+        build_prompt(source, [])
+
+
 def test_single_idea_handoff_uses_the_two_addressed_summary_fields_verbatim():
     text = _packet_text().split("人工接入交接\n")[0] + (
         "5. 整包人工交接摘要\n最值得先规则化的想法：I01，复核已收盘的价格。\n"
@@ -176,6 +199,26 @@ def test_scoped_question_handoff_retains_research_suggestion_separate_from_rules
     assert issue["next"] in pk["ideas"][0]["handoff"]["整理建议"]
     assert issue["gap"] in pk["ideas"][0]["handoff"]["材料规则缺口"]
     assert pk["ideas"][0]["rules"] == packet.parse(source)["ideas"][0]["rules"]
+
+
+def test_handoff_belongs_to_the_preceding_idea_and_keeps_the_dependent_heading():
+    text = (_packet_text().split("人工接入交接\n")[0].replace("变体数：0", "变体数：1")
+            .replace("4. 单个想法", "| I02 | 变体甲 | 变体 | 归属I01 | E001 |\n4. 单个想法"))
+    text += ("未定义、歧义与冲突\n| 问题号 | 涉及规则 | 缺口 | 影响 | 下一步 |\n"
+             "| Q01 | R01 | 休市时段未明确。 | 收盘时间 | 核对平台交易日边界。 |\n"
+             "5. 单个想法 I02：变体甲\n核心想法\n一句话假设：参照母项\n方法适用品种：EURUSD\n"
+             "原作者规则\n| 规则号 | 环节 | 内容 | 定义程度 | 证据号 |\n" + _RULE + "\n"
+             "人工接入交接\n整理建议：沿用母项规则。\n"
+             "6. 整包人工交接摘要\n最值得先规则化的想法：I01\n")
+    source = blocks(text)
+    choice, = json.loads(build_prompt(source, []).split("\n", 1)[1])["候選"]
+    owner = choice["原文歸屬"]
+    assert owner["歸屬想法"] == "I01" and "I01" in owner["本段標題"]
+    assert ["I02", "归属I01"] in owner["清單內的母項與依賴"]
+    assert "I02" in choice["原稿列"] == choice["整理結果"][-1]
+    first, second = approve(source)[2]["ideas"]
+    assert "核对平台交易日边界" in first["handoff"]["整理建议"]
+    assert second["handoff"]["整理建议"] == "沿用母项规则。"
 
 
 @pytest.mark.parametrize("text", [

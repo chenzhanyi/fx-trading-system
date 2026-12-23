@@ -153,6 +153,57 @@ def test_truncated_packet_never_sent_and_no_bypass_from_post(example):
     assert not (example.directory / ".整理稿").exists()
 
 
+@pytest.mark.parametrize("reply", ['{"apply":[]}', REPLY])
+def test_old_decline_rechecked_once_only_with_new_evidence(example, tmp_path, monkeypatch, reply):
+    box, calls = example, []
+    extra = "\n| E002 | 字幕 | 00:02:00 | 中段 | 原句 |\n| E003 | 字幕 | 00:03:00 | 末段 | 原句 |"
+    content = damaged().replace("仅作规则原句 |", "仅作规则原句 |" + extra)
+    content = content.replace(SPLIT + " | 明确 | E001", SPLIT + " | 明确 | E001—E003")
+    for filename, text in (("new", content), ("unchanged", damaged()), ("modified", content), ("other", content)):
+        (box.directory / f"{filename}.md").write_text(text.replace("均线测试包", filename))
+    ids = {row["path"].split("/")[-1]: row["repair"]["id"] for row in box.rescan()["ideas"]}
+    assert len(ids) == 4
+    assert box.shutdown(timeout=2)
+    # Version 1 stored only the outcome. Different refusals and replaced sources stay closed.
+    declined = "Codex 無法從原文核實修復，請補上完整規則或清單。"
+    jobs = [dict(id=key, state="manual", message=declined if name != "other.md" else "原稿欄位不完整")
+            for name, key in ids.items()]
+    box.repairs.path.write_text(json.dumps(dict(version=1, revision="0" * 32, jobs=jobs, last=None)))
+    old = box.repairs.path.read_bytes()
+    (box.directory / "modified.md").write_text("new file")
+
+    def provider(flow, prompt, stop):
+        calls.append(json.loads(prompt.split("\n", 1)[1])["文內依據"]["文內證據"])
+        return reply
+
+    monkeypatch.setattr(repair_codex, "run_codex", provider)
+    restarted = Inbox(box.flow, directory=box.directory, plan_path=tmp_path / "plan.json")
+    key = ids["new.md"]
+    try:
+        view = wait_idle(restarted)
+        states = {r["repair"]["id"]: r["repair"]["state"] for r in view["ideas"]}
+        assert states == {k: "available" if k == key else "manual" for k in ids.values()}
+        assert not calls and box.repairs.path.read_bytes() == old
+        assert restarted.repairs.enqueue([*ids.values(), key])["accepted"] == 1
+        final = wait_idle(restarted)
+        assert calls == [[["E001", "00:01:00"], ["E002", "00:02:00"], ["E003", "00:03:00"]]]
+        assert final["counts"]["ideas_sampling_eligible"] == int(reply == REPLY)
+        assert not restarted.plan.status()["plan"] and not list(state.list_dirs(box.flow.root))
+        assert (box.directory / "new.md").read_text() == content.replace("均线测试包", "new")
+    finally:
+        restarted.shutdown()
+    again = Inbox(box.flow, directory=box.directory, plan_path=tmp_path / "plan.json")
+    try:
+        if reply == REPLY:
+            assert wait_idle(again)["counts"]["ideas_sampling_eligible"] == 1
+        else:
+            assert again.repairs.enqueue([key])["accepted"] == 0
+            assert all(row["repair"]["state"] == "manual" for row in wait_idle(again)["ideas"])
+        assert len(calls) == 1
+    finally:
+        again.shutdown()
+
+
 def test_reject_changed_file_while_codex_works_and_accept_new_identity(example, monkeypatch):
     source, key = seed(example)
     count, done = [], threading.Event()

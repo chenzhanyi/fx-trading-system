@@ -47,6 +47,28 @@ def _issues(index, rep):
     return list(dict.fromkeys(issues)) or ["原稿未解析到想法清單或正文"]
 
 
+def _new_evidence(inbox, jobs):
+    """An old empty selection may be reconsidered only with demonstrably new source evidence.
+
+    This is a read-only eligibility check. Loading the queue never spends another call on a refusal.
+    """
+    declined = {key for key, job in jobs.items() if job["state"] == "manual"
+                and job["message"] == repair_document.DECLINED and "evidence_version" not in job}
+    if not declined:
+        return set()
+    eligible = set()
+    for key, rep in targets(inbox._index or {}).items():
+        if key not in declined or rep.get("repair_invalid"):
+            continue
+        try:
+            _, blocks = repair_source.read_input(inbox.directory, rep)
+            if repair_document.has_additional_evidence(blocks):
+                eligible.add(key)
+        except (ReadError, extract.ExtractError, OSError, ValueError, RecursionError):
+            continue
+    return eligible
+
+
 class RepairQueue:
     def __init__(self, inbox, path: Path, gate=None):
         self.inbox, self.path, self.gate = inbox, path, gate
@@ -54,6 +76,7 @@ class RepairQueue:
         self.stop = threading.Event()
         self.thread = None
         self.jobs = {}
+        self._recheck = set()
         self.last = None
         self.revision = "0"
         self.unreadable = False
@@ -83,6 +106,7 @@ class RepairQueue:
             self.last = None
             self.revision = "unavailable"
             return
+        self._recheck = _new_evidence(inbox, self.jobs)
         if any(j["state"] == "queued" for j in self.jobs.values()):
             self._start()
 
@@ -102,6 +126,11 @@ class RepairQueue:
                     "queued": sum(j["state"] == "queued" for j in self.jobs.values()),
                     "running": sum(j["state"] == "running" for j in self.jobs.values())}
 
+    def _status(self, key):
+        if key in self._recheck:
+            return dict(id=key, state="available", message="已找到先前未送核的原文依據，可重新整理。")
+        return self.jobs.get(key) or dict(id=key, state="available", message="")
+
     def states(self, index):
         by_path = {}
         with self.lock:
@@ -109,7 +138,7 @@ class RepairQueue:
                 if self.unreadable or f.get("repair_invalid"):
                     row = dict(id=key, state="unavailable", message="整理紀錄無法核對，請檢查原稿及整理紀錄。")
                 else:
-                    row = self.jobs.get(key) or dict(id=key, state="available", message="")
+                    row = self._status(key)
                 by_path[f["rel"]] = dict(row)
         return by_path
 
@@ -124,7 +153,7 @@ class RepairQueue:
             if any(k not in valid or valid[k].get("repair_invalid") for k in ids):
                 raise PlanError(409, repair_source.CHANGED)
             new = {k: dict(id=k, state="queued", message=QUEUED) for k in ids
-                   if self.jobs.get(k, {}).get("state") in (None, "failed", "done")}
+                   if self._status(k)["state"] in ("available", "failed", "done")}
             if new:
                 before = self.jobs
                 self.jobs = {k: v for k, v in before.items() if k not in new and
@@ -135,6 +164,7 @@ class RepairQueue:
                 except OSError:
                     self.jobs = before
                     raise PlanError(503, "無法保存整理隊列，請檢查磁碟空間。") from None
+                self._recheck.difference_update(new)
                 self._start()
             return {"accepted": len(new), "skipped": len(ids) - len(new), "repairs": self.snapshot()}
 
@@ -199,7 +229,7 @@ class RepairQueue:
         with self.lock:
             if self.stop.is_set() or self.jobs.get(job["id"]) is not job:
                 return
-            job.update(state="running", message="正在核對並整理這份原稿。")
+            job.update(state="running", message="正在核對並整理這份原稿。", evidence_version=2)
             self._save()
         stop_batch = False
         try:
