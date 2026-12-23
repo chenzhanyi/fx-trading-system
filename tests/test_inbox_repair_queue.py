@@ -363,8 +363,10 @@ def test_unparsed_with_surviving_rows_can_return_to_normal_inbox(example, monkey
     assert not first["ideas"] and len(first["unparsed_sources"]) == 1
 
     def approve(flow, prompt, stop):
-        choices = json.loads(prompt.splitlines()[-1])["候選"]
-        return json.dumps({"apply": [p["序號"] for p in choices]})
+        body = json.loads(prompt.splitlines()[-1])
+        if body["文內依據"]["文內證據"] != [["E001", "00:01:00"]]:
+            return '{"apply":[]}'
+        return json.dumps({"apply": [p["序號"] for p in body["候選"]]})
 
     monkeypatch.setattr(repair_codex, "run_codex", approve)
     example.repairs.enqueue([first["unparsed_sources"][0]["repair"]["id"]])

@@ -384,7 +384,16 @@ def _incomplete(pk):
     return "原稿缺少可核實的結構修復依據，請補上完整想法、規則及交接說明。"
 
 
-def _prepare(blocks):
+@dataclass
+class _Prepared:
+    # 核對依據只取自還原排版後、尚未套用欄位修復的原稿。
+    shaped: list
+    parsed: dict
+    changes: list[_Change]
+    markdown: bytes
+
+
+def _prepare(blocks) -> _Prepared:
     original = packet.parse(blocks)
     if original["ideas"] and not original["missing"] and all(not i["missing"] for i in original["ideas"]):
         raise RepairRefused("原稿結構已通過核對，請重新整理收件狀態。")
@@ -410,15 +419,15 @@ def _prepare(blocks):
     if (fixed["missing"] or any(i["missing"] for i in fixed["ideas"])
             or any("附屬項目，未單獨列為想法" not in w for w in fixed["warnings"])):
         raise RepairRefused(_incomplete(fixed))
-    return [edits[i] for i in sorted(edits)], _markdown(corrected)
+    return _Prepared(shaped, pk, [edits[i] for i in sorted(edits)], _markdown(corrected))
 
 
 def build_prompt(blocks: list, issues: list[str]) -> str:
-    changes, _ = _prepare(blocks)
+    prepared = _prepare(blocks)
     choices = []
-    witnesses = _witnesses(blocks)
+    witnesses = _witnesses(prepared.shaped)
     cited = set()
-    for n, change in enumerate(changes, 1):
+    for n, change in enumerate(prepared.changes, 1):
         choice = {"序號": n, "原稿列": blocks[change.at][1], "操作": change.explanation,
                   "整理結果": [value for _, value in change.replacement]}
         if change.proof:
@@ -430,8 +439,8 @@ def build_prompt(blocks: list, issues: list[str]) -> str:
                     if match[1] in witnesses:
                         choice.setdefault("文內相同公式", {})[match[0]] = witnesses[match[1]]
         choices.append(choice)
-    pk = packet.parse(blocks)
-    context = {"原稿表頭": list(dict.fromkeys(tuple(v) for k, v in blocks if k == "row" and _schema(v))),
+    pk = prepared.parsed
+    context = {"原稿表頭": list(dict.fromkeys(tuple(v) for k, v in prepared.shaped if k == "row" and _schema(v))),
                "原稿宣告數量": pk["counts"], "文內證據": [[e["id"], e["pos"]] for e in pk["evidence"] if e["id"] in cited]}
     approval = json.dumps({"apply": list(range(1, len(choices) + 1))}, separators=(",", ":"))
     return (
@@ -464,10 +473,10 @@ def apply_reply(blocks: list, reply: str) -> bytes:
     ids = result["apply"]
     if not ids:
         raise RepairRefused("Codex 無法從原文核實修復，請補上完整規則或清單。")
-    changes, raw = _prepare(blocks)
-    if (any(type(n) is not int or not 1 <= n <= len(changes) for n in ids)
+    prepared = _prepare(blocks)
+    if (any(type(n) is not int or not 1 <= n <= len(prepared.changes) for n in ids)
             or len(set(ids)) != len(ids)):
         raise InvalidReply(invalid)
-    if len(ids) != len(changes):
+    if len(ids) != len(prepared.changes):
         raise RepairRefused("Codex 未完整核對原稿的修復選項，請核對原稿。")
-    return raw
+    return prepared.markdown

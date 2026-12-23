@@ -126,6 +126,31 @@ def test_unparsed_pipe_tables_and_existing_traditional_heading_are_usable():
     assert pk["ideas"][0]["id"] == expected["ideas"][0]["id"]
 
 
+def test_prompt_uses_recovered_evidence_and_keeps_original_rows():
+    text = (_packet_text().replace(_RULE, _SPLIT)
+            .replace("| 局部证据号", "局部证据号").replace("| E001 | 字幕", "E001 | 字幕"))
+    source = blocks(text)
+    assert not packet.parse(source)["evidence"]
+    body = json.loads(build_prompt(source, []).split("\n", 1)[1])
+    context = body["文內依據"]
+    assert context["文內證據"] == [["E001", "00:01:00"]]
+    assert ["局部证据号", "模态", "时间戳或定位", "短原句", "核对限制"] in context["原稿表頭"]
+    header, evidence, rule = body["候選"]
+    assert header["原稿列"].startswith("局部证据号 |") and evidence["原稿列"].startswith("E001 |")
+    assert rule["整理結果"][0][-1] == "E001"
+    _, _, out = approve(source)
+    assert out["evidence"] == packet.parse(blocks(_packet_text()))["evidence"]
+
+
+def test_prompt_recovers_declared_counts_but_does_not_include_unrelated_evidence():
+    text = (_packet_text().replace(_RULE, _SPLIT).replace("想法清单与关系", "想法清單與關係")
+            .replace("仅作规则原句 |", "仅作规则原句 |\n| E002 | 字幕 | 00:02:00 | 其他原句 | 不引用 |"))
+    body = json.loads(build_prompt(blocks(text), []).split("\n", 1)[1])
+    assert body["文內依據"]["原稿宣告數量"] == packet.parse(blocks(_packet_text()))["counts"]
+    assert body["文內依據"]["文內證據"] == [["E001", "00:01:00"]]
+    assert "其他原句" not in json.dumps(body, ensure_ascii=False)
+
+
 def test_single_idea_handoff_uses_the_two_addressed_summary_fields_verbatim():
     text = _packet_text().split("人工接入交接\n")[0] + (
         "5. 整包人工交接摘要\n最值得先规则化的想法：I01，复核已收盘的价格。\n"
@@ -158,6 +183,8 @@ def test_scoped_question_handoff_retains_research_suggestion_separate_from_rules
     _packet_text().split("4. 单个想法")[0],
     _packet_text().replace(_RULE, "| R01 | 周期 | 比率 = | Close - Open | / |"),
     _packet_text().replace(_RULE, "| R01 | 周期 | 比率 = | Close - Open | < 2（E404） |"),
+    _packet_text().replace(_RULE, _SPLIT).replace("| 局部证据号", "局部证据号")
+    .replace("| E001 | 字幕", "E002 | 字幕"),
     _packet_text().replace(_RULE, "| R01 | 周期 | 比率 = | Close - Open | < 2（E001—E003） |"),
     _packet_text().replace(_RULE, "| R01 | 周期 | 比率 = | Close - Open | + 0.15 ATR（E001） |"),
     _packet_text().replace(_RULE, "| R01 | 周期 | 比率 = | Close - Open | + 0.15 ATR | 明确 | E001 |"),
