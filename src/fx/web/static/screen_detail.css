@@ -1,12 +1,10 @@
 /* 篩選詳情。讓上次的結論與現在可做的操作並列，與下方的紀錄分開。 */
 .screen-detail-page {
-  max-width: 1140px;
-  margin-inline: auto;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 .screen-detail-page [hidden] { display: none !important; }
-.screen-detail-page .screen-detail-head { gap: 14px 24px; margin-bottom: 20px; }
+.screen-detail-page .screen-detail-head { gap: 12px 24px; align-items: center; }
 .screen-detail-page .screen-detail-head > div:first-child { flex: 1 1 320px; }
 .screen-detail-page .screen-detail-head h2 { line-height: 1.35; }
 .screen-detail-page .screen-instrument { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 7px; }
@@ -17,21 +15,20 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 16px 28px;
-  padding: clamp(16px, 2.1vw, 26px);
+  gap: 14px 24px;
+  padding: var(--sp-4) 18px;
   margin-bottom: var(--sp-4);
 }
 .screen-outcome-text { flex: 1 1 310px; min-width: 0; }
 .screen-outcome > .screen-job-indicator,
 .screen-outcome > p { min-width: 0; flex: 1 0 100%; }
-.screen-outcome-line, .screen-conclusion {
+.screen-conclusion {
   display: flex;
   align-items: center;
   gap: 6px 12px;
   flex-wrap: wrap;
   min-width: 0;
 }
-.screen-outcome-line { column-gap: 16px; }
 .screen-detail-page .screen-conclusion {
   margin: 0;
   gap: 12px;
@@ -42,9 +39,26 @@
   color: var(--text);
 }
 .screen-conclusion .dot { margin-left: 3px; width: 9px; height: 9px; }
-.screen-last, .screen-tip { color: var(--muted); font-size: var(--fs-sm); }
-.screen-detail-page .screen-reason { margin: 7px 0 0; color: var(--text-2); line-height: 1.65; }
-.screen-detail-page .screen-tip { margin-top: 3px; }
+.screen-tip { color: var(--muted); font-size: var(--fs-sm); }
+.screen-detail-page .screen-reason { margin: 6px 0 0; color: var(--text-2); line-height: 1.65; max-width: 55em; }
+.screen-detail-page .screen-tip:not(:empty) { margin-top: 4px; }
+.screen-detail-page .screen-outcome-text > :is(.screen-reason, .screen-tip) { padding-inline-start: 24px; }
+.screen-detail-page .screen-legacy-actions .btn { min-height: 40px; }
+.screen-detail-page .screen-legacy-form, .screen-detail-page .screen-legacy-feedback { flex: 1 0 100%; }
+.screen-detail-page .screen-legacy-form { padding-inline-start: 24px; }
+.screen-detail-page .screen-legacy .screen-legacy-optional { margin: 0; }
+.screen-legacy-optional > summary { cursor: pointer; width: fit-content; color: var(--muted); font-size: var(--fs-sm); }
+.screen-legacy-optional > summary:hover { color: var(--text); }
+.screen-legacy-optional[open] > summary { margin-bottom: var(--sp-3); }
+.screen-legacy-form .screen-legacy-note { color: var(--text-2); font-size: var(--fs-sm); gap: var(--sp-2); }
+.screen-legacy-form .screen-legacy-note textarea {
+  max-width: 56em; line-height: 1.6; padding: 8px 10px; font-size: var(--fs-md);
+}
+.screen-legacy-form .toolbar { margin-top: var(--sp-3); }
+.screen-detail-page .screen-legacy-evidence, .screen-detail-page .screen-legacy-record { margin: 0 0 10px; }
+.screen-legacy-evidence dl.kv dd { overflow-wrap: anywhere; min-width: 0; }
+.screen-legacy-evidence details summary { padding-block: 6px; color: var(--text-2); cursor: pointer; }
+.screen-legacy-evidence .btn { margin-top: var(--sp-2); }
 .screen-detail-page .screen-dispatch { margin: 0; max-width: 100%; align-items: flex-end; gap: 10px; }
 .screen-detail-page .screen-dispatch label { display: grid; gap: 6px; }
 .screen-detail-page .screen-dispatch select { min-width: 0; width: min(215px, 100%); background: var(--panel-2); }
@@ -68,7 +82,12 @@
   .screen-detail-page .screen-detail-head h2 { font-size: 23px; }
   .screen-detail-page .screen-detail-head .toolbar { gap: 6px; }
   .screen-detail-page .btn { min-height: 44px; padding-inline: 12px; }
-  .screen-detail-page .screen-outcome { align-items: flex-start; }
+  .screen-detail-page .screen-outcome { align-items: flex-start; padding-inline: 14px; }
+  .screen-detail-page .screen-outcome-text > :is(.screen-reason, .screen-tip), .screen-detail-page .screen-legacy-form { padding-inline-start: 0; }
+  .screen-detail-page .screen-legacy :is(.screen-legacy-actions, .screen-legacy-form .toolbar) { width: 100%; }
+  .screen-detail-page .screen-legacy .btn { min-height: 44px; }
+  .screen-legacy-actions .btn, .screen-legacy-form .btn { justify-content: center; flex: 1 1 auto; }
+  .screen-legacy-optional > summary, .screen-legacy-evidence details summary { line-height: 20px; padding-block: 12px; }
   .screen-detail-page .screen-outcome-text { flex-basis: 100%; }
   .screen-detail-page .screen-dispatch { border-top: 1px solid var(--line-strong); padding-top: 12px; width: 100%; }
   .screen-detail-page .screen-dispatch label { flex: 1 1 130px; }

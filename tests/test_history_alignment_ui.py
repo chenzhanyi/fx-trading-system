@@ -174,6 +174,63 @@ def test_sync_failure_does_not_break_health_and_click_rechecks_subscriptions(con
     assert writes == []
 
 
+@pytest.mark.parametrize("width", [320, 390, 1280])
+def test_dispatch_failure_with_current_heartbeat_never_enables_sync(console, width):
+    from playwright.sync_api import expect
+
+    page, reads, _, writes = arrange(console, width)
+    office, home = reads[DATA]["connections"]["devices"]
+    office.update(station="error", interfaces=[{"reason": "expired"}])
+    home.update(station="error", interfaces=[{"reason": "online"}])
+    view = visit(page)
+    row = station(page, HOME)
+    dispatch = row.locator(":scope > .history-connection").first
+    expect(dispatch.locator("b.warn")).to_have_text(["在線", "派工重連中"])
+    assert dispatch.evaluate("""cell => {
+        const [dot, online, retry] = Array.from(cell.children, el => el.getBoundingClientRect());
+        return dot.top < online.bottom && dot.bottom > online.top && retry.height <= online.height + 1;
+    }""")
+    expect(row.get_by_text("正常", exact=True)).to_be_visible()
+    expect(row.locator("button")).to_be_disabled()
+    expect(station(page, OFFICE)).to_contain_text("連線異常")
+    expect(station(page, OFFICE)).to_contain_text("回傳中斷")
+    assert view.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+
+    home.update(feed="error", interfaces=[{"reason": "expired"}], pull_connected=True)
+    page.clock.fast_forward(61000)
+    expect(dispatch.locator("b.warn")).to_have_text(["在線", "派工重連中"])
+    expect(row).to_contain_text("連線異常")
+    expect(row.locator("button")).to_be_disabled()
+    home.pop("pull_connected")
+    home.update(feed="reconnecting", interfaces=[])
+    page.clock.fast_forward(61000)
+    expect(row).to_contain_text("連線不穩")
+    expect(row).to_contain_text("正在重連")
+    expect(row).not_to_contain_text("在線")
+    expect(row.locator("button")).to_be_disabled()
+    home.update(feed="error", interfaces=[{"reason": "broker_down"}])
+    page.clock.fast_forward(61000)
+    expect(row).to_contain_text("連線異常")
+    expect(dispatch.locator("b.warn")).to_have_text(["在線", "派工重連中"])
+    expect(row.locator("button")).to_be_disabled()
+    home.update(station="normal")
+    page.clock.fast_forward(61000)
+    expect(row).not_to_contain_text("派工重連中")
+    expect(row).to_contain_text("連線異常")
+    expect(row.locator("button")).to_be_enabled()
+    home.update(feed="receiver_stopped", interfaces=[])
+    page.clock.fast_forward(61000)
+    expect(dispatch).to_have_text("正常")
+    expect(row).to_contain_text("接收器未回報")
+    expect(row).not_to_contain_text("未啟動")
+    home.update(station="error")
+    page.clock.fast_forward(61000)
+    expect(dispatch.locator("b.warn")).to_have_text(["在線", "派工重連中"])
+    expect(row).to_contain_text("接收器未回報")
+    expect(row.locator("button")).to_be_disabled()
+    assert writes == []
+
+
 def test_offline_station_and_rejected_post_no_automatic_resubmission(console):
     from playwright.sync_api import expect
 

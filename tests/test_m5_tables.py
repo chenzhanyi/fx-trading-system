@@ -16,10 +16,38 @@ def test_run_strategy_name_is_a_full_keyboard_link():
 
 
 def test_screen_strategy_name_keeps_full_name_and_code_link():
-    source = (STATIC / "screen.js").read_text(encoding="utf-8")
-    assert 'h("span", { title: v || r.code }, v || "—")' in source
-    assert 'h("a.strategy-table-link", { href: strategyLink(v), title: r.name || v' in source
-    assert 'onRow: (r) => FX.go(strategyLink(r.code))' in source
+    from m6_dom import run_dom
+
+    run_dom("common.js", "screen.js", code=r'''
+FX.setTitle = () => {}; FX.mountProjection = () => () => {};
+const visits = [];
+FX.go = (href) => visits.push(href);
+const name = "完整策略名稱與週期說明".repeat(6);
+const rows = ["normal", "legacy"].map(code => ({code, name,
+  freeze: {version: 1, status: "frozen"}, record_state: "none", gate_results: {}, gate_statuses: []}));
+FX.get = async (path) => {
+  if (path === "/api/screen") return {strategies: rows};
+  if (path === "/api/screen/jobs") return {jobs: [], workers: [], summary: {},
+    strategies: rows.map(({code}) => ({code, version: 1, eligible: code === "normal", legacy_screen: code === "legacy"}))};
+  if (path === "/api/screen/cache") return {jobs: [], symbols: []};
+  if (path === "/api/screen/_lifecycle") return {total: 0, omitted: 0, stages: []};
+  throw new Error(path);
+};
+const view = FX.views.screenList(main);
+await flush();
+for (const [code, href] of [["normal", "#/screen/normal"], ["legacy", "#/screen/legacy?view=legacy"]]) {
+  const link = main.querySelector('a[data-focus-key="screen-name-' + code + '"]');
+  assert.equal(text(link), name);
+  assert.equal(link.getAttribute("title"), name);
+  assert.equal(link.getAttribute("href"), href);
+  assert.ok(link.getAttribute("aria-label").includes(code));
+  link.focus();
+  assert.equal(document.activeElement, link);
+  link.closest("tr").click();
+  assert.equal(visits.pop(), href);
+}
+view.destroy();
+''')
 
 
 def test_strategy_library_has_keyboard_detail_link():

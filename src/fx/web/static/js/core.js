@@ -18,6 +18,8 @@
   };
   const BRIDGE = { off: "未啟用", wait: "等待來源", closed: "休市", ok: "正常", warn: "警告" };
   const WK_NAME = { local: "本機（Mac）", "windows-office": "辦公室工作站", "windows-mt4": "家裡工作站" };
+  const dispatchLabel = (w) => FX.dispatchLabels[w.state] || "待確認";
+  const dispatchIssue = (w) => w.enabled !== false && w.state && w.state !== "ready" && w.state !== "checking";
   const MODAL_TABS = [
     ["overview", "總覽控制台"],
     ["market", "行情與接收"],
@@ -221,10 +223,10 @@
       });
     }
     const pool = (wk && wk.pool) || [], workers = (wk && wk.workers) || [];
-    workers.forEach((w) => {
-      if (w.enabled !== false && w.state && w.state !== "ready" && w.state !== "checking") {
-        list.push({ level: "warning", source: "算力節點", title: `${WK_NAME[w.id] || w.id}・${w.state === "offline" ? "離線" : w.state}`, detail: `目前狀態：${w.state}`, tab: "compute", wkId: w.id, href: "#/shadow" });
-      }
+    workers.filter(dispatchIssue).forEach((w) => {
+      list.push({ level: "warning", source: "算力節點", title: `${WK_NAME[w.id] || w.id}・${dispatchLabel(w)}`,
+        detail: w.state === "offline" ? "暫時無法派工，行情連線可在歷史數據查看。" : "請檢查工作程式狀態。",
+        tab: "compute", wkId: w.id, href: "#/shadow" });
     });
     pool.forEach((p) => {
       if (p.live_free_mib !== null && p.live_free_mib !== undefined && p.live_free_mib < (p.free_floor_mib || 0)) {
@@ -464,7 +466,7 @@
       pool.forEach((p) => {
         const w = workers[p.id] || {};
         const online = p.id === "local" || w.state === "ready";
-        const stateTxt = p.id === "local" ? "本機" : w.state === "ready" ? "就緒" : w.state === "checking" ? "探測中" : (w.state || "未知");
+        const stateTxt = p.id === "local" ? "本機" : dispatchLabel(w);
         const kids = [h("div.core-wk-head", null, h("i", { class: "core-dot " + (online && p.usable !== false ? "ok" : "bad") }),
           h("b", null, WK_NAME[p.id] || p.id), h("span", null, stateTxt + " ▸"))];
         if (p.live_free_mib !== null && p.live_free_mib !== undefined && p.total_mib) {
@@ -500,7 +502,7 @@
       const short = [], full = [];
       if (d.cause === "unreachable" && d.mode === "critical") short.push("連不上平台");
       svcs.filter((x) => x.state !== "ready" && x.state !== "running").forEach((x) => short.push(x.name + "不在就緒"));
-      workers.filter((w) => w.enabled !== false && w.state && w.state !== "ready" && w.state !== "checking").forEach((w) => short.push((w.hostname || w.id) + "離線"));
+      workers.filter(dispatchIssue).forEach((w) => short.push(`${WK_NAME[w.id] || w.id} ${dispatchLabel(w)}`));
       pool.filter((x) => x.usable === false).forEach((x) => short.push(x.id + "不可用"));
       if (gen.max_parallel && (gen.running || 0) >= gen.max_parallel) full.push("生成並行已滿");
       pool.forEach((x) => {
@@ -1138,7 +1140,7 @@
           h("div.core-card", null,
             h("span.core-card-k", null, "算力工作站"),
             h("b.core-card-v", null, pool.length ? `${wkOnline} / ${pool.length}` : "—"),
-            h("span.core-card-sub", null, "在線／總池節點"))));
+            h("span.core-card-sub", null, "派工就緒／全部節點"))));
 
         modalBody.appendChild(h("div.core-mod-panel", null,
           h("div.core-mod-title", null, "待裁定與優先留意項目"),
@@ -1284,7 +1286,7 @@
               const selected = ui.selectedWkId === p.id;
               return h("div.core-card" + (selected ? ".is-selected" : ""), null,
                 h("span.core-card-k", null, WK_NAME[p.id] || p.id),
-                h("b.core-card-v.sm", null, p.id === "local" ? "本機運行" : (w.state || "未知")),
+                h("b.core-card-v.sm", null, p.id === "local" ? "本機運行" : dispatchLabel(w)),
                 h("span.core-card-sub", null, `算力 ${gib(p.used_mib)}/${gib(p.budget_mib)} GiB・影子 ${p.shadow || 0}・${stationResearch(p)}` +
                   (p.live_free_mib != null ? `・可用記憶體 ${gib(p.live_free_mib)} GiB` : "")));
             }))

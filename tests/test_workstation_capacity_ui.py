@@ -64,6 +64,8 @@ const pool = [
   { id: "old", shadow: 0, burst: "screen", burst_mib: 1024 },
 ];
 const workers = pool.map((p) => ({ id: p.id, state: "ready", enabled: true }));
+workers[1].state = "offline";
+workers[2].state = "incompatible";
 Object.assign(workers[0], { resource_profile: "limited", resource_limits: { cpu_percent: 50, memory_mib: 8192 } });
 FX.get = async (path) => {
   if (path === "/api/shadow/workers") return { pool, workers };
@@ -77,6 +79,8 @@ await flush();
 const coreCard = (wid) => main.querySelector(`[data-focus-key="worker:${wid}"]`);
 assert.match(text(coreCard("windows-office")), /篩選 2\/2・單項 CPU ≤50%/);
 assert.match(text(coreCard("windows-mt4")), /篩選 0\/2・調優 1/);
+assert.match(text(coreCard("windows-mt4")), /派工未連上/);
+assert.match(text(coreCard("old")), /待更新/);
 assert.match(coreCard("windows-mt4").querySelector(".core-bar").getAttribute("title"), /一般保留 1\.5 GiB，篩選保留 384 MiB/);
 assert.match(text(coreCard("old")), /篩選 1/);
 core.destroy();
@@ -89,6 +93,21 @@ const shadowCard = (wid) => findText(main, "strong", wid).closest("article");
 assert.match(text(shadowCard("windows-office")), /篩選 2\/2/);
 assert.match(text(shadowCard("windows-office")), /單項 CPU ≤50%/);
 assert.match(text(shadowCard("windows-mt4")), /篩選 0\/2.*調優 1/);
+assert.match(text(shadowCard("windows-mt4")), /派工未連上/);
 assert.match(text(shadowCard("old")), /篩選 1/);
 shadow.destroy();
+''')
+
+
+def test_optimization_labels_only_the_failed_dispatch_channel_and_prefers_ready_worker():
+    run_dom("common.js", "optimize.js", code=r'''
+FX.get = async () => ({ strategy: "alpha", tf: "M15", symbol: "EURUSD", timeframes: ["M15"],
+  start: "2015-01-01", end: "2021-01-01", params: [], batches: [],
+  workers: [{ id: "home", enabled: true, state: "offline" }, { id: "office", enabled: true, state: "ready" }] });
+const panel = FX.optimizePanel("alpha", []);
+main.appendChild(panel); await flush();
+const select = panel.querySelector('[aria-label="執行工作站"]');
+assert.match(text(select), /home · 派工未連上/);
+assert.equal(select.value, "office");
+panel.destroy();
 ''')

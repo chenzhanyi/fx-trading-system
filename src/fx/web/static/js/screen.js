@@ -229,8 +229,9 @@
   const BATCH_CAP = 50;
   const STATUS_FILTERS = [
     ["all", "全部", () => true],
-    ["todo", "可篩選（已凍結、未篩選）", (r) => r.freeze?.status === "frozen" && r.record_state === "none" && !r.tune_required && !r.archived && r.eligible !== false],
-    ["legacy", "舊版處理", (r) => Boolean(r.legacy_screen || r.legacy_disposition || r.archived)],
+    ["todo", "可篩選（已凍結、未篩選）", (r) => r.freeze?.status === "frozen" && r.record_state === "none" &&
+      !r.tune_required && !r.legacy_screen && (hasLegacy(r) ? r.eligible === true : r.eligible !== false)],
+    ["legacy", "舊版處理", (r) => hasLegacy(r)],
     ["tune", "待調優（B 類正式流程）", (r) => Boolean(r.tune_required) && !r.tune_excluded && !r.tune_convert],
     ["convert", "待轉調參（參數全固定的舊版本）", (r) => Boolean(r.tune_convert)],
     ["excluded", "已排除（調優第一批不合格）", (r) => Boolean(r.tune_excluded)],
@@ -307,7 +308,7 @@
 
   const QUEUE_PATH = "/api/screen/jobs";
   const QUEUE_LINK = "#/screen?view=tasks";
-  const WORKER_HELP = "自動將不同策略分派到仍有篩選名額的工作站。名額用完或暫停接收時會排隊。工作站離線時可用本機。手動指定會等待該工作站。";
+  const WORKER_HELP = "自動將不同策略分派到仍有篩選名額的工作站。名額用完或暫停接收時會排隊。派工未連上時可用本機。手動指定會等待該工作站。";
   const JOB_STATE = {
     queued: ["排隊中", "idle"], running: ["進行中", "run"], done: ["已完成", "ok"],
     skipped: ["已略過", "warn"],
@@ -319,8 +320,7 @@
     remote_verify: "結果核對", remote_cleanup: "清理", other: "其他（含本機計算）",
   };
   const WORKER_STATE = {
-    local: "可用", ready: "就緒", busy: "忙碌", checking: "檢查中", ssh_online: "等待工作程式",
-    incompatible: "待更新", offline: "離線", disabled: "停用", paused: "暫停接收", shadow_only: "只跑影子，不接篩選",
+    ...FX.dispatchLabels, local: "可用", busy: "忙碌", shadow_only: "只跑影子，不接篩選",
   };
   const activeJob = (job) => job?.state === "queued" || job?.state === "running";
   const strategyLink = (code) => "#/screen/" + encodeURIComponent(code);
@@ -337,6 +337,11 @@
     return h("a.nowrap", { href: researchLink(code, batch.id, row.id), "aria-label": "核對候選 " + row.id + " 並送審" }, "核對送審");
   };
   const legacyLink = (code) => strategyLink(code) + "?view=legacy";
+  const hasLegacy = (r) => Boolean(r.legacy_screen || r.legacy_disposition || r.archived);
+  // The catalogue carries the last disposition, not a fresh assessment of this version's evidence.
+  const needsLegacy = (r) => hasLegacy(r) && r.record_state !== "current" && !activeJob({ state: r.job_state }) &&
+    (r.legacy_screen === true || (r.legacy_screen == null && !r.eligible && !r.tune_required));
+  const rowLink = (r) => needsLegacy(r) ? legacyLink(r.code) : strategyLink(r.code);
   const LEGACY_STATUS = { pending: "待處理", qualified: "已補辦資格", deferred: "已暫緩",
     review: "待人工複核", closed: "人工複核已結案", preserved: "已保留歷史紀錄" };
   const LEGACY_ACTION = { qualify: "依證據補辦資格", defer: "暫緩此版本", review: "轉人工複核",
@@ -996,6 +1001,8 @@
   FX.views.screenList = function (main, query) {
     FX.setTitle("策略篩選");
     const jobsBox = h("div", null, FX.loading("讀取篩選任務…"));
+    const queueSummary = h("div.screen-queue-summary", { role: "status" });
+    const jobTools = h("div.screen-job-tools");
     const jobsError = h("div");
     const queueReadNotice = h("div.screen-queue-notice");
     const strategyReadNotice = h("div");
@@ -1007,8 +1014,8 @@
     const autoStatus = h("span.small.muted#auto-screen-status");
     const autoControl = h("div.screen-auto-control", { hidden: true },
       h("label", null, autoSwitch, "空閒時自動篩選"), autoStatus);
-    const center = h("section.panel.screen-job-panel.screen-list-tasks#screen-tasks", { "aria-labelledby": "screen-tasks-title" },
-      h("div.screen-list-task-head", null, heading, autoControl),
+    const taskBody = h("div.screen-job-panel", null,
+      h("div.screen-list-task-head", null, heading, queueSummary, autoControl),
       fromShortcut ? h("p.sr-only#screen-task-hint", null, "頁首任務捷徑只定位到清單，不會提交任務或執行 CLI 的 --tune-only／--rerun，也不會消耗保留段或正式資料。") : null,
       jobsError, queueReadNotice, taskFeedback, jobsBox);
     const historical = historicalDataPanel();
@@ -1035,8 +1042,9 @@
     });
     const cacheTool = tool("歷史資料同步", historical.section, "狀態待確認");
     const projectionTool = tool("進階診斷", null, "部分狀態待確認");
-    const tools = h("div.screen-list-tools", null, lifecycleTool, rejectionTool, cacheTool, projectionTool);
-    main.append(introduction, center, tools, catalog);
+    const center = h("section.panel.screen-list-tasks", { "aria-labelledby": "screen-tasks-title" },
+      h("div#screen-tasks", null, taskBody, jobTools), lifecycleTool, rejectionTool, cacheTool, projectionTool);
+    main.append(introduction, center, catalog);
     const stopProjection = FX.mountProjection(projectionTool, "screen", null, "#/screen");
     if (fromShortcut) requestAnimationFrame(() => {
       if (!center.isConnected) return;
@@ -1063,6 +1071,7 @@
     let jobsKey = "", terminalKey = null, tableKey = null, eligibilityKey = "";
     let table = null, data = null, capNote = "";
     const view = loadView();
+    let returnCode = query?.get("focus");
     const presets = [["name", "策略名稱", { sortKey: "name", asc: true }], ...SORT_PRESETS];
     let sort = view.sort;
     const filter = { status: view.status, symbol: view.symbol, timeframe: view.timeframe, q: view.q };
@@ -1209,7 +1218,8 @@
     function verdict(r) {
       const state = (tone, label) => h("div.screen-table-status", null, FX.dot(tone), h("div", null, label));
       if (activeJob({ state: r.job_state })) return state(r.job_state === "running" ? "run" : "idle", JOB_STATE[r.job_state][0]);
-      if (r.tune_required || (r.record_state !== "current" && (r.legacy_screen || r.archived || r.legacy_disposition))) {
+      if (needsLegacy(r)) return state("warn", "舊版資格待核對");
+      if (r.tune_required) {
         const tune = r.tune_required && !r.tune_excluded && r.formal_tuning;
         return state(tune ? tuningConclusion(tune)[0] : "idle", resultCell(null, r));
       }
@@ -1225,7 +1235,8 @@
       if (r.job_state === "error" || r.job_state === "interrupted") return state("warn", "篩選中斷");
       if (r.job_state === "skipped") return state("idle", "預檢已略過");
       if (r.record_state === "stale") return state("warn", "結果屬於舊版本，需重篩");
-      if (r.eligible === true) return state("idle", "可加入篩選");
+      if (!queueReady) return state("idle", "送篩資格待確認");
+      if (r.eligible === true) return state("ok", "可加入篩選");
       if (r.eligible === false) return state("idle", "暫不能送篩");
       return state("idle", "送篩資格待確認");
     }
@@ -1244,6 +1255,7 @@
       const notesText = detailed ? h("p", null, "「未查」表示前置條件未通過，「未跑」表示尚未篩選。各策略採用記錄中的規則版本。",
         data.summary_time ? [" 相關性比較於 ", FX.timeNode(data.summary_time), "。"] : " 尚無全部策略的相關性比較。") : null;
       tableBox.classList.toggle("screen-table-detailed", detailed);
+      tableBox.classList.toggle("screen-legacy-only", rows.length > 0 && rows.every(needsLegacy));
       if (!rows.length) {
         table = null;
         FX.fill(tableBox, h("p.muted.screen-filter-empty", { role: "status" }, "沒有符合目前篩選的策略。",
@@ -1256,12 +1268,13 @@
         updateSelection();
         return;
       }
-      function strategyName(v, r, name) {
-        return h("div.screen-code-links", null,
-          h("a.strategy-table-link", { href: strategyLink(v), title: r.name || v, "data-focus-key": "screen-name-" + v,
-            "aria-label": `打開策略 ${v}${r.name ? "：" + r.name : ""}`, onclick: (e) => e.stopPropagation() }, name),
-          (r.legacy_screen || r.legacy_disposition || r.archived) ? h("a.small", { href: legacyLink(v), "data-legacy-code": v,
-            "aria-label": `處理舊版 ${v} v${r.freeze.version}` }, "處理舊版") : null);
+      function decision(v, r) {
+        const summary = detailed && (v || hasLegacy(r)) ? resultCell(v, r) : verdict(r);
+        if (!hasLegacy(r)) return summary;
+        const label = needsLegacy(r) ? "處理舊版" : "舊版紀錄";
+        return h("div.screen-row-decision", null, summary,
+          h("a.btn.ghost", { href: legacyLink(r.code), "data-legacy-code": r.code,
+            "aria-label": `${label} ${r.code} v${r.freeze.version}` }, label));
       }
       const cols = [
         { key: "selected", label: allPick, sortable: false, fmt: (_, r) => {
@@ -1276,11 +1289,14 @@
           return label;
         } },
         { key: "name", label: "策略名稱", get: (r) => r.name || r.code,
-          fmt: (v, r) => strategyName(r.code, r, h("span", { title: v || r.code }, v || "—")) },
+          fmt: (v, r) => h("div.screen-code-links", null,
+            h("a.strategy-table-link", { href: rowLink(r), title: v, "data-focus-key": "screen-name-" + r.code,
+              "aria-label": `打開策略 ${r.code}${r.name ? "：" + r.name : ""}` }, v || "—"),
+            !detailed && r.freeze?.version ? h("span.screen-version", null, "v" + r.freeze.version) : null) },
         { key: "symbol", label: detailed ? "品種" : "品種／週期", fmt: (v, r) =>
           detailed ? v || "—" : [v, r.timeframe].filter(Boolean).join(" · ") || "—" },
         { key: "stop_reason", label: "篩選結果", get: (r) => r.stop_reason || "",
-          fmt: (v, r) => detailed && v ? resultCell(v, r) : verdict(r) },
+          fmt: decision },
       ];
       const diagnostics = [
         { key: "code", label: "代號", fmt: (v) => v, cls: () => "mono" },
@@ -1309,7 +1325,7 @@
           refreshFilterOptions();
           queueMicrotask(updateSelection);
         },
-        onRow: (r) => FX.go(strategyLink(r.code)) });
+        onRow: (r) => FX.go(rowLink(r)) });
       FX.fill(tableBox, table);
       FX.fill(notes, notesText);
       table.scrollLeft = scroll;
@@ -1318,6 +1334,16 @@
       if (legacyFocus) table.querySelector(`a[data-legacy-code="${CSS.escape(legacyFocus)}"]`)?.focus({ preventScroll: true });
       if (tuningFocus) table.querySelector(`a[data-tuning-code="${CSS.escape(tuningFocus)}"]`)?.focus({ preventScroll: true });
       if (linkFocus) table.querySelector(`[data-focus-key="${CSS.escape(linkFocus)}"]`)?.focus({ preventScroll: true });
+      if (returnCode && rows.some((r) => r.code === returnCode)) {
+        const key = "screen-name-" + returnCode;
+        returnCode = null;
+        requestAnimationFrame(() => {
+          const link = table?.querySelector(`[data-focus-key="${CSS.escape(key)}"]`);
+          if (!link?.isConnected) return;
+          link.focus({ preventScroll: true });
+          link.scrollIntoView({ block: "nearest" });
+        });
+      }
     }
 
     let strategyReadGeneration = 0, strategyReadAt = null, queueReadAt = null, strategyRequestedAt = 0;
@@ -1394,8 +1420,8 @@
       const queued = summary?.queued ?? active.filter((j) => j.state === "queued").length;
       const counts = [[attention.length, "待處理"], [running, "運行中"], [queued, "排隊中"]]
         .filter(([n]) => n > 0).map(([n, label]) => `${n} 項${label}`);
-      const overview = h("p.screen-queue-summary", null, FX.dot(attention.length ? "warn" : running ? "run" : "idle"),
-        counts.length ? counts.join("，") : "隊列空閒，目前沒有待處理的篩選任務。");
+      FX.fill(queueSummary, FX.dot(attention.length ? "warn" : running ? "run" : "ok"),
+        counts.length ? counts.join("，") : "目前沒有待處理的篩選任務");
       const groups = new Map();
       for (const job of recent) {
         const groupKey = job.code + ":" + job.version;
@@ -1451,13 +1477,24 @@
         return label ? `${stationName(w.id, w.label)} ${label}` : null;
       }).filter(Boolean);
       const workerSummary = issues.length > 2 ? `${issues.length} 台需留意` : issues.join("、");
-      const tools = h("div.screen-job-tools", null,
+      FX.refreshDetails(jobTools,
         recent.length ? h("details.screen-task-history", { "data-refresh-key": "screen-job-history" },
           h("summary", null, `歷史紀錄（${recent.length} 筆）`), history) : null,
         occupancy ? h("details", { "data-refresh-key": "screen-worker-occupancy" },
           h("summary", null, "工作站狀態", workerSummary ? h("span.screen-worker-warning", null, workerSummary) : null), occupancy) : null);
-      FX.refreshDetails(jobsBox, overview, list, tools);
+      FX.refreshDetails(jobsBox, list);
       list.scrollTop = scroll;
+    }
+
+    function invalidateQueue() {
+      const wasReady = queueReady;
+      queueReady = false;
+      autoSwitch.disabled = true;
+      // 保留選取和上次結果，但不能繼續顯示可送篩。恢復時即使內容相同也要更新結論。
+      if (wasReady && data?.strategies.length) {
+        eligibilityKey = "";
+        draw();
+      } else updateSelection();
     }
 
     async function readQueue(signal) {
@@ -1507,9 +1544,7 @@
         if (signal.aborted) return;
         historical.setWorkers(null);
         if (submitting) return;
-        queueReady = false;
-        autoSwitch.disabled = true;
-        updateSelection();
+        invalidateQueue();
         if (e.status === 404) {
           if (queueSnapshotLoaded) {
             FX.sourceFailure(queueReadNotice, queueReadAt, "篩選任務", e);
@@ -1538,10 +1573,8 @@
       await readQueue(signal);
       return box.classList.contains("screen-no-batch") ? 15000 : 2500;
     }, () => {
-      queueReady = false;
       historical.setWorkers(null);
-      autoSwitch.disabled = true;
-      updateSelection();
+      invalidateQueue();
       jobsBox.querySelectorAll("button[data-screen-recovery], button[data-screen-cancel]").forEach((button) => {
         if (button.hasAttribute("data-screen-recovery")) button.disabled = true;
         else button.inert = true;
@@ -2080,36 +2113,79 @@
     }, destroy() { disposed = true; available = false; clearBatch(); poll.destroy(); } };
   }
 
+  function legacyConclusion(value) {
+    if (value.category === "invalid") return ["warn", "舊版資格待確認", "暫時無法核實這個版本的資料，請重新讀取。"];
+    if (value.category === "native") return ["idle", "本版已有兩輪制來源紀錄", "不需要補辦舊版資格。"];
+    const resolved = {
+      qualified: ["ok", "已補辦資格", "是否可送篩以本版的篩選條件為準。"],
+      preserved: ["idle", "已保留歷史紀錄", "這個版本保留原判，無需再處理。"],
+      review: ["warn", "待人工複核", "請核對原規則與來源，確認後記錄結論，或暫緩處理。"],
+      closed: ["idle", "人工複核已結案", "已記錄複核結論，無需再處理。"],
+      deferred: ["idle", "此版本已暫緩", "需要繼續處理時，可重開人工複核。"],
+    };
+    const pending = {
+      manual: ["warn", "需要核對策略來源", "缺少可核實的生成紀錄，請轉人工複核。"],
+      unproven: ["warn", "來源證據不足", "目前無法確認策略分類，請轉人工複核。"],
+      historical: ["idle", "舊版紀錄待處理", "這個版本已有篩選或樣本使用紀錄，可保留原判或轉人工複核。"],
+      qualifiable: ["ok", "可補辦篩選資格", "原始資料已核實，補辦後再確認送篩條件。"],
+      zero_trades: ["warn", "校驗期間沒有成交", "可先暫緩此版本，或轉人工複核。"],
+    };
+    const options = value.status === "pending" ? pending : resolved;
+    const key = value.status === "pending" ? value.category : value.status;
+    return Object.hasOwn(options, key) ? options[key] : ["warn", "舊版狀態待確認", "請重新讀取本版資料。"];
+  }
+
   function legacyReviewPanel(code, refreshJob) {
     const path = "/api/screen/" + encodeURIComponent(code) + "/legacy-review";
     const categoryNames = { qualifiable: "可補辦兩輪制資格", unproven: "分類證據不足", manual: "需要人工核對來源",
       zero_trades: "校驗零成交", historical: "歷史篩選紀錄", invalid: "證據無法核對", native: "已有兩輪制資料" };
     let opened = false, busy = false, fresh = false, disposed = false, review = null;
-    const title = h("h3", { tabIndex: -1 }, "舊版兩輪制資格");
+    let version, stale = true;
+    const title = h("h3.screen-conclusion", { tabIndex: -1, role: "status" });
+    const reason = h("p.screen-reason");
+    const hint = h("p.screen-tip");
     const readButton = h("button.btn", { type: "button", onclick: () => read() }, "處理舊版");
-    const feedback = h("div", { "aria-live": "polite" });
+    const feedback = h("div.screen-legacy-feedback", { "aria-live": "polite" });
     const evidence = h("div");
-    const actions = h("div.toolbar");
+    const actions = h("div.toolbar.screen-legacy-actions");
     const note = h("textarea", { rows: 2, maxlength: 500, oninput: controls });
-    const noteField = h("label.screen-legacy-note", { hidden: true }, "處理備註（最多 500 字）", note);
-    const section = h("section.panel.screen-job-panel.screen-legacy", { hidden: true },
-      title, readButton, feedback, evidence, noteField, actions);
+    const noteLabel = h("span");
+    const noteField = h("label.screen-legacy-note", null, noteLabel, note);
+    const optional = h("details.screen-legacy-optional", null, h("summary", null, "新增備註"));
+    const form = h("div.screen-legacy-form");
+    const summary = h("div.screen-outcome-text", null, title, reason, hint);
+    const overview = h("section.panel.screen-job-panel.screen-outcome", null, summary, actions, form, feedback);
+    const evidenceFold = h("details.panel.catalog-fold.screen-legacy-evidence", null,
+      h("summary", null, "核對依據與處理紀錄"), evidence);
+    const section = h("div.screen-legacy", { hidden: true });
+    const record = h("details.panel.catalog-fold.screen-legacy-record", {
+      ontoggle: () => { if (record.open && !opened && record.isConnected) read(); },
+    }, h("summary", null, "舊版紀錄"));
     const needsNote = (action) => action === "close_review" || action === "reopen" ||
       (action === "defer" && review?.category !== "zero_trades");
 
+    function conclusion(tone, label, text, tip = "") {
+      title.dataset.tone = tone;
+      FX.fill(title, FX.dot(tone), label);
+      reason.textContent = text;
+      hint.textContent = tip;
+    }
     function controls() {
-      readButton.disabled = busy;
-      note.disabled = busy;
-      for (const button of actions.querySelectorAll("button")) {
-        button.disabled = busy || !fresh || (needsNote(button.dataset.legacyAction) && !note.value.trim());
+      readButton.disabled = busy || stale;
+      note.disabled = busy || stale || !fresh;
+      for (const button of section.querySelectorAll("button[data-legacy-action]")) {
+        button.disabled = busy || stale || !fresh || (needsNote(button.dataset.legacyAction) && !note.value.trim());
       }
     }
     function message(text, error = false) {
       FX.fill(feedback, text ? h(error ? "p.neg.small" : "p.small", { role: error ? "alert" : "status" }, text) : null);
     }
     function show(value) {
-      if (value?.code !== code || !Array.isArray(value.actions) || typeof value.revision !== "string") {
-        throw new Error("舊版證據與目前策略不符，請重新讀取。");
+      const readOnly = value?.category === "invalid" || value?.category === "native";
+      if (value?.code !== code || !Array.isArray(value.actions) || !value.revision || typeof value.revision !== "string" ||
+          !Object.hasOwn(categoryNames, value.category) || !Object.hasOwn(LEGACY_STATUS, value.status) ||
+          (value.category !== "invalid" && (!version || version !== value.version))) {
+        throw new Error("舊版資料與目前凍結版本不符，請重新整理。");
       }
       review = value;
       const ev = value.evidence || {}, hist = ev.historical || {};
@@ -2117,14 +2193,14 @@
       const uses = (rows) => rows?.length ? rows.map((row) => h("div", null,
         `${row.start?.slice(0, 10) || "？"} 至 ${row.end?.slice(0, 10) || "？"}（不含終點）`,
         row.result ? " · " + row.result : "")) : null;
-      const listed = value.actions.filter((action) => Object.hasOwn(LEGACY_ACTION, action));
+      const listed = readOnly ? [] : value.actions.filter((action) => Object.hasOwn(LEGACY_ACTION, action));
       const field = (label, val) => val == null || val === "" ? null : [h("dt", null, label), h("dd", null, val)];
       const status = LEGACY_STATUS[value.status] || value.status;
       FX.refreshDetails(evidence,
         h("dl.kv", null, field("凍結策略", code + (value.version ? " · v" + value.version : "")),
           field("判定", categoryNames[value.category] || value.category), field("處理狀態", status),
           field("原因", value.reason), field("校驗成交", Number.isInteger(value.trade_count) ? value.trade_count + " 筆" : "缺少紀錄"),
-          field("校驗期間", ev.verify_start && ev.verify_end ? ev.verify_start + " 至 " + ev.verify_end : null),
+          field("校驗期間", ev.verify_start && ev.verify_end ? FX.rangeText(ev.verify_start, ev.verify_end) + "（UTC）" : null),
           field("兩輪制分類", value.classification), field("策略家族", value.family_id), field("原始來源", ev.source_key),
           field("原篩選結果", historicalRecord ? (historicalRecord.passed ? "通過原篩選" :
             "未通過原篩選" + (historicalRecord.stopped_at ? " · 停在第 " + historicalRecord.stopped_at + " 門" : "")) : null),
@@ -2141,35 +2217,58 @@
           h("ul", null, value.history.map((item) => h("li", null,
             item.at ? [FX.timeNode(item.at), " · "] : null, LEGACY_STATUS[item.status] || LEGACY_ACTION[item.action],
             item.version ? ` · v${item.version}` : "", item.note ? " · " + item.note : "")))) : null,
-        h("a", { href: "#/strategies/" + encodeURIComponent(code) }, "查看原規則單與策略來源"),
-        listed.some(needsNote) ? h("p.small.muted", null, "請在備註寫下複核結論、暫緩或重開的原因。") : null);
-      noteField.hidden = !listed.length;
-      FX.fill(actions, listed.map((action) => h("button.btn", { type: "button", "data-legacy-action": action,
-        onclick: () => apply(action) }, action === "defer" && value.category === "zero_trades" ? "暫緩零成交策略" : LEGACY_ACTION[action])));
+        readButton);
+      evidenceFold.hidden = false;
+      conclusion(...legacyConclusion(value), !readOnly && value.status === "pending" && value.history?.length
+        ? "上次處理紀錄僅供參考，本版需重新核對。" : "");
+      const buttons = listed.map((action, i) => h(i ? "button.btn" : "button.btn.primary",
+        { type: "button", "data-legacy-action": action, onclick: () => apply(action) },
+        action === "defer" && value.category === "zero_trades" ? "暫緩零成交策略" : LEGACY_ACTION[action]));
+      const reopen = listed.length === 1 && listed[0] === "reopen";
+      const requiredFor = listed.filter(needsNote).map((action) => ({ close_review: "結案", defer: "暫緩", reopen: "重開" })[action]);
+      const requiresNote = requiredFor.length > 0;
+      noteLabel.textContent = (requiresNote ? requiredFor.join("或") + "時必填原因" : "備註（選填）") + " · 最多 500 字";
+      optional.open = Boolean(note.value.trim());
+      FX.fill(actions, reopen || requiresNote ? null : buttons, value.category === "invalid" ? readButton : null);
+      FX.clear(form);
+      if (reopen || (listed.length && !requiresNote)) {
+        FX.fill(optional, h("summary", null, reopen ? "重開人工複核" : "新增備註"), noteField,
+          reopen ? h("div.toolbar", null, buttons) : null);
+        form.appendChild(optional);
+      } else if (requiresNote) {
+        FX.fill(form, noteField, h("div.toolbar", null, buttons));
+      }
       fresh = true;
       readButton.textContent = "重新讀取證據";
     }
     async function read(previousError = "") {
-      if (disposed || busy) return;
+      if (disposed || busy || stale) return;
       busy = true; opened = true; fresh = false;
       controls();
-      message(previousError || "正在讀取此版來源與校驗證據…", Boolean(previousError));
+      conclusion("run", "正在核對舊版資格", "正在讀取此版本的來源紀錄。");
+      message(previousError, Boolean(previousError));
       try {
         const value = await FX.get(path);
-        if (disposed) return;
+        if (disposed || stale) return;
         show(value);
         message(previousError, Boolean(previousError));
       } catch (error) {
-        if (disposed) return;
+        if (disposed || stale) return;
+        conclusion("warn", "舊版資格待確認", "目前無法核對來源，請重試。");
+        evidenceFold.hidden = false;
+        evidenceFold.open = false;
+        FX.fill(evidence, h("p.small", null, "舊版證據讀取失敗。" + error.message));
+        FX.clear(form);
+        FX.fill(actions, readButton);
         readButton.textContent = "重試讀取證據";
-        message([previousError, "舊版證據讀取失敗。" + error.message].filter(Boolean).join(" "), true);
+        message(previousError, Boolean(previousError));
       } finally {
         busy = false;
         if (!disposed) controls();
       }
     }
     async function apply(action) {
-      if (disposed || busy || !fresh || !review?.actions.includes(action)) return;
+      if (disposed || busy || stale || !fresh || !review?.actions.includes(action)) return;
       const memo = note.value.trim();
       if (needsNote(action) && !memo) return;
       busy = true;
@@ -2178,9 +2277,10 @@
       try {
         const value = await FX.post(path, { action, revision: review.revision, note: memo });
         if (disposed) return;
-        show(value); note.value = "";
-        message(action === "qualify" ? "已補辦資格。請在下方查看本版送篩條件及工作站。" :
-          "已記錄處置。" + legacyStatus(value.status));
+        show(value);
+        note.value = "";
+        optional.open = false;
+        message("已儲存處理結果。");
         FX.refreshStatus();
       } catch (error) {
         if (disposed) return;
@@ -2200,9 +2300,41 @@
       if (reread) await read(reread);
       if (!disposed) await refreshJob();
     }
-    return { section, setAvailable(available, direct) {
-      section.hidden = !(available || direct || opened);
-      if (direct && !opened) { read(); title.focus({ preventScroll: true }); }
+    return { section, setAvailable(available, direct, primary, d, uncertain) {
+      const recovering = stale;
+      stale = uncertain;
+      section.hidden = stale || !(available || direct || opened);
+      if (section.hidden) {
+        fresh = false;
+        FX.clear(section);
+        return;
+      }
+      if (version !== d.freeze?.version) {
+        version = d.freeze?.version;
+        note.value = "";
+        opened = fresh = false;
+        review = null;
+        message("");
+        evidenceFold.open = false;
+      }
+      // Keep historical evidence out of the current result and read it only on request.
+      if (primary && section.firstChild !== overview) {
+        FX.fill(section, overview, evidenceFold);
+      } else if (!primary && section.firstChild !== record) {
+        record.open = direct && !opened;
+        record.append(overview, evidenceFold);
+        FX.fill(section, record);
+      }
+      if (!opened) {
+        evidenceFold.hidden = true;
+        FX.clear(form);
+        FX.fill(actions, readButton);
+        readButton.textContent = primary ? "處理舊版" : "查看舊版紀錄";
+        conclusion(primary ? "warn" : "idle", primary ? "舊版資格待核對" : "舊版紀錄",
+          primary && d.archived ? archivedVerdict(d.archived) + "，本版新制未開始。" : "請核對此版本的來源紀錄。");
+        if (direct || (!primary && record.open)) read();
+      } else if (recovering && !fresh && !busy) read();
+      controls();
     }, destroy() { disposed = true; } };
   }
 
@@ -2368,7 +2500,6 @@
 
   function taskConclusion(d, job, workers, canRun) {
     if (d.record_state === "current" && d.record) return recordConclusion(d.record);
-    if (job?.legacy_screen) return ["warn", "待核對舊版資格", "請先處理舊版，核對此版本的來源證據。"];
     if (job?.recovery?.kind === "review")
       return ["warn", "暫不能重試", job.recovery.reason || "需要先核對上次的篩選紀錄。"];
     if (job?.recovery?.kind === "new_version")
@@ -2381,7 +2512,7 @@
     if (job?.state === "cancelled") return ["idle", "已取消排隊", "上次排隊已取消，沒有執行篩選。"];
     if (d.record_state === "stale") return ["warn", "本版尚未篩選", "既有結果屬於其他版本。"];
     if (job?.state === "done") return ["warn", "篩選結果待確認", "任務已完成，尚未核對到本版結果。"];
-    if (canRun) return ["idle", "可以開始篩選", "將使用目前的凍結版本。"];
+    if (canRun) return ["ok", "可以開始篩選", "將使用目前的凍結版本。"];
     return ["warn", "暫不能篩選", job?.reasons?.[0] || "請先在策略庫核對凍結狀態。"];
   }
 
@@ -2431,7 +2562,6 @@
     const title = h("h2", null, "策略篩選"), meta = h("div.sub.screen-instrument");
     const box = h("div.screen-detail-body", null, FX.loading());
     const detailNotice = h("div"), jobNotice = h("div"), diagnostics = h("div");
-    const taskLink = h("a.btn", { href: QUEUE_LINK, title: "只定位至清單，不會提交或重跑任務" }, "篩選任務");
     const legacy = legacyReviewPanel(code, load);
     const directReview = query?.get("view") === "legacy";
     const tuning = formalTuningPanel(code, load);
@@ -2440,9 +2570,8 @@
     main.append(h("div.screen-detail-page", null,
       h("div.page-head.screen-detail-head", null, h("div", null, title, meta),
         h("div.toolbar", null, h("a.btn", { href: "#/strategies/" + encodeURIComponent(code) }, "在策略庫打開"),
-          h("a.btn", { href: "#/screen" }, "返回列表"), taskLink)),
+          h("a.btn", { href: "#/screen?focus=" + encodeURIComponent(code) }, "返回列表"))),
       detailNotice, jobNotice, box, legacy.section, tuning.section, chart.host, diagnostics));
-    legacy.setAvailable(false, directReview);
     tuning.setAvailable(directTuning, directTuning);
     const jobPath = jobPathFor(code);
     let timer = null, destroyed = false, submitting = false, detailReadGeneration = 0;
@@ -2494,18 +2623,20 @@
       FX.setTitle(title.textContent, "策略篩選");
       FX.fill(meta, h("span", null, [d.symbol, d.timeframe].filter(Boolean).join(" · ") || "品種待確認"),
         d.freeze ? freezeBadge(d.freeze) : null);
-      legacy.setAvailable(Boolean(job?.legacy_screen || job?.legacy_disposition || d.archived || d.legacy_disposition), directReview);
       tuning.setAvailable(Boolean(directTuning || d.formal_tuning || job?.formal_tuning || job?.screen_classification === "B" ||
         (d.record_state === "current" && d.record?.lineage?.classification === "B")));
       FX.clear(detailNotice); FX.clear(jobNotice);
       if (detailError) FX.sourceFailure(detailNotice, detailReadAt, "篩選詳情", new Error(detailError));
       if (jobError) FX.sourceFailure(jobNotice, lastJob ? jobReadAt : null, "篩選任務", new Error(jobError));
       const stale = Boolean(jobError || detailError);
+      const legacyOwnsStep = !stale && job?.legacy_screen && !activeJob(job) && d.record_state !== "current";
+      legacy.setAvailable(Boolean(legacyOwnsStep || hasLegacy(d) || job?.legacy_disposition), directReview,
+        legacyOwnsStep, d, stale);
       const tuningOwnsStep = !stale && job?.state === "idle" && !job.eligible && !job.recovery &&
         !job.legacy_screen && !d.archived && d.record_state !== "current" &&
         job.formal_tuning && job.formal_tuning.state !== "done" &&
         (job.reasons || []).every((line) => line.includes("調優") || line.includes("高原"));
-      FX.refreshDetails(box, tuningOwnsStep ? null : jobPanel(d, job, stale));
+      FX.refreshDetails(box, tuningOwnsStep || legacyOwnsStep ? null : jobPanel(d, job, stale));
       chart.update(d);
       FX.refreshDetails(diagnostics, diagnosticPanel(d, job));
     }
@@ -2513,14 +2644,16 @@
     function diagnosticPanel(d, job) {
       const rendered = h("details.panel.catalog-fold.screen-diagnostics", { "data-refresh-key": "screen-evidence-" + code },
         h("summary", null, d.record ? "篩選條件與進階診斷" : "進階診斷"),
-        h("div.small.muted", null, "策略代號 ", h("code", null, code)));
-      if (job?.worker) rendered.appendChild(h("p.small", null, "篩選工作站 · ", stationName(job.worker, job.worker_label),
-        job.finished ? [" · ", FX.timeNode(job.finished, "sec")] : null));
+        h("div.small.muted", null, "策略代號 ", h("code", null, code), " · ",
+          h("a", { href: QUEUE_LINK, title: "只定位至清單，不會提交或重跑任務" }, "篩選任務")));
+      if (job?.finished) rendered.appendChild(h("p.small.muted", null, "上次執行 ", FX.timeNode(job.finished, "sec")));
+      if (job?.worker) rendered.appendChild(h("p.small", null, "篩選工作站 · ", stationName(job.worker, job.worker_label)));
       if (job?.message && !activeJob(job)) rendered.appendChild(jobMessage(job));
       if (job?.reasons?.length) rendered.appendChild(h("ul.screen-gate-reasons", null, job.reasons.map((r) => h("li", null, r))));
       const timing = timingBlock(job);
       if (timing) rendered.appendChild(timing);
-      if (d.archived?.screened_at) rendered.appendChild(h("p.small.muted", null, "舊制篩選時間 ", FX.timeNode(d.archived.screened_at)));
+      if (d.archived) rendered.appendChild(h("p.small.muted", null, archivedVerdict(d.archived),
+        d.archived.screened_at ? [" · ", FX.timeNode(d.archived.screened_at)] : null));
       rendered.appendChild(h("p.small.muted", null, WORKER_HELP));
       const rec = d.record;
       if (!rec) return rendered;
@@ -2570,13 +2703,9 @@
       if (active) panel.appendChild(jobIndicator(job, workers, stale ? null : cancel));
       else if (!stale) {
         const [tone, label, reason] = taskConclusion(d, job, workers, canRun);
-        const at = current ? d.record.screened_at : job?.finished;
         const summary = h("div.screen-outcome-text", null,
-          h("div.screen-outcome-line", null,
-            h("h3.screen-conclusion", { "data-tone": tone, role: "status" }, FX.dot(tone), label),
-            at ? h("span.screen-last", null, current ? "篩選於 " : "上次執行 ", FX.timeNode(at, "date")) : null),
+          h("h3.screen-conclusion", { "data-tone": tone, role: "status" }, FX.dot(tone), label),
           h("p.screen-reason", null, reason));
-        if (d.archived && !current) summary.appendChild(h("p.small.muted", null, archivedVerdict(d.archived), "，本版新制未開始。"));
         if (canRun && job.failure_kind === "worker_timeout") {
           const previous = workers.find((w) => w.id === job.worker);
           const local = workers.find((w) => w.id === "local" && w.enabled && w.available);

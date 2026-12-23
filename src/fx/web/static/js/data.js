@@ -134,6 +134,7 @@
       closed: "休市", unverified: "暫無可核實的連線紀錄" };
     const tips = { paused: "斷網演練期間暫停回傳", mt4_stopped: "請在這台工作站開啟 MT4 並確認已登入。",
       receiver_stopped: "請檢查工作站上的行情執行器。", link_down: "主控與工作站的行情回傳連線中斷。",
+      reconnecting: "剛才仍有回報，系統正在重新連接工作站。",
       waiting_ea: "本機行情接收已啟動，正在等待 MT4 行情心跳。" };
     return h("section.panel", null, h("div.plate", null, "設備與行情接口"),
       devices.map((device) => h("div.history-terminal", null, h("strong", null, deviceName(device.id)),

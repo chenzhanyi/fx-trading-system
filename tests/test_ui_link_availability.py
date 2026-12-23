@@ -111,6 +111,7 @@ def test_inbox_current_and_history_flow_availability_uses_flow_code_dir(tmp_path
             {"code": None},
         ]},
         detail=lambda _key: {"code": "good", "name": "Good"},
+        repairs=SimpleNamespace(snapshot=lambda: {"revision": 0, "last": None, "running": 0, "queued": 0}),
         plan=SimpleNamespace(status=lambda: {"plan": {"items": [
             {"code": "good"}, {"code": "invalid"}, {"code": "linked"},
         ]}, "last": {"items": [{"code": "gone"}]}}),

@@ -5,13 +5,24 @@
   const deviceName = (id) => FX.workstationLabel(id) || id;
   const states = {
     normal: ["ok", "正常"], error: ["fault", "連線異常"], partial: ["warn", "部分異常"],
-    unauthorized: ["fault", "授權失敗"], mt4_stopped: ["warn", "MT4 未啟動"], receiver_stopped: ["fault", "接收未啟動"],
+    dispatch_retry: ["warn", "在線", "派工重連中"], unstable: ["warn", "連線不穩"], reconnecting: ["warn", "正在重連"],
+    unauthorized: ["fault", "授權失敗"], mt4_stopped: ["warn", "MT4 未啟動"], receiver_stopped: ["fault", "接收器未回報"],
     link_down: ["fault", "回傳中斷"], waiting_ea: ["idle", "等待行情"], paused: ["idle", "演練暫停"],
     closed: ["idle", "休市"], unknown: ["idle", "待確認"],
   };
   function indicator(state, prefix) {
-    const [tone, label] = states[state] || states.unknown;
-    return h("span.history-connection", { role: "cell" }, FX.dot(tone), prefix, h("b." + tone, null, label));
+    const [tone, ...labels] = states[state] || states.unknown;
+    return h("span.history-connection", { role: "cell" }, FX.dot(tone), prefix, labels.map((label) => h("b." + tone, null, label)));
+  }
+
+  function stationIndicator({ station, feed, interfaces, pull_connected }) {
+    if (station === "normal") return indicator(station);
+    if (feed === "reconnecting") return indicator("unstable");
+    // 回傳通道、接收器或終端任一仍有同機回報即可證實設備在線。對齊資格仍看原派工結果。
+    const reporting = pull_connected === true || ["mt4_stopped", "receiver_stopped", "waiting_ea"].includes(feed)
+      || interfaces?.some((i) => i.reason === "online" || i.reason === "broker_down");
+    if (!reporting) return indicator(station);
+    return indicator(station === "error" ? "dispatch_retry" : "normal");
   }
 
   function alignmentDetails(id, view) {
@@ -103,8 +114,8 @@
       FX.refreshDetails(root, h("section.history-links", { role: "table", "aria-label": "設備連線與研究行情對齊" },
         h("div.history-link-head", { role: "row" }, ["設備", "設備連線", "行情接口", "研究行情對齊"].map((title) =>
           h("span", { role: "columnheader" }, title))),
-        [...rows.values()].map(({ id, station, feed }) => h("div.history-device", { role: "row", "data-worker": id },
-          h("span", { role: "rowheader" }, deviceName(id)), indicator(station), indicator(feed), alignment(id))),
+        [...rows.values()].map((device) => h("div.history-device", { role: "row", "data-worker": device.id },
+          h("span", { role: "rowheader" }, deviceName(device.id)), stationIndicator(device), indicator(device.feed), alignment(device.id))),
         h("div.history-device", { role: "row" }, h("span", { role: "rowheader" }, "本機主控"),
           indicator("normal"), indicator(oanda, "OANDA"), h("span.history-reference.muted", { role: "cell" }, "對齊基準"))),
       failed || snapshot?.auto_error || snapshot?.config_error ? h("div.history-sync-retry", { role: "status" },

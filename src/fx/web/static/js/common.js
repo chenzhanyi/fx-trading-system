@@ -4,6 +4,11 @@
   const FX = (window.FX = window.FX || {});
 
   const WORKSTATION_LABELS = { "windows-office": "辦公室工作站", "windows-mt4": "家用工作站" };
+  // 工作程式探測只反映派工通道，不能用來判斷設備或 MT4 是否在線。
+  FX.dispatchLabels = Object.freeze({
+    ready: "就緒", checking: "檢查中", offline: "派工未連上", ssh_online: "等待工作程式",
+    incompatible: "待更新", disabled: "停用", paused: "暫停接收",
+  });
   FX.workstationLabel = function (id) {
     if (!id) return null;
     const key = String(id);

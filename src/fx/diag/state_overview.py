@@ -167,7 +167,7 @@ def _pull(root, base, now, *, market_only=False):
         if not at or not 0 <= (now - at).total_seconds() <= PULL_SILENCE_S:
             check.flag("lagging", "等待接收器回報")
         elif reported.get("market") == "receiver_stopped":
-            check.flag("error", "工作站行情接收器未啟動")
+            check.flag("error", "工作站行情接收器未回報")
         elif reported.get("market") == "mt4_stopped":
             check.flag("lagging", "回傳已連線，MT4 未啟動")
         elif reported.get("market") != "listening" or remote == 0:

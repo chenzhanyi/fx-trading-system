@@ -103,24 +103,40 @@ def _relay_terminals(root, host):
     return obj["terminals"] if obj.get("host") == host else {}
 
 
-def _receiver(directory, host, now):
+def _recent_pull_time(value, now):
+    """回傳時刻由主控記錄，不能用未來或過期的回報證明在線。"""
+    try:
+        at = parse_iso(value)
+        return at if 0 <= now - at <= PROBE_FRESH_S else None
+    except (ValueError, TypeError, OverflowError, OSError):
+        return None
+
+
+def _receiver(directory, host, now) -> tuple[str | None, bool]:
+    """同一份快照分別提供接收器狀態和設備回傳證據。"""
     try:
         path = directory / "pull_status.json"
         if path.is_symlink():
-            return None
+            return None, False
         status = json.loads(path.read_text(encoding="utf-8"))
         if status.get("host") != host:
-            return None
-        if status.get("state") != "connected":
-            if (status.get("state") in ("backoff", "stopped", "alarm")
-                    and 0 <= now - parse_iso(status.get("updated_at")) <= PROBE_FRESH_S):
-                return "link_down"
-            return None
-        if not 0 <= now - parse_iso(status.get("market_at")) <= PROBE_FRESH_S:
-            return None
-        return status.get("market")
-    except (ValueError, TypeError, OSError, OverflowError, AttributeError):
-        return None
+            return None, False
+        state = status.get("state")
+        updated = _recent_pull_time(status.get("updated_at"), now)
+        contact = _recent_pull_time(status.get("last_contact"), now)
+        recent = updated is not None and contact is not None and contact <= updated
+        if state == "connected":
+            market = status.get("market")
+            if (market not in ("listening", "mt4_stopped", "receiver_stopped")
+                    or _recent_pull_time(status.get("market_at"), now) is None):
+                market = None
+            return market, recent
+        if updated is not None and state in ("backoff", "stopped", "alarm"):
+            # 重試只會刷新 updated_at，不能讓舊的 last_contact 一直算作短暫中斷。
+            return ("reconnecting" if state == "backoff" and recent else "link_down"), False
+    except (ValueError, TypeError, OSError, AttributeError):
+        pass
+    return None, False
 
 
 def _aggregate(states):
@@ -175,8 +191,10 @@ def device_view(server, settings, edge, bridge, now, paused):
                 if (directory / "alarm.json").exists():
                     row["feed"] = "error"
                     continue
-                receiver = _receiver(directory, host, stamp)
-                if receiver in ("mt4_stopped", "receiver_stopped", "link_down"):
+                receiver, connected = _receiver(directory, host, stamp)
+                if connected:
+                    row["pull_connected"] = True
+                if receiver in ("mt4_stopped", "receiver_stopped", "link_down", "reconnecting"):
                     row["feed"] = receiver
                     continue
                 current = _edge_terminals(directory) if (directory / "cursor.json").is_file() else {}

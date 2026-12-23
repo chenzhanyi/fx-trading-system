@@ -368,7 +368,8 @@ def test_market_only_reports_the_missing_terminal_without_requiring_trading(tmp_
     assert not set(row) & {"gateway", "packages", "shadow"}
     assert row["pull"]["cursor_seq"] == row["pull"]["lag"] == 0 and not (edge / "cursor.json").exists()
     assert "主控代啟" in str(diag.details("pull", row["pull"]))
-    assert read(market="receiver_stopped")["status"] == "error"
+    receiver = read(market="receiver_stopped")
+    assert receiver["status"] == "error" and "接收器未回報" in receiver["reason"]
     assert read(market_at=None)["reason"] == "等待接收器回報"
     assert read(market="listening", remote_last_seq=1)["pull"]["cursor_seq"] is None
     put(edge / "gateway" / "latest.json", {"workstation": "wrong"})

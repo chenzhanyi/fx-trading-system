@@ -302,9 +302,27 @@ def test_data_links_use_separate_fresh_station_and_broker_evidence(desk, monkeyp
     assert [i["station"] for i in links["devices"]] == ["unknown", "error"]
 
 
+def test_dispatch_timeout_keeps_heartbeat_evidence_local_to_the_reporting_device(desk):
+    workers = [{"id": host, "state": "offline", "error": "ssh_failed", "last_checked": at(12)}
+               for host in ("office", "home")]
+    desk.server.research = SimpleNamespace(snapshot=lambda: {"available": True, "workers": workers})
+    desk.bridge["sources"] = [
+        {"id": host, "workstation": host, "server": "Same-Demo", "last_heartbeat": at(minute), "connected": True}
+        for host, minute in (("office", 11), ("home", 12))]
+
+    def evidence(now):
+        rows = provenance.data_report(desk.server, now=now)["connections"]["devices"]
+        return {r["id"]: (r["station"], r["interfaces"][0]["reason"]) for r in rows}
+
+    assert evidence(desk.now) == {"office": ("error", "expired"), "home": ("error", "online")}
+    desk.bridge["sources"][1]["connected"] = False
+    assert evidence(desk.now)["home"] == ("error", "broker_down")
+    assert evidence(desk.now + timedelta(seconds=21))["home"] == ("error", "expired")
+
+
 @pytest.mark.parametrize("market, expected", [
     ("receiver_stopped", "receiver_stopped"), ("mt4_stopped", "mt4_stopped"),
-    ("listening", "waiting_ea"), ("unknown", "unknown"), ("normal", "unknown"),
+    ("listening", "waiting_ea"), ("unknown", "unknown"), ("normal", "unknown"), ("reconnecting", "unknown"),
 ])
 def test_home_receiver_distinguishes_station_receiver_and_mt4(desk, market, expected):
     desk.server.console.settings["edge"] = {"pull": {"hosts": {"home": {"market_only": True}}}}
@@ -330,6 +348,52 @@ def test_home_receiver_distinguishes_station_receiver_and_mt4(desk, market, expe
     assert row(state="backoff", updated_at=at(10)) == "unknown"
     (directory / "alarm.json").write_text("{}")
     assert row() == "error"
+
+
+def test_reconnecting_requires_recent_contact_and_active_backoff(desk):
+    desk.server.console.settings["edge"] = {"pull": {"hosts": {"home": {}}}}
+    directory = desk.edge / "home"
+    directory.mkdir(parents=True)
+    recent = (desk.now - timedelta(seconds=60)).isoformat()
+    report = {"host": "home", "state": "backoff", "updated_at": at(12), "last_contact": recent}
+
+    def feed(**changes):
+        (directory / "pull_status.json").write_text(json.dumps({**report, **changes}))
+        rows = provenance.data_report(desk.server)["connections"]["devices"]
+        return next(r["feed"] for r in rows if r["id"] == "home")
+
+    assert feed() == "reconnecting"
+    assert feed(host="office") == "unknown"
+    assert feed(updated_at=at(11)) == "unknown"
+    assert feed(updated_at=at(13)) == "unknown"
+    assert feed(state="alarm") == feed(state="stopped") == "link_down"
+    for contact in (None, "invalid", at(11), desk.now.isoformat(), at(13)):
+        assert feed(last_contact=contact) == "link_down"
+
+
+def test_pull_contact_proves_only_the_reporting_device_is_online(desk):
+    desk.server.console.settings["edge"] = {"pull": {"hosts": {"home": {}, "office": {}}}}
+    workers = [{"id": host, "state": "offline", "last_checked": at(12)} for host in ("home", "office")]
+    desk.server.research = SimpleNamespace(snapshot=lambda: {"available": True, "workers": workers})
+    directory = desk.edge / "home"
+    directory.mkdir(parents=True)
+    report = {"host": "home", "state": "connected", "updated_at": at(12), "last_contact": at(12)}
+
+    def online(**changes):
+        (directory / "pull_status.json").write_text(json.dumps({**report, **changes}))
+        rows = provenance.data_report(desk.server)["connections"]["devices"]
+        assert all(r["station"] == "error" for r in rows)  # 派工資格不變
+        return [(r["id"], r["feed"]) for r in rows if r.get("pull_connected")]
+
+    assert online() == [("home", "unknown")]
+    assert not online(host="office")
+    assert not online(updated_at=at(13))
+    assert not online(last_contact=at(11))
+    assert not online(last_contact=desk.now.isoformat())
+    assert not online(state="backoff")
+    assert not online(state="alarm")
+    desk.bridge["sources"] = [{"id": "home", "last_heartbeat": at(11), "connected": True}]
+    assert online(market="listening", market_at=at(12)) == [("home", "error")]
 
 
 def test_device_link_replaces_previous_login_and_keeps_devices_separate(desk, tmp_path, monkeypatch):
