@@ -382,13 +382,18 @@ def verify_source_binding(code_dir: Path, binding: dict) -> bool:
         if raw_sha != capture.get("raw_sha256") or raw_sha != capture.get("archive", {}).get("sha256"):
             return False
         suffix = capture.get("archive", {}).get("suffix")
-        parsed = packet.parse(extract.extract_bytes(raw, suffix))
+        blocks = extract.extract_bytes(raw, suffix)
+        if "repair" in capture["archive"]:
+            from .repair_source import replay
+            _, parsed = replay(raw, blocks, capture["archive"]["repair"])
+        else:
+            parsed = packet.parse(blocks)
         key, fingerprint = capture.get("key"), capture.get("fingerprint")
         if key != binding.get("source_key") or fingerprint != binding.get("source_fingerprint"):
             return False
         group, idea_id = str(key).rsplit(":", 1)
         video_id, _ = scan.file_video_id(Path(capture.get("archive", {}).get("filename") or ""), parsed)
-        parsed_text = extract.blocks_to_text(extract.extract_bytes(raw, suffix))
+        parsed_text = extract.blocks_to_text(blocks)
         normalized_sha = hashlib.sha256(parsed_text.encode("utf-8")).hexdigest()
         if (video_id or f"doc-{normalized_sha[:10]}") != group:
             return False

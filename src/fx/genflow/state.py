@@ -25,7 +25,7 @@ RUNNING_LABEL = {"sheet": "寫規則單中", "ruling": "併入裁定中", "impl"
 STATE_LABEL = {
     "imported": "已導入", "queued": "排隊中", "running": "運行中",
     "sheet_failed": "規則單未通過", "awaiting_ruling": "等裁定", "engine_gap": "引擎做不到",
-    "impl_blocked": "實現受阻", "impl_failed": "實現未通過", "zero_trades": "待優化",
+    "impl_blocked": "實現受阻", "impl_failed": "實現未通過", "zero_trades": "校驗區間無成交",
     "review_mismatch": "抽查不符", "review_failed": "抽查沒有結論", "review_unclear": "抽查發現規則含糊",
     "freezable": "可凍結", "frozen": "已凍結",
     "interrupted": "中斷", "cancelled": "已取消", "quota": "額度用盡，可稍後重試", "error": "出錯",

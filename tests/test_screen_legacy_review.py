@@ -140,6 +140,45 @@ def adjudicate(d, action, note=""):
     return review.apply_legacy(d, action, review.inspect_legacy(d)["revision"], note=note)
 
 
+def test_fixed_anchor_confirmed_backfill_is_history_only(original, monkeypatch):
+    from fx.screen import v2_correlation
+
+    d = original
+    cur = current(d)
+    old = cur["data_range"]
+    old["warmup_from"] = "2016-12-02T00:00:00+00:00"
+    write(d / freeze.FREEZE_NAME, {"code": d.name, "current": cur, "history": [cur]})
+    receipt = read(d / freeze.VERIFY_NAME)
+    receipt.update(data_range={**old, "m1_rows": 126}, time="2026-12-22T12:00:00+00:00",
+                   deps={**receipt["deps"], "simulation_sha256": "a" * 64})
+    write(d / freeze.VERIFY_NAME, receipt)
+    freeze.confirm_deps(d, receipt, changed=[freeze.SIMULATION_FILE])
+    # A later receipt with more rows cannot supply original eligibility evidence.
+    assert review.inspect_legacy(d)["category"] == "invalid"
+    monkeypatch.setattr(v2_correlation, "LEGACY_ANCHOR", d.name)
+    assert review.inspect_legacy(d)["category"] == "invalid"
+    ref = {"code": d.name, "symbol": "XAUUSD", "freeze_trades_sha256": cur["trades_sha256"],
+           **{k: cur[k] for k in review.IDENTITY}}
+    write(locations(d.parent.parent)[2] / "fixed-legacy-anchor-XAUUSD-B6.json",
+          {**ref, "payload_sha256": review.canonical_hash(ref)})
+    result = review.inspect_legacy(d)
+    assert result["category"] == "historical"
+    assert result["classification"] is None and result["actions"] == ["preserve", "review"]
+    assert review.legacy_formal_screen_blocker(d, current(d))
+    assert current(d)["data_range"] == old
+    for change in ({"start": "2017-01-02T00:00:00Z"}, {"end": "2020-01-02T00:00:00Z"},
+                   {"warmup_from": "2016-11-01T00:00:00Z"}, {"m1_rows": 9}, {"m1_rows": True}):
+        write(d / freeze.VERIFY_NAME, {**receipt, "data_range": {**receipt["data_range"], **change}})
+        assert review.inspect_legacy(d)["category"] == "invalid"
+    for change in ({"time": cur["verify_time"]}, {"trades_sha256": "b" * 64},
+                   {"deps": cur["deps"]}, {"passed": False}):
+        write(d / freeze.VERIFY_NAME, {**receipt, **change})
+        assert review.inspect_legacy(d)["category"] == "invalid"
+    write(d / freeze.VERIFY_NAME, receipt)
+    write(d / freeze.FREEZE_NAME, {"code": d.name, "current": cur, "history": [cur]})
+    assert review.inspect_legacy(d)["category"] == "invalid"
+
+
 def test_proven_first_freeze_requires_explicit_receipt_and_preserves_originals(original):
     d = original
     before = {p: p.read_bytes() for p in d.iterdir() if p.is_file()}

@@ -411,6 +411,7 @@ const data = {
 visit("#/gen");
 latest(path).resolve(data);
 await flush();
+main.querySelector('button[data-tab="working"]').click();
 const draft = main.querySelector("textarea");
 main.querySelector("details.gen-import").open = true;
 draft.value = "保留這份草稿"; draft.focus();
@@ -496,6 +497,7 @@ const data = {
 visit("#/gen");
 latest(path).resolve(data);
 await flush();
+main.querySelector('button[data-tab="working"]').click();
 const check = main.querySelector('tbody input[type="checkbox"]');
 check.checked = true; check.dispatchEvent(new Event("change"));
 const start = findText(main, "button", "啟動／繼續所選");

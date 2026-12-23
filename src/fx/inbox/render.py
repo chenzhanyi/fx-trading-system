@@ -23,9 +23,11 @@ LAYER_NOTE = ("本材料是第三方 AI 對視頻的轉寫整理，不是作者�
 AI_NOTE = ("以下是交接包作者（另一個 AI）的建議，不是原作者內容，僅供參考；採用時按〔AI補完〕處理，"
            "並在 AI 補完記錄裡寫明依據。")
 
-def cell(s) -> str:
+def cell(s, *, preserve_pipes=False) -> str:
     s = scrub(str(s or "")).replace("\r", "")
-    s = s.replace("|", "／").replace("\n", "；")
+    # Older prepared copies use the historical slash. Revised rule cells must retain absolute values.
+    s = (s.replace("\\", "\\\\").replace("|", r"\|") if preserve_pipes else s.replace("|", "／"))
+    s = s.replace("\n", "；")
     return s.strip() or "—"
 
 
@@ -68,12 +70,12 @@ def parent_ids(idea: dict, pk: dict) -> list[str]:
     return out
 
 
-def _rules_table(rules: list) -> list[str]:
+def _rules_table(rules: list, *, preserve_pipes=False) -> list[str]:
     if not rules:
         return ["（交接包裡沒有這一節，或沒能解析出來。）"]
     L = ["| 規則號 | 環節 | 內容（轉述） | 定義程度 | 證據號 |", "|---|---|---|---|---|"]
     for r in rules:
-        L.append(f"| {cell(r.get('id'))} | {cell(r.get('stage'))} | {cell(r.get('content'))} | {cell(r.get('level'))} | {cell(r.get('evidence'))} |")
+        L.append(f"| {cell(r.get('id'))} | {cell(r.get('stage'))} | {cell(r.get('content'), preserve_pipes=preserve_pipes)} | {cell(r.get('level'))} | {cell(r.get('evidence'))} |")
     return L
 
 
@@ -84,7 +86,7 @@ MAT_LABEL = [("视频标题", "視頻標題"), ("上传者发布者", "上傳者
 
 
 def render_source(pk: dict, idea: dict, *, video_id: str | None, url: str | None, version: str | None,
-                  fingerprint: str, imported_at: str | None = None, source_path: str = "") -> str:
+                  fingerprint: str, imported_at: str | None = None, source_path: str = "", preserve_pipes: bool = False) -> str:
     mat = pk.get("material") or {}
     core = idea.get("core") or {}
     ho = idea.get("handoff") or {}
@@ -114,7 +116,7 @@ def render_source(pk: dict, idea: dict, *, video_id: str | None, url: str | None
     L.append("")
 
     L += ["## 原作者規則（轉述）", "", "「定義程度」是交接包作者（AI）對原視頻講得清不清楚的判斷。", ""]
-    L += _rules_table(idea.get("rules") or [])
+    L += _rules_table(idea.get("rules") or [], preserve_pipes=preserve_pipes)
     if idea.get("extra"):
         L += ["", "交接包裡這個想法下還有以下未歸入表格的文字（轉述）：", ""]
         L += [f"- {_line(x)}" for x in idea["extra"][:30]]
@@ -160,7 +162,7 @@ def render_source(pk: dict, idea: dict, *, video_id: str | None, url: str | None
     for p in parents:
         L += [f"## 附：母項 {p['id']}「{_line(p.get('name'))}」的原作者規則（轉述）", "",
               f"這個想法在交接包裡標為依賴 {p['id']}（母項及依賴：{_line(idea.get('parent'))}）。母項的規則只作理解上下文用。", ""]
-        L += _rules_table(p.get("rules") or [])
+        L += _rules_table(p.get("rules") or [], preserve_pipes=preserve_pipes)
         L.append("")
 
     L += ["## 第三方 AI 的建議（不是原作者內容）", "", f"> {AI_NOTE}", ""]

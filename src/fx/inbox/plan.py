@@ -882,12 +882,7 @@ class PlanManager:
                     state = self._flow_state(it["code"])
                     if state:
                         issue = gst.review_freeze_issue(state) if state.get("state") == "freezable" else None
-                        label = "抽查待核實" if issue else gst.label(state)
-                        verify = state.get("verify") or {}
-                        if (state.get("state") in ("freezable", "frozen") and isinstance(verify, dict)
-                                and verify.get("passed") is True and verify.get("n_trades") == 0):
-                            label += " · 待優化"
-                        labels[it["code"]] = label
+                        labels[it["code"]] = "抽查待核實" if issue else gst.label(state)
                         if it["status"] == "running":
                             steps[it["code"]] = gst.label(state)
             out["items"] = [{**it, "status_label": ("等待重試" if it["status"] == "pending" and it.get("started")

@@ -31,7 +31,6 @@
     if (!v) return h("span.muted", null, "沒跑過");
     return h("span.nowrap", { title: (v.current ? "與當前文件一致" : "是改動之前的校驗") + (v.time ? "；" + FX.fmtTime(v.time) : "") },
       h("span." + (v.passed ? "pos" : "neg"), null, v.passed ? "通過" : "不通過"), " ", h("span.mono", null, fmtInt(v.n_trades) + "筆"),
-      v.passed && v.current && v.n_trades === 0 ? h("span.badge", { style: { marginLeft: "4px" }, title: "校驗通過；此區間沒有觸發成交，不代表執行失敗；沒有成交樣本時，成交行為的抽查覆蓋有限" }, "待優化 · 0 筆成交") : null,
       v.current ? null : h("span.badge.warn", { style: { marginLeft: "4px" } }, "舊"));
   }
   function screenCell(s) {
@@ -454,7 +453,8 @@
           h("dt", null, "結論"), h("dd", null, h("span." + (v.passed ? "pos" : "neg"), null, v.passed ? "通過" : "不通過"), d.verify && !d.verify.current ? h("span.badge.warn", { style: { marginLeft: "6px" } }, "是改動之前的") : null),
           h("dt", null, "時間"), h("dd", null, FX.fmtTime(v.time)),
           h("dt", null, "區間"), h("dd.mono", null, FX.rangeText(v.range[0], v.range[1])),
-          h("dt", null, "成交"), h("dd", null, `${fmtInt(v.n_trades)} 筆（多 ${fmtInt(v.n_long)}、空 ${fmtInt(v.n_short)}）`, v.passed && v.current && v.n_trades === 0 ? h("span.badge", { style: { marginLeft: "4px" }, title: "校驗通過；此區間沒有觸發成交，不代表執行失敗；沒有成交樣本時，成交行為的抽查覆蓋有限" }, "待優化 · 0 筆成交") : null),
+          h("dt", null, "成交"), h("dd", null, `${fmtInt(v.n_trades)} 筆（多 ${fmtInt(v.n_long)}、空 ${fmtInt(v.n_short)}）`,
+            v.passed && v.current && v.n_trades === 0 ? "，校驗區間沒有可抽查的成交。" : null),
           h("dt", null, "出場原因"), h("dd", null, (v.exit_reasons || []).map(FX.reasonText).join("、") || "—"),
           h("dt", null, "截斷點"), h("dd", null, `${v.n_cuts} 個`)),
         verifyChecks.length ? h("ul.small", { style: { paddingLeft: "18px", marginBottom: 0 } }, verifyChecks.map((c) => h("li", { class: c.passed ? "" : "neg" }, (c.passed ? "通過：" : "不通過：") + c.name + (c.detail ? "——" + c.detail : "")))) : null,

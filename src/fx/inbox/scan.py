@@ -143,6 +143,9 @@ def scan(dirs: list[Path], index_path: Path | None = None, *, prev: dict | None 
             pk = r["packet"]
             f = {"abs": abs_, **file_stat, "sha": r["sha"], "error": r["error"], "text_len": r["text_len"]}
         f["rel"] = str(p.relative_to(root.parent)) if root.parent in p.parents else abs_
+        # Only the parsed original can be reused. Recheck the separate Markdown on every scan.
+        f.pop("repair", None)
+        f.pop("repair_invalid", None)
         if pk is not None and f.get("sha"):
             packets[f["sha"]] = pk
         files.append(f)
@@ -191,18 +194,26 @@ def scan(dirs: list[Path], index_path: Path | None = None, *, prev: dict | None 
             f["dup_of"] = rep["rel"]
             f["same_content"] = f.get("sha") == rep.get("sha")
 
+    if any((root / ".整理稿").is_dir() for root in dirs):
+        from .repair_source import apply_saved
+        apply_saved(dirs, (fs[0] for fs in groups.values()), packets)
+
     # 想法
     ideas = []
     lex = score.merge_lexicon(lexicon)
     for g, fs in sorted(groups.items()):
         rep = fs[0]
-        pk = packets[rep["sha"]]
+        original = packets[rep["sha"]]
+        revision = rep.get("repair")
+        pk = packets[revision["markdown"]] if revision else original
+        unchanged = {i["id"] for i in original["ideas"] if packet.complete(original, i)} if revision else set()
         mat = pk.get("material") or {}
         vid = rep["video_id"]
         url = f"https://www.youtube.com/watch?v={vid}" if vid else None
         dups = [{"rel": f["rel"], "version": f["version"], "n_ideas": f["n_ideas"], "same_content": f["same_content"]}
                 for f in fs[1:]]
         for idea in pk.get("ideas") or []:
+            repaired = bool(revision and idea["id"] not in unchanged)
             a = score.assess(pk, idea, lex)
             core = idea.get("core") or {}
             missing = list(pk.get("missing") or []) + list(idea.get("missing") or [])
@@ -224,7 +235,9 @@ def scan(dirs: list[Path], index_path: Path | None = None, *, prev: dict | None 
                 "rules": a["rules"], "n_questions": len(idea.get("questions") or []),
                 "n_hypotheses": len([h for h in idea.get("hypotheses") or [] if (h.get("direction") or "").strip() not in ("", "无", "無")]),
                 "fx_capability": (idea.get("handoff") or {}).get("FX能力与数据条件") or "",
-                "version": rep["version"], "path": rep["rel"], "sha": rep["sha"],
+                "version": rep["version"], "path": rep["rel"],
+                "sha": revision["markdown"] if repaired else rep["sha"],
+                **({"repaired": True} if repaired else {}),
                 "fingerprint": idea_fingerprint(pk, idea), "complete": not missing, "missing": missing,
                 "score": a["score"], "score_parts": a["parts"], "tags": tags, "instrument": a["instrument"],
                 "elements": a["elements"], "symbol": score.symbol_for(idea), "n_dups": len(dups), "dups": dups,

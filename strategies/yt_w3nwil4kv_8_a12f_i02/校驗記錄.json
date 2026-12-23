@@ -1,7 +1,7 @@
 {
  "code": "yt_w3nwil4kv_8_a12f_i02",
  "version": 1,
- "time": "2026-12-09T00:52:33+00:00",
+ "time": "2026-12-22T10:15:44+00:00",
  "sheet_sha256": "7e987233c4c0979bf876383d8f9f6305571c3e007cd6db7c4f03fca5b1ad16ed",
  "code_sha256": "d408156ad27908309487625b11cc210824ad7d8241edcdd3baa58f32d806d8cc",
  "symbol": "EURUSD",
@@ -17,6 +17,7 @@
   "warmup_from": "2016-12-02T00:00:00+00:00",
   "m1_rows": 1149782
  },
+ "warmup_warning": "",
  "n_trades": 423,
  "n_long": 211,
  "n_short": 212,
@@ -133,7 +134,8 @@
    "src/fx/backtest/costs.py": "a942704f6200bef5b054ec5fea74a52438a36a3791d8413902a4158d499c0631",
    "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
   },
-  "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c"
+  "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c",
+  "simulation_sha256": "3fb2d97edf0c6a160c0de378ed651ce2aa45e4789959607427c0a8b9d232422b"
  },
  "cot_evidence": null,
  "checks": [
@@ -160,7 +162,7 @@
   {
    "name": "成交與凍結時相同",
    "passed": true,
-   "detail": "與凍結 v1 時逐筆相同"
+   "detail": "與凍結 v1 時逐筆相同（本次校驗全部通過後會確認依賴指紋）"
   },
   {
    "name": "試跑成交數",
@@ -176,94 +178,94 @@
     "index": 1,
     "total": 11,
     "cut": "2017-06-06T02:00:00+00:00",
-    "seconds": 1.5718608339084312,
+    "seconds": 1.5678508749697357,
     "passed": true
    },
    {
     "index": 2,
     "total": 11,
     "cut": "2017-08-08T15:00:00+00:00",
-    "seconds": 2.2486679169815034,
+    "seconds": 2.219093124847859,
     "passed": true
    },
    {
     "index": 3,
     "total": 11,
     "cut": "2017-08-08T16:00:00+00:00",
-    "seconds": 2.2945100830402225,
+    "seconds": 2.209971999982372,
     "passed": true
    },
    {
     "index": 4,
     "total": 11,
     "cut": "2017-11-08T07:57:00+00:00",
-    "seconds": 3.014415125013329,
+    "seconds": 3.352772125042975,
     "passed": true
    },
    {
     "index": 5,
     "total": 11,
     "cut": "2018-04-16T00:59:00+00:00",
-    "seconds": 4.297232624958269,
+    "seconds": 4.780077624833211,
     "passed": true
    },
    {
     "index": 6,
     "total": 11,
     "cut": "2018-05-27T23:00:00+00:00",
-    "seconds": 4.75896962499246,
+    "seconds": 6.635354832978919,
     "passed": true
    },
    {
     "index": 7,
     "total": 11,
     "cut": "2018-09-18T04:25:00+00:00",
-    "seconds": 5.605214832932688,
+    "seconds": 6.3916534159798175,
     "passed": true
    },
    {
     "index": 8,
     "total": 11,
     "cut": "2019-02-21T23:01:00+00:00",
-    "seconds": 7.145867916056886,
+    "seconds": 8.397975916974247,
     "passed": true
    },
    {
     "index": 9,
     "total": 11,
     "cut": "2019-07-29T01:04:00+00:00",
-    "seconds": 9.026314125047065,
+    "seconds": 9.579655125038698,
     "passed": true
    },
    {
     "index": 10,
     "total": 11,
     "cut": "2019-12-11T09:00:00+00:00",
-    "seconds": 9.877424917067401,
+    "seconds": 10.408145667053759,
     "passed": true
    },
    {
     "index": 11,
     "total": 11,
     "cut": "2019-12-13T16:00:00+00:00",
-    "seconds": 10.309922874905169,
+    "seconds": 10.124885750003159,
     "passed": true
    }
   ],
   "baseline_seconds": 0.0,
   "baseline_reused": true,
-  "cuts_seconds": 60.150400874903426
+  "cuts_seconds": 65.66743645770475
  },
  "timings_seconds": {
-  "lint": 1.125037670135498e-06,
-  "prepare": 0.29789279110264033,
-  "parameter_checks": 0.00043216696940362453,
-  "full_run_1": 9.969503458938561,
-  "cut_points": 4.871904291096143,
-  "full_run_2": 10.219003958045505,
-  "truncation": 60.15634345798753,
-  "total_before_record_write": 85.67955599993002,
-  "write_record": 0.0011515839723870158,
-  "total": 85.68071345798671
+  "lint": 5.830079317092896e-07,
+  "prepare": 1.4525040830485523,
+  "parameter_checks": 0.00036229100078344345,
+  "full_run_1": 11.084820499876514,
+  "cut_points": 5.517039624974132,
+  "full_run_2": 10.149446333060041,
+  "truncation": 65.6752739159856,
+  "total_before_record_write": 94.03650870919228,
+  "write_record": 0.00026133400388062,
+  "total": 94.03691762499511
  }
 }

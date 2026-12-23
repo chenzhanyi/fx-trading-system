@@ -145,12 +145,13 @@ def test_frozen_generation_detail_uses_only_the_matching_formal_receipt(tmp_path
     server = make_server(tmp_path)
     directory = server.app.strategies_dir / "alpha"
     current = freeze(tmp_path)
-    sheet = "## 基本信息\n\n| 項目 | 內容 |\n|---|---|\n| 代號 | alpha |\n| 版本 | 1 |\n| 品種 | EURUSD |\n"
+    sheet = ("## 基本信息\n\n| 項目 | 內容 |\n|---|---|\n| 代號 | alpha |\n| 版本 | 1 |\n"
+             "| 品種 | EURUSD |\n| 判定週期 | M15 |\n")
     (directory / "規則單.md").write_text(sheet)
     (directory / "strategy.py").write_text("# test strategy\n")
     current["sheet_sha256"], current["code_sha256"] = freezing.current_hashes(directory)
     write(directory / "凍結.json", {"code": "alpha", "current": current})
-    write(directory / "校驗記錄.json", {**current, "passed": True})
+    write(directory / "校驗記錄.json", {**current, "passed": True, "n_trades": 0})
     state = {"code": "alpha", "state": "frozen", "updated": FIRST, "state_note": "已凍結 v1"}
     write(directory / "流程狀態.json", state)
     detail = {**state, "sheet": sheet, "steps": [{"step": "freeze", "message": "已凍結 v1"}]}
@@ -177,10 +178,17 @@ def test_frozen_generation_detail_uses_only_the_matching_formal_receipt(tmp_path
         assert status == 200 and result["state_note"] == detail["state_note"] and result["steps"] == detail["steps"]
         return result["formal_progress"]
 
-    assert view()["label"] == "非核心參數掃描" and len(reads) == 1
+    scanning = view()
+    assert scanning["label"] == "非核心參數掃描" and len(reads) == 1
+    assert not scanning["can_explore"]
     tune_reason = tune_gate.EXCLUDED_REASON
     eliminated = view()
     assert eliminated["version"] == 1 and eliminated["subgroup"] == "淘汰" and eliminated["href"].endswith("?view=tuning")
+    assert (eliminated["symbol"], eliminated["timeframe"]) == ("EURUSD", "M15")
+    assert eliminated["can_explore"] is True
+    write(directory / "校驗記錄.json", {**current, "passed": True, "code_sha256": "a" * 64})
+    assert view()["can_explore"] is False
+    write(directory / "校驗記錄.json", {**current, "passed": True})
     assert len(reads) == 1  # The verified exclusion receipt is already available locally.
     tune_reason = None
     receipt.update(state="screen", label="待送正式篩選")
@@ -204,6 +212,21 @@ def test_frozen_generation_detail_uses_only_the_matching_formal_receipt(tmp_path
 
     server.research.request = change_during_read
     assert view() is None
+
+
+def test_manual_tuning_requires_current_adjustable_version_and_final_decision(tmp_path):
+    row = dict(make_row(), has_code=True, focus={"group": "other", "subgroup": "淘汰"})
+    frozen = freeze(tmp_path)
+    assert focus._manual_tuning_available(row, frozen)
+    for flag in ("simulation_unverified", "trades_conflict", "deps_changed"):
+        assert not focus._manual_tuning_available(dict(row, freeze={flag: True}), frozen)
+    for subgroup in ("待確認", "舊版", "示例與驗收"):
+        assert not focus._manual_tuning_available(dict(row, focus={"group": "other", "subgroup": subgroup}), frozen)
+    evidence = frozen["screen_v2"]["family_source_evidence"]
+    frozen["screen_v2"]["source_evidence"] = dict(evidence, tunable_parameters=False, historical_tuning=True)
+    assert not focus._manual_tuning_available(row, frozen)
+    frozen["screen_v2"]["source_evidence"] = {"tunable_parameters": True}
+    assert not focus._manual_tuning_available(row, frozen)
 
 
 @pytest.mark.parametrize(("phase", "status"), [("grid", "paused"), ("error", "failed")])

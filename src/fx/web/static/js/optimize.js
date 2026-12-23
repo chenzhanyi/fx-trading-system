@@ -16,6 +16,7 @@
     const formal = options.formalBatch;
     const query = new URLSearchParams(location.hash.split("?")[1]);
     const openDeep = options.mode === "manual_deep" || query.get("view") === "manual-deep";
+    const requestedVersion = openDeep ? query.get("version") : null;
     const requestedBatch = openDeep && /^[a-f0-9]{12}$/.test(query.get("batch") || "") ? query.get("batch") : null;
     const title = () => h("div.plate", null, formal ? "正式調優原批次" : "探索性參數回測");
     const root = h("section.panel.optimize-panel", null, title(), FX.loading("讀取回測設定…"));
@@ -252,6 +253,14 @@
       const ps = schema.params || params || [];
       const deepCap = schema.manual_deep_max_cases;
       const frozen = schema.frozen !== false && schema.freeze_status !== "mismatch";
+      // A generation verdict refers to one frozen version. Do not fall back to another version or auto mode.
+      if (requestedVersion !== null && (schema.strategy !== code || !Number.isInteger(schema.version) ||
+          String(schema.version) !== requestedVersion || !frozen || !deepCap || !ps.some((p) => !p.fixed))) {
+        set(h("p.warn", { role: "status" }, "無法確認所選版本仍可手動調優，請回到策略生成核對最新狀態。"),
+          h("a.btn", { href: "#/gen/" + encodeURIComponent(code) }, "返回策略生成"));
+        root.scrollIntoView?.({ block: "start" });
+        return;
+      }
       schemaWorkers = schema.workers || [];
       history = (schema.batches || data.batches || []).slice();
       const start = h("input", { type: "date", value: schema.start, min: schema.start, max: schema.end });
@@ -395,7 +404,8 @@
       const historyPanel = h("section.optimize-history");
       historyHost = historyPanel;
       renderHistory();
-      set(h("p.small.muted", null, "比較候選參數與凍結預設值在調參段的回測成績。B 類正式選參、送篩與驗證進度請看",
+      set(h("p.small.muted", null, requestedVersion ? `v${schema.version} · ` : "",
+        "比較候選參數與凍結預設值在調參段的回測成績。B 類正式選參、送篩與驗證進度請看",
         h("a", { href: "#/screen/" + encodeURIComponent(code) }, "策略篩選詳情"), "。"),
         modes,
         !ps.length ? FX.empty("沒有可調參數", "此策略沒有參數宣告。") : list,

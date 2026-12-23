@@ -119,6 +119,25 @@
     "optimizer_history": null
    },
    "source_evidence_sha256": "d358c122215484e2d792e631184b1d9489fcb4f7d146459b7a408835e8b49130"
+  },
+  "deps_confirmed": {
+   "deps": {
+    "files": {
+     "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
+     "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+     "src/fx/backtest/engine.py": "021b5d5b15d14c2dc5a5dc950d38b205818df00d5d2700ddf9ad3b590f3e4ede",
+     "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+     "src/fx/backtest/costs.py": "a942704f6200bef5b054ec5fea74a52438a36a3791d8413902a4158d499c0631",
+     "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+    },
+    "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c",
+    "simulation_sha256": "3fb2d97edf0c6a160c0de378ed651ce2aa45e4789959607427c0a8b9d232422b"
+   },
+   "verify_time": "2026-12-22T12:47:44+00:00",
+   "trades_sha256": "52ecd079ad92ed73fea97d2c5017e87980186c5e07fde80ffec19e4893d41258",
+   "changed": [
+    "src/fx/backtest/simulation.py"
+   ]
   }
  },
  "history": [
@@ -241,6 +260,25 @@
      "optimizer_history": null
     },
     "source_evidence_sha256": "d358c122215484e2d792e631184b1d9489fcb4f7d146459b7a408835e8b49130"
+   },
+   "deps_confirmed": {
+    "deps": {
+     "files": {
+      "src/fx/indicators.py": "9d7858ef364c920899006bf6eff717b929dccd9699bc9b0d502a9644bdd374c2",
+      "src/fx/backtest/strategy.py": "26f71c222e45ed0fc456913bab7f75d59c1a5d964a376326e9522fc4b79a89f1",
+      "src/fx/backtest/engine.py": "021b5d5b15d14c2dc5a5dc950d38b205818df00d5d2700ddf9ad3b590f3e4ede",
+      "src/fx/backtest/gate.py": "dd9a13b639e336c6ae92b2f1cb73722978d3be7c64ddcd20ddba6d03f2849a18",
+      "src/fx/backtest/costs.py": "a942704f6200bef5b054ec5fea74a52438a36a3791d8413902a4158d499c0631",
+      "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
+     },
+     "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c",
+     "simulation_sha256": "3fb2d97edf0c6a160c0de378ed651ce2aa45e4789959607427c0a8b9d232422b"
+    },
+    "verify_time": "2026-12-22T12:47:44+00:00",
+    "trades_sha256": "52ecd079ad92ed73fea97d2c5017e87980186c5e07fde80ffec19e4893d41258",
+    "changed": [
+     "src/fx/backtest/simulation.py"
+    ]
    }
   }
  ]

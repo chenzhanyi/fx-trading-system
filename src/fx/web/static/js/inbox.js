@@ -2,6 +2,9 @@
   "use strict";
   const FX = window.FX, h = FX.h;
   const PAGE_SIZE = 30;
+  const REPAIR_BATCH_SIZE = 100;
+  const REPAIR_LABELS = { available: "交給 Codex 整理", queued: "已排隊整理", running: "Codex 整理中",
+    manual: "需人工補原稿", failed: "重試 Codex 整理", unavailable: "暫不可整理" };
   const TYPES = { main: "主策略", variant: "變體", sub: "子策略", unknown: "未分類" };
   const PLAN_COUNTS = { pending: "排隊中", running: "轉換中", done: "完成", waiting: "待處理",
     failed: "失敗", skipped: "跳過", cancelled: "已取消" };
@@ -21,6 +24,9 @@
   function sourceIssue(idea) {
     return idea.review_reason || (idea.complete === false ? "請核對原稿後重新掃描" : "");
   }
+  function canRepair(repair) {
+    return ["available", "failed"].includes(repair?.state) && typeof repair.id === "string" && /^[a-f0-9]{64}$/i.test(repair.id);
+  }
   function qualified(idea) {
     return !sourceIssue(idea) && !idea.blocked && idea.generation_eligible === true && idea.sampling_eligible === true;
   }
@@ -28,6 +34,7 @@
     switch (value) {
       case "all": return true;
       case "ready": return !idea.code && !idea.planStatus && qualified(idea) && idea.mark !== "skip";
+      case "repaired": return idea.repaired === true && conversionMatch("ready", idea);
       case "review": return Boolean(sourceIssue(idea));
       case "attention": return ["failed", "waiting"].includes(stage(idea)) && idea.mark !== "skip";
       case "blocked": return Boolean(idea.blocked);
@@ -87,6 +94,7 @@
     let data, plan, ideas = [], page = 0, busy = false, alive = true;
     let catalogProblem = "", planProblem = "", catalogRead = 0, planRead = 0;
     let planDraft = null, updateToolControls = null;
+    let filteredRepairIds = [], previewKey = null;
     const selected = new Set();
     const tally = {};
     const batchKeys = new Set();
@@ -117,11 +125,12 @@
         h("a.btn", { href: "#/gen" }, "策略生成")), scanButton);
     main.append(h("div.inbox-page", null, heading, serviceNotice, notice, dropNotice, records, planBox, catalog, preview));
 
-    const search = h("input", { type: "search", placeholder: "搜尋想法、影片或標籤", "aria-label": "搜尋想法" });
+    const search = h("input", { type: "search", placeholder: "搜尋想法、影片、標籤或原稿", "aria-label": "搜尋想法" });
     const type = options({ all: "全部類型", ...TYPES }, "all", "想法類型");
     const instrument = options({ all: "全部品種" }, "all", "品種");
     const mark = options({ all: "全部標記", none: "未標記", todo: "要做", maybe: "待定", skip: "不做" }, "all", "篩選標記");
     const conversion = options(CONVERSION, "ready", "篩選轉換狀態");
+    const repairedOption = h("option", { value: "repaired" });
     const sort = options({ score: "可轉換度最高", title: "依想法名稱" }, "score", "排序");
     const result = h("div", null, FX.loading("正在讀取收件…"));
     const selectionText = h("span.small.muted");
@@ -138,8 +147,10 @@
       } }, "篩選");
     const flash = h("div.inbox-filter-note", { hidden: true });
     const scopes = h("div.inbox-scopes", { role: "group", "aria-label": "想法清單" });
-    const shortcuts = ["ready", "review", "attention", "all"].map((key) => {
-      const button = h("button.inbox-scope", { type: "button", onclick: () => {
+    const shortcuts = ["ready", "review", "attention", "all", "repaired"].map((key) => {
+      const isRepaired = key === "repaired";
+      const button = h("button.inbox-scope" + (isRepaired ? ".inbox-repaired-scope" : ""), { type: "button", hidden: isRepaired, onclick: () => {
+        if (isRepaired) { resetFilters(key); return; }
         conversion.value = key;
         changeFilter();
       } });
@@ -149,11 +160,29 @@
     const controls = h("div.inbox-controls", null, scopes, h("div.inbox-search", null, search, instrument, moreButton));
     const selectionBar = h("div.toolbar.inbox-selection", { hidden: true },
       selectionText, clearButton, batchMark, markButton, configure);
-    const reviews = h("div.inbox-reviews", { hidden: true });
+    const batchRepair = h("button.btn", { type: "button", disabled: true, onclick: () => {
+      if (batchRepair.disabled || !window.confirm(`將目前篩選內的 ${filteredRepairIds.length} 份原稿交給 Codex 整理？同一份原稿只排一次，整理可能使用 Codex 額度。完成後仍需手動開始策略轉換。`)) return;
+      submitRepairs(filteredRepairIds);
+    } });
+    const repairStatus = h("div.inbox-repair-status.small", { role: "status", hidden: true });
+    const cancelRepair = h("button.btn", { type: "button", hidden: true, onclick: cancelQueuedRepairs }, "取消等候");
+    const fileSummary = h("summary"), fileList = h("ul");
+    const fileDetails = h("details", { hidden: true }, fileSummary, fileList);
+    const reviews = h("div.inbox-reviews", { hidden: true },
+      h("div.inbox-repair-intro", null, h("p", null,
+        "原稿整理可能使用 Codex 額度。核對通過且符合資格的想法會列入「可轉換」，由你勾選開始生成。"), batchRepair),
+      h("div.inbox-repair-progress", null, repairStatus, cancelRepair), fileDetails);
     catalog.append(controls, more, flash, reviews, selectionBar, settingsBox, result);
     function changeFilter() {
       page = 0;
       renderRows();
+    }
+    function resetFilters(scope) {
+      search.value = "";
+      type.value = instrument.value = mark.value = "all";
+      sort.value = "score";
+      conversion.value = scope;
+      changeFilter();
     }
     for (const field of [search, type, instrument, mark, conversion, sort]) {
       field.addEventListener(field === search ? "input" : "change", changeFilter);
@@ -180,6 +209,15 @@
       return [...selected].filter((key) => batchKeys.has(key));
     }
 
+    function repairsCurrent() {
+      return typeof data?.repairs?.revision === "string" && data.repairs.revision === plan?.repairs?.revision &&
+        data.expected?.owner === plan.expected?.owner;
+    }
+
+    function repairDisabled() {
+      return busy || !!catalogProblem || !!planProblem || !repairsCurrent();
+    }
+
     function syncControls() {
       const waitingCatalog = data?.expected && plan?.expected && data.expected.owner !== plan.expected.owner;
       const problem = planProblem || catalogProblem || (waitingCatalog ? "正在重新核對收件清單…" : "");
@@ -199,6 +237,12 @@
           !hasKeys ? "請先勾選可轉換的想法。" : "";
       }
       updateToolControls?.();
+      const disableRepair = repairDisabled();
+      batchRepair.disabled = disableRepair || !filteredRepairIds.length;
+      cancelRepair.hidden = reviews.hidden || !(plan?.repairs?.queued > 0);
+      cancelRepair.disabled = disableRepair || cancelRepair.hidden;
+      for (const button of main.querySelectorAll("[data-submit-repair]")) button.disabled = disableRepair;
+      renderRepairStatus(problem);
       if (serviceNotice.textContent !== problem) FX.fill(serviceNotice, problem ? h("div.warn", { role: "status" }, problem) : null);
       scopes.classList.toggle("is-stale", Boolean(problem));
     }
@@ -245,6 +289,7 @@
       // 排進計劃後、尚未產生策略代號前，也應從可轉換清單移出。
       const pending = new Map((plan?.plan?.items || []).filter((item) =>
         item.status === "pending" || item.status === "running").map((item) => [item.key, item.status]));
+      const previousPreview = preview.open ? ideas.find((idea) => idea.key === previewKey) : null;
       ideas = data.ideas.map((idea) => !idea.code && pending.has(idea.key)
         ? { ...idea, planStatus: pending.get(idea.key) } : idea);
       batchKeys.clear();
@@ -257,16 +302,128 @@
             (!idea.code || idea.conversion?.outcome === "missing")) batchKeys.add(idea.key);
       }
       for (const key of selected) if (!pickable.has(key)) selected.delete(key);
-      const files = data.unparsed_sources || [];
-      FX.fill(reviews, h("p", null, "請核對原稿，補齊後點「掃描收件」。已生成的策略保留原狀。"),
-        files.length ? h("details", null, h("summary", null, `另有 ${files.length} 份原稿讀不到想法`),
-          h("ul", null, files.map((file) => h("li", null, h("strong", null, file.path.split(/[\\/]/).pop()),
-            h("span", null, file.reason), h("div.small.muted", null, file.path))))) : null);
       Object.keys(CONVERSION).forEach((name, i) => {
         tally[name] = ideas.filter((idea) => conversionMatch(name, idea)).length;
         conversion.options[i].textContent = `${CONVERSION[name]}（${tally[name]}）`;
       });
+      tally.repaired = ideas.filter((idea) => conversionMatch("repaired", idea)).length;
+      if (tally.repaired || conversion.value === "repaired") {
+        repairedOption.textContent = `已整理可轉換（${tally.repaired}）`;
+        repairedOption.hidden = !tally.repaired;
+        if (!repairedOption.parentNode) conversion.append(repairedOption);
+      } else if (repairedOption.parentNode) conversion.removeChild(repairedOption);
       renderRows();
+      if (previousPreview) {
+        const current = ideas.find((idea) => idea.key === previewKey);
+        if (!current) preview.close();
+        else if (sourceIssue(previousPreview) !== sourceIssue(current) ||
+                 JSON.stringify(previousPreview.repair) !== JSON.stringify(current.repair)) showIdea(previewKey);
+      }
+    }
+
+    function renderRepairStatus(problem) {
+      if (reviews.hidden) return;
+      let level = "idle";
+      const lines = [];
+      const snapshot = plan?.repairs;
+      if (problem || !repairsCurrent()) {
+        lines.push("原稿整理狀態待確認");
+      } else {
+        if (snapshot.running) lines.push(`Codex 正在整理 ${snapshot.running} 份原稿`);
+        if (snapshot.queued) {
+          lines.push(`${snapshot.queued} 份原稿等候整理`);
+          if (plan.expected?.queue?.paused) lines.push("生成隊列已暫停，恢復後繼續整理");
+        }
+        if (lines.length) level = "run";
+        const last = snapshot.last;
+        if (last) {
+          const label = { done: "最近整理完成", manual: "最近一份需人工補原稿", failed: "最近整理失敗" }[last.state];
+          lines.push([label, last.message].filter(Boolean).join(" · "));
+          if (level === "idle") level = { done: "ok", manual: "warn", failed: "fault" }[last.state] || "idle";
+        }
+      }
+      const text = lines.join(" · ");
+      repairStatus.hidden = !text;
+      if (text !== repairStatus.textContent) FX.fill(repairStatus, FX.dot(level), h("span", null, text));
+    }
+
+    function repairControl(repair) {
+      const actionable = canRepair(repair);
+      const state = actionable || ["queued", "running", "manual"].includes(repair?.state) ? repair.state : "unavailable";
+      const level = { queued: "idle", running: "run", manual: "warn", failed: "fault", unavailable: "idle" }[state];
+      const button = h("button.btn", { type: "button", disabled: !actionable || repairDisabled(),
+        "data-submit-repair": actionable, onclick: () => { if (!button.disabled) submitRepairs([repair.id]); } },
+        level ? FX.dot(level) : null, REPAIR_LABELS[state]);
+      let message = "";
+      if (state === "manual") message = [repair.message, "補齊原稿後點「掃描收件」。"].filter(Boolean).join(" ");
+      if (state === "failed") message = repair.message || "上次整理失敗，可重新排隊。";
+      if (state === "unavailable") message = repair?.message || "整理資格待確認，可手動補齊後掃描收件。";
+      return h("div.inbox-repair-control", null, button, message ? h("span.small.muted", null, message) : null);
+    }
+
+    async function submitRepairs(ids) {
+      if (!ids.length || repairDisabled()) return;
+      const view = data;
+      if (preview.open) preview.close();
+      await act(async () => {
+        let accepted = 0, skipped = 0, snapshot;
+        try {
+          for (let start = 0; start < ids.length; start += REPAIR_BATCH_SIZE) {
+            const response = await FX.postGeneration(view, "/api/inbox/repairs", { ids: ids.slice(start, start + REPAIR_BATCH_SIZE) });
+            accepted += response.accepted;
+            skipped += response.skipped;
+            snapshot = response.repairs;
+          }
+        } catch (e) {
+          if (accepted || skipped) throw Object.assign(
+            new Error(`已排入 ${accepted} 份、略過 ${skipped} 份。其餘原稿的排隊結果待確認。${e.message}`), { status: e.status });
+          throw e;
+        } finally {
+          await refreshAfterRepair(snapshot);
+        }
+        if (!accepted && skipped) return `這 ${skipped} 份原稿已有整理紀錄，本次已略過`;
+        return `已將 ${accepted} 份原稿排入整理` + (skipped ? `，略過 ${skipped} 份` : "");
+      });
+    }
+
+    function cancelQueuedRepairs() {
+      if (cancelRepair.disabled || cancelRepair.hidden) return;
+      const view = plan, snapshot = view.repairs;
+      if (!window.confirm(`取消所有等候整理的 ${snapshot.queued} 份原稿？` + (snapshot.running ? "正在整理的原稿會繼續執行。" : ""))) return;
+      act(async () => {
+        const response = await FX.postGeneration(view, "/api/inbox/repairs/cancel", { revision: snapshot.revision });
+        await refreshAfterRepair(response.repairs);
+        return `已取消 ${response.cancelled} 份原稿的等候`;
+      });
+    }
+
+    async function refreshAfterRepair(snapshot) {
+      if (!alive) return;
+      if (snapshot) plan = { ...plan, repairs: snapshot };
+      await refreshCatalog();
+      if (alive && !repairsCurrent()) await refreshPlan();
+    }
+
+    function renderReview(matching, term) {
+      if (reviews.hidden) { filteredRepairIds = []; return 0; }
+      // 沒讀出想法的檔案沒有品種、類型或標記，不能混入有這些條件的批次。
+      const files = type.value === "all" && instrument.value === "all" && mark.value === "all"
+        ? (data.unparsed_sources || []).filter((file) => !term ||
+          [file.path, file.reason].some((value) => value?.toLowerCase().includes(term))) : [];
+      const ids = new Set();
+      for (const item of [...matching, ...files]) if (canRepair(item.repair)) ids.add(item.repair.id);
+      filteredRepairIds = [...ids];
+      batchRepair.hidden = !filteredRepairIds.length;
+      batchRepair.textContent = `整理篩選內 ${filteredRepairIds.length} 份原稿`;
+      fileDetails.hidden = !files.length;
+      fileSummary.textContent = `另有 ${files.length} 份原稿讀不到想法`;
+      FX.fill(fileList, files.map((file) => {
+        const name = file.path.split(/[\\/]/).pop();
+        return h("li.inbox-review-file", null, h("div.inbox-file-description", null,
+          h("strong", { title: file.path }, name), h("span.small", null, file.reason)), repairControl(file.repair),
+          file.path !== name ? h("span.small.muted.inbox-file-path", null, file.path) : null);
+      }));
+      return files.length;
     }
 
     function renderRows() {
@@ -275,10 +432,10 @@
       for (const { key, button } of shortcuts) {
         const hasSources = key === "review" && data.unparsed_sources?.length;
         const warning = key === "attention" || key === "review";
-        button.hidden = warning && !tally[key] && !hasSources && conversion.value !== key;
+        button.hidden = key === "repaired" ? !tally.repaired : warning && !tally[key] && !hasSources && conversion.value !== key;
         button.setAttribute("aria-pressed", String(conversion.value === key));
-        FX.fill(button, key !== "all" && (tally[key] || hasSources) && !catalogProblem ? FX.dot(warning ? "warn" : "ok") : null,
-          CONVERSION[key], hasSources && !tally[key] ? null : h("b", null, FX.num(tally[key], 0)));
+        FX.fill(button, key !== "all" && key !== "repaired" && (tally[key] || hasSources) && !catalogProblem ? FX.dot(warning ? "warn" : "ok") : null,
+          key === "repaired" ? "查看已整理" : CONVERSION[key], hasSources && !tally[key] ? null : h("b", null, FX.num(tally[key], 0)));
       }
       reviews.hidden = conversion.value !== "review";
       const matching = ideas.filter((idea) =>
@@ -287,26 +444,22 @@
         (instrument.value === "all" || (idea.instrument === "other" ? "other" : idea.symbol) === instrument.value) &&
         (mark.value === "all" ||
           (idea.mark || "none") === mark.value) &&
-        (!term || [idea.name, idea.title, idea.key, idea.dependency?.label, idea.review_reason, ...(idea.tags || [])]
+        (!term || [idea.name, idea.title, idea.key, idea.path, idea.dependency?.label, idea.review_reason, ...(idea.tags || [])]
           .filter(Boolean).some((value) => value.toLowerCase().includes(term))));
       matching.sort((a, b) => (sort.value === "score" ? b.score - a.score : 0) ||
         (a.name || a.title || a.key).localeCompare(b.name || b.title || b.key, "zh-Hant"));
       const pages = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
       page = Math.min(page, pages - 1);
       const rows = matching.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+      const fileCount = renderReview(matching, term);
       const filters = [type, mark, sort, conversion].filter((field) => field === conversion
         ? !shortcuts.some((entry) => field.value === entry.key) : field.value !== (field === sort ? "score" : "all"));
       const hasFilters = !!term || instrument.value !== "all" || filters.length > 0;
       flash.hidden = !hasFilters;
       FX.fill(flash, hasFilters ? [h("span.small.muted", null,
-        [...filters.map((field) => field.options[field.selectedIndex]?.textContent), `符合 ${matching.length} 個`].filter(Boolean).join(" · ")),
-        h("button.inbox-reset", { type: "button", onclick: () => {
-          search.value = "";
-          type.value = instrument.value = mark.value = "all";
-          sort.value = "score";
-          conversion.value = "ready";
-          changeFilter();
-        } }, "重設篩選")] : null);
+        [...filters.map((field) => field.options[field.selectedIndex]?.textContent), `符合 ${matching.length} 個想法`,
+          fileCount ? `${fileCount} 份未解析原稿` : ""].filter(Boolean).join(" · ")),
+        h("button.inbox-reset", { type: "button", onclick: () => resetFilters("ready") }, "重設篩選")] : null);
       selectionBar.hidden = !selected.size;
       const outside = selected.size - rows.filter((idea) => selected.has(idea.key)).length;
       const ready = convertibleKeys().length;
@@ -315,8 +468,17 @@
       clearButton.disabled = !selected.size;
       syncControls();
       if (!rows.length) {
-        if (!reviews.hidden && data.unparsed_sources?.length && !hasFilters) {
+        if (fileCount) {
           FX.clear(result);
+          return;
+        }
+        if (!reviews.hidden) {
+          FX.fill(result, FX.empty(hasFilters ? "沒有符合篩選的待核實原稿" : "目前沒有待核實的原稿",
+            hasFilters ? "調整或重設篩選條件。" : "可到「可轉換」查看能開始生成的想法。"));
+          return;
+        }
+        if (conversion.value === "repaired" && !hasFilters) {
+          FX.fill(result, FX.empty("目前沒有已整理且可轉換的想法", "點「可轉換」查看其他想法。"));
           return;
         }
         const noReady = !hasFilters && conversion.value === "ready" && data.ideas.length;
@@ -337,10 +499,10 @@
         renderRows();
         result.querySelector("thead input")?.focus();
       });
-      const hasState = rows.some((idea) => idea.mark || idea.code || idea.planStatus || idea.changed);
+      const hasState = rows.some((idea) => idea.mark || idea.code || idea.planStatus || idea.changed || sourceIssue(idea));
       const table = h("table.grid.inbox-table" + (hasState ? "" : ".inbox-no-state"), null,
         h("thead", null, h("tr", null, h("th", null, all), h("th", null, "策略想法"),
-          h("th", null, "試跑品種"), h("th", null, "類型"), h("th", null, "標記／狀態"))),
+          h("th", null, "試跑品種"), h("th", null, "類型"), h("th", null, reviews.hidden ? "標記／狀態" : "原稿整理"))),
         h("tbody", null, rows.map(row)));
       function movePage(delta) {
         page += delta;
@@ -385,7 +547,8 @@
         h("td.inbox-row-state", null, idea.mark ? h("span.badge", null, data.marks[idea.mark]) : null,
           badge, idea.code && idea.flow_available === true ? h("a", { href: "#/gen/" + encodeURIComponent(idea.code) }, "查看生成") :
             idea.code && (!badge || idea.flow_missing_reason) ? h("span.small.muted", null, idea.flow_missing_reason || "生成流程待確認") : null,
-          idea.changed ? h("span.small.neg", null, "來源有更新") : null));
+          idea.changed ? h("span.small.neg", null, "來源有更新") : null,
+          sourceIssue(idea) ? repairControl(idea.repair) : null));
     }
 
     async function setMarks(keys, value) {
@@ -399,15 +562,16 @@
 
     function sourceSummary(idea) {
       const check = idea.source_check;
-      if (!check) return null;
       const reason = sourceIssue(idea);
-      const original = check.instruments || [];
+      if (!check && !reason) return null;
+      const original = check?.instruments || [];
+      const problem = FX.generationProblem(idea);
       const mismatch = original.length && idea.symbol && !original.includes(idea.symbol);
       return h("section.inbox-source-check", null,
         h("div", null, FX.dot(reason ? "warn" : "ok"),
-          h("strong", null, reason ? "原稿待核實" : "原稿核對通過"),
-          h("span.small.muted", null, check.idea_id, " · ", TYPES[idea.type] || TYPES.unknown)),
-        reason ? h("p.warn", null, reason, "。核對後請重新掃描。") : null,
+          h("strong", null, reason ? "原稿待核實" : idea.repaired ? "整理稿核對通過，已保留原稿" : "原稿核對通過"),
+          h("span.small.muted", null, check?.idea_id ? `${check.idea_id} · ` : "", TYPES[idea.type] || TYPES.unknown)),
+        reason ? [h("p.warn", null, reason), repairControl(problem ? { state: "unavailable", message: problem } : idea.repair)] : null,
         idea.symbol ? h("p", { class: mismatch ? "inbox-trial-note" : "" },
           mismatch ? h("strong", null, FX.dot("warn"), "試跑品種不同") : null,
           original.length ? `原文提及 ${original.join("、")}` : "原文未辨識到指定品種",
@@ -435,10 +599,11 @@
     }
 
     async function showIdea(key) {
+      previewKey = key;
       const contents = h("div", null, FX.loading());
       FX.fill(preview, h("div.inbox-dialog-bar", null,
         h("button.btn", { onclick: () => preview.close() }, "關閉")), contents);
-      preview.showModal();
+      if (!preview.open) preview.showModal();
       try {
         const idea = await FX.get(`/api/inbox/idea?key=${encodeURIComponent(key)}`);
         const title = idea.name || idea.title || key;
@@ -729,7 +894,8 @@
       syncControls();
       const progressChanged = previous?.id !== plan.plan?.id ||
         JSON.stringify(previous?.counts) !== JSON.stringify(plan.plan?.counts);
-      if (!planProblem && (catalogProblem || progressChanged || data?.expected?.owner !== plan.expected?.owner)) {
+      const repairsChanged = plan.repairs?.revision !== data?.repairs?.revision;
+      if (!planProblem && (catalogProblem || progressChanged || repairsChanged || data?.expected?.owner !== plan.expected?.owner)) {
         await refreshCatalog();
       }
     }

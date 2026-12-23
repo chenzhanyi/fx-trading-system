@@ -14,7 +14,7 @@ from ..screen.v2_lineage import frozen_metadata
 from ..shadow.readonly import pipeline_ids
 from ..shadow.runner import journal_for, registration_symbols
 from ..stratgen.freeze import effective_deps, read_freeze
-from .api import ApiError, _file_stat_signature
+from .api import RERUN_TFS, ApiError, _file_stat_signature
 from .device_links import simulated_source
 from .feed_provenance import _stamp, shadow_directory
 from .formal_tuning import _Registry
@@ -383,7 +383,7 @@ def attach(server, rows):
                 row["focus"] = _other(row, "待重調", "轉調參未通過", "保留原凍結版，等待重新調整。",
                                      page="gen", action="查看生成紀錄")
             elif reason == tune_gate.EXCLUDED_REASON:
-                row["focus"] = _focus("other", "首批調優未通過", "首批未找到符合條件的參數高原。",
+                row["focus"] = _focus("other", "首批調優未通過", "首批沒有找到表現穩定的參數組合，本版不會自動送篩。",
                                      f"#/screen/{row['code']}?view=tuning", "查看調優紀錄", "淘汰")
             elif row["lifecycle"] == "pending_cohort":
                 row["focus"] = _screen(row, "等待相關性去重", "本版仍在首輪篩選流程。")
@@ -410,6 +410,23 @@ def attach(server, rows):
             row["focus"] = _formal(row, current, reason, catalog.get(row["code"]), active_tune, evidence)
         except PROJECTION_ERRORS:
             row["focus"] = _other(row, "待確認", "正式進度待確認", page="screen", action="核對正式進度")
+
+
+def _manual_tuning_available(row, frozen):
+    """Only offer extra research on a verified, adjustable version that has stopped advancing."""
+    focus, freeze, verify = row["focus"], row["freeze"], row.get("verify") or {}
+    if (focus.get("group") != "other" or focus.get("subgroup") not in {"淘汰", "待重調"}
+            or not row.get("has_code") or row.get("timeframe") not in RERUN_TFS
+            or row.get("load_error") or row.get("unstable") or freeze.get("deps_changed")
+            or freeze.get("trades_conflict") or freeze.get("simulation_unverified")
+            or verify.get("current") is not True or verify.get("passed") is not True):
+        return False
+    try:
+        meta = frozen_metadata(row["code"], frozen, check_sources=True)
+    except PROJECTION_ERRORS:
+        return False
+    source = meta.get("source_evidence") or meta["family_source_evidence"]
+    return meta["classification"] == "B" and source.get("tunable_parameters") is True
 
 
 def generation_progress(server, detail):
@@ -439,7 +456,9 @@ def generation_progress(server, detail):
             return None
         attach(server, [row])
         if before == tuple(_file_stat_signature(p.stat()) for p in files):
-            return {"version": frozen["version"], **row["focus"]}
+            return {"version": frozen["version"], "timeframe": row.get("timeframe"),
+                    "symbol": row.get("symbol"), "can_explore": _manual_tuning_available(row, frozen),
+                    **row["focus"]}
     except PROJECTION_ERRORS + (sqlite3.Error, IndexError, OverflowError):
         pass
     return None

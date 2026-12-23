@@ -378,7 +378,7 @@ class Flow(_FlowReadMixin, _FlowQueueMixin):
                         if "verification_sizing" in st["verify"]:
                             info["verification_sizing"] = st["verify"]["verification_sizing"]
                         stt.update(d, state="freezable", review=info, last_step="freeze",
-                                   state_note="校驗區間零成交，待優化；可由用戶決定是否凍結")
+                                   state_note="校驗區間無成交，已略過成交抽查。請決定是否凍結。")
                 else:
                     stt.update(d, state="impl_failed", last_step="impl",
                                state_note="舊零成交記錄缺少通過校驗且成交數為零的證據，請重跑實現校驗")

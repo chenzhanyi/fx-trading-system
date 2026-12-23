@@ -133,6 +133,26 @@ def _gen_state(row, now):
                                                    "started_at", "questions", "required")})
 
 
+def generation_list_rows(tasks, now):
+    """Keep the list's attention flags on the same snapshot as its action tokens."""
+    rows = []
+    for task in tasks:
+        state = task.get("state")
+        # Only active jobs need fresh progress. Reuse the overview's time rules.
+        if state in {"running", "queued", "ai_pending"}:
+            card = _gen_state(task, now)
+            if not card["as_of"]:
+                task = {**task, "report_issue": "缺少進度時間，請確認作業狀態"}
+            elif card["state"] == "stale":
+                task = {**task, "report_issue": "進度已過期，請核對作業"}
+            elif card["reason_code"] == "TIMESTAMP_IN_FUTURE":
+                task = {**task, "report_issue": "回報時間異常，請核對系統時鐘"}
+        elif state not in STATE_LABEL and state not in {"state_corrupt", "superseded"}:
+            task = {**task, "report_issue": "作業狀態待確認"}
+        rows.append(task)
+    return rows
+
+
 def _gen(app, now, server=None):
     snapshot = _generation_snapshot(app, server, now)
     if "cards" in snapshot:

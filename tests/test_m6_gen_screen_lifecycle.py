@@ -29,6 +29,9 @@ def test_gen_poll_keeps_search_selection_and_rows_and_marks_stale_data():
     run_dom("common.js", "gen.js", code=GEN_SETUP + r'''
 const search = main.querySelector('input[type="search"]');
 const row = main.querySelector("tbody tr");
+assert.equal(row.hidden, true, "normal running jobs stay out of the attention list");
+main.querySelector('button[data-tab="working"]').click();
+assert.equal(row.hidden, false);
 const check = row.querySelector('input[type="checkbox"]');
 search.value = "alpha";
 search.dispatchEvent(new Event("input"));

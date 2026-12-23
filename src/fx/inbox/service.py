@@ -3,15 +3,15 @@ from __future__ import annotations
 
 import threading
 import hashlib
-import os
-import stat
+import time
 from pathlib import Path
 
 from ..genflow import state as gstate
 from . import dependencies, extract, packet, render, scan, score
 from .claims import scrub
-from .ingest import SourceArchive
+from .ingest import ReadError, SourceArchive, read_original
 from .plan import PlanError, PlanManager
+from .repair_queue import RepairQueue, UNAVAILABLE
 from .store import KEY_RE, MARKS, STORE_NAME, Store
 
 
@@ -46,7 +46,7 @@ def cot_trial_block(source_symbol: str, trial: str) -> str:
             f"不能生成 {trial} 版本（只按原品種 {source_symbol} 生成）")
 
 class Inbox:
-    def __init__(self, flow, *, directory: Path, plan_path: Path):
+    def __init__(self, flow, *, directory: Path, plan_path: Path, admission_gate=None):
         self.directory = Path(directory).resolve()
         self.index_path = self.directory / "_索引.json"
         self.store = Store(flow.root / STORE_NAME)
@@ -58,9 +58,46 @@ class Inbox:
             self._index = scan.scan([self.directory], self.index_path)
         flow.inbox_source_resolver = self.resolve_source
         self.plan = PlanManager(flow, self.store, plan_path, self.source)
+        queue_path = Path(plan_path).with_suffix(".repairs.json")
+        self.repairs = RepairQueue(self, queue_path, admission_gate)
 
     def shutdown(self, *, timeout: float | None = None) -> bool:
-        return self.plan.shutdown(timeout=timeout)
+        start = time.monotonic()
+        stopped = self.repairs.shutdown(timeout=timeout)
+        remaining = None if timeout is None else max(0, timeout - (time.monotonic() - start))
+        return self.plan.shutdown(timeout=remaining) and stopped
+
+    def install_revision(self, rep, raw, markdown, revision):
+        """Called under the scan lock. Publish only after rechecking the representative and its rows."""
+        from . import repair_source
+        from .repair_document import RepairRefused
+
+        dest = repair_source.publish(self.directory, rep, raw, markdown, revision)
+        try:
+            index = scan.scan([self.directory], prev=self._index)
+            current = next((f for f in index["files"] if f["role"] == "rep" and f["rel"] == rep["rel"]), None)
+            if (not current or current.get("repair") != revision
+                    or repair_source.source_id(current) != repair_source.source_id(rep)):
+                raise RepairRefused(repair_source.CHANGED)
+            saved = self.store.read()["ideas"]
+            changed = [i for i in index["ideas"] if i["path"] == rep["rel"] and i.get("repaired")]
+            if not changed or any(packet.review_reason(i) for i in changed):
+                raise RepairRefused("整理後仍有缺漏，請補齊原稿再掃描。")
+            updated = [self._qualified_row(index, i, saved.get(i["key"], {})) for i in changed]
+            ready = sum(bool(i["sampling_eligible"]) for i in updated)
+            repair_source.read_input(self.directory, current)
+            scan.write_index(self.index_path, index)
+            self._index = index
+        except Exception:
+            for name in ("核對.json", "整理稿.md"):
+                (dest / name).unlink(missing_ok=True)
+            dest.rmdir()
+            raise
+        if ready:
+            return f"已整理，{ready} 個想法已回到「可轉換」，等候你選擇生成。"
+        if any(i["blocked"] for i in updated):
+            return "原稿已核實，仍需外部數據。請在「全部」查看。"
+        return "已整理，已導入的策略保留原狀。"
 
     def rescan(self):
         if not self._scanning.acquire(blocking=False):
@@ -105,7 +142,10 @@ class Inbox:
                 continue
 
     def list(self):
-        index = self._index or {}
+        with self.repairs.lock:
+            index = self._index or {}
+            states = self.repairs.states(index)
+            repairs = self.repairs.snapshot()
         saved = self.store.read()
         records = saved["ideas"]
         cot_manifest = None
@@ -117,11 +157,19 @@ class Inbox:
             pass
         rows = []
         for idea in index.get("ideas", []):
-            rows.append(self._qualified_row(index, idea, records.get(idea["key"], {}), manifest=cot_manifest))
+            row = self._qualified_row(index, idea, records.get(idea["key"], {}), manifest=cot_manifest)
+            if row["review_reason"] and idea["path"] in states:
+                row["repair"] = states[idea["path"]]
+                row["path"] = idea["path"]
+            if idea.get("repaired"):
+                row["repaired"] = True
+            rows.append(row)
         # An incomplete packet may have no row to select at all.
         unparsed = [{"path": f["rel"], "reason": "無法讀取原稿" if f["kind"] == "error" else "未找到想法清單或正文"}
                     for f in index.get("files", ()) if f.get("kind") == "error"
                     or (f.get("role") == "rep" and not f.get("n_ideas"))]
+        for f in unparsed:
+            f["repair"] = states.get(f["path"], {"state": "unavailable", "message": UNAVAILABLE})
         self._conversions(rows)
         counts = dict(index.get("counts", {}))
         # Count files once per source group. Several ideas can share the same files.
@@ -133,7 +181,7 @@ class Inbox:
         counts["ideas_generation_eligible"] = sum(bool(row.get("generation_eligible")) for row in rows)
         counts["ideas_sampling_eligible"] = sum(bool(row.get("sampling_eligible")) for row in rows)
         return {"scanned_at": index.get("scanned_at"), "counts": counts,
-                "ideas": rows, "unparsed_sources": unparsed,
+                "ideas": rows, "unparsed_sources": unparsed, "repairs": repairs,
                 "marks": MARKS, "max_parallel": self.flow.cfg.max_parallel,
                 "symbols": sorted(getattr(self.flow, "symbols", None) or {}),
                 "screen_list": saved["screen_list"]}
@@ -163,7 +211,8 @@ class Inbox:
             pass
         dependency = self._dependency(index, row, manifest=manifest)
         return {"text": render.render_source(packet, idea, video_id=row["video_id"], url=row["url"],
-                                             version=row["version"], fingerprint=row["fingerprint"]),
+                                             version=row["version"], fingerprint=row["fingerprint"],
+                                             preserve_pipes=bool(row.get("repaired"))),
                 "symbol": row["symbol"], "fingerprint": row["fingerprint"], "path": row["path"],
                 "title": row["name"] or row["title"],
                 "dependency": dependency, "cot_binding": dependency.get("cot_binding")}
@@ -257,49 +306,35 @@ class Inbox:
         group, idea_id = key.rsplit(":", 1)
         file_row = next((f for f in index.get("files", [])
                          if f.get("rel") == row.get("path") and f.get("role") == "rep"
-                         and f.get("sha") == row.get("sha")), None)
+                         and f.get("group") == group), None)
         if not file_row:
             raise PlanError(409, "收件庫索引缺少代表原檔；請重新掃描")
         original = Path(file_row.get("abs", ""))
         try:
-            lexical = Path(os.path.abspath(original))
-            relative_parts = lexical.relative_to(self.directory).parts
-            cursor = self.directory
-            for part in relative_parts:
-                cursor = cursor / part
-                if cursor.is_symlink():
-                    raise ValueError
-            resolved = original.resolve(strict=True)
-            resolved.relative_to(self.directory)
-            if not resolved.is_file():
-                raise ValueError
-        except (OSError, ValueError):
-            raise PlanError(409, "收件庫索引原檔路徑越界或不是普通文件") from None
+            raw = read_original(self.directory, original)
+        except ReadError as exc:
+            raise PlanError(exc.status, str(exc)) from None
 
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-        try:
-            fd = os.open(resolved, flags)
-            with os.fdopen(fd, "rb") as f:
-                before = os.fstat(f.fileno())
-                if not stat.S_ISREG(before.st_mode) or before.st_size > 64 * 1024 * 1024:
-                    raise PlanError(413, "收件原檔不是普通文件或超過 64 MB")
-                raw = f.read(64 * 1024 * 1024 + 1)
-                after = os.fstat(f.fileno())
-            current = resolved.stat()
-        except OSError:
-            raise PlanError(409, "收件原檔讀取失敗；請重新掃描") from None
-        stamp_before = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns)
-        stamp_after = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns)
-        stamp_current = (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns)
-        if len(raw) > 64 * 1024 * 1024 or stamp_before != stamp_after or stamp_after != stamp_current:
-            raise PlanError(409, "收件原檔在讀取期間改變；請重新掃描")
-
-        blocks = extract.extract_bytes(raw, resolved.suffix)
+        blocks = extract.extract_bytes(raw, original.suffix)
         parsed_text = extract.blocks_to_text(blocks)
         normalized_sha = hashlib.sha256(parsed_text.encode("utf-8")).hexdigest()
-        if normalized_sha != row.get("sha") or normalized_sha != file_row.get("sha"):
+        if normalized_sha != file_row.get("sha"):
             raise PlanError(409, "收件原檔內容已改變；請重新掃描")
-        parsed = packet.parse(blocks)
+        revision = None
+        if row.get("repaired"):
+            from .repair_source import load_revision
+            try:
+                saved = load_revision(self.directory, file_row, raw, blocks)
+            except (ValueError, OSError, extract.ExtractError, RecursionError):
+                saved = None
+            if (not saved or saved[0] != file_row.get("repair")
+                    or saved[0].get("markdown") != row.get("sha")):
+                raise PlanError(409, "整理稿或原稿有變更，請重新掃描收件")
+            revision, parsed = saved
+        else:
+            if normalized_sha != row.get("sha"):
+                raise PlanError(409, "收件原檔內容已改變；請重新掃描")
+            parsed = packet.parse(blocks)
         if not parsed.get("is_packet"):
             raise PlanError(409, "收件原檔已不再是有效交接包")
         video_id, _ = scan.file_video_id(original, parsed)
@@ -316,6 +351,8 @@ class Inbox:
 
         archive = SourceArchive(self.flow.data_dir / "source_archive")
         receipt = archive.put(raw, filename=original.name)
+        if revision:
+            receipt["repair"] = revision
         cot = dependencies.classify_idea(idea, parsed)
         cot_required = cot.get("label") == dependencies.COT_LABEL
         if cot.get("blocked") is True:
@@ -336,7 +373,8 @@ class Inbox:
         if source_text is None:
             source_text = render.render_source(parsed, idea, video_id=video_id,
                 url=f"https://www.youtube.com/watch?v={video_id}" if video_id else None,
-                version=row.get("version"), fingerprint=expected, source_path=row.get("path", ""))
+                version=row.get("version"), fingerprint=expected, source_path=row.get("path", ""),
+                preserve_pipes=bool(revision))
         timeframe = row.get("timeframe")
         timeframe_hint = timeframe if timeframe in {"M1", "M5", "M15", "H1", "H4", "D1"} else None
         return {"text": scrub(source_text), "symbol": trial or row["symbol"], "source_symbol": row["symbol"],
@@ -353,6 +391,10 @@ class Inbox:
             raise PlanError(404, "找不到這個策略想法") from None
         saved = self.store.read()["ideas"].get(key, {})
         detail = {key: idea[key] for key in ("url", "path", "version", "score_parts", "missing", "dups", "timeframe")}
+        if packet.review_reason(idea):
+            detail["repair"] = self.repairs.states(index).get(idea["path"])
+        if idea.get("repaired"):
+            detail["repaired"] = True
         original = index["packets"][idea["sha"]]
         item = next(i for i in original["ideas"] if i["id"] == idea["idea_id"])
         core = item.get("core", {})

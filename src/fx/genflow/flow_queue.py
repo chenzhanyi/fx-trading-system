@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import pathlib
+from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from .flow_support import facade_global
@@ -20,6 +21,28 @@ ADMISSION_RETRY_S = 5.0
 
 
 class FlowQueueMixin:
+
+    _background_slots = 0
+
+    def _at_capacity(self):
+        return len(self._running) + self._background_slots >= max(1, int(self.cfg.max_parallel))
+
+    @contextmanager
+    def background_slot(self):
+        """Reserve spare capacity without registering a strategy or changing its lifecycle."""
+        reserved = False
+        if self._admission_allows():
+            with self._cv:
+                if not (self._stopping or self.paused or self._queue or self._at_capacity()):
+                    self._background_slots += 1
+                    reserved = True
+        try:
+            yield reserved
+        finally:
+            if reserved:
+                with self._cv:
+                    self._background_slots -= 1
+                    self._cv.notify_all()
 
     # ── 控制台准入閘門 ──────────────────────────────────────
     def set_admission_check(self, check) -> None:
@@ -293,7 +316,8 @@ class FlowQueueMixin:
         bind_owner(getattr(self, "owner_fd", None))
         while True:
             with self._cv:
-                while not self._stopping and (self.paused or not self._queue or self._admission_backoff()):
+                while not self._stopping and (self.paused or not self._queue or self._admission_backoff()
+                                              or self._at_capacity()):
                     self._cv.wait(timeout=1.0)
                     if not self._stopping:
                         self._maybe_auto_resume()

@@ -11,6 +11,7 @@ DETAIL = re.compile(r"/api/gen/" + CODE + r"(/repair)?")
 ACTION = re.compile(r"/api/gen/" + CODE + r"/(ruling|freeze|rerun|repair)")
 REGENERATE = re.compile(r"/api/gen/" + CODE + r"/regenerate")
 PLAN = "/api/inbox/plan"
+REPAIRS = "/api/inbox/repairs"
 
 
 def _availability(flow, row):
@@ -54,6 +55,7 @@ def view(flow, inbox, drop, path, key=None):
         return result
     if path == PLAN:
         result = inbox.plan.status()
+        result["repairs"] = inbox.repairs.snapshot()
         for section in (result.get("plan"), result.get("last")):
             if isinstance(section, dict):
                 for row in section.get("items") or []:
@@ -94,6 +96,12 @@ def change(flow, inbox, path, body, *, plan_id=None):
         return flow.rerun(code, step)
     if path == "/api/inbox/scan":
         return inbox.rescan()
+    if path == REPAIRS:
+        if set(body) != {"ids"}:
+            raise FlowError(400, "請從待核實原稿中選擇文件。")
+        return inbox.repairs.enqueue(body["ids"])
+    if path == REPAIRS + "/cancel":
+        return inbox.repairs.cancel_waiting(body.get("revision"))
     if path == "/api/inbox/mark":
         return inbox.mark(body.get("keys"), body.get("mark"))
     if path == PLAN:

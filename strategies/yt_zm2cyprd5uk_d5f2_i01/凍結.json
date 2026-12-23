@@ -131,14 +131,13 @@
      "src/fx/backtest/costs.py": "a942704f6200bef5b054ec5fea74a52438a36a3791d8413902a4158d499c0631",
      "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
     },
-    "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c"
+    "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c",
+    "simulation_sha256": "3fb2d97edf0c6a160c0de378ed651ce2aa45e4789959607427c0a8b9d232422b"
    },
-   "verify_time": "2026-12-09T04:16:26+00:00",
+   "verify_time": "2026-12-22T13:26:36+00:00",
    "trades_sha256": "b055d8b4572acf48c8aa8574d15fd5fa18f17534a202380d5d56b10039021364",
    "changed": [
-    "src/fx/backtest/costs.py",
-    "src/fx/backtest/engine.py",
-    "src/fx/indicators.py"
+    "src/fx/backtest/simulation.py"
    ]
   }
  },
@@ -274,14 +273,13 @@
       "src/fx/backtest/costs.py": "a942704f6200bef5b054ec5fea74a52438a36a3791d8413902a4158d499c0631",
       "src/fx/data/resample.py": "87fc9ffe047f60d9cde0ef768e1a505839f88e40c9e4479fce690a317c658ad9"
      },
-     "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c"
+     "combined": "365690eca8fd066048f9f5ddd23828360b1acad967738bbaa3b4691a5bc8684c",
+     "simulation_sha256": "3fb2d97edf0c6a160c0de378ed651ce2aa45e4789959607427c0a8b9d232422b"
     },
-    "verify_time": "2026-12-09T04:16:26+00:00",
+    "verify_time": "2026-12-22T13:26:36+00:00",
     "trades_sha256": "b055d8b4572acf48c8aa8574d15fd5fa18f17534a202380d5d56b10039021364",
     "changed": [
-     "src/fx/backtest/costs.py",
-     "src/fx/backtest/engine.py",
-     "src/fx/indicators.py"
+     "src/fx/backtest/simulation.py"
     ]
    }
   }

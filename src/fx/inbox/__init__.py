@@ -9,5 +9,7 @@
 - render.py   一個想法 → 交給寫規則單的人的來源 md（裁掉成績、標明轉述層級、隔開第三方 AI 的建議）
 - store.py    用戶的標記與轉換記錄 `strategies/_收件庫.json`（入庫的小文件）、策略代號生成
 - plan.py     轉換計劃：分批把想法送進策略生成隊列，額度用盡時自動恢復、每窗口上限、時段限制
+- repair_queue.py、repair_codex.py  處理手動提出的原稿整理，與生成共用名額，不新增策略任務
+- repair_document.py、repair_source.py  只重排可核實的原文，保留原件，重掃及生成前重新核對整理稿
 - service.py  給控制台用的門面
 """

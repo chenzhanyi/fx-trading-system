@@ -134,7 +134,7 @@ def test_freeze_detail_follows_the_queue_failure_and_current_version(console, wi
     page.route(ORIGIN + path + "/freeze", hold_post)
     page.goto(ORIGIN + "/#/gen/" + code)
     main = page.locator("main")
-    state = main.locator(".card-value").first
+    state = main.locator(".gen-state")
     freeze = main.get_by_role("button", name="凍結", exact=True)
     setting = "自動凍結已開啟" if auto_freeze else "自動凍結已關閉"
     expect(main.get_by_text(setting if auto_freeze else setting + "，等待手動凍結", exact=True)).to_be_visible()
@@ -183,9 +183,10 @@ def test_freeze_detail_follows_the_queue_failure_and_current_version(console, wi
                                           "action": "查看篩選", "href": "#/screen/" + code},
                          current_phase="verify", live={"step": "freeze"})
     pending_posts.pop().fulfill(json={"ok": True, "already_frozen": True, "version": 1})
-    expect(state).to_have_text("已凍結")
-    expect(main.get_by_text(current, exact=True)).to_be_visible()
-    expect(main.get_by_text(setting, exact=True)).to_be_visible()
+    expect(main.locator(".gen-screen-next h3")).to_have_text("v1 · 已選參，待正式篩選")
+    expect(state).to_have_count(0)
+    expect(main.get_by_text(current, exact=True)).to_be_hidden()
+    expect(main.get_by_text(setting, exact=True)).to_be_hidden()
     expect(freeze).to_have_count(0)
     expect(main.get_by_text(duplicate, exact=True)).to_be_hidden()
     expect(main.get_by_text("正在凍結", exact=False)).to_have_count(0)
@@ -193,6 +194,9 @@ def test_freeze_detail_follows_the_queue_failure_and_current_version(console, wi
     expect(main.get_by_role("link", name="查看篩選", exact=True)).to_be_visible()
     assert main.evaluate("(el) => el.scrollWidth <= el.clientWidth")
     main.get_by_text("歷次生成步驟", exact=True).click()
+    expect(main.get_by_text("已凍結", exact=True)).to_be_visible()
+    expect(main.get_by_text(current, exact=True)).to_be_visible()
+    expect(main.get_by_text(setting, exact=True)).to_be_visible()
     expect(main.get_by_text(duplicate, exact=True)).to_be_visible()
     reads[path] = {**reads[path], "formal_progress": {"version": 1, "group": "other", "subgroup": "淘汰",
                    "label": "首批調優未通過", "reason": "首批未找到符合條件的參數高原。",
@@ -200,7 +204,7 @@ def test_freeze_detail_follows_the_queue_failure_and_current_version(console, wi
     page.clock.fast_forward(15100)
     expect(main.locator(".gen-screen-next h3")).to_have_text("v1 · 已淘汰 · 首批調優未通過")
     assert main.locator(".gen-screen-next").evaluate(
-        "(node) => node.getBoundingClientRect().bottom <= node.parentNode.querySelector('.cards').getBoundingClientRect().top")
+        "(node) => node.getBoundingClientRect().bottom <= document.querySelector('.gen-records').getBoundingClientRect().top")
     expect(main.get_by_role("link", name="查看調優紀錄")).to_have_attribute("href", "#/screen/" + code + "?view=tuning")
     expect(main.get_by_role("link", name="查看篩選", exact=True)).to_have_count(0)
     expect(main.get_by_text(duplicate, exact=True)).to_be_visible()
@@ -341,9 +345,154 @@ def test_generation_controls_retain_work_and_only_cancel_the_displayed_step(cons
     page.once("dialog", lambda dialog: dialog.accept())
     cancel.click()
     expect(selected).not_to_be_checked()
-    expect(cancel).to_be_disabled()
+    expect(cancel).to_be_hidden()
+    expect(main.get_by_role("button", name="取消所選", include_hidden=True)).to_be_disabled()
     assert writes == [("/api/gen/cancel", {"codes": ["alpha"],
                                           "expected": {**expected, "tasks": {"alpha": versions["alpha"]}}})]
+
+
+@pytest.mark.parametrize("width", [320, 768, 1024, 1920])
+def test_gen_settings_and_import_fit_together_with_long_file_names(console, width):
+    from playwright.sync_api import expect
+
+    page, reads, _, writes = console
+    page.set_viewport_size({"width": width, "height": 900})
+    data = gen_list([{"code": "old", "state": "frozen", "name": "完成", "state_label": "已凍結"}],
+                    {"owner": "service-a", "plan": IDLE, "queue": QUEUE, "tasks": {}})
+    agent = {"name": "Codex · GPT-6.3 Astra", "provider": "codex", "model": "gpt-6.3-astra"}
+    data["settings"] = {**SETTINGS, "agents": {"astra": agent, "old": {**agent, "name": "已下線", "available": False}},
+                        "agent_roles": {"sheet": "astra", "impl": "astra", "review": "old"}}
+    reads["/api/gen"] = data
+    page.goto(ORIGIN + "/#/gen")
+    main = page.locator("main")
+    main.get_by_role("button", name="生成設定").click()
+    main.get_by_role("button", name="導入思路說明").click()
+    form = main.locator(".gen-import")
+    expect(form).to_be_visible()
+    expect(main.get_by_label("規則單 Agent").locator("option:checked")).to_have_js_property("label", agent["name"])
+    expect(main.get_by_label("抽查 Agent").locator("option:checked")).to_contain_text("不可用")
+    settings, panel = main.locator(".gen-settings").bounding_box(), form.bounding_box()
+    assert panel["y"] >= settings["y"] + settings["height"] + 12
+    assert (panel["x"], panel["width"]) == (settings["x"], settings["width"])
+    drop, paste = form.locator(".gen-drop").bounding_box(), form.locator(".gen-paste").bounding_box()
+    if width >= 1024:
+        assert drop["x"] + drop["width"] < paste["x"]
+        assert (drop["y"], drop["height"]) == (paste["y"], paste["height"])
+    else:
+        assert drop["y"] + drop["height"] < paste["y"]
+
+    with page.expect_file_chooser() as chooser:
+        form.get_by_role("button", name="選擇檔案").press("Enter")
+    chooser.value.set_files([{"name": "strategy_" * 18 + ".md", "mimeType": "text/markdown", "buffer": b"data"},
+                             {"name": "空檔.txt", "mimeType": "text/plain", "buffer": b""}])
+    expect(form.get_by_text("內容是空的")).to_be_visible()
+    form.get_by_label("貼上策略思路").fill("第二份思路")
+    form.get_by_role("button", name="加入粘貼的文字").click()
+    expect(form.locator(".gen-item")).to_have_count(3)
+    expect(form.get_by_role("checkbox")).not_to_be_checked()
+    submit = form.get_by_role("button", name="導入", exact=True)
+    expect(submit).to_be_enabled()
+    action = submit.bounding_box()
+    assert 0 < panel["x"] + panel["width"] - action["x"] - action["width"] <= 24
+    assert main.locator(".gen-settings, .gen-import, .gen-item, .gen-file, .gen-import-submit").evaluate_all(
+        "els => els.every(el => el.scrollWidth <= el.clientWidth + 1)")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    form.locator(".gen-item").filter(has_text="空檔").get_by_role("button", name="移除").click()
+    expect(form.locator(".gen-item")).to_have_count(2)
+    assert not writes
+
+
+@pytest.mark.parametrize("width", [320, 1280])
+def test_gen_import_surfaces_new_work_then_follows_the_job_without_revealing_history(console, width):
+    from playwright.sync_api import expect
+
+    page, reads, replies, writes = console
+    page.set_viewport_size({"width": width, "height": 850})
+    archived = {"code": "old", "name": "已完成的策略", "state": "frozen", "state_label": "已凍結"}
+    imported = {"code": "alpha", "name": "新導入的策略", "state": "imported", "state_label": "已導入"}
+    expected = {"owner": "service-a", "plan": IDLE, "queue": QUEUE, "tasks": {}}
+    reads["/api/gen"] = gen_list([archived], expected)
+    page.goto(ORIGIN + "/#/gen")
+    main = page.locator("main")
+    main.get_by_role("searchbox").fill("old")
+    main.get_by_role("button", name="導入思路說明").click()
+    main.locator(".gen-import textarea").fill("新策略")
+    main.get_by_role("button", name="加入粘貼的文字").click()
+    replies["/api/gen/import"] = {"results": [{"ok": True, "code": "alpha"}]}
+    reads["/api/gen"] = gen_list([archived, imported], {**expected, "tasks": {"alpha": {"state": "imported"}}})
+    main.get_by_role("button", name="導入", exact=True).click()
+    expect(main.get_by_role("searchbox")).to_have_value("")
+    expect(main.get_by_role("button", name=re.compile("待啟動"))).to_have_attribute("aria-pressed", "true")
+    main.get_by_role("checkbox", name="選取 alpha").check()
+    replies["/api/gen/start"] = {"results": {"alpha": {"ok": True}}}
+    queued = {**imported, "state": "queued", "state_label": "排隊中"}
+    reads["/api/gen"] = gen_list([archived, queued], {**expected, "tasks": {"alpha": {"state": "queued"}}})
+    main.get_by_role("button", name="啟動／繼續所選").click()
+    expect(main.get_by_role("button", name=re.compile("進行中"))).to_have_attribute("aria-pressed", "true")
+    expect(main.get_by_text("排隊中", exact=True)).to_be_visible()
+    expect(main.get_by_text("已加入隊列", exact=True)).to_be_visible()
+    expect(main.get_by_role("checkbox", name="選取 alpha")).not_to_be_checked()
+    expect(main.get_by_text("已完成的策略")).to_be_hidden()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert [path for path, _ in writes] == ["/api/gen/import", "/api/gen/start"]
+    assert writes[-1][1]["codes"] == ["alpha"]
+
+
+@pytest.mark.parametrize("width", [320, 390, 1280])
+def test_gen_attention_is_the_only_default_and_tracks_the_displayed_service_snapshot(console, width):
+    from playwright.sync_api import expect
+
+    page, reads, _, writes = console
+    page.set_viewport_size({"width": width, "height": 850})
+    page.add_init_script("localStorage.setItem('fx.gen.tab', 'all')")
+    ordinary = [{"code": state, "name": "例行作業" + state, "state": state, "state_label": state}
+                for state in ("frozen", "cancelled", "skipped", "eliminated", "queued", "ai_pending", "running")]
+    expected = {"owner": "source", "tasks": {}}
+    reads["/api/gen"] = gen_list(ordinary, expected)
+    page.goto(ORIGIN + "/#/gen")
+    main = page.locator("main")
+    expect(main.get_by_text("目前沒有需要處理的作業")).to_be_visible()
+    expect(main.locator(".projection-card, .projection-metrics")).to_have_count(0)
+    expect(main.locator("table.gen-table")).to_be_hidden()
+    expect(main.locator(".gen-actions")).to_be_hidden()
+    expect(main.locator("#gen-provider")).to_be_hidden()
+    main.get_by_role("button", name="生成設定").click()
+    expect(main.locator("#gen-provider")).to_be_visible()
+    main.get_by_role("button", name="生成設定").click()
+    pending = [
+        {"code": "failed", "state": "impl_failed", "name": "LONG" * 55, "state_label": "實現未通過"},
+        {"code": "review", "state": "freezable", "state_label": "可凍結", "actions": {"freeze": True}},
+        {"code": "ruling", "state": "awaiting_ruling", "state_label": "等裁定"},
+        {"code": "stale", "state": "running", "state_label": "運行中", "report_issue": "進度已過期"},
+        {"code": "sizing", "state": "zero_trades", "state_label": "待優化", "sizing_review_candidate": True},
+        {"code": "unknown", "state": None, "state_label": "未知"},
+    ]
+    reads["/api/gen"] = gen_list(ordinary + pending, expected)
+    page.clock.fast_forward(3100)
+    expect(main.get_by_text("6 項作業需要你處理")).to_be_visible()
+    expect(main.locator("tbody tr:visible")).to_have_count(6)
+    expect(main.get_by_text("進度已過期")).to_be_visible()
+    expect(main.get_by_role("link", name="去裁定")).to_have_attribute("href", "#/gen/ruling")
+    expect(main.get_by_role("link", name="查看原因")).to_have_attribute("href", "#/gen/failed")
+    expect(main.get_by_text("例行作業frozen")).to_be_hidden()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert main.locator(".table-wrap").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    main.get_by_role("button", name=re.compile("進行中")).click()
+    expect(main.get_by_text("例行作業running")).to_be_visible()
+    main.get_by_role("combobox", name="其他分類").select_option("frozen")
+    expect(main.get_by_text("例行作業frozen")).to_be_visible()
+    pending[1]["last_step_label"] = "凍結"
+    page.clock.fast_forward(3100)
+    main.get_by_role("combobox", name="其他分類").select_option("failed")
+    expect(main.get_by_text("凍結未完成", exact=True)).to_be_visible()
+    expect(main.locator('a.gen-open[href="#/gen/review"]')).to_have_text("查看原因")
+    main.get_by_role("button", name="全部").click()
+    expect(main.get_by_text("例行作業cancelled")).to_be_visible()
+    reads["/api/gen"] = {**gen_list([], None), "generation_service": {"available": False, "state": "stale"}}
+    page.clock.fast_forward(3100)
+    expect(main.locator(".gen-conclusion")).to_be_empty()
+    expect(main.get_by_text("生成服務的狀態已過期。")).to_be_visible()
+    assert not writes
 
 
 @pytest.mark.parametrize("width", [320, 1280])

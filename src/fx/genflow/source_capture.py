@@ -97,7 +97,14 @@ def prepared_archive_text(raw: bytes, capture: dict, max_bytes: int) -> tuple[st
         parsed_sha = hashlib.sha256(parsed_text.encode("utf-8")).hexdigest()
         if parsed_sha != capture.get("normalized_sha256"):
             raise FlowError(409, "收件原件與封存解析摘要不一致，已阻止重試")
-        parsed = packet.parse(blocks)
+        if "repair" in receipt:
+            from ..inbox.repair_source import replay
+            try:
+                _, parsed = replay(raw, blocks, receipt["repair"])
+            except (ValueError, extract.ExtractError):
+                raise FlowError(409, "整理記錄與封存原稿不符，請重新核對收件") from None
+        else:
+            parsed = packet.parse(blocks)
         video_id, _ = scan.file_video_id(Path(receipt.get("filename") or ""), parsed)
         if (video_id or f"doc-{parsed_sha[:10]}") != group:
             raise FlowError(409, "封存原件的 inbox key 不一致，已阻止重試")
@@ -128,7 +135,7 @@ def prepared_archive_text(raw: bytes, capture: dict, max_bytes: int) -> tuple[st
             expected = render.render_source(parsed, ideas[0], video_id=video_id,
                 url=f"https://www.youtube.com/watch?v={video_id}" if video_id else None,
                 version=capture.get("version"), fingerprint=capture.get("fingerprint"),
-                source_path="")
+                source_path="", preserve_pipes="repair" in receipt)
         expected = scrub(expected)
         return expected, cot_verified_primary
     raise FlowError(409, "未知原始來源類型，已阻止重試")

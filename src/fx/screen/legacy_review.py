@@ -243,7 +243,25 @@ def _ledger(directory, metadata, current, symbol, authorization):
         return bool(reservation and _utc(reservation["created_at"]) >= floor)
 
 
-def _verify(directory, current, record, sheet, evidence):
+def _confirmed_anchor_backfill(current, record):
+    """Only a confirmed replay of the fixed historical anchor can add M1 rows."""
+    original = current.get("data_range")
+    replay = record.get("data_range")
+    confirmed = current.get("deps_confirmed")
+    if not all(isinstance(x, dict) for x in (original, replay, confirmed)):
+        return False
+    before, after = original.get("m1_rows"), replay.get("m1_rows")
+    return (type(before) is int and type(after) is int and 0 < before < after
+            and replay == {**original, "m1_rows": after}
+            and _utc(original.get("warmup_from")) <= _utc(original["start"])
+            and confirmed.get("verify_time") == record["time"]
+            and _utc(record["time"]) >= _utc(current["frozen_at"])
+            and confirmed.get("trades_sha256") == current["trades_sha256"]
+            and isinstance(record.get("deps"), dict) and confirmed.get("deps") == record["deps"]
+            and SHA.fullmatch(str(record["deps"].get("simulation_sha256"))) is not None)
+
+
+def _verify(directory, current, record, sheet, evidence, *, fixed_anchor=False):
     from .v2_rules import load_rules
     if (not isinstance(record, dict) or record.get("code") != directory.name
             or type(record.get("version")) is not int or any(record.get(k) != current[k] for k in IDENTITY)
@@ -264,7 +282,8 @@ def _verify(directory, current, record, sheet, evidence):
     if (_utc(current["verify_time"]) > _utc(current["frozen_at"])
             or _utc(record["time"]) < _utc(current["verify_time"])):
         raise EvidenceError("原校驗與凍結時間的先後無法核實")
-    if not isinstance(period, dict) or period != current.get("data_range"):
+    if not isinstance(period, dict) or (period != current.get("data_range")
+                                        and not (fixed_anchor and _confirmed_anchor_backfill(current, record))):
         raise EvidenceError("校驗與凍結的原始資料區間不同")
     bounds = load_rules().config["intervals"]["b_tune"]
     if not _utc(bounds["start"]) <= _utc(period["start"]) < _utc(period["end"]) <= _utc(bounds["end_exclusive"]):
@@ -403,7 +422,8 @@ def _assess(directory, authorization):
                 or sheet.version != current["version"] or sheet.info_value("代號") != directory.name):
             raise EvidenceError("現有規則單、代碼或版本與原始凍結指紋不符")
         record = document(directory / freezing.VERIFY_NAME)
-        n = _verify(directory, current, record, sheet, evidence)
+        historical = historical_evidence(directory, current)
+        n = _verify(directory, current, record, sheet, evidence, fixed_anchor=historical["fixed_anchor"])
         state = document(directory / flow.STATE_NAME)
         family = None
         source_issue = None
@@ -412,7 +432,6 @@ def _assess(directory, authorization):
                 family = _origin(directory, state, evidence)
             except (EvidenceError, ValueError, OSError, TypeError, KeyError) as exc:
                 source_issue = str(exc)
-        historical = historical_evidence(directory, current)
         evidence.update(historical=historical, validation_used=bool(historical["validation_uses"]))
         if historical["issues"]:
             raise EvidenceError("舊篩選或樣本使用證據無法核實：" + "、".join(historical["issues"]))

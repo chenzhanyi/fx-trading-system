@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
-from fx.web.projection_pages import generation_task_rows, loaders
+from fx.web.projection_pages import generation_list_rows, generation_task_rows, loaders
 from fx.web.projection_status import status_card
 
 
@@ -24,6 +24,25 @@ def test_loaders_only_return_named_panels_for_page(tmp_path):
     assert set(loaders(app, "screen", now)) == {"screen", "pregate", "screen_jobs", "batches"}
     assert set(loaders(app, "overview", now)) == {"gen", "screen", "pregate", "scheduler"}
     assert set(loaders(app, "system", now)) == {"scheduler", "work", "batches"}
+
+
+def test_generation_list_checks_live_progress_without_reviving_archived_jobs():
+    now = datetime(2026, 12, 22, tzinfo=timezone.utc)
+    rows = [
+        {"code": "old", "state": "running", "updated": "2026-12-20T10:00:00Z"},
+        {"code": "missing", "state": "queued", "updated": None},
+        {"code": "future", "state": "running", "updated": "2026-12-23T00:00:00Z"},
+        {"code": "unrecognized", "state": "new-status"},
+        {"code": "absent"},
+        {"code": "boundary", "state": "queued", "updated": "2026-12-21T00:00:00Z"},
+        {"code": "current", "state": "running", "updated": now.isoformat()},
+        *({"code": state, "state": state} for state in
+          ("cancelled", "frozen", "superseded", "skipped", "eliminated", "zero_trades", "imported")),
+    ]
+    annotated = generation_list_rows(rows, now.timestamp())
+    assert [r["code"] for r in annotated if r.get("report_issue")] == ["old", "missing", "future", "unrecognized", "absent"]
+    assert "過期" in annotated[0]["report_issue"] and "時鐘" in annotated[2]["report_issue"]
+    assert all("report_issue" not in row for row in rows)
 
 
 def test_generation_task_unknown_state_label_is_not_raw_enum(tmp_path):

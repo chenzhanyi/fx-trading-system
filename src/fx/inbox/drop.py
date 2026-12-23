@@ -590,8 +590,9 @@ class DropIntake:
         paths = {i.get("key"): i.get("path") for i in (getattr(self.inbox, "_index", None) or {}).get("ideas", [])}
         rows = [r for r in listing.get("ideas", []) if paths.get(r.get("key")) in rels]
         keys = [r["key"] for r in rows if r.get("generation_eligible") and not r.get("review_reason") and not r.get("code")
-                and r.get("mark") != "skip"]
+                and not r.get("repaired") and r.get("mark") != "skip"]
         skipped = [{"key": r["key"], "why": ("已導入" if r.get("code") else "標記不做" if r.get("mark") == "skip"
+                                             else "整理稿等候手動生成" if r.get("repaired")
                                              else r.get("review_reason") or (r.get("dependency") or {}).get("label") or "暫不可生成")}
                    for r in rows if r["key"] not in keys]
         kinds = {f.get("rel"): f.get("kind") for f in (getattr(self.inbox, "_index", None) or {}).get("files", [])}

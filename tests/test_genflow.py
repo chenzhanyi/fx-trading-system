@@ -775,6 +775,7 @@ def test_legacy_zero_trades_recovery(env, auto_freeze, sizing):
     (d / "校驗記錄.json").write_text(json.dumps(verify))
     stt.update(d, state="zero_trades", verify=verify,
                review=None, last_step="review", state_note="零成交，需查原因")
+    assert stt.label(stt.read(d)) == "校驗區間無成交"
     env.flow.shutdown()
     env.start_flow(workers=auto_freeze)
     if auto_freeze:
@@ -785,6 +786,7 @@ def test_legacy_zero_trades_recovery(env, auto_freeze, sizing):
     else:
         recovered = stt.read(d)
         assert recovered["state"] == "freezable" and recovered["review"]["skipped"]
+        assert "待優化" not in recovered["state_note"]
         assert env.flow.list()["tasks"][0]["actions"]["freeze"]
     assert recovered["review"].get("verification_sizing") == sizing
     assert env.calls("sheet") == [] and env.calls("impl") == []
@@ -1833,6 +1835,8 @@ def test_archived_inbox_plan_shows_later_strategy_state(env, tmp_path):
     assert snapshot["counts"] == {"failed": 1}
     assert snapshot["items"][0]["note"] == "舊校驗失敗"
     assert snapshot["items"][0]["strategy_label"] == "已凍結"
+    stt.update(env.root / "archived_idea", verify={"passed": True, "n_trades": 0})
+    assert manager.status()["last"]["items"][0]["strategy_label"] == "已凍結"
     assert archived["items"][0]["status"] == "failed"
 
 

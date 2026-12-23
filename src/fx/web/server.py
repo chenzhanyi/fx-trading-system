@@ -598,7 +598,7 @@ class Handler(BaseHTTPRequestHandler):
     @staticmethod
     def _safe_during_quiesce(path: str) -> bool:
         return (path in INDEPENDENT_OPERATIONS_POSTS
-                or path in {"/api/inbox/plan/pause", "/api/inbox/plan/cancel", "/api/gen/cancel",
+                or path in {"/api/inbox/plan/pause", "/api/inbox/plan/cancel", "/api/inbox/repairs/cancel", "/api/gen/cancel",
                             "/api/screen/auto-dispatch"}
                 or bool(re.fullmatch(r"/api/screen/jobs/[0-9a-f]{12}/cancel", path))
                 or bool(re.fullmatch(r"/api/batches/[^/]+/(pause|cancel)", path)))
@@ -1072,6 +1072,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.server.gen is None:
             raise ApiError(404, "策略生成沒有啟用")
         status, data = _generation_request(self, method, path)
+        if method == "GET" and path == "/api/gen" and status == 200 and isinstance(data.get("tasks"), list):
+            from .projection_pages import generation_list_rows
+            data = {**data, "tasks": generation_list_rows(data["tasks"], time.time())}
         if method == "GET" and (match := re.fullmatch(r"/api/gen/" + GEN_CODE_RE, path)):
             if data.get("state") == "frozen" and data.get("code") == match[1]:
                 from .strategy_focus import generation_progress
@@ -1909,7 +1912,7 @@ def make_server(port: int = DEFAULT_PORT, *, runs_dir=None, data_dir=None, segme
         server.inbox = gen
     elif inbox_opts is not None:
         from ..inbox.service import Inbox
-        server.inbox = Inbox(gen, **inbox_opts)
+        server.inbox = Inbox(gen, admission_gate=server.admission_gate, **inbox_opts)
     if research is None:
         server.optimizer.start()
     return server

@@ -159,7 +159,7 @@ class _Owner:
         if path.startswith(PLAN) and expected.get("plan") != current["plan"]:
             raise FlowError(409, CHANGED)
         # A manual resume may also clear quota. Do not start new work with an unreviewed provider.
-        checks_queue = path in (PLAN, PLAN + "/resume") or (
+        checks_queue = path in (PLAN, PLAN + "/resume", endpoint.REPAIRS) or (
             path.startswith("/api/gen/") and path != "/api/gen/cancel")
         if checks_queue and expected.get("queue") != current["queue"]:
             raise FlowError(409, CHANGED)
@@ -190,7 +190,7 @@ class _Owner:
             raise FlowError(400, "無法識別這項操作")
         body = dict(request["body"])
         expected = body.pop("expected", None)
-        safe = path in (PLAN + "/pause", PLAN + "/cancel", "/api/gen/cancel")
+        safe = path in (PLAN + "/pause", PLAN + "/cancel", endpoint.REPAIRS + "/cancel", "/api/gen/cancel")
         # Batch quiesce can restore its own pause before the gate opens. Workers still check the gate.
         restoring = path == PLAN + "/resume" and request.get("restore") is True
         lease = nullcontext() if safe or restoring else self.gate.work_lease("genflow:command")
@@ -268,7 +268,7 @@ def run(root, stop, *, runs_dir, inbox_dir, plan_path, drop_cfg=None, flow_optio
         flow.owner_fd = owner_fd
         cleanup.callback(flow.shutdown)
         flow.set_admission_check(allowed)
-        inbox = Inbox(flow, directory=inbox_dir, plan_path=plan_path)
+        inbox = Inbox(flow, directory=inbox_dir, plan_path=plan_path, admission_gate=gate)
         cleanup.callback(inbox.shutdown)
         flow.start_workers()
         drop = None

@@ -203,6 +203,7 @@ const cancel = findText(main, "button", "取消所選");
 assert.ok(cancel.disabled, "cancel is disabled without a selected task");
 cancel.click(); await flush();
 assert.deepEqual(posts, [], "empty cancellation emits no request");
+main.querySelector('button[data-tab="working"]').click();
 const row = main.querySelector("tbody tr");
 const pick = row.querySelector('input[type="checkbox"]');
 pick.checked = true;

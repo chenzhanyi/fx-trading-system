@@ -79,3 +79,46 @@ class SourceArchive:
         if not stat.S_ISREG(mode) or len(raw) != receipt.get("size_bytes") or hashlib.sha256(raw).hexdigest() != digest:
             raise IngestError("封存原文與 SHA/大小不一致")
         return raw
+
+
+class ReadError(IngestError):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+
+
+def read_original(directory: Path, original: Path) -> bytes:
+    """只讀目錄內的穩定普通檔案。整理和實際導入共用相同的來源邊界。"""
+    try:
+        lexical = Path(os.path.abspath(original))
+        relative_parts = lexical.relative_to(directory).parts
+        cursor = directory
+        for part in relative_parts:
+            cursor = cursor / part
+            if cursor.is_symlink():
+                raise ValueError
+        resolved = original.resolve(strict=True)
+        resolved.relative_to(directory)
+        if not resolved.is_file():
+            raise ValueError
+    except (OSError, ValueError, RuntimeError):
+        raise ReadError(409, "收件庫索引原檔路徑越界或不是普通文件") from None
+
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(resolved, flags)
+        with os.fdopen(fd, "rb") as f:
+            before = os.fstat(f.fileno())
+            if not stat.S_ISREG(before.st_mode) or before.st_size > 64 * 1024 * 1024:
+                raise ReadError(413, "收件原檔不是普通文件或超過 64 MB")
+            raw = f.read(64 * 1024 * 1024 + 1)
+            after = os.fstat(f.fileno())
+        current = resolved.stat()
+    except OSError:
+        raise ReadError(409, "收件原檔讀取失敗；請重新掃描") from None
+    stamp_before = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns)
+    stamp_after = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns)
+    stamp_current = (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns)
+    if len(raw) > 64 * 1024 * 1024 or stamp_before != stamp_after or stamp_after != stamp_current:
+        raise ReadError(409, "收件原檔在讀取期間改變；請重新掃描")
+    return raw
